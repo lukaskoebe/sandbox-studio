@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { BackToSetup } from "@/components/back-to-setup"
 import { BrowserSettings } from "@/components/browser-settings"
+import { AlwaysApproveTasks } from "@/components/always-approve-tasks"
 import { AutoSave } from "@/components/auto-save"
 import { DisclosureGroup, DisclosureRow } from "@/components/disclosure-row"
 import {
@@ -156,6 +157,7 @@ export function TeammateSettings({
               teammate={teammate}
               onTasks={() => onView("tasks")}
             />
+            <AlwaysApproveTasks env={env} teammate={teammate} />
           </DisclosureRow>
           <DisclosureRow
             {...row(

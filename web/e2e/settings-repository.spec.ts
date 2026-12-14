@@ -222,3 +222,118 @@ test("a teammate's settings in its repository: proposals merge or are declined, 
     )
   ).toContainText("at 07:30 on Monday to Friday")
 })
+
+// A task the user made (docs/design/studio-repository.md#the-users-tasks): its title and
+// brief are the user's. A push of them to main is refused with the way to propose them; the
+// proposal shows the change, with Always approve beside Merge, which merges it and turns the
+// setting on; then such a push lands at once, recorded in Activity, and the setting turns off
+// in the teammate's settings, under Tasks.
+test("a teammate proposes changes to the user's tasks, and Always approve lets them land", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const who = `Tasker ${sandboxName("")}`
+  const tm = await addTeammate(api, env, who, iris)
+  const sb = await api.createSandbox(sandboxName("tasker"), tm)
+  await api.guestReady(sb)
+  const teammate = `/api/environments/${env}/teammates/${tm}`
+  await api.json("PUT", `${teammate}/repository`, { on: true })
+  await api.json("PUT", `${teammate}/settings/storage`, {
+    storage: "repository",
+  })
+  await api.json("POST", `${teammate}/tasks`, {
+    title: "Weekly digest",
+    details: "Sum up the week.",
+  })
+  const file = "tasks/weekly-digest/task.md"
+  const md = (title: string, brief: string) =>
+    `---\ntitle: ${title}\nstatus: open\n---\n${brief}\n`
+
+  const refused = await api.push(sb, {
+    url: remote,
+    file,
+    content: md("Weekly digest", "Sum up the week's merges."),
+    message: "Sharper brief",
+  })
+  expect(refused.output).toContain("the user made this task")
+  expect(refused.output).toContain("propose/<name>")
+
+  const proposed = await api.push(sb, {
+    url: remote,
+    branch: "propose/brief",
+    from: "main",
+    file,
+    content: md("Weekly digest", "Sum up the week's merges."),
+    message: "Sharper brief\n\nYou asked for the merges only.",
+  })
+  expect(proposed.error, proposed.output).toBeUndefined()
+  await page.goto(`/e/${env}`)
+  const card = approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: `${who} proposes: Sharper brief` })
+  await openRow(card)
+  await expect(card.getByTestId("proposal-user-tasks")).toContainText(
+    "a task you made"
+  )
+  await expect(card.getByTestId("proposal-file")).toContainText(file)
+  await expect(
+    card.getByLabel(`The change to ${file}`).locator("[data-op=add]")
+  ).toContainText("Sum up the week's merges.")
+  await shoot(page, "proposal-user-task", () => card.scrollIntoViewIfNeeded())
+  await card.getByRole("button", { name: "Always approve" }).click()
+  await expect(card).toHaveCount(0)
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ alwaysApproveTasks: boolean }>("GET", teammate))!
+          .alwaysApproveTasks
+    )
+    .toBe(true)
+
+  // Now such a push lands at once, and Activity records it.
+  const landed = await api.push(sb, {
+    url: remote,
+    file,
+    content: md("Weekly digest of merges", "Sum up the week's merges."),
+    message: "Name the digest after the merges",
+  })
+  expect(landed.error, landed.output).toBeUndefined()
+  await expect
+    .poll(async () => {
+      const tasks = await api.json<{ title: string }[]>(
+        "GET",
+        `${teammate}/tasks`
+      )
+      return tasks!.map((t) => t.title)
+    })
+    .toContain("Weekly digest of merges")
+  await page.goto(`/e/${env}/activity`)
+  const row = page
+    .getByRole("row")
+    .filter({ hasText: `${who} changed your tasks: Name the digest` })
+  await expect(row).toContainText("Always approved")
+  await shoot(page, "activity-always-approved", () =>
+    row.scrollIntoViewIfNeeded()
+  )
+
+  // The teammate's settings, under Tasks, show it on and turn it off.
+  await page.goto(`/e/${env}/teammates/${tm}?profile=settings&open=tasks`)
+  const always = page.getByRole("switch", {
+    name: "Always approve changes to your tasks",
+  })
+  await expect(always).toBeChecked()
+  await shoot(page, "settings-always-approve", () =>
+    always.scrollIntoViewIfNeeded()
+  )
+  await always.click()
+  await expect(always).not.toBeChecked()
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ alwaysApproveTasks: boolean }>("GET", teammate))!
+          .alwaysApproveTasks
+    )
+    .toBe(false)
+})

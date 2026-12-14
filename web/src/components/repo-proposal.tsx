@@ -1,4 +1,5 @@
 import { useId, useState } from "react"
+import { Link } from "@tanstack/react-router"
 import {
   CaretDownIcon,
   CaretRightIcon,
@@ -38,6 +39,10 @@ type RuleChange = components["schemas"]["RuleChange"]
  * list, the instructions as a word diff, teammate.yaml as the settings it changes, anything
  * else as a diff), against main as it is now. Merge merges the branch into main as the user,
  * after the checks ran on the merged files, and Studio applies it; Decline leaves the branch.
+ * One that changes the title or brief of a task the user made offers Always approve too, which
+ * merges it and turns on the teammate's Always approve for such changes
+ * (docs/design/studio-repository.md#the-users-tasks); a change that setting let through shows
+ * as a card approved at once, which says so.
  */
 export function RepoProposalDecision({ approval }: { approval: Approval }) {
   const p = approval.repoProposal
@@ -49,7 +54,12 @@ export function RepoProposalDecision({ approval }: { approval: Approval }) {
   const params = { path: { env: approval.environmentId, id: approval.id } }
   const busy = (action: string) =>
     decide.isPending && decide.variables.body.action === action
-  const send = (action: "allow" | "deny" | "dismiss", verb: string) =>
+  const userTasks = (p.userTasks?.length ?? 0) > 0
+  const send = (
+    action: "allow" | "deny" | "dismiss",
+    verb: string,
+    always = false
+  ) =>
     decide
       .mutateAsync({
         params,
@@ -57,13 +67,16 @@ export function RepoProposalDecision({ approval }: { approval: Approval }) {
           action,
           scope: "environment",
           note: action === "deny" ? note.trim() || undefined : undefined,
+          options: always ? { alwaysApproveTasks: true } : undefined,
         },
       })
       .then(
         () => {
           if (action === "allow")
             toast.success(`Merged ${p.branch}`, {
-              description: `${who}'s change is on main, and Studio applied it.`,
+              description: always
+                ? `${who}'s change is on main, and from now on its changes to your tasks land without asking you.`
+                : `${who}'s change is on main, and Studio applied it.`,
             })
         },
         (err: unknown) => {
@@ -91,6 +104,36 @@ export function RepoProposalDecision({ approval }: { approval: Approval }) {
       {files.map((f) => (
         <FileChange key={f.path} file={f} />
       ))}
+      {p.decided === "always" ? (
+        <p className="text-muted-foreground" role="note">
+          No one was asked: {who}&apos;s Always approve let this change to your
+          tasks land on main. Turn it off in{" "}
+          <Link
+            to="/e/$env/teammates/$id"
+            params={{ env: approval.environmentId, id: p.teammateId }}
+            search={{ profile: "settings", open: "tasks" }}
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            {who}&apos;s settings, under Tasks
+          </Link>
+          .
+        </p>
+      ) : (
+        userTasks &&
+        approval.status === "pending" && (
+          <p
+            className="text-muted-foreground"
+            role="note"
+            data-testid="proposal-user-tasks"
+          >
+            It changes the title or brief of a task you made, which {who}{" "}
+            changes only with your approval. <strong>Always approve</strong>{" "}
+            merges it and lets {who} make such changes without asking from now
+            on; each still shows in Activity. You can turn it off in {who}
+            &apos;s settings, under Tasks.
+          </p>
+        )
+      )}
       {(p.others?.length ?? 0) > 0 && (
         <p className="text-muted-foreground" role="note">
           The merge also brings {p.others!.length === 1 ? "a file" : "files"}{" "}
@@ -180,15 +223,29 @@ export function RepoProposalDecision({ approval }: { approval: Approval }) {
           </Popover>
         }
         apply={
-          <Button
-            size="sm"
-            disabled={decide.isPending}
-            title={`Merges ${p.branch} into main as you, after the checks; Studio then applies it`}
-            onClick={() => send("allow", "merged")}
-          >
-            {busy("allow") && <Spinner />}
-            Merge
-          </Button>
+          <>
+            {userTasks && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={decide.isPending}
+                title={`Merges it, and from now on ${who}'s changes to the title and brief of your tasks land without asking you`}
+                onClick={() => send("allow", "merged", true)}
+              >
+                {busy("allow") && decide.variables?.body.options && <Spinner />}
+                Always approve
+              </Button>
+            )}
+            <Button
+              size="sm"
+              disabled={decide.isPending}
+              title={`Merges ${p.branch} into main as you, after the checks; Studio then applies it`}
+              onClick={() => send("allow", "merged")}
+            >
+              {busy("allow") && !decide.variables?.body.options && <Spinner />}
+              Merge
+            </Button>
+          </>
         }
       />
     </div>

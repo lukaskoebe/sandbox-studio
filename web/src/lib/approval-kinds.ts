@@ -326,6 +326,8 @@ const kinds: Record<string, ApprovalKind> = {
     title: "Proposal",
     summary: (a) => {
       const p = a.repoProposal
+      if (p?.decided === "always")
+        return `${p.teammateName} changed your tasks: ${p.title}`
       return p ? `${p.teammateName} proposes: ${p.title}` : a.subject
     },
     icon: GitBranchIcon,
@@ -697,7 +699,8 @@ export function approvalDecision(a: Approval): string {
   if (a.kind === "mcp.limited") return "Limited"
   if (a.kind === "studio.proposal") {
     const p = a.repoProposal
-    if (a.status === "approved") return "Merged"
+    if (a.status === "approved")
+      return p?.decided === "always" ? "Always approved" : "Merged"
     if (a.status === "denied") return "Declined"
     return p?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
   }
