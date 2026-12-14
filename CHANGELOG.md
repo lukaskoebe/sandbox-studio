@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Teammates help set up MCP servers.** `studio mcp search` finds a server the way **Add server**
+  does, and `studio mcp inspect` shows what setting it up takes: its fields, which are secret, and
+  a package's exact command and version. `studio mcp propose` puts a card on Home, "… proposes
+  setting up … at <host>": **Review and add…** opens **Add server** prefilled, with the secret
+  fields empty for you and the host your keys go to named by them. The tool policies an agent
+  suggests are only applied if you pick them. Agents never handle keys.
 - **Several reminders per chat.** A teammate can set up to 20 reminders in one chat: `studio
   remind` lists them, `--cancel <id>` or `--cancel all` drops them, `--replace <id>` swaps one,
   and reminders due together arrive in one message. Computers that haven't restarted since an
