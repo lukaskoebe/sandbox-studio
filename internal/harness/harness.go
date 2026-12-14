@@ -38,6 +38,8 @@ type Teammate struct {
 	SigningKey string
 	// StudioRepo: the teammate has a Studio repository, cloned at ~/studio in its computers.
 	StudioRepo bool
+	// SettingsInRepo: its settings live in that repository, as files it proposes changes to.
+	SettingsInRepo bool
 }
 
 // NoKey is the key a harness sends to a provider that takes none, such as a local model server:
@@ -362,6 +364,11 @@ func instructions(p Teammate, s Sandbox) GuestFile {
 	b.WriteString(machineInstructions)
 	if p.StudioRepo {
 		b.WriteString(studioRepoInstructions)
+		if p.SettingsInRepo {
+			b.WriteString(studioRepoProposals)
+		} else {
+			b.WriteString(studioRepoNoSettings)
+		}
 	}
 	b.WriteString("\n## Your soul\n\n")
 	if soul := strings.TrimSpace(p.Soul); soul != "" {
@@ -432,9 +439,19 @@ const studioRepoInstructions = `
 ` + "`~/studio`" + ` is your Studio repository: a git clone of your own, in every sandbox of yours, for your own work. ` + "`/workspace`" + ` is the project's checkout: its code goes there, your notes, reports and results don't. At the start of new work, read ` + "`~/studio/README.md`" + `: it says what goes where and how pushing works.
 
 - ` + "`projects/<name>/`" + ` holds lasting work of your own, ` + "`one-time/<yyyy-mm-dd>/`" + ` a one-off report or result, ` + "`tasks/<name>/notes/<yyyy-mm-dd>.md`" + ` a task's notes, which ` + "`task_add_note`" + ` writes for you.
-- Commit and push to keep something: ` + "`git add -A && git commit -m \"…\" && git push`" + `. What a turn leaves unpushed is saved to a branch ` + "`wip/<chat>`" + `, never to main. A file the user approves, such as a schedule, changes through a proposal: push it to a branch ` + "`propose/<name>`" + `.
+- Commit and push to keep something: ` + "`git add -A && git commit -m \"…\" && git push`" + `. What a turn leaves unpushed is saved to a branch ` + "`wip/<chat>`" + `, never to main.
 - Facts to remember still go to memory (` + "`remember`" + `, ` + "`memory_page`" + `); the repository holds files.
 `
+
+// studioRepoProposals and studioRepoNoSettings say how the teammate's settings change, as its
+// settings live in its repository (a branch propose/<name>, studiorepo's gated files) or not
+// (the commands that propose them).
+const (
+	studioRepoProposals = "- Your settings are files here too. Those the user approves, such as a schedule, `soul.md`, `teammate.yaml` and the " +
+		"title and brief of a task the user made, change through a proposal: push the change to a branch `propose/<name>`.\n"
+	studioRepoNoSettings = "- Your settings, instructions and schedules aren't files here: `studio soul propose` and `task_schedule` propose " +
+		"changes to them.\n"
+)
 
 // soulInstructions tells the agent how its soul may change: through a proposal the user
 // reviews, and only for lasting lessons about how it works, since memory holds the rest.

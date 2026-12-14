@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
@@ -58,7 +59,8 @@ func (s *Server) sessionGitIdentity(ctx context.Context, p store.Teammate) (name
 // harnessTeammate is what the harness adapters get of p.
 func (s *Server) harnessTeammate(ctx context.Context, p store.Teammate) harness.Teammate {
 	name, email := s.sessionGitIdentity(ctx, p)
-	t := harness.Teammate{Name: p.Name, Role: p.Role, Soul: p.Soul, Model: p.Model, Models: p.Models, GitName: name, GitEmail: email, StudioRepo: p.StudioRepo && s.Git != nil}
+	t := harness.Teammate{Name: p.Name, Role: p.Role, Soul: p.Soul, Model: p.Model, Models: p.Models, GitName: name, GitEmail: email, StudioRepo: p.StudioRepo && s.Git != nil,
+		SettingsInRepo: studiorepo.SettingsInRepository(p)}
 	if p.UseHostGitIdentity && email != "" && email == s.hostGitIdentity(ctx).Email {
 		t.SigningKey = s.signingKey(ctx, p.EnvironmentID)
 	}

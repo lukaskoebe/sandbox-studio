@@ -375,7 +375,7 @@ func TestInstructionsStudioRepository(t *testing.T) {
 			}
 			got := files[i].Content
 			wants := []string{"## Your Studio repository", "`~/studio/README.md`", "`projects/<name>/`", "`one-time/<yyyy-mm-dd>/`",
-				"`tasks/<name>/notes/<yyyy-mm-dd>.md`", "`wip/<chat>`", "`propose/<name>`", "`/workspace` is the project's checkout"}
+				"`tasks/<name>/notes/<yyyy-mm-dd>.md`", "`wip/<chat>`", "`/workspace` is the project's checkout"}
 			for _, want := range wants {
 				if strings.Contains(got, want) != p.StudioRepo {
 					t.Errorf("%s, repository %v: %q present %v", name, p.StudioRepo, want, !p.StudioRepo)
@@ -385,6 +385,25 @@ func TestInstructionsStudioRepository(t *testing.T) {
 				t.Errorf("%s: mentions ~/studio without a repository", name)
 			}
 		}
+	}
+	// How its settings change follows where they live: a branch propose/<name> only when they
+	// are files there.
+	files := with
+	files.SettingsInRepo = true
+	for _, tc := range []struct {
+		p             Teammate
+		want, without string
+	}{
+		{with, "`studio soul propose` and `task_schedule` propose", "`propose/<name>`"},
+		{files, "push the change to a branch `propose/<name>`", "aren't files here"},
+	} {
+		got := instructions(tc.p, Sandbox{Name: "api"}).Content
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.without) {
+			t.Errorf("settings in the repository %v:\n%s", tc.p.SettingsInRepo, got)
+		}
+	}
+	if got := instructions(files, Sandbox{Name: "api"}).Content; !strings.Contains(got, "title and brief of a task the user made") {
+		t.Error("the user's tasks aren't named")
 	}
 }
 
