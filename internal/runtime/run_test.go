@@ -637,7 +637,11 @@ func TestRunDetachesConnectionsOnEarlyErrors(t *testing.T) {
 	t.Run("canceled connect returns a handle", func(t *testing.T) {
 		trace := &fakeRunTrace{}
 		exec := newFakeRunExec(trace)
-		runtime, _, vm, _ := newFakeRunRuntime(exec, fakeOwnedVM().Labels, quickRunLimits())
+		// Startup long enough to reach the connect on Windows' coarse timers; the connect then
+		// waits for it to end.
+		limits := quickRunLimits()
+		limits.startup = 500 * time.Millisecond
+		runtime, _, vm, _ := newFakeRunRuntime(exec, fakeOwnedVM().Labels, limits)
 		vm.connectFn = func(ctx context.Context) (runConnection, error) {
 			<-ctx.Done()
 			return vm.connection, ctx.Err()
