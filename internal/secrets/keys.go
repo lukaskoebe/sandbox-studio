@@ -103,10 +103,22 @@ func (k keychain) Set(key []byte) error {
 // Its Get answers ErrNoKey when there is none.
 func KeychainItem(account string) KeyStore { return keychain{account: account} }
 
+// keyringDelete removes a keychain item; a var so tests can stand in for a keychain that
+// never answers.
+var keyringDelete = keyring.Delete
+
 // DeleteKeychainItem removes one of Studio's items from the OS keychain. One that isn't there
-// is no error.
+// is no error. Like a read it waits keychainWait at most: a locked Secret Service over SSH
+// asks to unlock with a prompt nobody sees, and `studio uninstall` mustn't hang on it.
 func DeleteKeychainItem(account string) error {
-	err := keyring.Delete(keychainService, account)
+	done := make(chan error, 1)
+	go func() { done <- keyringDelete(keychainService, account) }()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(keychainWait):
+		return fmt.Errorf("the keychain didn't answer within %s", keychainWait)
+	}
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}

@@ -379,3 +379,29 @@ func TestUninstallRemovesStudiosKeychainItems(t *testing.T) {
 		}
 	}
 }
+
+// A computer that only paired has no catalog, nor a data directory to remove: its pairings
+// still go from the keychain, and their index with them.
+func TestUninstallRemovesPairingsWithoutACatalog(t *testing.T) {
+	u, _, _ := newInstall(t)
+	if err := os.RemoveAll(u.data); err != nil {
+		t.Fatal(err)
+	}
+	u.pairings = filepath.Join(t.TempDir(), "remotes.json")
+	if err := os.WriteFile(u.pairings, []byte(`[{"origin":"https://studio-host.lan:7881","name":"laptop"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u.keychain = studioKeychain(context.Background(), filepath.Join(u.data, "studio.db"), u.pairings)
+	if len(u.keychain) != 1 || u.keychain[0].account != "remote-device https://studio-host.lan:7881" {
+		t.Fatalf("items: %+v", u.keychain)
+	}
+	var deleted []string
+	u.deleteKeychain = func(account string) error { deleted = append(deleted, account); return nil }
+	var out bytes.Buffer
+	if code := u.confirmAndRun(context.Background(), strings.NewReader("uninstall\n"), &out, false); code != 0 {
+		t.Fatalf("code %d: %s", code, &out)
+	}
+	if len(deleted) != 1 || exists(u.pairings) || !strings.Contains(out.String(), "The pairing with https://studio-host.lan:7881, from the OS keychain") {
+		t.Fatalf("deleted %v, index there %v:\n%s", deleted, exists(u.pairings), &out)
+	}
+}
