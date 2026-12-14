@@ -14,6 +14,7 @@ Studio sends no telemetry. It has no analytics, no usage statistics and no crash
 | [microsandbox runtime](#microsandbox-runtime) | `github.com` | At start, when it is missing or too old | No switch: computers need it |
 | [Images](#images) | `ghcr.io`, or the registry a template names | When a computer or browser first needs one | No switch: computers need them |
 | [Embedding model](#memory-embeddings) | `github.com`, `huggingface.co` | The first time something is stored in memory | Keep memory empty |
+| [Claude Code](#claude-code) | `downloads.claude.ai`, from the computer | A Claude Code teammate's computer's first start, and its updates | Use another agent |
 | [Harness versions](#harness-versions) | `registry.npmjs.org` | When you look for a harness update | Don't look |
 | [MCP catalog](#mcp-catalog) | `registry.modelcontextprotocol.io`, `registry.npmjs.org`, `pypi.org`, `github.com`, `raw.githubusercontent.com` | When you search the catalog or add a server by its link | Don't use it |
 
@@ -46,6 +47,10 @@ A computer starts from Studio's base image, which Studio pulls from `ghcr.io` th
 
 An empty memory downloads nothing. To keep it empty, turn off **Learn from its chats** in each teammate's settings under **Knowledge → Memory**, add no facts yourself, and don't ask a teammate to remember anything. Without the model, memory search matches words only. To use a llama.cpp you already have instead of the download, set `STUDIO_LLAMA_LIB` to the directory of its libraries; the model is still downloaded.
 
+### Claude Code
+
+Claude Code is Anthropic's software, so Studio doesn't ship it. A computer whose teammate runs Claude Code downloads it on its first start, from Anthropic's official distribution, through the computer's own network fence. A teammate on a Claude subscription keeps it up to date by itself; the computer's **Details** shows the version.
+
 ### Harness versions
 
 When you look for an update of a computer's Claude Code, Codex or OpenCode, Studio asks npm's registry for the newest release of the package, and keeps the answer for a while.
@@ -56,7 +61,9 @@ When you search the catalog of [MCP servers](../mcp-servers/), Studio searches t
 
 ## What goes to your AI provider
 
-Besides the agents' own sessions, Studio calls a small, cheap model of your teammates' provider for a few jobs of its own: the utility model. The calls go from this machine to the provider you added, with your key or sign-in, and count against a daily budget. Without a provider that has a utility model, none of these calls happen.
+Besides the agents' own sessions, Studio calls a small, cheap model for a few jobs of its own: **Studio's own model**, chosen under **Settings → AI providers**. **Automatic** takes your teammates' provider; **Off** turns these calls off. The calls go from this machine to that provider, with your key or sign-in, and count against a daily budget. A Claude subscription can't be Studio's own model: it signs in on the computer, where Studio can't call it.
+
+A teammate on a Claude subscription talks to Anthropic straight from its computer: Studio passes those connections through without opening them, so neither the sign-in nor the conversation goes through Studio's interception.
 
 | Job | What it sends | Turn it off |
 | --- | --- | --- |

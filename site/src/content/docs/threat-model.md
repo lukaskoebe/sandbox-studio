@@ -24,6 +24,10 @@ The agent has root on its computer. Everything there is its to read and change: 
 
 The same goes for what a forge lets it fetch. A computer fetches through Studio with the forge's token or your SSH key, so it can fetch every repository that token or key can read, not only the project's. Give a forge a token limited to the repositories its computers need.
 
+### A Claude subscription's sign-in is on its computer
+
+A teammate on a Claude subscription signs in inside its computer, and Claude Code keeps that sign-in in the computer's home, where the agent can read it. It is the one secret a computer holds ([Secrets](../secrets/#the-one-exception)). Studio never reads, copies or exports it, and holds a request that carries something shaped like it to a host other than Anthropic's, on connections Studio opens, until you allow it once. An agent determined to leak it can still get past that: through a connection Studio passes through unopened, or by encoding it. Use **Sign out on its computers** in the teammate's settings if you no longer trust a computer; the sign-in also ends on Anthropic's side when you sign out there.
+
 ### Data can leave through hosts you allowed
 
 Studio decides which hosts a computer reaches, not what it sends them. A host you allowed gets whatever the agent sends it, and a secret bound to a host works for any request the agent makes there, as far as the key allows. In particular:

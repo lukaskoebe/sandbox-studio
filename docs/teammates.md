@@ -11,7 +11,8 @@ its sandboxes when an agent session starts and when the sandbox's guest connects
 | `anthropic_api` | claude, opencode | key bound to `api.anthropic.com`, guests see `ANTHROPIC_API_KEY` |
 | `openai_api` | codex, opencode | key bound to `api.openai.com`, guests see `OPENAI_API_KEY` |
 | `openai_compatible` | opencode, codex | optional key bound to the base URL's host, `OPENAI_API_KEY` |
-| `claude_subscription` | claude | the long-lived token of `claude setup-token`, a secret like an API key |
+| `claude_terminal` | claude | none in Studio: Claude Code signs in inside each computer ([terminal only](harnesses.md#terminal-only)) |
+| `claude_subscription` | claude | the long-lived token of `claude setup-token`, a secret like an API key; no longer offered, with a Switch to `claude_terminal` |
 | `chatgpt_subscription` | codex | the ChatGPT login `codex login` writes, kept by Studio ([subscription logins](#subscription-logins)) |
 
 - An API key is stored as an environment secret named `PROVIDER_<NAME>_KEY`. It is created,
@@ -72,6 +73,19 @@ its sandboxes when an agent session starts and when the sandbox's guest connects
   [subscription logins](#subscription-logins). Its state is `login_required` until a login is
   stored, `expired` once a ChatGPT login has lapsed and could not be refreshed, and `ready`
   otherwise.
+
+A `claude_terminal` provider holds no secret (a CHECK in migration 113) and its teammates are
+terminal only: no chats, check-ins, scheduled runs or reminders, and no model of Studio's own.
+
+### Studio's own model
+
+The provider whose utility model does Studio's own work in an environment: memory's extraction
+and consolidation, the Assisted reviewer, the Lead's day summary and MCP tools' sentences
+(`agentmem.EnvironmentUtility`). `GET`/`PUT /api/environments/{env}/studio-model` takes `auto`
+(the oldest teammate's provider with a utility model, as before), `off`, or a provider's ID; a
+`claude_terminal` provider is refused (422). The choice is a setting (`studio_model:<env>`), not
+part of the environment's files. A terminal-only teammate's memory learns with it, and recalls
+only while it is off.
 
 ## Subscription logins
 

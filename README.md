@@ -47,7 +47,8 @@ walks through the guided setup.
   first, password fields are redacted, and you can watch live and take over.
 - **Teammates and memory.** Named agents with a role, a harness, a provider and a git
   identity, with memory across sessions and a shared team memory. Providers are API keys,
-  OpenAI-compatible endpoints, or a Claude Pro/Max or ChatGPT subscription.
+  OpenAI-compatible endpoints, a ChatGPT subscription, or a Claude subscription that signs
+  in on the computer and works in its terminal.
 - **Chat or terminal.** Talk to a teammate in a chat and undo its changes per turn, or run
   the agent in a terminal.
 - **Environments** such as "work" and "private" share no rules, secrets, providers,

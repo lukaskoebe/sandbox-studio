@@ -97,7 +97,7 @@ Studio supports these providers:
 | Anthropic API key | Claude Code, OpenCode |
 | OpenAI API key | Codex, OpenCode |
 | OpenAI-compatible endpoint | Codex, OpenCode |
-| Claude Pro/Max subscription | Claude Code |
+| Claude subscription (Pro, Max, Team) | Claude Code, in the terminal only |
 | ChatGPT Plus/Pro subscription | Codex |
 
 An OpenAI-compatible endpoint needs a base URL and a model; a key is optional. Use `https://` for a hosted service, or `http://` for a server on the Studio machine, such as `http://localhost:11434/v1`, or on your local network. Saving opens that port to the environment's computers, and each connection still asks until a rule allows it. Over plain `http://` on the local network no key is sent. The model field suggests the models the endpoint lists. If you choose Codex, the endpoint must support the OpenAI Responses API.
@@ -106,12 +106,23 @@ Tick **The model can see images** if the endpoint's model takes images. It start
 
 **Context window** is how many tokens the endpoint's model takes, filled in from what the endpoint lists where it can. With it, OpenCode and Codex compact a long chat on their own and the chat shows how full the [context](../chat/#context-and-compacting) is; without it they do neither.
 
-Claude Pro/Max and ChatGPT subscriptions sign in from the provider dialog: Studio runs the vendor's own login in a short-lived VM and keeps the token on the host; computers get placeholders only. A Claude subscription works in terminal sessions and in chats.
+### A Claude subscription: terminal only
 
-A subscription is not an API key. With an API key you paste the key and are done; with a subscription you sign in with your account in the browser and there is no key to paste. Add the provider, or choose **Sign in** next to it under **Settings → AI providers**, then follow the steps in the dialog:
+A **Claude subscription** runs Claude Code in the computer's terminal, and you sign in there, in Claude Code itself. There is nothing to paste into Studio, and Studio never holds the sign-in: Claude Code keeps it on that computer ([the one exception](../secrets/#the-one-exception)).
 
-- **Claude Pro/Max:** open the sign-in page, sign in and choose Authorize, copy the code the page shows, and paste it into the dialog's code field (or press **Paste**). Studio hands the code to Claude Code and saves the sign-in by itself; you don't type into the terminal. **Show the terminal Claude Code runs in** displays what Claude Code says, and opens by itself if it rejects the code. If you'd rather, run `claude setup-token` on your own machine and paste the `sk-ant-oat…` token it prints under **Use a token from claude setup-token instead**.
-- **ChatGPT Plus/Pro:** open the sign-in page, enter the code the dialog shows, and sign in. Studio notices when you're done; there is nothing to paste back.
+- **Its teammates are terminal only.** Studio can't start a turn with a sign-in it doesn't hold, so they get no chats, check-ins, scheduled tasks or reminders. The teammate's page is its computer's terminal, which starts Claude Code, with a rail beside it: what needs you, the computer's sign-in, and what Studio still does (network rules and approvals, git review, the browser, MCP servers and secrets; memory recalls, and learns once [Studio's own model](#studios-own-model) is set).
+- **Signing in.** The first time, a strip above the terminal lists the steps: **Open sign-in page**, sign in and choose Authorize, then paste the code into the terminal. Studio doesn't see or keep the sign-in.
+- **One sign-in per computer.** Each computer signs in once; a fork starts signed out. The teammate's settings list each computer's sign-in, with **Sign out on its computers**.
+- **When it ends.** A card on Home says when a computer's sign-in ends within three days, or ended, with **Open terminal**.
+- **Want chats too?** Choose an Anthropic API key, or another provider, under the teammate's **Model**. The sign-in on its computers stays until you sign out.
+
+claude.ai's connectors are off in these computers; Claude Code's Remote Control is left as Claude Code has it.
+
+A Claude subscription added before this, whose sign-in Studio holds, keeps working and is listed as **Claude subscription (held by Studio)**. A notice above the providers offers **Switch**: Studio deletes the sign-in it holds, and the provider's teammates become terminal only. This older way goes before 1.0.
+
+### ChatGPT subscription
+
+A ChatGPT Plus/Pro subscription signs in from the provider dialog: Studio runs Codex's own login in a short-lived VM and keeps the sign-in on the host; computers get placeholders only. Open the sign-in page, enter the code the dialog shows, and sign in. Studio notices when you're done; there is nothing to paste back.
 
 A teammate whose provider still needs its sign-in or key can't start agents. Its **Sign-in needed** or **Key required** badge, next to its name, opens that provider's dialog; its settings offer **Sign in…** (or **Add key…**) under **Provider**; and a message it can't start a thread for says why, with **Fix it in AI providers**.
 
@@ -119,7 +130,7 @@ A teammate whose provider still needs its sign-in or key can't start agents. Its
 
 If Claude Code, Codex or opencode is signed in on the machine Studio runs on, the setup and **Settings → AI providers** list it under **On this machine**:
 
-- **Use Claude subscription** and **Use ChatGPT subscription** open the provider dialog with the kind chosen. Studio still signs in on its own and never copies the machine's login, because a copied login that refreshes first signs the machine out. For ChatGPT, the dialog names the account Codex is signed in with, so you can sign in with the same one.
+- **Use Claude subscription** adds a Claude subscription; each computer signs in on its own. **Use ChatGPT subscription** opens the provider dialog with the kind chosen. Studio never copies the machine's login, because a copied login that refreshes first signs the machine out. For ChatGPT, the dialog names the account Codex is signed in with, so you can sign in with the same one.
 - **Import keys…** lists the credentials opencode stores. Anthropic and OpenAI API keys can be imported one by one; they're sealed in Studio's vault like a typed key, and opencode keeps its own. opencode's subscription sign-ins can't be imported; **Sign in** adds the matching subscription instead.
 
 Until you choose one of these, Studio only checks that the CLIs' files exist and reads nothing in them.
@@ -127,6 +138,10 @@ Until you choose one of these, Studio only checks that the CLIs' files exist and
 ![Settings → AI providers showing configured API-key providers](../../assets/screenshots/providers.jpg)
 
 Add or rotate provider keys under **Settings → AI providers**. The key remains in Studio's host-side vault; the guest receives a placeholder, which Studio substitutes only for the provider's bound API host. Provider keys are managed with the provider: the [Secrets](../secrets/) page lists them, marked as provider keys, but changes them only here.
+
+### Studio's own model
+
+**Settings → AI providers → Studio's own model** is the small model Studio calls for its own work: memory's learning and tidying, the Assisted network reviewer, the Lead's day summary and MCP tools' sentences ([what goes to your AI provider](../network-and-privacy/#what-goes-to-your-ai-provider)). **Automatic** takes the provider of your oldest teammate that has one; **Off** turns that work off, so memory only recalls and Assisted asks like Guarded; or choose a provider. A Claude subscription can't be it.
 
 ### Model prices
 

@@ -25,6 +25,12 @@ the VM, report it to that project too, through its repository's
 
 These are by design, so they aren't vulnerabilities on their own:
 
+- A Claude subscription that signs in on the computer is the one secret a computer holds: Claude
+  Code keeps its sign-in in the computer's home, where the agent can read it, and Studio never
+  holds it. Studio doesn't read, copy or export it, refuses to hand it out through its own
+  channels, and holds requests carrying its shape to other hosts on connections it terminates;
+  a spliced connection, or an encoded copy, gets past that. Sign out on the computer ends it.
+
 - A browser session lasts 30 days unless it's ended. Each `studio_session` cookie names a row
   in Studio's database, checked on every request: logging out deletes it, and Settings →
   General lists the sessions and has Sign out everywhere, which ends them all. Until then, a

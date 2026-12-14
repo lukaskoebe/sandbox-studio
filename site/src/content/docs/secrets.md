@@ -5,6 +5,10 @@ description: Store API keys and other credentials on the host and limit where St
 
 Secrets belong to an environment, some teammates or a single computer, and stay on the host. Studio encrypts them in its vault. Their master key is kept in the OS keychain when available, or in an owner-only file otherwise. While the keychain is locked, Studio waits for it ([Troubleshooting](../troubleshooting/#studio-asks-you-to-unlock-your-keychain)).
 
+## The one exception
+
+One secret does enter a computer: the sign-in of a **Claude subscription**. Claude Code runs in the computer's terminal and you sign in there, in Claude Code itself, so Claude Code keeps the sign-in on the computer's disk, where the agent can read it. Studio never reads, copies or sends it; it isn't in an exported computer, and a fork of the computer starts signed out. Every other secret, provider API keys included, stays in Studio's vault, and computers see only placeholders. What this means for you is in the [threat model](../threat-model/#a-claude-subscriptions-sign-in-is-on-its-computer).
+
 ## Add a secret
 
 Open **Secrets** under **Environment** in the sidebar and choose **Add secret**, then enter:

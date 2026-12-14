@@ -27,6 +27,18 @@ Substitution stays the default: it is the stronger guarantee (the value never en
 sandbox), and it suits static tokens, which nothing can issue anyway. A secret's **kind**
 picks the mechanism.
 
+### The one exception
+
+One credential enters a computer and Studio never holds it: the sign-in of a Claude
+subscription that signs in on the computer (`claude_terminal`, [harnesses](../harnesses.md#terminal-only)).
+Precisely: Claude Code's own OAuth sign-in, which the user makes in the unmodified Claude Code in
+that computer's terminal, kept by Claude Code in `/home/agent/.claude/.credentials.json`. The
+agent can read it; Studio doesn't read, copy, export or forward it, and a fork starts without it.
+It reaches Anthropic over tunnelled connections only. Every other credential, provider keys and
+the sign-ins of subscriptions Studio holds included, stays on the host as before. Studio's
+guard is the token's shape: a request a terminal-only computer makes to another host, on a
+connection the gateway terminates, is held while it carries one.
+
 ## The parts
 
 | Part | What it is | Changes without a rebuild |

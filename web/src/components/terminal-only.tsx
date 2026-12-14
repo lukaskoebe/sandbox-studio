@@ -96,7 +96,7 @@ export function ExceptionNote() {
         forge credentials and other secrets still never enter a computer.{" "}
         <a
           className="text-foreground underline underline-offset-2"
-          href="https://sandbox.studio/docs/secrets/#the-one-exception"
+          href="https://lukaskoebe.github.io/sandbox-studio/secrets/#the-one-exception"
           target="_blank"
           rel="noreferrer"
         >

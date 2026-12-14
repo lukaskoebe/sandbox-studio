@@ -312,17 +312,19 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
       .not.toContainEqual(expect.objectContaining({ port: 5173 }))
 
     // Details lists the harnesses' versions and what mise has, which the guest agent asks
-    // mise for as the agent user.
+    // mise for as the agent user. Claude Code isn't in the image: it installs on the first
+    // start of a Claude Code teammate's computer, and this one has no teammate.
     await page
       .getByRole("tablist", { name: `${name}'s screen` })
       .getByRole("tab", { name: "Details" })
       .click()
     const tools = screen.getByRole("region", { name: "Tools", exact: true })
     const harnesses = tools.getByRole("list", { name: "Harnesses" })
-    await expect(harnesses).toContainText(/Claude Code\d+\.\d+\.\d+/, {
+    await expect(harnesses).toContainText(/Codex\d+\.\d+\.\d+/, {
       timeout: 60_000,
     })
     await expect(harnesses).toContainText(/OpenCode\d+\.\d+\.\d+/)
+    await expect(harnesses).not.toContainText("Claude Code")
     await expect(tools).not.toContainText("didn't")
 
     // The guest agent measures each disk, the root disk included.

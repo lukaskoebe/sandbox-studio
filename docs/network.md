@@ -532,8 +532,9 @@ shape of the file.
 
 At `assisted`, a request that no rule and no curated entry covers goes to an AI reviewer before the
 user is asked. The reviewer is the environment's utility model, the one the memory consolidation
-uses: of the teammates whose provider has a utility model, the one that has had it longest
-(`agentmem.EnvironmentUtility`). Without one, the request is asked about.
+uses: Studio's own model ([teammates](teammates.md#studios-own-model)), by default the
+provider of the teammate that has had a utility model longest (`agentmem.EnvironmentUtility`).
+While it is off, or without one, the request is asked about.
 
 - **What it sees:** the host and port; the method and path, for requests Studio reads (a browser
   VM's HTTPS); the site of the page, for a browser request; and the sandbox's current task, its last
@@ -707,6 +708,18 @@ On intercepted connections (`intercept.go`):
 - responses mask the values of the host's secrets (same length, so `Content-Length` holds,
   overlapping values included), and secret-bearing responses drop trailers. This masks
   literal values only; it can't detect an upstream that transforms a credential.
+
+### Claude Code's hosts
+
+A computer whose teammate runs Claude Code reaches `downloads.claude.ai` without asking, for its
+install ([harnesses](harnesses.md#installing-claude-code)). A terminal-only teammate's computer
+also reaches `api.anthropic.com`, `platform.claude.com` and `claude.ai` without asking, and
+those connections are spliced, never terminated, whatever rule or bound secret would open them:
+the sign-in on them stays between Claude Code and Anthropic. A deny rule still refuses them.
+`mcp-proxy.anthropic.com`, claude.ai's connectors, is refused for these computers before any
+rule. On connections the gateway does terminate, such a computer's requests to other hosts go
+through the format guard (`internal/claudesub`): one carrying something shaped like Claude
+Code's sign-in is held with a `claude.token` card until the user allows one.
 
 ### Refused secrets
 

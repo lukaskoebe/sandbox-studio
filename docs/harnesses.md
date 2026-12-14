@@ -267,10 +267,65 @@ The base image (`images/base/Dockerfile`) installs these versions.
 |---|---|---|
 | Node.js | 24.21.0 LTS | official tarball, checked against its sha256 |
 | OpenCode | 2.4.5 | [GitHub release](https://github.com/anomalyco/opencode/releases/tag/v2.4.5) `opencode-linux-x64.tar.gz` or `-arm64`, checked against its `SHA256SUMS`; 2.x is not on npm. The version is in `/usr/local/lib/opencode/version`, which the guest agent reads for **Tools** (`opencode-ai`'s `package.json` on older images, which had 1.18.35) |
-| `@anthropic-ai/claude-code` | 2.1.325 (stable tag; 2.1.290 or newer runs Fable 5.2) | npm, exact version |
 | `@openai/codex` | 0.162.1 | npm, exact version |
 | `@agentclientprotocol/claude-agent-acp` | 0.107.3, whose Agent SDK (0.3.325) matches Claude Code | npm, exact version, `--omit=optional --before=2026-11-17`; it serves ACP v1 to Studio, which asks for v1 |
 | `@agentclientprotocol/codex-acp` | 2.1.1 | npm, exact version, `--omit=optional --before=2026-10-08` |
+
+Claude Code is not in the image ([installing Claude Code](#installing-claude-code)).
+
+### Installing Claude Code
+
+Claude Code is Anthropic's software under Anthropic's terms, so the base image doesn't carry it.
+A computer whose teammate runs Claude Code installs it on its first start, from Anthropic's
+official distribution: once the guest agent connects, Studio asks it for its tools and, without
+Claude Code, runs `bootstrap.sh <version>` from `https://downloads.claude.ai/claude-code-releases`
+as the agent user (`internal/guest/claudecode.go`). The script checks the download against the
+release's `manifest.json` and installs the native build into the home: the launcher
+`~/.local/bin/claude`, the versions under `~/.local/share/claude/versions/`. The guest links
+`/usr/local/bin/claude` to the launcher on every start, so chats and terminals keep the path
+they use. The version is `agentproto.ClaudeCodeVersion` (2.1.325; 2.1.290 or newer runs
+Fable 5.2). Starting a session or a chat waits up to three minutes for the install, then answers
+409 to try again; a failed install is tried again after five minutes. `downloads.claude.ai` is
+preapproved for computers whose teammate runs Claude Code, and the login and utility VMs of a
+Claude subscription Studio holds install it the same way (`internal/login`).
+
+Because the install is in the home, it survives rebases and disk resizes, and a fork has it.
+A teammate on an API key runs the pinned version (`DISABLE_AUTOUPDATER`); a terminal-only
+teammate's Claude Code updates itself, and **Details** shows the version it runs.
+
+### Terminal only
+
+A Claude subscription (`claude_terminal`, "Claude subscription" in the UI) signs in inside each
+computer, in the unmodified Claude Code, and Studio never holds the sign-in: Claude Code keeps it
+in `~/.claude/.credentials.json`. Its teammates are terminal only:
+
+- Studio starts no chats, check-ins, scheduled runs or reminders for them (409 with
+  `location: terminalOnly`; routines show the fix `terminal-only`). The teammate's page is its
+  computer's terminal, which starts Claude Code, with a rail beside it.
+- Sessions get no credential variable and `.claude.json` has no `hasCompletedOnboarding`, so
+  Claude Code shows its own sign-in. Studio still writes bypass permissions, hooks and the MCP
+  server, and turns claude.ai's connectors off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`, and the
+  gateway refuses `mcp-proxy.anthropic.com`). Remote Control is left as Claude Code has it.
+- The gateway tunnels `api.anthropic.com`, `platform.claude.com` and `claude.ai` for these
+  computers without opening them, whatever rule would terminate them; a deny rule still wins.
+- Studio asks `claude auth status --text`, which prints no token, whether a running computer is
+  signed in and when the sign-in ends; the sign-in page's address comes from the terminal Claude
+  Code shows it in. **Sign out** runs `claude auth logout`.
+- One sign-in per computer: a fork starts signed out (the guest deletes the file unread), a
+  rebase keeps it, and an exported home leaves it out. The guest agent refuses to list or read
+  the file for Studio, and `cat` of it through the run channel.
+- A request such a computer makes to a host that isn't Anthropic's, on a connection the gateway
+  terminates, is held when it carries something shaped like the sign-in (`sk-ant-oat…`,
+  `sk-ant-ort…`): a `claude.token` card asks, and **Allow once** lets one through
+  (`internal/claudesub`). Spliced connections aren't seen.
+- An hourly check puts a `claude.signin` card on Home for a sign-in that ends within three days,
+  or that went away.
+
+A Claude subscription whose sign-in Studio holds (`claude_subscription`, "Claude subscription
+(held by Studio)") keeps working behind a notice in **Settings → AI providers**; **Switch**
+deletes the held sign-in and its utility VM and turns the provider into `claude_terminal`
+(`POST …/providers/{id}/switch-to-terminal`). The dialog no longer offers that kind; it goes
+before 1.0.
 
 ### Updating Claude Code in a computer
 
@@ -281,14 +336,14 @@ Studio asks npm for the package's `stable` dist-tag (`latest` for a package with
 no identifying header beyond `User-Agent: sandbox-studio`. The update is
 `POST /api/environments/{env}/sandboxes/{id}/harnesses/claude/update` with `{"version": …}`, an
 exact version (`agentproto.HarnessVersionPattern`), which the guest agent installs with
-`npm install -g` ([guest agent](guest-agent.md#channel)). The download goes through the
-computer's network rules, so it waits on `registry.npmjs.org` being allowed.
+Anthropic's installer as on the first start ([installing Claude Code](#installing-claude-code)).
+The download goes through the computer's network rules.
 
 Terminals and chats start `/usr/local/bin/claude` (chats through `CLAUDE_CODE_EXECUTABLE`), so
 new ones run the new version; running ones keep theirs until they start again.
 `claude-agent-acp` and its Agent SDK keep the base image's versions, which were checked
-together; if chats misbehave after an update, a rebase goes back to that pair. The install is on the computer's root layer, so a rebase or disk resize brings
-back the base image's version. Codex and OpenCode are listed but don't update here. A computer
+together with 2.1.325. The install is in the home, so it stays through a rebase or disk resize.
+Codex and OpenCode are listed but don't update here. A computer
 started before the Studio that has this needs a restart, as its guest agent doesn't know the
 request; the tab says so.
 
