@@ -116,3 +116,43 @@ func TestCapResultCleansThenMasks(t *testing.T) {
 		t.Errorf("text = %q", got)
 	}
 }
+
+// A secret value too weak to tell from ordinary text, such as true, 993 or work, is left
+// unmasked rather than breaking the result's JSON, which would drop it whole; a real one is
+// still masked, in text and in structured content.
+func TestWeakSecretsDontDropResults(t *testing.T) {
+	secrets := [][]byte{[]byte("true"), []byte("993"), []byte("work"), []byte("12345678"), []byte("pw-value-12345")}
+	res, err := capResult(&sdk.CallToolResult{
+		Content:           []sdk.Content{&sdk.TextContent{Text: "work inbox on port 993, ssl true, password pw-value-12345"}},
+		StructuredContent: map[string]any{"port": 993, "ssl": true, "account": "work", "uid": 12345678, "echo": "pw-value-12345"},
+	}, secrets, "Mail", "list_mailboxes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("dropped: %v", text(res))
+	}
+	if got := res.Content[0].(*sdk.TextContent).Text; got != "work inbox on port 993, ssl true, password **************" {
+		t.Fatalf("text %q", got)
+	}
+	sc, _ := json.Marshal(res.StructuredContent)
+	if !strings.Contains(string(sc), `"ssl":true`) || !strings.Contains(string(sc), `"echo":"**************"`) || strings.Contains(string(sc), "pw-value") {
+		t.Fatalf("structured %s", sc)
+	}
+	for _, v := range []string{"true", "false", "993", "1234567", "12345678", "1e10", "work"} {
+		if !weakSecret([]byte(v)) {
+			t.Errorf("%q isn't weak", v)
+		}
+	}
+	for _, v := range []string{"pw-value-12345", "hunter2!x", "imap.example.com"} {
+		if weakSecret([]byte(v)) {
+			t.Errorf("%q is weak", v)
+		}
+	}
+	// A strong secret that breaks the JSON when masked still drops the result.
+	res, err = capResult(&sdk.CallToolResult{StructuredContent: map[string]any{"pw-value-12345": 1}, Content: []sdk.Content{&sdk.TextContent{Text: "x"}}},
+		[][]byte{[]byte(`pw-value-12345":1`)}, "Mail", "t")
+	if err != nil || !res.IsError || !strings.Contains(text(res), "held a secret") {
+		t.Fatalf("a secret that breaks the JSON: %v %v", res, err)
+	}
+}

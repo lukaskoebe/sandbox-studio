@@ -555,6 +555,7 @@ func (s *Service) launch(ctx context.Context, m store.MCPServer) (endpoint, erro
 			return endpoint{}, fmt.Errorf("the secret of field %s: %w", field, err)
 		}
 		secrets = append(secrets, []byte(v))
+		s.warnWeak(m, field, []byte(v))
 		if ph := m.Placeholders[field]; ph != "" && len(m.PlaceholderHosts[field]) > 0 {
 			v = ph
 		}

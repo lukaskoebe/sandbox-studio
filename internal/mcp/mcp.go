@@ -122,6 +122,9 @@ type Service struct {
 	views viewState
 	// fails is each server's failed calls (failing.go).
 	fails failures
+	// weakWarned holds the server fields whose secret is too weak to mask, once logged
+	// (warnWeak).
+	weakWarned sync.Map
 	// clock stands in for time.Now in tests.
 	clock func() time.Time
 	// limitsOf stands in for LimitsOf in tests, whose calls would run into the limits.

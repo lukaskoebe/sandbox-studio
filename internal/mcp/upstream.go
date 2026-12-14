@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -117,6 +118,7 @@ func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, er
 		}
 		values[field] = v
 		secrets = append(secrets, []byte(v))
+		s.warnWeak(m, field, []byte(v))
 	}
 	u, h, err := resolveServer(r, m.Extras, values, m.Auth == "oauth")
 	if err != nil {
@@ -571,11 +573,11 @@ func capResult(res *sdk.CallToolResult, secrets [][]byte, server, tool string) (
 }
 
 // mask replaces each secret value in b with asterisks of the same length, as it appears raw
-// and as JSON escapes it.
+// and as JSON escapes it. A value too weak to tell from ordinary text is left out (weakSecret).
 func mask(b []byte, secrets [][]byte) []byte {
 	out := b
 	for _, v := range secrets {
-		if len(v) < 4 { // too short to tell from ordinary text
+		if weakSecret(v) {
 			continue
 		}
 		forms := [][]byte{v}
@@ -589,6 +591,38 @@ func mask(b []byte, secrets [][]byte) []byte {
 		}
 	}
 	return out
+}
+
+// minMasked is the shortest secret value Studio masks in what a server returns, as a
+// diagnostics archive replaces values of at least 8 characters (diagnostics.minSecretValue).
+const minMasked = 8
+
+// weakSecret tells whether a secret value is too short or too common to mask: shorter than
+// minMasked, or a number or a boolean. Masking true, 993 or work wherever it appears would
+// break the JSON of results, which are then dropped whole, and hide nothing worth hiding.
+func weakSecret(v []byte) bool {
+	t := bytes.TrimSpace(v)
+	if len(t) < minMasked {
+		return true
+	}
+	if _, err := strconv.ParseFloat(string(t), 64); err == nil {
+		return true
+	}
+	_, err := strconv.ParseBool(string(t))
+	return err == nil
+}
+
+// warnWeak logs, once per server and field, that a secret field's value is too weak to mask
+// (weakSecret): results that hold it reach agents as they are.
+func (s *Service) warnWeak(m store.MCPServer, field string, v []byte) {
+	if !weakSecret(v) {
+		return
+	}
+	if _, seen := s.weakWarned.LoadOrStore(m.ID+"\x00"+field, true); seen {
+		return
+	}
+	s.log().Warn("an MCP server's secret value is too short or common to mask in its results: switch the field to Value, or give a longer secret",
+		"mcp", m.Slug, "field", field, "minLength", minMasked)
 }
 
 // maskErr masks secret values in an error's message.
