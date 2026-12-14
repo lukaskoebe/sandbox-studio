@@ -766,6 +766,11 @@ func (s *Server) publishTeammates(envID string) {
 	s.Bus.Publish(events.Event{Topic: events.TopicTeammates, EnvironmentID: envID})
 }
 
+// legacyClaudeRefused refuses a new Claude subscription whose sign-in Studio would hold. Those
+// added before keep working until they are switched (switchProviderToTerminal).
+const legacyClaudeRefused = "Studio no longer holds new Claude subscription sign-ins: add a Claude subscription " +
+	"of kind claude_terminal instead, which signs in inside each computer, in Claude Code itself"
+
 // newProvider is a provider to create: by the API, or from a key imported from the host.
 type newProvider struct {
 	Name, Kind, APIKey, BaseURL, Model string
@@ -789,6 +794,9 @@ func (s *Server) addProvider(ctx context.Context, env string, b newProvider) (Pr
 	k, ok := teammates.LookupKind(b.Kind)
 	if !ok {
 		return ProviderView{}, huma.Error422UnprocessableEntity("unknown provider kind")
+	}
+	if b.Kind == teammates.KindClaudeSubscription {
+		return ProviderView{}, huma.Error422UnprocessableEntity(legacyClaudeRefused)
 	}
 	if err := teammates.CheckName("provider", b.Name); err != nil {
 		return ProviderView{}, apiError(err)

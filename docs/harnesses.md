@@ -351,8 +351,8 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
 A Claude subscription whose sign-in Studio holds (`claude_subscription`, "Claude subscription
 (held by Studio)") keeps working behind a notice in **Settings → AI providers**; **Switch**
 deletes the held sign-in and its utility VM and turns the provider into `claude_terminal`
-(`POST …/providers/{id}/switch-to-terminal`). The dialog no longer offers that kind; it goes
-before 1.0.
+(`POST …/providers/{id}/switch-to-terminal`). New ones are refused (422 pointing at
+`claude_terminal`), by the API and in an imported environment file; it goes before 1.0.
 
 ### Updating Claude Code in a computer
 

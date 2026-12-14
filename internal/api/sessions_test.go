@@ -168,7 +168,7 @@ func TestSessionStartRefused(t *testing.T) {
 	}
 
 	// A subscription provider that hasn't logged in.
-	sub := createProvider(t, h, env, `{"name":"Claude Max","kind":"claude_subscription"}`)
+	sub := legacyClaude(t, h, s, env, "Claude Max")
 	rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/teammates", `{"name":"Eve","harness":"claude","providerId":"`+sub.ID+`"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("teammate: %d %s", rec.Code, rec.Body)

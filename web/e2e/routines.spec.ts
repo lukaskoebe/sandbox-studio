@@ -95,8 +95,8 @@ test("a teammate's routines list its check-ins, schedule, reminder and watch wit
   // The teammate moves to a subscription that isn't signed in: the run can't start.
   const provider = (await api.json<{ id: string }>(
     "POST",
-    `/api/environments/${env}/providers`,
-    { name: `Max ${suffix}`, kind: "claude_subscription" }
+    `/api/e2e/environments/${env}/legacy-claude`,
+    { name: `Max ${suffix}` }
   ))!
   await api.json("PUT", `/api/environments/${env}/teammates/${teammate}`, {
     name,

@@ -104,8 +104,8 @@ func TestStudioModelSetting(t *testing.T) {
 // A Claude subscription whose sign-in Studio holds switches to signing in on the computer: the
 // held sign-in is deleted, the provider keeps its ID and teammates, and only that kind switches.
 func TestSwitchProviderToTerminal(t *testing.T) {
-	h, _, _, env := newLoginServer(t)
-	prov := createProvider(t, h, env, `{"name":"Claude","kind":"claude_subscription"}`)
+	h, s, _, env := newLoginServer(t)
+	prov := legacyClaude(t, h, s, env, "Claude")
 	paste := testOrigin + "/api/environments/" + env.ID + "/providers/" + prov.ID + "/login/token"
 	if rec := do(h, "POST", paste, `{"token":"`+loginTokenText+`"}`); rec.Code != http.StatusOK {
 		t.Fatalf("a paste: %d %s", rec.Code, rec.Body)
@@ -168,5 +168,24 @@ func TestClaudeTerminalAllowRules(t *testing.T) {
 	}
 	if after, _ := s.Store.Rules(context.Background(), env.ID); len(after) != len(rules) {
 		t.Fatalf("rules without consent: %+v", after)
+	}
+}
+
+// A new Claude subscription whose sign-in Studio would hold is refused, by the API and in an
+// environment file, with the kind to use instead; one added before keeps working.
+func TestNewHeldClaudeRefused(t *testing.T) {
+	h, s := newTestServer(t)
+	env := newEnvironment(t, s, "work")
+	rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/providers", `{"name":"Max","kind":"claude_subscription"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "claude_terminal") {
+		t.Fatalf("new: %d %s", rec.Code, rec.Body)
+	}
+	file := `{"format":"studio-environment","version":1,"name":"x","exportedAt":"2026-10-13T10:00:00Z","providers":[{"name":"C","kind":"claude_subscription"}],"teammates":[],"rules":[],"secrets":[],"templates":[]}`
+	if rec := do(h, "POST", environmentImportURL, file); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "claude_terminal") {
+		t.Fatalf("import: %d %s", rec.Code, rec.Body)
+	}
+	old := legacyClaude(t, h, s, env, "Held")
+	if rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/teammates", `{"name":"Ada","harness":"claude","providerId":"`+old.ID+`"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("a teammate on one added before: %d %s", rec.Code, rec.Body)
 	}
 }

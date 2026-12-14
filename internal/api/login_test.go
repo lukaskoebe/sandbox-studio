@@ -111,8 +111,8 @@ func awaitLogin(t *testing.T, h http.Handler, env store.Environment, providerID 
 // A Claude subscription signs in through the API: the sign-in starts, the token the CLI prints
 // is stored as the provider's key, and the provider is ready without the token in any response.
 func TestClaudeSignInThroughTheAPI(t *testing.T) {
-	h, _, lg, env := newLoginServer(t)
-	prov := createProvider(t, h, env, `{"name":"Claude Max","kind":"claude_subscription"}`)
+	h, s, lg, env := newLoginServer(t)
+	prov := legacyClaude(t, h, s, env, "Claude Max")
 	if prov.State != "login_required" {
 		t.Fatalf("a new subscription: %+v", prov)
 	}
@@ -165,7 +165,7 @@ func TestLoginEndpointsRefuse(t *testing.T) {
 	if rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/providers/missing/login", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("an unknown provider: %d", rec.Code)
 	}
-	sub := createProvider(t, h, env, `{"name":"Max","kind":"claude_subscription"}`)
+	sub := legacyClaude(t, h, s, env, "Max")
 	if rec := do(h, "GET", testOrigin+"/api/environments/"+env.ID+"/providers/"+sub.ID+"/login/terminal", ""); rec.Code != http.StatusConflict {
 		t.Fatalf("a terminal with no sign-in: %d", rec.Code)
 	}
@@ -180,7 +180,7 @@ func TestLoginEndpointsRefuse(t *testing.T) {
 func TestLoginEndpointsStayInTheirEnvironment(t *testing.T) {
 	h, s, lg, env := newLoginServer(t)
 	other := newEnvironment(t, s, "other")
-	prov := createProvider(t, h, env, `{"name":"Claude Max","kind":"claude_subscription"}`)
+	prov := legacyClaude(t, h, s, env, "Claude Max")
 	lg.set("Open https://claude.ai/oauth/authorize?x=1 to finish.", false)
 	base := testOrigin + "/api/environments/" + env.ID + "/providers/" + prov.ID + "/login"
 	if rec := do(h, "POST", base, ""); rec.Code != http.StatusAccepted {
@@ -335,7 +335,7 @@ func TestClaudeSessionGetsThePlaceholderOnly(t *testing.T) {
 	h, s, lg, env := newLoginServer(t)
 	g := &fakeGuest{sessions: []agentproto.Session{{Name: "main", Windows: 1}}}
 	s.Guest = g
-	prov := createProvider(t, h, env, `{"name":"Claude Max","kind":"claude_subscription"}`)
+	prov := legacyClaude(t, h, s, env, "Claude Max")
 	lg.set("Open https://claude.ai/oauth/authorize?x=1 to finish.", false)
 	if rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/providers/"+prov.ID+"/login", ""); rec.Code != http.StatusAccepted {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body)

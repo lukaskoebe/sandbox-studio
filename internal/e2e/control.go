@@ -51,6 +51,11 @@ var SeedChat func(ctx context.Context, chatID string, count int) error
 // Studio sets it.
 var Due func(ctx context.Context, envID, kind, id string) error
 
+// LegacyClaude adds a Claude subscription whose sign-in Studio holds, as an older Studio would
+// have, straight into the store: the API no longer adds one (POST
+// /api/e2e/environments/{env}/legacy-claude). Studio sets it.
+var LegacyClaude func(ctx context.Context, envID, name string) (string, error)
+
 // SetBase records the base image a sandbox runs and the release it came with, as an older
 // Studio would have (PUT /api/e2e/sandboxes/{id}/base). Studio sets it.
 var SetBase func(ctx context.Context, sandboxID, image, version string) error
@@ -131,6 +136,9 @@ var MoveRemoteWifi func(ctx context.Context, away bool)
 //	GET  /api/e2e/pulls                   the pull requests opened on the upstream
 //	POST /api/e2e/chats/{id}/turns        {"count": 45}: ended turns "Request n" and "Answer n"
 //	                                    added to the chat, straight into the store
+//	POST /api/e2e/environments/{env}/legacy-claude {"name": "Max"}: a Claude subscription whose
+//	                                    sign-in Studio holds, as an older Studio added them,
+//	                                    straight into the store; answers {"id"}
 //	PUT  /api/e2e/sandboxes/{id}/base     {"image": "…:v0.7.0", "version": "v0.7.0"}: the base
 //	                                    image the sandbox's VM was made from, straight into the store
 //	PUT  /api/e2e/sandboxes/{id}/layout   {"old": true}: its disks in microsandbox's layout from
@@ -225,6 +233,21 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/e2e/environments/{env}/legacy-claude", func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Name string `json:"name"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil || body.Name == "" || LegacyClaude == nil {
+			http.Error(w, "want {name}", http.StatusBadRequest)
+			return
+		}
+		id, err := LegacyClaude(req.Context(), req.PathValue("env"), body.Name)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/base", func(w http.ResponseWriter, req *http.Request) {
 		var body struct {

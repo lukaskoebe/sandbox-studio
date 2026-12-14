@@ -23,6 +23,23 @@ func createProvider(t *testing.T, h http.Handler, env store.Environment, body st
 	return decode[ProviderView](t, rec)
 }
 
+// legacyClaude adds a Claude subscription whose sign-in Studio holds, as Studio added them
+// before claude_terminal: the API refuses new ones, and those added before keep working.
+func legacyClaude(t *testing.T, h http.Handler, s *Server, env store.Environment, name string) ProviderView {
+	t.Helper()
+	p, err := s.Store.CreateProvider(t.Context(), store.Provider{ID: store.NewID(), EnvironmentID: env.ID, Name: name, Kind: "claude_subscription"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range decode[[]ProviderView](t, do(h, "GET", testOrigin+"/api/environments/"+env.ID+"/providers", "")) {
+		if v.ID == p.ID {
+			return v
+		}
+	}
+	t.Fatalf("provider %s isn't listed", p.ID)
+	return ProviderView{}
+}
+
 func TestProvidersCRUD(t *testing.T) {
 	h, s := newTestServer(t)
 	env := newEnvironment(t, s, "work")
@@ -101,7 +118,7 @@ func TestProvidersCRUD(t *testing.T) {
 		t.Fatalf("an update that doesn't name the window: %d %+v", rec.Code, got)
 	}
 
-	sub := createProvider(t, h, env, `{"name":"Claude Max","kind":"claude_subscription"}`)
+	sub := legacyClaude(t, h, s, env, "Claude Max")
 	if sub.State != "login_required" || sub.SecretID != "" || sub.Placeholder != "" {
 		t.Fatalf("subscription: %+v", sub)
 	}
@@ -163,7 +180,7 @@ func TestProviderValidation(t *testing.T) {
 			t.Errorf("%s: got %d, want %d (%s)", tc.name, rec.Code, tc.want, rec.Body)
 		}
 	}
-	createProvider(t, h, env, `{"name":"dup","kind":"claude_subscription"}`)
+	legacyClaude(t, h, s, env, "dup")
 	if rec := do(h, "POST", base, `{"name":"dup","kind":"chatgpt_subscription"}`); rec.Code != http.StatusConflict {
 		t.Errorf("duplicate name: %d %s", rec.Code, rec.Body)
 	}
@@ -325,7 +342,7 @@ func TestSandboxTeammateValidation(t *testing.T) {
 	h, s := newTestServer(t)
 	env := newEnvironment(t, s, "work")
 	other := newEnvironment(t, s, "other")
-	sub := createProvider(t, h, other, `{"name":"sub","kind":"claude_subscription"}`)
+	sub := legacyClaude(t, h, s, other, "sub")
 	rec := do(h, "POST", testOrigin+"/api/environments/"+other.ID+"/teammates", `{"name":"Eve","harness":"claude","providerId":"`+sub.ID+`"}`)
 	eve := decode[store.Teammate](t, rec)
 	if rec.Code != http.StatusCreated {

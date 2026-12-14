@@ -29,8 +29,8 @@ test("a Claude subscription Studio holds still signs in, and switches to the com
   const suffix = Math.random().toString(36).slice(2, 8)
   const added = (await api.json<{ id: string }>(
     "POST",
-    `/api/environments/${env}/providers`,
-    { name: `Claude Max ${suffix}`, kind: "claude_subscription" }
+    `/api/e2e/environments/${env}/legacy-claude`,
+    { name: `Claude Max ${suffix}` }
   ))!
 
   await page.goto(`/e/${env}/settings/providers`)
@@ -295,8 +295,8 @@ test("a teammate whose subscription needs a sign-in links to it: its badge, a re
   const suffix = Math.random().toString(36).slice(2, 8)
   const provider = (await api.json<{ id: string }>(
     "POST",
-    `/api/environments/${env}/providers`,
-    { name: `Zed Max ${suffix}`, kind: "claude_subscription" }
+    `/api/e2e/environments/${env}/legacy-claude`,
+    { name: `Zed Max ${suffix}` }
   ))!
   const name = `Signer ${suffix}`
   const id = await addTeammate(api, env, name, {

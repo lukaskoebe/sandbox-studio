@@ -386,6 +386,9 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 		if !ok {
 			return plan, bad("provider %q has an unknown kind", fp.Name)
 		}
+		if fp.Kind == teammates.KindClaudeSubscription {
+			return plan, bad("provider %q: %s", fp.Name, legacyClaudeRefused)
+		}
 		p := store.Provider{ID: store.NewID(), Name: fp.Name, Kind: fp.Kind}
 		if fp.Kind == teammates.KindOpenAICompatible {
 			var err error

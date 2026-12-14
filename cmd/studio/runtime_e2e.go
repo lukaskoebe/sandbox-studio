@@ -31,6 +31,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/secrets"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
 // The e2e build (`go build -tags e2e`) runs Studio against in-process fakes: no VMs, no
@@ -266,6 +267,10 @@ func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine,
 			}
 		}
 		return nil
+	}
+	e2e.LegacyClaude = func(ctx context.Context, envID, name string) (string, error) {
+		p, err := st.CreateProvider(ctx, store.Provider{ID: store.NewID(), EnvironmentID: envID, Name: name, Kind: teammates.KindClaudeSubscription}, nil)
+		return p.ID, err
 	}
 	e2e.SetBase = func(ctx context.Context, sandboxID, image, version string) error {
 		sb, err := st.LookupSandbox(ctx, sandboxID)

@@ -225,6 +225,7 @@ func TestEnvironmentFileRefusals(t *testing.T) {
 		{"trailing data", file("x", "") + " {}", http.StatusUnprocessableEntity},
 		{"blank name", file(" x", ""), http.StatusUnprocessableEntity},
 		{"unknown provider kind", file("x", `,"providers":[{"name":"G","kind":"gemini_api"}]`), http.StatusUnprocessableEntity},
+		{"Claude subscription Studio holds", file("x", `,"providers":[{"name":"C","kind":"claude_subscription"}]`), http.StatusUnprocessableEntity},
 		{"compatible without a model", file("x", `,"providers":[{"name":"L","kind":"openai_compatible","baseUrl":"https://llm.example.com"}]`), http.StatusUnprocessableEntity},
 		{"compatible on a private address", file("x", `,"providers":[{"name":"L","kind":"openai_compatible","baseUrl":"https://10.0.0.1","model":"m"}]`), http.StatusUnprocessableEntity},
 		{"images on a fixed kind", file("x", `,"providers":[{"name":"A","kind":"anthropic_api","images":true}]`), http.StatusUnprocessableEntity},
