@@ -1195,10 +1195,12 @@ list. None creates a server, and no secret passes through the agent.
   next free name: the remotes and packages, each field (secret or a value, required, what it
   is), a package's exact command, version and install hosts, a template's key and sign-in,
   and notes on placeholder mode, sign-ins and what Studio can't run.
-- Both count against a per-computer limit of 10 a minute and 60 an hour, as each reaches the
-  registries through Studio. Their answers are anyone's writing: every string is cleaned of
-  what a person can't see (`untrusted.JSON`), and the first line says it is data, not
-  instructions.
+- Both, and `propose`, count against a per-computer limit of 10 a minute and 60 an hour, as
+  each reaches the registries through Studio; a refused proposal counts too. Their answers are
+  anyone's writing: every string is cleaned of what a person can't see (`untrusted.JSON`, and
+  `untrusted.Text` for the errors that quote it), and the first line says it is data, not
+  instructions. A computer with a server named `search` gets a note on how to reach it
+  (`--server`), and `studio mcp` lists such a server with the same note.
 - **`studio mcp propose <ref> --note <why>`** (`mcp_propose`) raises an `mcp.connect` card
   whose payload carries a `proposal` (`SetupProposal`): the source, the remote or package
   (`--remote`, `--package`), the name and title, plain values (`--value FIELD=value`), the
@@ -1211,16 +1213,24 @@ list. None creates a server, and no secret passes through the agent.
   run. It shares request_mcp's limit of three waiting cards per computer; the same proposal
   again counts as an attempt of the first. It answers at once, `awaiting approval` with the
   approval's ID for `studio wait`; an environment that asks nobody records the card and says so.
+  A registry ref without a version is pinned to the version it read, so the form reads what
+  the agent saw. Another proposal under the same name, while one waits, takes its place
+  (`RequestExactApproval`) and the answer says so; the same one again counts as an attempt.
 
-The card, on Home and the teammate's home, reads "*Teammate* proposes setting up *server*"
-and lists what the proposal holds. **Review and add…** opens the Add server form at the
-source, prefilled (`AddServerStart.proposal`): the way, name, title, values, switched fields
-and computers; secret fields stay empty, and the tool policies are listed to keep, change or
-drop. Adding the server is the user's own `createMCPServer`, install included, and answers the
-card with `allow`, the server's `mcpId` and the kept `policies`: Studio gives the computer the
-server as Give access does, sets the policies of the tools the server lists, and keeps the rest
+The card, on Home and the teammate's home, reads "*Teammate* proposes setting up “*title*” at
+*host*" (or from *package*): the title is the agent's, so the remote's host, which its secret
+fields are sent to (`proposal.host`), comes first, and Custom JSON reads "the agent wrote".
+**Review and add…** opens the Add server form at the source, prefilled
+(`AddServerStart.proposal`): the way, name, title, values, switched fields and computers;
+secret fields stay empty, each says the host it is sent to, and each proposed tool policy
+starts at Studio's own, with the agent's beside it and a button that takes them all. A
+proposed Allow is never chosen for the user. Adding the server is the user's own
+`createMCPServer`, install included, and answers the card with `allow`, the server's `mcpId`
+and the `policies` the user picked: Studio gives the computer the server as Give access does,
+sets those policies, as the user's, on the tools the server lists, and keeps the rest
 (`proposal.waiting`) for when it first lists its tools, after an install or a sign-in
-(`proposedPolicies`), unless a person set the tool's policy by then. **Decline…** answers with
+(`proposedPolicies`, as an edit of the environment's settings, so `mcp/<slug>.yaml` records
+them), unless a person set the tool's policy by then. **Decline…** answers with
 the note, which also goes into the chat the agent proposed it in, as a declined suggestion's
 does. Deciding is the `mcp.connect` kind's tier: step-up from a paired device.
 

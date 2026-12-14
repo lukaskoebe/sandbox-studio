@@ -73,8 +73,9 @@ command without extra work:
 - **`studio mcp search <name|link>`**, **`studio mcp inspect <ref>`** and **`studio mcp
   propose <ref> --note <why>`** search for an MCP server as the user's Add server dialog does,
   show what its form would, and propose a setup on a card, the form prefilled and secret
-  fields left for the user. Propose answers at once with the approval for `studio wait`. See
-  [mcp.md](mcp.md#letting-an-agent-set-it-up).
+  fields left for the user. Propose answers at once with the approval for `studio wait`; a new
+  proposal under the same name replaces the one waiting. All three share a limit of 10 a
+  minute and 60 an hour. See [mcp.md](mcp.md#letting-an-agent-set-it-up).
 - **`studio suggest …`** offers the user a change to a setting of the computer, such as a
   network rule, and returns at once; see [Suggested changes](#suggested-changes).
 - **`studio mcp …`** runs the tools of the MCP servers Studio gives the computer as commands,
