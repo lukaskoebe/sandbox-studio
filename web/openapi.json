@@ -32345,6 +32345,61 @@
         "x-studio-tier": "step-up"
       }
     },
+    "/api/environments/{env}/providers/{id}/switch-to-terminal": {
+      "post": {
+        "description": "Turns a Claude subscription whose sign-in Studio holds into one that signs in inside each computer: Studio deletes the sign-in it holds and its utility VM, and the provider's teammates become terminal only. Each computer then signs in once, in Claude Code itself.",
+        "operationId": "switchProviderToTerminal",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Provider ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Provider ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move a Claude subscription's sign-in onto the computers",
+        "tags": [
+          "providers"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
     "/api/environments/{env}/reminders": {
       "get": {
         "description": "The reminders agents set with `studio remind`, pending ones first, soonest first, then the ones that ended in the last week, newest first.",

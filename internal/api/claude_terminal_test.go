@@ -100,3 +100,33 @@ func TestStudioModelSetting(t *testing.T) {
 		t.Fatalf("off: %+v", got)
 	}
 }
+
+// A Claude subscription whose sign-in Studio holds switches to signing in on the computer: the
+// held sign-in is deleted, the provider keeps its ID and teammates, and only that kind switches.
+func TestSwitchProviderToTerminal(t *testing.T) {
+	h, _, _, env := newLoginServer(t)
+	prov := createProvider(t, h, env, `{"name":"Claude","kind":"claude_subscription"}`)
+	paste := testOrigin + "/api/environments/" + env.ID + "/providers/" + prov.ID + "/login/token"
+	if rec := do(h, "POST", paste, `{"token":"`+loginTokenText+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("a paste: %d %s", rec.Code, rec.Body)
+	}
+	rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/teammates", `{"name":"Ada","harness":"claude","providerId":"`+prov.ID+`"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("teammate: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/providers/"+prov.ID+"/switch-to-terminal", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("switch: %d %s", rec.Code, rec.Body)
+	}
+	got := decode[ProviderView](t, rec)
+	if got.ID != prov.ID || got.Kind != "claude_terminal" || got.SecretID != "" || !got.TerminalOnly {
+		t.Fatalf("switched: %+v", got)
+	}
+	secrets := do(h, "GET", testOrigin+"/api/environments/"+env.ID+"/secrets", "")
+	if strings.Contains(secrets.Body.String(), prov.ID) || strings.Contains(secrets.Body.String(), "Claude") {
+		t.Fatalf("the held sign-in is left: %s", secrets.Body)
+	}
+	if rec := do(h, "POST", testOrigin+"/api/environments/"+env.ID+"/providers/"+prov.ID+"/switch-to-terminal", ""); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("switching again: %d %s", rec.Code, rec.Body)
+	}
+}

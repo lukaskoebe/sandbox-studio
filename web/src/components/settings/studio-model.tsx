@@ -93,7 +93,7 @@ export function StudioModelSetting({
             ? `Uses ${using.model} on ${using.providerName}.`
             : choice === "off"
               ? "Off: memory recalls but doesn't learn, and Assisted asks like Guarded."
-              : "None: no provider billed by token or signed in by Studio yet."}
+              : "None yet: no teammate's provider has a small model. Choose a provider to use one."}
         </span>
       </div>
     </section>

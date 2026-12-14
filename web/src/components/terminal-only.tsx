@@ -11,12 +11,14 @@ import {
   BrainIcon,
   TerminalWindowIcon,
 } from "@phosphor-icons/react"
+import { Notice } from "@/components/notice"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import {
   $api,
   errorMessage,
   fetchClient,
+  type Provider,
   type Sandbox,
   type Teammate,
 } from "@/lib/api/client"
@@ -565,5 +567,81 @@ function ComputerSignIn({
         {running && !signedIn ? "Sign in" : "Terminal"}
       </Link>
     </li>
+  )
+}
+
+/**
+ * A Claude subscription whose sign-in Studio holds, the way before terminal only: it keeps
+ * working, and Switch moves its sign-in onto the computers. Removed before 1.0.
+ */
+export function LegacyClaudeNotice({
+  env,
+  provider,
+}: {
+  env: string
+  provider: Provider
+}) {
+  const queryClient = useQueryClient()
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    const r = await fetchClient.POST(
+      "/api/environments/{env}/providers/{id}/switch-to-terminal",
+      { params: { path: { env, id: provider.id } } }
+    )
+    setBusy(false)
+    setConfirming(false)
+    if (r.error) {
+      toast.error("Could not switch", { description: errorMessage(r.error) })
+      return
+    }
+    toast.success(`${provider.name} signs in on the computers now`)
+    void queryClient.invalidateQueries({ queryKey: ["get"] })
+  }
+  return (
+    <Notice
+      tone="waiting"
+      icon={<TerminalWindowIcon />}
+      aria-label={`${provider.name} is held by Studio`}
+      actions={
+        confirming ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </Button>
+            <Button size="sm" disabled={busy} onClick={run}>
+              {busy && <Spinner />}
+              Switch {provider.name}
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" onClick={() => setConfirming(true)}>
+            Switch…
+          </Button>
+        )
+      }
+    >
+      {confirming ? (
+        <>
+          Studio deletes the sign-in it holds for {provider.name}, and its
+          teammates become terminal only: no chats, check-ins or schedules. Each
+          computer then signs in once, in Claude Code itself.
+        </>
+      ) : (
+        <>
+          <span className="font-heading font-semibold text-foreground">
+            Claude subscriptions now sign in on the computer.
+          </span>{" "}
+          Studio holds {provider.name}&apos;s sign-in, the old way, which goes
+          before 1.0. It keeps working until you switch.
+        </>
+      )}
+    </Notice>
   )
 }

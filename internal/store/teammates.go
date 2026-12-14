@@ -282,6 +282,34 @@ func (s *Store) DeleteProvider(ctx context.Context, envID, id string) error {
 	return tx.Commit()
 }
 
+// SwitchToTerminal turns a Claude subscription whose sign-in Studio holds into one that signs
+// in on the computer (teammates.KindClaudeTerminal): the provider keeps its ID, name and
+// teammates, and its sign-in secret is deleted. ErrNotFound if there is no such provider.
+func (s *Store) SwitchToTerminal(ctx context.Context, envID, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var secretID string
+	err = tx.QueryRowContext(ctx, "SELECT IFNULL(secret_id, '') FROM providers WHERE environment_id = ? AND id = ? AND kind = 'claude_subscription'", envID, id).Scan(&secretID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE providers SET kind = 'claude_terminal', secret_id = NULL, updated_at = ? WHERE environment_id = ? AND id = ?", now(), envID, id); err != nil {
+		return err
+	}
+	if secretID != "" {
+		if err := deleteOwnedSecret(ctx, tx, envID, secretID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // SecretProvider returns the name of the provider that owns a secret, or "" if none does.
 func (s *Store) SecretProvider(ctx context.Context, envID, secretID string) (string, error) {
 	var name string

@@ -37,6 +37,7 @@ import { HostLoginOffers, type HostOffer } from "@/components/host-logins"
 import { ProviderDialog } from "@/components/provider-dialog"
 import { ModelPrices } from "@/components/settings/model-prices"
 import { StudioModelSetting } from "@/components/settings/studio-model"
+import { LegacyClaudeNotice } from "@/components/terminal-only"
 import { $api, errorMessage, type Provider } from "@/lib/api/client"
 import {
   harnessLabels,
@@ -100,6 +101,11 @@ export function ProvidersSettings({
             />
           </div>
         )}
+        {list
+          .filter((p) => p.kind === "claude_subscription")
+          .map((p) => (
+            <LegacyClaudeNotice key={p.id} env={env} provider={p} />
+          ))}
         {providers.isPending ? (
           <Spinner className="mx-auto block" />
         ) : list.length ? (

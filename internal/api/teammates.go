@@ -283,6 +283,37 @@ func (s *Server) registerTeammates(api huma.API) {
 	})
 
 	huma.Register(api, huma.Operation{
+		OperationID: "switchProviderToTerminal", Method: http.MethodPost, Path: "/api/environments/{env}/providers/{id}/switch-to-terminal", Tags: []string{"providers"},
+		Summary: "Move a Claude subscription's sign-in onto the computers",
+		Description: "Turns a Claude subscription whose sign-in Studio holds into one that signs in inside each computer: Studio deletes the sign-in it holds and its utility VM, " +
+			"and the provider's teammates become terminal only. Each computer then signs in once, in Claude Code itself.",
+	}, func(ctx context.Context, in *providerPath) (*struct{ Body ProviderView }, error) {
+		p, err := s.Store.Provider(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		if p.Kind != teammates.KindClaudeSubscription {
+			return nil, huma.Error422UnprocessableEntity("only a Claude subscription whose sign-in Studio holds can switch")
+		}
+		if err := s.Store.SwitchToTerminal(ctx, in.Env, in.ID); err != nil {
+			return nil, apiError(err)
+		}
+		if s.Login != nil {
+			s.Login.Forget(ctx, p)
+		}
+		if p.SecretID != "" {
+			s.Vault.Changed(in.Env)
+			s.publishSecrets(in.Env)
+		}
+		s.publishTeammates(in.Env)
+		updated, err := s.Store.Provider(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		return &struct{ Body ProviderView }{s.providerViewOf(ctx, updated)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "listTeammates", Method: http.MethodGet, Path: "/api/environments/{env}/teammates", Tags: []string{"teammates"},
 	}, func(ctx context.Context, in *envPath) (*struct{ Body []store.Teammate }, error) {
 		if err := s.checkEnvironment(ctx, in.Env); err != nil {
