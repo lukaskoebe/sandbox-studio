@@ -271,10 +271,14 @@ func (s *Service) checkExe() error {
 // file returns the entry's path and content on Linux and macOS.
 func (s *Service) file() (path, content string) {
 	if s.GOOS == "darwin" {
-		return filepath.Join(s.Home, "Library", "LaunchAgents", agentName+".plist"), launchAgent(s.Exe, filepath.Join(s.Home, "Library", "Logs", "Sandbox Studio.log"))
+		return filepath.Join(s.Home, "Library", "LaunchAgents", agentName+".plist"), launchAgent(s.Exe, MacLog(s.Home))
 	}
 	return filepath.Join(s.ConfigHome, "systemd", "user", unitName), systemdUnit(s.Exe)
 }
+
+// MacLog is the log of the LaunchAgent's Studio on macOS, in the user's home: launchd appends
+// Studio's output to it.
+func MacLog(home string) string { return filepath.Join(home, "Library", "Logs", "Sandbox Studio.log") }
 
 func (s *Service) wantsLink() string {
 	return filepath.Join(s.ConfigHome, "systemd", "user", "default.target.wants", unitName)

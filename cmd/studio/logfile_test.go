@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/logfiles"
 )
 
 func TestFileLoggerKeepsTheConsoleToWarnings(t *testing.T) {
@@ -34,7 +36,7 @@ func TestFileLoggerKeepsTheConsoleToWarnings(t *testing.T) {
 func TestFileLoggerMovesALargeLogAside(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "studio.log")
-	if err := os.WriteFile(path, make([]byte, maxLogSize+1), 0o600); err != nil {
+	if err := os.WriteFile(path, make([]byte, logfiles.MaxSize+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, _, closeLog, err := fileLogger(dir, &strings.Builder{})
@@ -42,7 +44,7 @@ func TestFileLoggerMovesALargeLogAside(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = closeLog() }()
-	if info, err := os.Stat(path + ".1"); err != nil || info.Size() != maxLogSize+1 {
+	if info, err := os.Stat(path + ".1"); err != nil || info.Size() != logfiles.MaxSize+1 {
 		t.Fatalf("studio.log.1 = %v, %v", info, err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Size() != 0 {

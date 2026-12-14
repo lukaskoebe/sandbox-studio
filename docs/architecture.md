@@ -256,7 +256,7 @@ React SPA (embedded) ── HTTP · SSE · WebSocket ──┐
   `studio.exe` shares the shell's console, and the launcher's passes flags and has no window,
   so neither hands off. On Windows it turns off
   the console's QuickEdit, whose selection blocks console writes, and logs to
-  `logs/studio.log` (moved to `studio.log.1` past 10 MB at start), with only warnings on the
+  `logs/studio.log` (moved to `studio.log.1` past 10 MB, as it writes; `internal/logfiles`), with only warnings on the
   console; the Windows autostart entry passes `-no-browser`.
 - The Windows tray launcher (`cmd/studiow`, `studiow.exe` next to `studio.exe`, built with
   `-H windowsgui` and without cgo) never serves itself. It starts `studio.exe -no-browser` with
@@ -297,7 +297,8 @@ One data directory (`internal/paths`):
 |---|---|
 | `studio.db` | SQLite catalog: everything per environment, including memory, encrypted secrets and CA keys |
 | `studio.lock` | held by the running Studio, one per data directory |
-| `logs/studio.log` | Studio's log, on Windows only |
+| `logs/studio.log` | Studio's log on Windows, and a detached Studio's output on Linux and macOS; past 10 MB it moves to `.1`, three kept (`internal/logfiles`) |
+| `logs/studio-app.log` | the Studio app's log, rotated the same way |
 | `vault.key` | master key file, only when no OS keychain is available |
 | `guest/bin/` | the `studio-agent` binary, mounted read-only into every sandbox |
 | `run/<id>.sock` | per-sandbox agent channel sockets (named pipes on Windows, see [guest-agent](guest-agent.md)) |

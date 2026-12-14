@@ -433,6 +433,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	keepMSBDBBeforeUpgrade(ctx, log)
 	repairMSBDB(ctx, log)
 	msbBackups := backupMSBDB(ctx, log)
+	go watchLogs(ctx, p.Data, log)
 	logDoctor(log, doctorCheck(ctx, p.Data, image, addr, false, 0, nil, nil))
 	// From here on this process's msb library has msb's catalog open, so Studio's own SQLite
 	// leaves the catalog's files alone in it: see msbdb.ErrSealed.

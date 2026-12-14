@@ -40,9 +40,23 @@ it before sharing it.
 
 The route is local only: it reads the host's log, so a paired device can't create one.
 
+## Logs
+
+Studio's log goes to stderr, which is a terminal, a systemd user journal, launchd's
+`~/Library/Logs/Sandbox Studio.log` (macOS autostart) or `logs/studio.log` in the data
+directory (a detached Studio: the app, `studio app`, `studio restart`); on Windows Studio
+writes `logs/studio.log` itself. The Studio app's output goes to `logs/studio-app.log`.
+
+`internal/logfiles` keeps them from growing while Studio runs. Windows' `studio.log` is a
+`logfiles.Writer`, which moves the file to `.1` by rename before the write that would take it
+past 10 MiB. The others are held open by another process (the launcher, launchd, the app), so
+`logfiles.Watch` looks every minute and copies a log past 10 MiB to `.1` and empties it in
+place (copy-truncate; every writer appends, so it writes on at the start). `.1` moves to `.2`
+and `.3` first; three are kept. The journal is left to journald's limits.
+
 ## Tests
 
 `internal/diagnostics` (no name, host, path, address or email survives; the same value is the
 same stand-in; the log is its last 500 lines), `internal/reports` (`Replacer`),
-`internal/logring`, `TestDiagnosticsReport` in `internal/api`, and
+`internal/logring`, `internal/logfiles`, `TestDiagnosticsReport` in `internal/api`, and
 `web/e2e/diagnostics.spec.ts`.

@@ -29,7 +29,7 @@ Where Studio's log goes depends on how it was started:
 | With `studio` in a terminal on Linux or macOS | That terminal |
 | On Windows, however it started | `%LOCALAPPDATA%\Sandbox Studio\logs\studio.log`; a console window shows only warnings and errors |
 
-The [Studio app](../getting-started/#studio-in-a-window-of-its-own) keeps its own log, `logs/studio-app.log` in the data directory. On Windows, **Logs** in the tray icon's menu shows `studio.log` in Explorer, and a start moves a `studio.log` over 10 MB to `studio.log.1`. The report under **Settings → Diagnostics** holds the last 500 lines of the log, whichever way Studio started.
+The [Studio app](../getting-started/#studio-in-a-window-of-its-own) keeps its own log, `logs/studio-app.log` in the data directory. On Windows, **Logs** in the tray icon's menu shows `studio.log` in Explorer. While Studio runs, a log file over 10 MB moves to `.1` (the one there to `.2`, and so on), and the three before the current one are kept: `studio.log`, `studio-app.log` and the macOS log alike. The journal on Linux keeps to its own limits. The report under **Settings → Diagnostics** holds the last 500 lines of the log, whichever way Studio started.
 
 ## Studio stops answering on Windows
 
