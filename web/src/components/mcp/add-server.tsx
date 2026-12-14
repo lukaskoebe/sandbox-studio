@@ -208,9 +208,15 @@ function AddServerForm({
       ? { all: false, ids: [start.sandboxId] }
       : { all: true, ids: [] }
   )
-  // The tool policies an agent proposed, which you keep, change or drop.
+  // The tool policies an agent proposed: each starts as Studio sets it, the agent's beside it,
+  // and only what you pick is set. A proposed Allow is never chosen for you.
   const [policies, setPolicies] = useState<Record<string, KeptPolicy>>(
-    (start?.proposal?.toolPolicies ?? {}) as Record<string, KeptPolicy>
+    Object.fromEntries(
+      Object.keys(start?.proposal?.toolPolicies ?? {}).map((t) => [
+        t,
+        "default",
+      ])
+    )
   )
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -281,9 +287,17 @@ function AddServerForm({
         onSecretId={(id) => setSecretIds((cur) => ({ ...cur, [f.name]: id }))}
         secrets={secrets}
         kept={
-          pkg && f.secret
-            ? "Kept in Studio's vault. Computers never see it."
-            : undefined
+          pkg && f.secret ? (
+            "Kept in Studio's vault. Computers never see it."
+          ) : r && f.secret ? (
+            <>
+              Kept in Studio's vault and sent only to{" "}
+              <span className="font-mono font-semibold text-foreground">
+                {urlHost(r.url)}
+              </span>
+              . Computers never see it.
+            </>
+          ) : undefined
         }
         onSecret={
           switchable(f)
@@ -743,7 +757,13 @@ function AddServerForm({
         </p>
       )}
       {Object.keys(policies).length > 0 && (
-        <ProposedPolicies policies={policies} onChange={setPolicies} />
+        <ProposedPolicies
+          policies={policies}
+          suggested={
+            (start?.proposal?.toolPolicies ?? {}) as Record<string, McpPolicy>
+          }
+          onChange={setPolicies}
+        />
       )}
       <Field>
         <FieldTitle>Computers</FieldTitle>
@@ -819,21 +839,45 @@ const keptLabels: Record<KeptPolicy, string> = {
   default: "As Studio sets it",
 }
 
+/** The host of a remote's URL, which may hold {variables}. */
+function urlHost(url: string) {
+  try {
+    return new URL(url).hostname || url
+  } catch {
+    return url.replace(/^[a-z]+:\/\//i, "").split("/")[0]
+  }
+}
+
 /**
- * The tool policies an agent proposed with a setup: each one kept, changed, or dropped for the
- * one Studio starts the tool at (read-only tools allowed, the rest at review). Studio sets
- * them once the server lists the tools.
+ * The tool policies an agent proposed with a setup. Each starts at the one Studio starts the
+ * tool at (read-only tools allowed, the rest at review), with the agent's beside it: you pick
+ * one, or take all of the agent's with a button. Studio sets what you pick, as yours, once the
+ * server lists the tools.
  */
 function ProposedPolicies({
   policies,
+  suggested,
   onChange,
 }: {
   policies: Record<string, KeptPolicy>
+  suggested: Record<string, McpPolicy>
   onChange: (next: Record<string, KeptPolicy>) => void
 }) {
+  const taken = Object.entries(suggested).every(([t, v]) => policies[t] === v)
   return (
     <Field>
-      <FieldTitle>Tool policies the agent proposes</FieldTitle>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <FieldTitle>Tool policies the agent suggests</FieldTitle>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          disabled={taken}
+          onClick={() => onChange({ ...policies, ...suggested })}
+        >
+          Use the agent's suggestions
+        </Button>
+      </div>
       <ul
         aria-label="Proposed tool policies"
         className="grid min-w-0 divide-y rounded-lg text-xs ring-1 ring-foreground/10"
@@ -844,7 +888,12 @@ function ProposedPolicies({
             aria-label={tool}
             className="flex min-w-0 items-center justify-between gap-2 px-2.5 py-1.5"
           >
-            <span className="min-w-0 font-mono break-all">{tool}</span>
+            <span className="grid min-w-0">
+              <span className="font-mono break-all">{tool}</span>
+              <span className="text-caption text-muted-foreground">
+                Agent suggests: {policyLabels[suggested[tool]]}
+              </span>
+            </span>
             <Select
               value={policy}
               onValueChange={(v) =>
@@ -878,8 +927,9 @@ function ProposedPolicies({
         ))}
       </ul>
       <FieldDescription>
-        Studio sets them once the server lists its tools. A tool it doesn't list
-        keeps none.
+        Studio sets what you pick, as yours, once the server lists its tools.
+        &ldquo;As Studio sets it&rdquo; leaves read-only tools allowed and the
+        rest at review.
       </FieldDescription>
     </Field>
   )

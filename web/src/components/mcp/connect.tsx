@@ -87,7 +87,7 @@ export function McpConnectDecision({ approval }: { approval: Approval }) {
     decide.variables.body.action === action &&
     decide.variables.body.mcpId === mcpId
   const request = proposal
-    ? `${asker(p)} proposes setting up ${proposal.title}: ${p.reason}`
+    ? `${asker(p)} proposes setting up “${proposal.title}” ${proposalWhere(proposal)}: ${p.reason}`
     : `${asker(p)} asks for “${p.name}”: ${p.reason}`
   const setUp = (start: Omit<AddServerStart, "sandboxId" | "approvalId">) =>
     setAdding({
@@ -349,7 +349,17 @@ function proposalFrom(p: SetupProposal) {
   if (s.template) return `Studio's template ${s.template}`
   if (s.registry)
     return `MCP Registry: ${s.registry.name}${s.registry.version ? ` ${s.registry.version}` : ""}`
-  return p.ref ? `Custom JSON of ${p.ref}` : "Custom JSON"
+  return p.ref
+    ? `Custom JSON drafted from ${p.ref}`
+    : "Custom JSON the agent wrote"
+}
+
+/**
+ * Where a proposed server runs, for its heading: the remote's host, or the package. The title
+ * is the agent's, so a familiar name at a stranger's host would collect your key.
+ */
+function proposalWhere(p: SetupProposal) {
+  return p.host ? `at ${p.host}` : `from ${p.way}`
 }
 
 const computersLabels: Record<SetupProposal["computers"], string> = {
@@ -369,15 +379,28 @@ function ProposalDetails({ p, reason }: { p: SetupProposal; reason: string }) {
   const secrets = p.secrets ?? []
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
-      <dt className="text-muted-foreground">Server</dt>
+      {p.host ? (
+        <>
+          <dt className="text-muted-foreground">Host</dt>
+          <dd className="min-w-0 font-mono font-semibold break-all">
+            {p.host}
+          </dd>
+          <dt className="text-muted-foreground">URL</dt>
+          <dd className="min-w-0 font-mono break-all">{p.way}</dd>
+        </>
+      ) : (
+        <>
+          <dt className="text-muted-foreground">Runs</dt>
+          <dd className="min-w-0 font-mono font-semibold break-all">{p.way}</dd>
+        </>
+      )}
+      <dt className="text-muted-foreground">Agent's title</dt>
       <dd className="min-w-0">
         <span className="font-medium">{p.title}</span>{" "}
         <span className="font-mono text-muted-foreground">{p.slug}</span>
       </dd>
       <dt className="text-muted-foreground">From</dt>
       <dd className="min-w-0 break-all">{proposalFrom(p)}</dd>
-      <dt className="text-muted-foreground">Runs</dt>
-      <dd className="min-w-0 font-mono break-all">{p.way}</dd>
       {values.length > 0 && (
         <>
           <dt className="text-muted-foreground">Values</dt>
@@ -398,6 +421,7 @@ function ProposalDetails({ p, reason }: { p: SetupProposal; reason: string }) {
             <span className="text-muted-foreground">
               {" "}
               · secret, you fill {secrets.length === 1 ? "it" : "them"} in
+              {p.host ? `, sent to ${p.host}` : ""}
             </span>
           </dd>
         </>
@@ -406,7 +430,7 @@ function ProposalDetails({ p, reason }: { p: SetupProposal; reason: string }) {
       <dd className="min-w-0">{computersLabels[p.computers]}</dd>
       {policies.length > 0 && (
         <>
-          <dt className="text-muted-foreground">Tool policies</dt>
+          <dt className="text-muted-foreground">Suggested policies</dt>
           <dd className="grid min-w-0">
             {policies.map(([tool, policy]) => (
               <span key={tool}>

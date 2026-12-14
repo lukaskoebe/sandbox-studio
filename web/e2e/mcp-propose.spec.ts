@@ -10,8 +10,10 @@ import {
 
 // An agent proposes setting up an MCP server (studio mcp propose, docs/mcp.md#letting-an-agent-
 // set-it-up): a card on Home lists what it chose, and Review and add opens the Add form
-// prefilled, its secret field empty for the user. Adding it answers the card; Decline sends the
-// note. The e2e Studio's fake upstream answers at mcp.example.test with the key e2e-mcp-key.
+// prefilled, its secret field empty for the user. The card and the form name the host the key
+// goes to, as the title is the agent's, and no proposed policy is chosen for the user. Adding it
+// answers the card; Decline sends the note. The e2e Studio's fake upstream answers at
+// mcp.example.test with the key e2e-mcp-key.
 
 type Call = {
   id: number
@@ -123,9 +125,13 @@ test("an agent proposes an MCP server, and the user adds it from the prefilled f
   await page.goto(`/e/${env}`)
   const card = approvals(page)
     .getByTestId("approval-card")
-    .filter({ hasText: `${name} proposes setting up Bug tracker` })
+    .filter({
+      hasText: `${name} proposes setting up “Bug tracker” at mcp.example.test`,
+    })
   await openRow(card)
   await expect(card).toContainText("To file the bugs I find")
+  await expect(card).toContainText("Custom JSON the agent wrote")
+  await expect(card).toContainText("sent to mcp.example.test")
   await expect(card).toContainText("WORKSPACE = web")
   await expect(card).toContainText("TRACKER_KEY")
   await expect(card).toContainText("https://mcp.example.test/mcp")
@@ -140,7 +146,10 @@ test("an agent proposes an MCP server, and the user adds it from the prefilled f
   await card.getByRole("button", { name: "Review and add…" }).click()
   const dialog = page.getByRole("dialog")
   await expect(dialog).toContainText(
-    `${name} proposes setting up Bug tracker: To file the bugs`
+    `${name} proposes setting up “Bug tracker” at mcp.example.test: To file the bugs`
+  )
+  await expect(dialog).toContainText(
+    "Kept in Studio's vault and sent only to mcp.example.test"
   )
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(slug)
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue(
@@ -155,15 +164,26 @@ test("an agent proposes an MCP server, and the user adds it from the prefilled f
   await expect(
     dialog.getByRole("checkbox", { name: new RegExp(name) })
   ).toBeChecked()
+  // Each proposed policy starts as Studio sets it, the agent's beside it: an Allow is never
+  // chosen for the user.
   const policies = dialog.getByRole("list", { name: "Proposed tool policies" })
+  const policyOf = (tool: string) =>
+    policies.getByRole("combobox", { name: `Policy of ${tool}` })
   await expect(
-    policies.getByRole("listitem", { name: "search" })
-  ).toContainText("Off")
+    policies.getByRole("listitem", { name: "create_issue" })
+  ).toContainText("Agent suggests: Allow")
+  await expect(policyOf("create_issue")).toContainText("As Studio sets it")
+  await expect(policyOf("search")).toContainText("As Studio sets it")
   await shoot(page, "mcp-propose-form", async () => {
     await policies.scrollIntoViewIfNeeded()
   })
-  // Drop the policy for search: it keeps the one Studio starts it at.
-  await policies.getByRole("combobox", { name: "Policy of search" }).click()
+  // Take the agent's, then drop the one for search: it keeps the one Studio starts it at.
+  await dialog
+    .getByRole("button", { name: "Use the agent's suggestions" })
+    .click()
+  await expect(policyOf("create_issue")).toContainText("Allow")
+  await expect(policyOf("search")).toContainText("Off")
+  await policyOf("search").click()
   await page.getByRole("option", { name: "As Studio sets it" }).click()
   await dialog.getByLabel("TRACKER_KEY", { exact: true }).fill("e2e-mcp-key")
   await dialog.getByRole("button", { name: "Add server" }).click()
@@ -202,7 +222,9 @@ test("the user declines an agent's proposal with a note", async ({
   await page.goto(`/e/${env}`)
   const card = approvals(page)
     .getByTestId("approval-card")
-    .filter({ hasText: `${name} proposes setting up E2E Tracker` })
+    .filter({
+      hasText: new RegExp(`${name} proposes setting up “E2E Tracker” at \\S+`),
+    })
   await openRow(card)
   await expect(card).toContainText("Studio's template e2e-tracker")
   await expect(card).toContainText("API_KEY")
