@@ -84,9 +84,11 @@ func newFakeRegistry(t *testing.T) *fakeRegistry {
 		}
 		rest, _ := strings.CutPrefix(r.URL.EscapedPath(), "/v0.1/servers/")
 		name, version, ok := strings.Cut(rest, "/versions/")
-		if ok && version == "latest" {
+		if ok {
 			for _, raw := range fakeEntries {
-				if e := entry(raw); strings.ReplaceAll(e["server"].(map[string]any)["name"].(string), "/", "%2F") == name {
+				e := entry(raw)
+				srv := e["server"].(map[string]any)
+				if strings.ReplaceAll(srv["name"].(string), "/", "%2F") == name && (version == "latest" || version == srv["version"]) {
 					_ = json.NewEncoder(w).Encode(e)
 					return
 				}

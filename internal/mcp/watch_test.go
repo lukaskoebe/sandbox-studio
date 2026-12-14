@@ -48,6 +48,14 @@ func (m *fakeMessenger) SendDeniedNote(_ context.Context, env, chatID, note, app
 	return nil
 }
 
+// SendDeclinedNote keeps a declined proposal's note as news of the event "declined".
+func (m *fakeMessenger) SendDeclinedNote(_ context.Context, env, chatID, note, approval, title string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sent = append(m.sent, news{env, chatID, note, WatchFrom{ID: approval, Tool: title, Event: "declined"}})
+	return nil
+}
+
 func (m *fakeMessenger) all() []news {
 	m.mu.Lock()
 	defer m.mu.Unlock()

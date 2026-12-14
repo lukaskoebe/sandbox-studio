@@ -276,6 +276,7 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 		if err := s.Store.PutMCPTools(ctx, tools); err != nil {
 			return err
 		}
+		s.proposedPolicies(ctx, m)
 	} else if _, err := s.Sync(ctx, fresh, listed); err != nil {
 		return err
 	}

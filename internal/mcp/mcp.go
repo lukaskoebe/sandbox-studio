@@ -118,6 +118,8 @@ type Service struct {
 	limits limitState
 	// watches is the watches in flight and the commands waiting for them (watch.go).
 	watches watchState
+	// lookups is each computer's searches and inspects of MCP servers (agentsetup.go).
+	lookups lookupState
 	// views is the views the utility model is writing (views.go).
 	views viewState
 	// fails is each server's failed calls (failing.go).
@@ -155,6 +157,9 @@ func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{
 		{Def: agentcall.RequestMCPTool, Handle: s.requestMCP},
+		{Def: agentcall.MCPSearchCall, Handle: s.agentSearch},
+		{Def: agentcall.MCPInspectCall, Handle: s.agentInspect},
+		{Def: agentcall.MCPProposeCall, Handle: s.agentPropose},
 		{Def: agentcall.MCPServersCall, Handle: s.scriptServers},
 		{Def: agentcall.MCPToolsCall, Handle: s.scriptTools},
 		{Def: agentcall.MCPCallCall, Handle: s.scriptCall},

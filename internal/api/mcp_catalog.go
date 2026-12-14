@@ -47,48 +47,18 @@ type MCPRegistryPage struct {
 // mcpSource reads what a setup starts from, and says which it was: custom, template or
 // registry. Its PyPI packages' releases are looked up, for the Python each runs on.
 func (s *Server) mcpSource(ctx context.Context, svc *mcp.Service, in MCPSourceIn) (mcp.Parsed, string, error) {
-	p, source, err := s.readMCPSource(ctx, svc, in)
+	src := mcp.SetupSource{JSON: in.JSON, Template: in.Template}
+	if in.Registry != nil {
+		src.Registry = &mcp.RegistryVersion{Name: in.Registry.Name, Version: in.Registry.Version}
+	}
+	p, source, err := svc.ReadSource(ctx, src)
+	if errors.Is(err, mcp.ErrNoRegistry) {
+		return p, source, huma.Error501NotImplemented(err.Error())
+	}
 	if err != nil {
-		return p, source, err
+		return p, source, registryError(err)
 	}
-	svc.CheckReleases(ctx, &p)
 	return p, source, nil
-}
-
-func (s *Server) readMCPSource(ctx context.Context, svc *mcp.Service, in MCPSourceIn) (mcp.Parsed, string, error) {
-	n := 0
-	for _, given := range []bool{in.JSON != "", in.Template != "", in.Registry != nil} {
-		if given {
-			n++
-		}
-	}
-	if n != 1 {
-		return mcp.Parsed{}, "", huma.Error422UnprocessableEntity("give one of json, template and registry")
-	}
-	switch {
-	case in.Template != "":
-		t, ok := svc.Template(in.Template)
-		if !ok {
-			return mcp.Parsed{}, "", huma.Error422UnprocessableEntity("Studio has no template " + in.Template)
-		}
-		p, err := mcp.ParseTemplate(t)
-		return p, "template", mcpError(err)
-	case in.Registry != nil:
-		if svc.Registry == nil {
-			return mcp.Parsed{}, "", huma.Error501NotImplemented("this Studio doesn't search the MCP Registry")
-		}
-		_, raw, err := svc.Registry.Get(ctx, in.Registry.Name, in.Registry.Version)
-		if err != nil {
-			return mcp.Parsed{}, "", registryError(err)
-		}
-		p, err := mcp.ParseRegistry(raw)
-		if err != nil {
-			return mcp.Parsed{}, "", registryError(err)
-		}
-		return p, "registry", nil
-	}
-	p, err := mcp.ParseCustom([]byte(in.JSON))
-	return p, "custom", mcpError(err)
 }
 
 // registryError maps the registry failing to 502, on top of mcpError.

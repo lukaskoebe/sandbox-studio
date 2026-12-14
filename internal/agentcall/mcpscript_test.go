@@ -3,6 +3,7 @@ package agentcall
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -345,5 +346,57 @@ func TestMCPSubcommandsReserved(t *testing.T) {
 		if !found {
 			t.Errorf("%s isn't reserved", w)
 		}
+	}
+}
+
+// studio mcp search, inspect and propose are commands of their own; propose's repeated flags
+// become its values, secrets and tool policies.
+func TestMCPSetupCommands(t *testing.T) {
+	f := &fakeCaller{reply: func(method string, _ json.RawMessage) (any, error) {
+		if method == agentproto.MethodMCPPropose {
+			return map[string]any{"status": "awaiting approval", "approval": "ap1", "message": "The user sees it."}, nil
+		}
+		return map[string]any{"found": []any{}}, nil
+	}}
+	if r := runCLI(t, f, "", nil, "mcp", "search", "issue tracker"); r.code != ExitOK {
+		t.Fatalf("search: %d %q", r.code, r.stderr)
+	}
+	if r := runCLI(t, f, "", nil, "mcp", "inspect", "template:tracker"); r.code != ExitOK {
+		t.Fatalf("inspect: %d %q", r.code, r.stderr)
+	}
+	r := runCLI(t, f, "", nil, "mcp", "propose", "registry:example.com/tracker@1.0.0", "--name", "tracker", "--note", "For the bugs.",
+		"--value", "WORKSPACE=web", "--value", "REGION=eu=1", "--secret", "API_KEY", "--tool-policy", "create_issue=review", "--computers", "teammate")
+	if r.code != ExitWaiting || !strings.Contains(r.stderr, "studio wait ap1") {
+		t.Fatalf("propose: %d %q %q", r.code, r.stdout, r.stderr)
+	}
+	want := map[string]any{"ref": "registry:example.com/tracker@1.0.0", "name": "tracker", "note": "For the bugs.", "computers": "teammate",
+		"values": map[string]any{"WORKSPACE": "web", "REGION": "eu=1"}, "secrets": []any{"API_KEY"}, "tool_policies": map[string]any{"create_issue": "review"}}
+	got := map[string]any{}
+	for _, c := range f.calls {
+		switch c.Method {
+		case agentproto.MethodMCPSearch:
+			if p := params(t, c); p["query"] != "issue tracker" {
+				t.Errorf("search params %v", p)
+			}
+		case agentproto.MethodMCPInspect:
+			if p := params(t, c); p["ref"] != "template:tracker" {
+				t.Errorf("inspect params %v", p)
+			}
+		case agentproto.MethodMCPPropose:
+			got = params(t, c)
+		}
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("propose params\n got %v\nwant %v", got, want)
+	}
+	for _, bad := range [][]string{{"--value", "WORKSPACE"}, {"--tool-policy", "=allow"}, {"--value", "A=1", "--value", "A=2"}} {
+		args := append([]string{"mcp", "propose", "template:tracker", "--note", "n"}, bad...)
+		if r := runCLI(t, f, "", nil, args...); r.code != ExitUsage {
+			t.Errorf("%v: code %d %q", bad, r.code, r.stderr)
+		}
+	}
+	if r := runCLI(t, f, "", nil, "mcp", "propose", "--help"); !strings.Contains(r.stdout, "--value FIELD=value") || !strings.Contains(r.stdout, "--tool-policy") ||
+		strings.Contains(r.stdout, "--tool-policies") {
+		t.Errorf("propose help: %q", r.stdout)
 	}
 }

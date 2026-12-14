@@ -113,6 +113,8 @@ func ApprovalSummary(a ApprovalView) string {
 			return firstOf(c.Teammate, c.Computer) + " drafted a call of " + c.Tool + " on " + c.Title
 		}
 		return "Call " + c.Tool + " on " + c.Title
+	case a.MCPConnect != nil && a.MCPConnect.Proposal != nil:
+		return firstOf(a.MCPConnect.Teammate, a.MCPConnect.Computer, "An agent") + " proposes setting up " + oneLineOf(a.MCPConnect.Proposal.Title)
 	case a.MCPConnect != nil:
 		return firstOf(a.MCPConnect.Teammate, a.MCPConnect.Computer, "An agent") + " asks for an MCP server: " + oneLineOf(a.MCPConnect.Name)
 	case a.MCPLogin != nil:

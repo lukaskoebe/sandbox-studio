@@ -50,7 +50,7 @@ func scriptTools() []Tool {
 
 // MCPSubcommands are the words after `studio mcp` that name no server. Studio refuses them as
 // a new server's name; a server named so before can be reached with --server.
-var MCPSubcommands = []string{"request", "watch", "watches", "help"}
+var MCPSubcommands = []string{"request", "search", "inspect", "propose", "watch", "watches", "help"}
 
 // ExitLimited is a call one of Studio's per-minute limits refused: it says when to try again.
 const ExitLimited = 9
@@ -64,6 +64,9 @@ var mcpHelpLines = [][2]string{
 	{"mcp watch <server> <tool> [--flags]", "Have Studio call a read tool every so often and wake you when its answer changes."},
 	{"mcp watches", "This computer's watches; `mcp watch stop <id>` stops one."},
 	{"mcp request <name>", "Ask the user for an MCP server you don't have."},
+	{"mcp search <name|link>", "Search for an MCP server as the user's Add dialog does; each result has a ref."},
+	{"mcp inspect <ref>", "What setting one up takes, as the Add form would show it: fields, secrets, command."},
+	{"mcp propose <ref> --note ...", "Propose a setup: the user's Add form, prefilled on a card; they add the secrets."},
 }
 
 const mcpHelp = `studio mcp: the MCP servers Studio gives this computer, as commands. A call goes through
@@ -78,6 +81,10 @@ Studio, as your MCP client's do: the same limits, the same Allow/Review/Off poli
                                           wake you when its answer changes (studio mcp watch --help)
   studio mcp watches                      this computer's watches; studio mcp watch stop <id>
   studio mcp request <name> --reason ...  ask the user for a server you don't have
+  studio mcp search <name|link>           search as the user's Add dialog does: the user's servers,
+                                          templates, the MCP Registry, npm; a link or npm:<pkg> is looked up
+  studio mcp inspect <ref>                what setting one up takes, as the Add form shows it
+  studio mcp propose <ref> --note N ...   propose a setup on the user's Home; studio mcp propose --help
   studio mcp --server <name> ...          a server whose name is one of these subcommands
 
 A call's own flags: --args, --json (print the whole result as JSON; --raw is the same),
@@ -145,7 +152,7 @@ func runMCP(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		case "help":
 			fmt.Fprintln(env.Stdout, mcpHelp)
 			return ExitOK
-		case "request":
+		case "request", "search", "inspect", "propose":
 			cmd, rest, _ := findCommand(commands(), append([]string{"mcp"}, args...))
 			return runCommand(ctx, c, cmd, rest, env)
 		case "watch":

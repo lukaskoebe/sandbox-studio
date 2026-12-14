@@ -6966,6 +6966,7 @@ export interface components {
             version?: string;
         };
         ConnectPayload: {
+            chatId?: string;
             /** @description The computer whose agent asked */
             computer: string;
             /** @description The best matches, best first: servers the user has, then templates, then registry entries */
@@ -6978,6 +6979,8 @@ export interface components {
             name: string;
             /** @description The user's note on declining it */
             note?: string;
+            /** @description A setup the agent proposes: what the Add form opens with, secret fields empty for the user */
+            proposal?: components["schemas"]["SetupProposal"];
             /** @description Why, in the agent's words */
             reason: string;
             /** @description Why Studio couldn't search the MCP Registry */
@@ -11454,6 +11457,11 @@ export interface components {
             /** @description Studio can reach it: https, with secrets in headers only */
             usable: boolean;
         };
+        RegistryVersion: {
+            name: string;
+            /** @description Empty is the latest */
+            version?: string;
+        };
         RejectedPayload: {
             /** @description The host that answered 401 */
             host: string;
@@ -12808,6 +12816,62 @@ export interface components {
             secret: boolean;
             /** @description The name looks like a secret's, such as a key, token or password: custom JSON's fields of such a name are secret by default, others plain values. A field of an environment variable or a header can be switched (secretFields) */
             secretName?: boolean;
+        };
+        SetupProposal: {
+            /**
+             * @description Whom it is for: the computer that proposed it, its teammate's computers, or every computer
+             * @enum {string}
+             */
+            computers: "this" | "teammate" | "all";
+            /**
+             * Format: int64
+             * @description Which of the packages, instead of a remote
+             */
+            package?: number;
+            /** @description The tool policies the user kept */
+            policies?: {
+                [key: string]: string;
+            };
+            /** @description What the agent proposed it from, as studio mcp search named it */
+            ref?: string;
+            /**
+             * Format: int64
+             * @description Which of the remotes, without package
+             */
+            remote?: number;
+            /** @description The computers it is for, unless all */
+            sandboxIds?: string[] | null;
+            /** @description Fields the agent switched to secret (createMCPServer's secretFields) */
+            secretFields?: {
+                [key: string]: boolean;
+            };
+            /** @description Secret fields, left for the user */
+            secrets?: string[] | null;
+            /** @description The server's name the agent proposes */
+            slug: string;
+            /** @description What the Add form reads: custom JSON, a template or a registry entry */
+            source: components["schemas"]["SetupSource"];
+            title: string;
+            /** @description Policies for tools by name: allow, review or off. Studio sets the ones the user keeps once the server lists the tool */
+            toolPolicies?: {
+                [key: string]: string;
+            };
+            /** @description Plain values the agent filled in, by field; never a secret's */
+            values?: {
+                [key: string]: string;
+            };
+            /** @description Tools of policies the server hadn't listed when it was added: Studio sets them once it lists its tools */
+            waiting?: string[] | null;
+            /** @description How Studio reaches or runs it: the remote's URL, or the package and its exact version */
+            way: string;
+        };
+        SetupSource: {
+            /** @description Custom JSON: a server.json, a Claude-style mcpServers entry, or a link */
+            json?: string;
+            /** @description An entry of the MCP Registry */
+            registry?: components["schemas"]["RegistryVersion"];
+            /** @description One of Studio's templates, by its ID */
+            template?: string;
         };
         SetupSteps: {
             /**
