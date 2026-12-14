@@ -188,11 +188,11 @@ func sendTranscript(ctx context.Context, h agenthook.Format, ev agenthook.Event,
 				return false, err
 			}
 			raw, end = int64(len(data)), n
-			ev.Transcript, ev.TranscriptSkipped = Condense(data), skipped
+			ev.Transcript, ev.TranscriptSkipped = agentproto.MaskClaudeTokens(Condense(data)), skipped
 		case ev.Transcript != "":
 			delta, n, skipped := inlineDelta(ev.Transcript, ev.TranscriptOffset, e.Offset)
 			raw, end = int64(len(delta)), n
-			ev.Transcript, ev.TranscriptSkipped = Condense([]byte(delta)), skipped
+			ev.Transcript, ev.TranscriptSkipped = agentproto.MaskClaudeTokens(Condense([]byte(delta))), skipped
 		default:
 			return false, nil
 		}

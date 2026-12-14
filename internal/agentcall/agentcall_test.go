@@ -594,3 +594,43 @@ func TestMCPListsNoCommandOnlyTool(t *testing.T) {
 		t.Errorf("tools/list is %d bytes, more than %d", n, max)
 	}
 }
+
+// Claude Code's sign-in is no transcript, by its name or another name of the same file, and a
+// transcript that quotes something shaped like it reaches Studio masked.
+func TestTranscriptKeepsTheSignIn(t *testing.T) {
+	h, _ := agenthook.Lookup("claude")
+	home := guestHome(t)
+	cred := filepath.Join(home, ".claude", ".credentials.json")
+	if err := os.WriteFile(cred, []byte(claudeLine("user", "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAA")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hard := filepath.Join(home, ".claude/projects/-workspace/hard.jsonl")
+	if err := os.Link(cred, hard); err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakeCaller{reply: func(string, json.RawMessage) (any, error) { return map[string]any{}, nil }}
+	for _, p := range []string{cred, hard} {
+		in, _ := json.Marshal(map[string]any{"session_id": "s", "transcript_path": p})
+		var out bytes.Buffer
+		if err := RunHook(context.Background(), h, agenthook.SessionEnd, bytes.NewReader(in), &out, HookOptions{Caller: fc, Home: home}); err == nil {
+			t.Errorf("%s: read", p)
+		}
+	}
+	if len(fc.calls) != 0 {
+		t.Fatal("the sign-in was sent as a transcript")
+	}
+
+	path := filepath.Join(home, ".claude/projects/-workspace/s.jsonl")
+	if err := os.WriteFile(path, []byte(claudeLine("user", "my token is sk-ant-oat01-BBBBBBBBBBBBBBBBBBBBBBBBBBBB ok")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in, _ := json.Marshal(map[string]any{"session_id": "t", "transcript_path": path})
+	var out bytes.Buffer
+	if err := RunHook(context.Background(), h, agenthook.SessionEnd, bytes.NewReader(in), &out, HookOptions{Caller: fc, Home: home, Now: time.Now}); err != nil {
+		t.Fatal(err)
+	}
+	evs := fc.events(t)
+	if len(evs) != 1 || strings.Contains(evs[0].Transcript, "sk-ant-oat01-") || !strings.Contains(evs[0].Transcript, "my token is ****") {
+		t.Fatalf("sent %+v", evs)
+	}
+}

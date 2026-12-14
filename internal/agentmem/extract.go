@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"regexp"
 	"strings"
 	"time"
@@ -54,6 +55,9 @@ func (s *Service) enqueue(c caller, se session, ev agenthook.Event) error {
 	if strings.TrimSpace(ev.Transcript) == "" {
 		return nil
 	}
+	// The guest masks Claude Code's sign-in before it sends a transcript; a guest that doesn't
+	// is masked here, before the transcript goes to a model or a log.
+	ev.Transcript = agentproto.MaskClaudeTokens(ev.Transcript)
 	select {
 	case s.jobs <- extractJob{c: c, se: se, ev: ev}:
 		return nil

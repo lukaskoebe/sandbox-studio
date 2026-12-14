@@ -320,8 +320,12 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
   the file for Studio, and `cat` of it through the run channel.
 - A request such a computer makes to a host that isn't Anthropic's, on a connection the gateway
   terminates, is held when it carries something shaped like the sign-in (`sk-ant-oat…`,
-  `sk-ant-ort…`): a `claude.token` card asks, and **Allow once** lets one through
-  (`internal/claudesub`). Spliced connections aren't seen.
+  `sk-ant-ort…`): a `claude.token` card asks, and **Allow once** lets that request through
+  (`internal/claudesub`). Spliced connections aren't seen. Elsewhere the shape is masked or
+  refused: recordings and the card's path mask it, hook transcripts never read the sign-in file
+  (by name or as a hard link) and mask the shape before they leave the guest, a push through
+  Studio that carries it is refused, and memory and the Studio repository refuse it as a
+  credential.
 - An hourly check puts a `claude.signin` card on Home for a sign-in that ends within three days,
   or that went away.
 

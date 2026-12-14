@@ -384,6 +384,11 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	if err != nil {
 		return "", refusal("missing objects: the push is incomplete")
 	}
+	if carries, err := carriesClaudeSignIn(repo.Storer, objs); err != nil {
+		return "", refusal("missing objects: Sandbox Studio could not read the push")
+	} else if carries {
+		return "", refusal("the push carries what looks like Claude Code's sign-in (sk-ant-o…), which stays in the computer; remove it from the commits and push again")
+	}
 	forced := false
 	if !current.IsZero() {
 		oldCommit, err := repo.CommitObject(current)

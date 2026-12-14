@@ -1920,3 +1920,25 @@ func TestPullRequestNamesWhoPushedItOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("a line that doesn't end the body moved: %+v", kept)
 	}
 }
+
+// A push that carries something shaped like Claude Code's sign-in, in a file or a message, is
+// refused before it is staged: a terminal-only teammate's sign-in stays in its computer.
+func TestPushCarryingAClaudeSignInIsRefused(t *testing.T) {
+	h := newHarness(t)
+	g := h.guest(t, h.env.ID, "one")
+	repo := g.clone(t)
+	const token = "sk-ant-ort01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	commitFile(t, repo, "notes.txt", "token: "+token+"\n", "Notes")
+	err := push(repo, "refs/heads/main:refs/heads/main", false)
+	if err == nil || !strings.Contains(err.Error(), "Claude Code's sign-in") {
+		t.Fatalf("a file: %v", err)
+	}
+	other := h.guest(t, h.env.ID, "two").clone(t)
+	commitFile(t, other, "notes.txt", "nothing here\n", "Carry "+token)
+	if err := push(other, "refs/heads/main:refs/heads/main", false); err == nil || !strings.Contains(err.Error(), "Claude Code's sign-in") {
+		t.Fatalf("a message: %v", err)
+	}
+	if n := len(h.approvals(t, KindPush, "")); n != 0 {
+		t.Fatalf("refused pushes raised %d approvals", n)
+	}
+}

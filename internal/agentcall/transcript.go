@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"io"
 	"os"
 	"path/filepath"
@@ -175,7 +176,9 @@ func inlineDelta(text string, textOffset, stored int64) (delta string, end, skip
 }
 
 // allowedTranscript resolves path and checks that it is a regular file inside one of the
-// harness's state directories under home. Hooks never read anything else.
+// harness's state directories under home, and not Claude Code's sign-in, which stays in the
+// computer (agentproto.ClaudeCredentials): not by its name, nor as another name of the same
+// file. Hooks never read anything else.
 func allowedTranscript(home string, stateDirs []string, path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("transcript path %q is not absolute", path)
@@ -183,6 +186,9 @@ func allowedTranscript(home string, stateDirs []string, path string) (string, er
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", err
+	}
+	if credentialsFile(home, real) {
+		return "", fmt.Errorf("transcript %q is Claude Code's sign-in, which stays in the computer", path)
 	}
 	for _, d := range stateDirs {
 		base, err := filepath.EvalSymlinks(filepath.Join(home, d))
@@ -320,4 +326,18 @@ func messageOf(line []byte) (string, []string) {
 		}
 	}
 	return role, texts
+}
+
+// credentialsFile reports whether path is Claude Code's sign-in: named like it, or the same file
+// as the home's, by a hard link of another name.
+func credentialsFile(home, path string) bool {
+	if filepath.Base(path) == filepath.Base(agentproto.ClaudeCredentials) {
+		return true
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	cred, err := os.Stat(filepath.Join(home, filepath.FromSlash(agentproto.ClaudeCredentials)))
+	return err == nil && os.SameFile(st, cred)
 }
