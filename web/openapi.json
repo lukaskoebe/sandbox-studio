@@ -345,6 +345,14 @@
             "$ref": "#/components/schemas/Record",
             "description": "A reminder an agent set with studio remind, and what became of it"
           },
+          "claudeSignIn": {
+            "$ref": "#/components/schemas/SignInCard",
+            "description": "A computer's Claude Code sign-in that ends soon, or ended (claude.signin)"
+          },
+          "claudeToken": {
+            "$ref": "#/components/schemas/TokenCard",
+            "description": "A request held because it carries what looks like Claude Code's sign-in to a host that isn't Anthropic's (claude.token)"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -19480,6 +19488,33 @@
         ],
         "type": "object"
       },
+      "SignInCard": {
+        "additionalProperties": false,
+        "properties": {
+          "computer": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "boolean"
+          },
+          "endsBy": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "teammate": {
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "teammate",
+          "teammateId",
+          "computer"
+        ],
+        "type": "object"
+      },
       "SignInPreviewRequest": {
         "additionalProperties": false,
         "properties": {
@@ -21319,6 +21354,32 @@
         },
         "required": [
           "enabled"
+        ],
+        "type": "object"
+      },
+      "TokenCard": {
+        "additionalProperties": false,
+        "properties": {
+          "computer": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "where": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "computer",
+          "where"
         ],
         "type": "object"
       },

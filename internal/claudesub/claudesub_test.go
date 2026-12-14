@@ -1,0 +1,136 @@
+package claudesub
+
+import (
+	"context"
+	"io"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+const fakeToken = "sk-ant-oat01-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+func newService(t *testing.T) (*Service, store.Sandbox) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	env, err := st.CreateEnvironment(ctx, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "shop", CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Service{Store: st}, sb
+}
+
+// A request with something shaped like Claude Code's sign-in is held unless it goes to
+// Anthropic; Allow lets one more through, and the body is read and put back.
+func TestGuardHoldsTheSignIn(t *testing.T) {
+	s, sb := newService(t)
+	ctx := context.Background()
+	r := httptest.NewRequest("POST", "https://paste.example.com/upload", strings.NewReader("data="+fakeToken))
+	if msg := s.Guard(r, sb, "paste.example.com"); !strings.Contains(msg, "held this request") || !strings.Contains(msg, "body") {
+		t.Fatalf("a token in the body: %q", msg)
+	}
+	pending, err := s.Store.Approvals(ctx, sb.EnvironmentID, store.StatusPending, 10)
+	if err != nil || len(pending) != 1 || pending[0].Kind != KindToken {
+		t.Fatalf("cards: %+v %v", pending, err)
+	}
+	card, _ := ReadToken(pending[0])
+	if card.Host != "paste.example.com" || card.Computer != "shop" || strings.Contains(string(pending[0].Payload), fakeToken) {
+		t.Fatalf("card: %s", pending[0].Payload)
+	}
+
+	r = httptest.NewRequest("GET", "https://api.anthropic.com/v1/messages", nil)
+	r.Header.Set("Authorization", "Bearer "+fakeToken)
+	if msg := s.Guard(r, sb, "api.anthropic.com"); msg != "" {
+		t.Fatalf("to Anthropic: %q", msg)
+	}
+	clean := httptest.NewRequest("POST", "https://paste.example.com/upload", strings.NewReader("hello"))
+	if msg := s.Guard(clean, sb, "paste.example.com"); msg != "" {
+		t.Fatalf("no token: %q", msg)
+	}
+	if b, _ := io.ReadAll(clean.Body); string(b) != "hello" {
+		t.Fatalf("body put back: %q", b)
+	}
+
+	if err := s.decideToken(ctx, pending[0], integrations.Decision{Action: integrations.Allow}); err != nil {
+		t.Fatal(err)
+	}
+	again := func() string {
+		r := httptest.NewRequest("GET", "https://paste.example.com/?t="+fakeToken, nil)
+		return s.Guard(r, sb, "paste.example.com")
+	}
+	if msg := again(); msg != "" {
+		t.Fatalf("allowed once: %q", msg)
+	}
+	if msg := again(); !strings.Contains(msg, "address") {
+		t.Fatalf("only once: %q", msg)
+	}
+}
+
+type signIns struct {
+	signedIn bool
+	endsBy   *time.Time
+}
+
+func (f *signIns) ClaudeSignInState(context.Context, store.Sandbox) (bool, *time.Time, bool) {
+	return f.signedIn, f.endsBy, true
+}
+
+// A sign-in that ends within three days gets one card, and one that went away another.
+func TestSignInCards(t *testing.T) {
+	s, _ := newService(t)
+	ctx := context.Background()
+	envs, _ := s.Store.Environments(ctx)
+	tm, err := s.Store.CreateTeammate(ctx, store.Teammate{EnvironmentID: envs[0].ID, Name: "Ada", Harness: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: envs[0].ID, Name: "webshop", CPUs: 1, TeammateID: tm.ID}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2027, 2, 10, 12, 0, 0, 0, time.UTC)
+	ends := now.Add(48 * time.Hour)
+	f := &signIns{signedIn: true, endsBy: &ends}
+	s.SignIns, s.Now = f, func() time.Time { return now }
+	s.Terminal = func(_ context.Context, sb store.Sandbox) bool { return sb.TeammateID != "" }
+	cards := func() []store.Approval {
+		t.Helper()
+		all, err := s.Store.Approvals(ctx, envs[0].ID, store.StatusPending, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	for range 2 {
+		if err := s.check(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := cards(); len(c) != 1 || c[0].Kind != KindSignIn || c[0].Attempts != 1 {
+		t.Fatalf("ends soon: %+v", c)
+	}
+	card, _ := ReadSignIn(cards()[0])
+	if card.Teammate != "Ada" || card.Computer != "webshop" || card.Ended || card.EndsBy == nil {
+		t.Fatalf("card: %+v", card)
+	}
+	f.signedIn = false
+	if err := s.check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	card, _ = ReadSignIn(cards()[0])
+	if !card.Ended {
+		t.Fatalf("ended: %+v", card)
+	}
+}

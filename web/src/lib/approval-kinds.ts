@@ -485,6 +485,32 @@ const kinds: Record<string, ApprovalKind> = {
     icon: GaugeIcon,
     area: "network",
   },
+  // A request held because it carries what looks like Claude Code's sign-in (internal/claudesub).
+  "claude.token": {
+    title: "Claude sign-in",
+    summary: (a) => {
+      const c = a.claudeToken
+      return c
+        ? `${c.computer} sent what looks like Claude Code's sign-in to ${c.host}`
+        : a.subject
+    },
+    icon: KeyIcon,
+    area: "network",
+  },
+  // A computer's Claude Code sign-in that ends soon, or ended.
+  "claude.signin": {
+    title: "Claude sign-in",
+    summary: (a) => {
+      const c = a.claudeSignIn
+      if (!c) return a.subject
+      if (c.ended) return `${c.teammate}'s sign-in on ${c.computer} ended`
+      return c.endsBy
+        ? `${c.teammate}'s sign-in on ${c.computer} ends ${endsIn(c.endsBy)}`
+        : `${c.teammate}'s sign-in on ${c.computer} ends soon`
+    },
+    icon: KeyIcon,
+    area: "chat",
+  },
   // Jobs that ended with no chat to tell (docs/agent-cli.md#jobs), a computer's in one card.
   "job.ended": {
     title: "Job",
@@ -508,6 +534,15 @@ const kinds: Record<string, ApprovalKind> = {
 }
 
 kinds["network.request"] = kinds.network
+
+/** In how many days a sign-in ends, as its card says. */
+function endsIn(endsBy: string, now = Date.now()) {
+  const days = Math.max(
+    0,
+    Math.round((new Date(endsBy).getTime() - now) / 86_400_000)
+  )
+  return days === 0 ? "today" : days === 1 ? "in a day" : `in ${days} days`
+}
 
 // Changes to settings an agent suggests: a network rule of its computer, a tool's policy or note.
 const suggestedRule: ApprovalKind = {
@@ -748,6 +783,14 @@ export function approvalDecision(a: Approval): string {
   }
   if (a.kind === "job.ended")
     return a.status === "pending" ? "Waiting for you" : "Seen"
+  if (a.kind === "claude.signin")
+    return a.status === "pending" ? "Waiting for you" : "Seen"
+  if (a.kind === "claude.token")
+    return a.status === "pending"
+      ? "Waiting for you"
+      : a.status === "approved"
+        ? "Allowed once"
+        : "Denied"
   if (a.kind === "mcp.tools") {
     if (a.status === "approved") return "Noted"
     if (a.status === "denied") return "Turned off"

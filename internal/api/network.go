@@ -25,6 +25,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
+	"github.com/lukaskoebe/sandbox-studio/internal/claudesub"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
@@ -111,6 +112,9 @@ type ApprovalView struct {
 	// MCPWatch is set for mcp.watch approvals and mcp.watched records.
 	MCPWatch *mcp.WatchPayload `json:"mcpWatch,omitempty" doc:"A watch of a tool at Review that waits for the user (mcp.watch), or what became of a watch (mcp.watched)"`
 	MCPLimit *mcp.LimitPayload `json:"mcpLimit,omitempty" doc:"A computer at an MCP server's daily cap (mcp.limit), or a call a per-minute limit refused (mcp.limited)"`
+	// ClaudeToken is set for claude.token approvals, ClaudeSignIn for claude.signin cards.
+	ClaudeToken  *claudesub.TokenCard  `json:"claudeToken,omitempty" doc:"A request held because it carries what looks like Claude Code's sign-in to a host that isn't Anthropic's (claude.token)"`
+	ClaudeSignIn *claudesub.SignInCard `json:"claudeSignIn,omitempty" doc:"A computer's Claude Code sign-in that ends soon, or ended (claude.signin)"`
 	// Job is set for job.ended cards.
 	Job *jobs.JobEnded `json:"job,omitempty" doc:"Jobs that ended with no chat to tell: one a terminal started, or whose chat is gone (job.ended)"`
 	// TaskSchedule is set for task.schedule approvals.
@@ -247,6 +251,10 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.MCPWatch, _ = mcp.ReadWatch(a)
 	case jobs.KindEnded:
 		v.Job, _ = jobs.ReadEnded(a)
+	case claudesub.KindToken:
+		v.ClaudeToken, _ = claudesub.ReadToken(a)
+	case claudesub.KindSignIn:
+		v.ClaudeSignIn, _ = claudesub.ReadSignIn(a)
 	case tasks.KindSchedule:
 		v.TaskSchedule, _ = tasks.ReadProposal(a)
 	case gitreview.KindProposal:

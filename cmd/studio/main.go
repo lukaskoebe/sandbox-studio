@@ -49,6 +49,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/ca"
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
+	"github.com/lukaskoebe/sandbox-studio/internal/claudesub"
 	"github.com/lukaskoebe/sandbox-studio/internal/cli"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
@@ -599,7 +600,15 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	gw.Driver = brw.Driver // a browser VM's connections follow the rules of the agent driving it
 	gw.Turns = brw.Turns
 	// Claude Code's install and a terminal-only teammate's sign-in (docs/network.md, Claude Code).
-	gw.ClaudeCode = (&sandboxes.ClaudeKinds{Store: st}).Of
+	claudeKinds := &sandboxes.ClaudeKinds{Store: st}
+	gw.ClaudeCode = claudeKinds.Of
+	// The format guard and the sign-in cards of Claude subscriptions that sign in on the computer.
+	claudeSub := &claudesub.Service{Store: st, Bus: bus, Log: log, Terminal: func(ctx context.Context, sb store.Sandbox) bool {
+		_, terminal := claudeKinds.Of(ctx, sb)
+		return terminal
+	}}
+	gw.ClaudeGuard = claudeSub.Guard
+	integs = append(integs, claudeSub) // settles claude.token and claude.signin cards
 	// A teammate's browser logins go to the pages asking for Basic credentials.
 	gw.BrowserLogins, gw.SignIn = vault.BrowserLogins, brw.SignInSeen
 	// An MCP login window reaches only the sites of its sign-in (docs/mcp.md#the-login-window).
@@ -668,6 +677,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	// Jobs agents start with `studio job start` (docs/agent-cli.md#jobs): each computer's guest
 	// lists them once it connects, and on each change.
+	claudeSub.SignIns = mgr
 	jobSvc := &jobs.Service{Store: st, Guest: hub, Bus: bus, Log: log, Stopped: sandboxStopped(mgr)}
 	integs = append(integs, jobSvc) // serves the job tools and settles job.ended cards
 	gitRemote.Studio = hub

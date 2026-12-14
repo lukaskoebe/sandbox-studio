@@ -22,6 +22,10 @@ const ControlPrefix = "/api/e2e/"
 
 // Requests decides a browser request of a sandbox the way the gateway does (POST
 // /api/e2e/requests). Studio sets it: the request needs no browser VM, only the policy.
+// ClaudeGuard runs the gateway's format guard on a request of a computer to host with body, as
+// if the computer sent it on a connection the gateway terminated: what it was refused with, or "".
+var ClaudeGuard func(ctx context.Context, sandboxID, host, body string) (string, error)
+
 var Requests func(ctx context.Context, sandboxID, host string, port int, curated bool, req policy.HTTPRequest) (store.Rule, error)
 
 // Rejected reports a host's 401 to a request of a sandbox's that carried the secrets names, as
@@ -694,6 +698,22 @@ func (r *Runtime) Control() http.Handler {
 		g.SetClaudeAuth(body.SignedIn, body.Ends)
 		logouts, forks := g.ClaudeLogouts()
 		writeJSON(w, http.StatusOK, map[string]int{"logouts": logouts, "forkSignOuts": forks})
+	})
+	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/claude-guard", func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Host string `json:"host"`
+			Body string `json:"body"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 1<<16)).Decode(&body); err != nil || body.Host == "" || ClaudeGuard == nil {
+			http.Error(w, "want {host, body}", http.StatusBadRequest)
+			return
+		}
+		refused, err := ClaudeGuard(req.Context(), req.PathValue("id"), body.Host, body.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"refused": refused})
 	})
 	mux.HandleFunc("GET /api/e2e/sandboxes/{id}/claude-auth", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.Guest(req.PathValue("id"))

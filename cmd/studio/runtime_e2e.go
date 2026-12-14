@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
@@ -228,6 +229,17 @@ func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine,
 		}
 		gw.SignIn(sb, host, ask)
 		return nil
+	}
+	e2e.ClaudeGuard = func(ctx context.Context, sandboxID, host, body string) (string, error) {
+		sb, err := st.LookupSandbox(ctx, sandboxID)
+		if err != nil || gw.ClaudeGuard == nil {
+			return "", err
+		}
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/upload", strings.NewReader(body))
+		if err != nil {
+			return "", err
+		}
+		return gw.ClaudeGuard(r, sb, host), nil
 	}
 	e2e.Requests = func(ctx context.Context, sandboxID, host string, port int, curated bool, req policy.HTTPRequest) (store.Rule, error) {
 		sb, err := st.LookupSandbox(ctx, sandboxID)

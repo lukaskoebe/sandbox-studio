@@ -72,6 +72,12 @@ import {
 import { McpLoginDecision, SignInButton } from "@/components/mcp/sign-in"
 import { JobEndedActions, JobEndedRecord } from "@/components/jobs"
 import {
+  ClaudeSignInActions,
+  ClaudeSignInRecord,
+  ClaudeTokenActions,
+  ClaudeTokenRecord,
+} from "@/components/claude-cards"
+import {
   ConflictSheet,
   MemoryConflictDecision,
 } from "@/components/memory-conflict"
@@ -320,7 +326,10 @@ function NeedsYouRow({
     showEnv ? envName(a) : undefined,
     formatAge(a.createdAt),
     // A watch's news card gathers news, which its title counts, rather than asking again.
-    a.attempts > 1 && a.kind !== "mcp.watched" && a.kind !== "job.ended"
+    a.attempts > 1 &&
+    a.kind !== "mcp.watched" &&
+    a.kind !== "job.ended" &&
+    a.kind !== "claude.signin"
       ? `${a.attempts} attempts`
       : undefined,
   ]
@@ -582,6 +591,10 @@ function RowActions({
   if ((a.kind === "mcp.watch" || a.kind === "mcp.watched") && a.mcpWatch)
     return <McpWatchActions approval={a} />
   if (a.kind === "job.ended") return <JobEndedActions approval={a} />
+  if (a.kind === "claude.token" && a.claudeToken)
+    return <ClaudeTokenActions approval={a} />
+  if (a.kind === "claude.signin" && a.claudeSignIn)
+    return <ClaudeSignInActions approval={a} />
   if (a.kind === "teammate.budget" && a.turnBudget)
     return <TurnBudgetActions approval={a} />
   // A local server's own program asks for a sign-in: the card has the page and the paste.
@@ -978,6 +991,10 @@ export function ApprovalBody({
       return <McpWatchedRecord approval={approval} />
     case "job.ended":
       return <JobEndedRecord approval={approval} />
+    case "claude.token":
+      return <ClaudeTokenRecord approval={approval} />
+    case "claude.signin":
+      return <ClaudeSignInRecord approval={approval} />
     case "task.schedule":
       return <TaskScheduleDecision approval={approval} />
     case "studio.proposal":

@@ -5775,6 +5775,10 @@ export interface components {
             chatPermission?: components["schemas"]["PermissionPayload"];
             /** @description A reminder an agent set with studio remind, and what became of it */
             chatReminder?: components["schemas"]["Record"];
+            /** @description A computer's Claude Code sign-in that ends soon, or ended (claude.signin) */
+            claudeSignIn?: components["schemas"]["SignInCard"];
+            /** @description A request held because it carries what looks like Claude Code's sign-in to a host that isn't Anthropic's (claude.token) */
+            claudeToken?: components["schemas"]["TokenCard"];
             /** Format: date-time */
             createdAt: string;
             /** @description A sandbox's tool asks for credentials made from a secret with a kind */
@@ -12716,6 +12720,14 @@ export interface components {
             /** @description The host refused the login Studio sent */
             refused: boolean;
         };
+        SignInCard: {
+            computer: string;
+            ended?: boolean;
+            /** Format: date-time */
+            endsBy?: string;
+            teammate: string;
+            teammateId: string;
+        };
         SignInPreviewRequest: {
             password: string;
             username: string;
@@ -13371,6 +13383,13 @@ export interface components {
         };
         ToggleInBody: {
             enabled: boolean;
+        };
+        TokenCard: {
+            computer: string;
+            host: string;
+            method?: string;
+            path?: string;
+            where: string;
         };
         ToolBody: {
             content?: components["schemas"]["ToolCallContent"][] | null;

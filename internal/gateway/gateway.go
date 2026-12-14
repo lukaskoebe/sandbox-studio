@@ -105,6 +105,9 @@ type Gateway struct {
 	// without asking, and a terminal-only one tunnels Anthropic's sign-in hosts unopened
 	// (policy.ClaudeCodeHosts).
 	ClaudeCode func(ctx context.Context, sb store.Sandbox) (runs, terminal bool)
+	// ClaudeGuard, when set, is the format guard on each request a terminal-only computer makes
+	// on a connection the gateway terminates: what to refuse the request with, or "".
+	ClaudeGuard func(r *http.Request, sb store.Sandbox, host string) string
 	// Login, if set, returns the sites of the MCP login window whose browser VM sb is, or nil
 	// when sb serves no window that is open (internal/mcp, login.go here).
 	Login func(sb store.Sandbox) *LoginSites
@@ -433,6 +436,20 @@ func (g *Gateway) handle(c net.Conn) {
 			gate = func(r *http.Request) string { return g.decideRequest(r, decider, host, port, all) }
 		case rule.Action == store.ActionProxy || checked:
 			gate = func(r *http.Request) string { return g.ruleRequest(r, decider, host, port, curated) }
+		}
+		// The format guard: a terminal-only computer's request that carries what looks like
+		// Claude Code's sign-in to a host that isn't Anthropic's is held (internal/claudesub).
+		if terminal && g.ClaudeGuard != nil {
+			rest := gate
+			gate = func(r *http.Request) string {
+				if msg := g.ClaudeGuard(r, sb, host); msg != "" {
+					return msg
+				}
+				if rest != nil {
+					return rest(r)
+				}
+				return ""
+			}
 		}
 		g.Conns.opened(entry, ruleID, true)
 		verdict = VerdictAllowed

@@ -213,3 +213,16 @@ func (m *Manager) claudeSignOutFork(ctx context.Context, rec store.Sandbox) {
 		m.Log.Warn("signing the fork's Claude Code out", "sandbox", rec.ID, "err", err)
 	}
 }
+
+// ClaudeSignInState is ClaudeSignInOf for the sign-in check (internal/claudesub): ok is false
+// when the computer doesn't run or Claude Code couldn't say.
+func (m *Manager) ClaudeSignInState(ctx context.Context, sb store.Sandbox) (signedIn bool, endsBy *time.Time, ok bool) {
+	if _, connected := m.Hub.Connected(sb.ID); !connected {
+		return false, nil, false
+	}
+	si, err := m.ClaudeSignInOf(ctx, sb.EnvironmentID, sb.ID)
+	if err != nil {
+		return false, nil, false
+	}
+	return si.SignedIn, si.EndsBy, true
+}

@@ -365,7 +365,7 @@ func liveDigest(fs map[string][]byte) [sha256.Size]byte {
 // the user: a reminder still to come, a job that ended.
 func liveNotice(kind string) bool {
 	switch kind {
-	case "chat.reminder", "job.ended", "git.sign", "mcp.watched", "mcp.limited":
+	case "chat.reminder", "job.ended", "git.sign", "mcp.watched", "mcp.limited", "claude.signin":
 		return true
 	}
 	return false

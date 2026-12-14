@@ -236,3 +236,44 @@ test("Studio's own model is chosen in AI providers, never the Claude subscriptio
     choice: "auto",
   })
 })
+
+test("a request carrying the sign-in to another host waits for Allow once", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { id, sb, computer } = await terminalTeammate(api, env)
+  // The shape of Claude Code's sign-in, made up: the guard knows only its shape.
+  const token = `sk-ant-oat01-${"e2e".repeat(12)}`
+  const send = async () =>
+    (await api.json<{ refused: string }>(
+      "POST",
+      `/api/e2e/sandboxes/${sb}/claude-guard`,
+      { host: "paste.example.com", body: `note=${token}` }
+    ))!.refused
+  expect(await send()).toContain("held this request to paste.example.com")
+  expect(
+    (await api.json<{ refused: string }>(
+      "POST",
+      `/api/e2e/sandboxes/${sb}/claude-guard`,
+      { host: "api.anthropic.com", body: `note=${token}` }
+    ))!.refused
+  ).toBe("")
+
+  await page.goto(`/e/${env}/teammates/${id}`)
+  const card = page
+    .getByRole("listitem")
+    .filter({
+      hasText: `${computer} sent what looks like Claude Code's sign-in to paste.example.com`,
+    })
+    .first()
+  await expect(card).toBeVisible()
+  await expect(card).not.toContainText(token)
+  await shootStyles(page, "terminal-only-format-guard", async () => {
+    await expect(card).toBeVisible()
+  })
+  await card.getByRole("button", { name: "Allow once" }).click()
+  await expect(card).toBeHidden()
+  expect(await send()).toBe("")
+  expect(await send()).toContain("held this request")
+})

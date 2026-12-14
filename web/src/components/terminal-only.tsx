@@ -281,7 +281,7 @@ export function TerminalRail({
   return (
     <aside
       aria-label={`${teammate.name}'s rail`}
-      className="grid content-start gap-4 overflow-y-auto border-l bg-background px-3 py-3 text-xs md:w-72 md:shrink-0"
+      className="grid content-start gap-4 overflow-y-auto border-l bg-background px-3 py-3 text-xs md:w-80 md:shrink-0"
     >
       {needsYou}
       <section aria-label="Sign-in" className="grid gap-1.5">
