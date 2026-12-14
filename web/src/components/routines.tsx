@@ -199,7 +199,11 @@ export function FixButton({
         />
       )
     case "provider":
-      return button("Choose provider", settings())
+    case "terminal-only":
+      return button(
+        p.fix === "provider" ? "Choose provider" : "Use an API key",
+        settings()
+      )
     case "budget":
       return button("More turns", settings("turns"))
     case "computer":

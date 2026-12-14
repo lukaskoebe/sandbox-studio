@@ -206,6 +206,9 @@ const (
 	FixAPIKey   = "api-key"  // its provider has no API key
 	FixComputer = "computer" // it has no computer, or its computer didn't start
 	FixBudget   = "budget"   // it used its turns of the day
+	// FixTerminalOnly: its provider signs in inside the computer, so Studio starts no turns for
+	// it; an API-key provider would let it run (teammates.TerminalOnly).
+	FixTerminalOnly = "terminal-only"
 )
 
 var quiet = verdict{}
@@ -348,6 +351,8 @@ func ProviderProblem(ctx context.Context, st *store.Store, t store.Teammate) (fi
 		return FixSignIn, fmt.Sprintf("provider %s needs a sign-in", prov.Name), nil
 	case k.APIKey && !k.KeyOptional && prov.SecretID == "":
 		return FixAPIKey, fmt.Sprintf("provider %s needs its API key", prov.Name), nil
+	case k.Terminal:
+		return FixTerminalOnly, fmt.Sprintf("%s is terminal only: its Claude subscription signs in inside its computer, so check-ins and scheduled runs don't run for it", t.Name), nil
 	}
 	return "", "", nil
 }

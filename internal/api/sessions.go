@@ -156,7 +156,10 @@ func (s *Server) planSession(ctx context.Context, sb store.Sandbox) (sessionPlan
 		return sessionPlan{}, apiError(err)
 	}
 	placeholder := prov.Placeholder
-	if k, _ := teammates.LookupKind(prov.Kind); k.KeyOptional && prov.SecretID == "" {
+	if k, _ := teammates.LookupKind(prov.Kind); k.Terminal {
+		// Signed in inside the computer: no variable, no placeholder (docs/harnesses.md).
+		placeholder = ""
+	} else if k.KeyOptional && prov.SecretID == "" {
 		placeholder = harness.NoKey
 	} else if prov.SecretID == "" || prov.Placeholder == "" || !slices.Contains(prov.Hosts, host) {
 		return sessionPlan{}, huma.Error409Conflict(fmt.Sprintf("the key of provider %s is not bound to %s", prov.Name, host))
@@ -250,6 +253,9 @@ func (s *Server) startSession(ctx context.Context, envID, id string) (agentproto
 	if err != nil {
 		return agentproto.Session{}, err
 	}
+	if err := s.claudeCode(ctx, sb); err != nil {
+		return agentproto.Session{}, err
+	}
 	running, err := s.guest().Sessions(ctx, id)
 	if err != nil {
 		return agentproto.Session{}, apiError(err)
@@ -279,6 +285,22 @@ func (s *Server) startSession(ctx context.Context, envID, id string) (agentproto
 		s.MCP.Started(ctx, sb, "session:"+name)
 	}
 	return agentproto.Session{Name: name, Harness: req.Harness, Windows: 1}, nil
+}
+
+// claudeCode waits for Claude Code in a computer whose teammate runs it: the computer installs it
+// on its first start (sandboxes.EnsureClaudeCode).
+func (s *Server) claudeCode(ctx context.Context, sb store.Sandbox) error {
+	if s.Sandboxes == nil || s.Sandboxes.Hub == nil {
+		return nil
+	}
+	err := s.Sandboxes.EnsureClaudeCode(ctx, sb)
+	switch {
+	case errors.Is(err, sandboxes.ErrClaudeInstalling):
+		return huma.Error409Conflict(err.Error() + "; try again in a minute")
+	case err != nil:
+		return huma.Error409Conflict(fmt.Sprintf("%v. The computer downloads it from downloads.claude.ai: check that its network rules allow that host", err))
+	}
+	return nil
 }
 
 // otherSandboxes are the names of the owner's other sandboxes, for the agent's instructions.

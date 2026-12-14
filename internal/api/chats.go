@@ -19,6 +19,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
 type chatPath struct {
@@ -579,10 +580,27 @@ func (s *Server) chatPlan(ctx context.Context, sb store.Sandbox) (chat.Launch, s
 	if err != nil {
 		return chat.Launch{}, plan, err
 	}
+	if teammates.TerminalOnly(plan.provider.Kind) {
+		// Its sign-in lives in the computer's own Claude Code, which only the terminal runs.
+		return chat.Launch{}, plan, huma.Error409Conflict(terminalOnlyMessage(plan.teammate.Name), terminalOnlyDetail())
+	}
+	if err := s.claudeCode(ctx, sb); err != nil {
+		return chat.Launch{}, plan, err
+	}
 	def := harness.DefaultModel(harness.Teammate{Model: plan.teammate.Model}, plan.provider)
 	return chat.Launch{Harness: plan.harness, Files: plan.files, Command: plan.harness.ACPCommand(plan.provider),
 		Env: harness.ACPEnvironment(plan.harness, plan.provider), TUIEnv: plan.env, NoImages: !plan.provider.Images,
 		DefaultModel: harness.ChatModel(plan.harness, plan.provider, def), ModelName: def}, plan, nil
+}
+
+// terminalOnlyMessage refuses a turn Studio would start for a terminal-only teammate.
+func terminalOnlyMessage(name string) string {
+	return fmt.Sprintf("%s is terminal only: its Claude subscription signs in inside its computer, so Studio can't start chats, check-ins or scheduled runs for it. Work with it in its terminal, or give it an API-key provider", name)
+}
+
+// terminalOnlyDetail marks a 409 as the terminal-only refusal, so the web app can say so.
+func terminalOnlyDetail() error {
+	return &huma.ErrorDetail{Location: "terminalOnly", Value: true}
 }
 
 // chatModel puts launch on the chat's model. A model the teammate no longer offers falls back

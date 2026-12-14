@@ -2663,6 +2663,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/sandboxes/{id}/claude-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether Claude Code is signed in in a running computer
+         * @description Asks Claude Code in the computer (`claude auth status`, which prints no token) whether it is signed in to a Claude subscription and when the sign-in ends. While it isn't, signInUrl is the sign-in page a Claude Code terminal of the computer shows. A computer that doesn't run, or has no Claude Code yet, answers 409.
+         */
+        get: operations["getClaudeSignIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/sandboxes/{id}/claude-sign-in/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign Claude Code out in a running computer
+         * @description Runs `claude auth logout` in the computer, which removes the sign-in from its home and revokes it.
+         */
+        post: operations["signOutClaude"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/sandboxes/{id}/clone": {
         parameters: {
             query?: never;
@@ -4042,6 +4082,26 @@ export interface paths {
          */
         put: operations["setTeammateSettingsStorage"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a teammate's Claude Code out on its computers
+         * @description Runs `claude auth logout` in each running computer of the teammate. Stopped computers keep their sign-in until they are signed out there. Use it after switching a terminal-only teammate to another provider, or when a computer may be compromised.
+         */
+        post: operations["signOutTeammateComputers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6452,6 +6512,20 @@ export interface components {
             /** @description The match words the phone shows */
             words: string[] | null;
         };
+        ClaudeSignIn: {
+            /** Format: date-time */
+            checked: string;
+            /** @description When the sign-in ends, in Claude Code's words */
+            ends?: string;
+            /**
+             * Format: date-time
+             * @description The earliest the sign-in may end, when Studio could read the date
+             */
+            endsBy?: string;
+            /** @description The sign-in page Claude Code shows in the computer's terminal, for the browser */
+            signInUrl?: string;
+            signedIn: boolean;
+        };
         ClientInBody: {
             /** @description A client the user registered with the provider; empty has Studio register itself at the server's registration endpoint */
             clientId: string;
@@ -6894,7 +6968,7 @@ export interface components {
             /** @description openai_compatible only: the model takes images. Without it, prompts with images are refused and browser notes go as text. */
             images?: boolean;
             /** @enum {string} */
-            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription";
+            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription" | "claude_terminal";
             /** @description openai_compatible only: the endpoint's single model */
             model?: string;
             name: string;
@@ -7763,7 +7837,7 @@ export interface components {
             /** @description openai_compatible only: the model takes images */
             images?: boolean;
             /** @enum {string} */
-            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription";
+            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription" | "claude_terminal";
             /** @description openai_compatible only: the endpoint's single model */
             model?: string;
             name: string;
@@ -10846,7 +10920,9 @@ export interface components {
             /** @description The host the key is bound to; for openai_compatible, the base URL's host */
             host?: string;
             /** @enum {string} */
-            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription";
+            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription" | "claude_terminal";
+            /** @description Signs in inside the computer's terminal; Studio holds nothing, and the teammates are terminal only */
+            terminal?: boolean;
         };
         ProviderModels: {
             /** @description The context window in tokens of each model the endpoint gives one for (context_length, max_model_len, context_window or max_context_length) */
@@ -10877,7 +10953,7 @@ export interface components {
             /** @description openai_compatible only: the model takes images. The models of the other kinds all do. */
             images?: boolean;
             /** @enum {string} */
-            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription";
+            kind: "anthropic_api" | "openai_api" | "openai_compatible" | "claude_subscription" | "chatgpt_subscription" | "claude_terminal";
             /** @description openai_compatible only: the endpoint's single model */
             model?: string;
             name: string;
@@ -10891,6 +10967,8 @@ export interface components {
              * @enum {string}
              */
             state: "ready" | "login_required" | "key_required" | "expired";
+            /** @description The provider signs in inside each computer's terminal; its teammates are terminal only */
+            terminalOnly?: boolean;
             /** Format: date-time */
             updatedAt: string;
         };
@@ -11717,7 +11795,7 @@ export interface components {
              * @description What clears what holds the teammate now; empty when nothing Studio knows of does
              * @enum {string}
              */
-            fix?: "provider" | "sign-in" | "api-key" | "computer" | "budget";
+            fix?: "provider" | "sign-in" | "api-key" | "computer" | "budget" | "terminal-only";
             /** @enum {string} */
             outcome: "skipped" | "missed";
             /** @description sign-in and api-key: the provider */
@@ -13074,6 +13152,12 @@ export interface components {
             harness: string;
             id: string;
             summary: string;
+        };
+        TeammateSignOut: {
+            /** @description The computers whose Claude Code signed out */
+            signedOut: string[] | null;
+            /** @description The computers that didn't run, or had no Claude Code to sign out; a stopped computer keeps its sign-in until it is signed out there */
+            skipped: string[] | null;
         };
         TeammateTaskEvent: {
             createdBy: string;
@@ -20592,6 +20676,72 @@ export interface operations {
             };
         };
     };
+    getClaudeSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaudeSignIn"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    signOutClaude: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     cloneRepository: {
         parameters: {
             query?: never;
@@ -23836,6 +23986,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    signOutTeammateComputers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeammateSignOut"];
                 };
             };
             /** @description Error */

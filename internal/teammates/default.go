@@ -21,7 +21,7 @@ func DefaultTeammateHarness(kind string) (harness, model string) {
 		return HarnessCodex, "gpt-6.1-sol"
 	case KindOpenAICompatible:
 		return HarnessOpenCode, ""
-	case KindClaudeSubscription:
+	case KindClaudeSubscription, KindClaudeTerminal:
 		return HarnessClaude, ""
 	case KindChatGPTSubscription:
 		return HarnessCodex, ""

@@ -17,11 +17,12 @@ import (
 
 // ProviderKind is one row of the fixed provider table (docs/teammates.md).
 type ProviderKind struct {
-	Kind      string   `json:"kind" enum:"anthropic_api,openai_api,openai_compatible,claude_subscription,chatgpt_subscription"`
+	Kind      string   `json:"kind" enum:"anthropic_api,openai_api,openai_compatible,claude_subscription,chatgpt_subscription,claude_terminal"`
 	Harnesses []string `json:"harnesses" enum:"opencode,claude,codex" doc:"Harnesses that can use a provider of this kind"`
 	APIKey    bool     `json:"apiKey" doc:"Whether the provider is an API key; otherwise it is a subscription login"`
 	Host      string   `json:"host,omitempty" doc:"The host the key is bound to; for openai_compatible, the base URL's host"`
 	EnvVar    string   `json:"envVar,omitempty" doc:"The variable the harness reads the credential from"`
+	Terminal  bool     `json:"terminal,omitempty" doc:"Signs in inside the computer's terminal; Studio holds nothing, and the teammates are terminal only"`
 }
 
 // ProviderView is a provider with what its kind implies. It never carries the key.
@@ -30,11 +31,14 @@ type ProviderView struct {
 	State     string   `json:"state" enum:"ready,login_required,key_required,expired" doc:"login_required until a subscription login is stored; expired when a ChatGPT login lapsed and could not be refreshed; key_required until an API key is added"`
 	EnvVar    string   `json:"envVar,omitempty" doc:"The variable guests get the placeholder in"`
 	Harnesses []string `json:"harnesses" enum:"opencode,claude,codex" doc:"Harnesses teammates using this provider can run"`
+	// TerminalOnly: the teammates sign in inside their computers and get no chats, check-ins or
+	// schedules (teammates.TerminalOnly).
+	TerminalOnly bool `json:"terminalOnly,omitempty" doc:"The provider signs in inside each computer's terminal; its teammates are terminal only"`
 }
 
 func providerView(p store.Provider) ProviderView {
 	k, _ := teammates.LookupKind(p.Kind)
-	v := ProviderView{Provider: p, EnvVar: k.EnvVar, Harnesses: k.Harnesses, State: teammates.StateReady}
+	v := ProviderView{Provider: p, EnvVar: k.EnvVar, Harnesses: k.Harnesses, State: teammates.StateReady, TerminalOnly: k.Terminal}
 	switch {
 	case k.Login && p.SecretID == "":
 		// A subscription has a login once its sign-in stored what it yields (docs/teammates.md).
@@ -100,9 +104,9 @@ func (s *Server) registerTeammates(api huma.API) {
 		Description: "The fixed table of provider kinds and the harnesses each supports.",
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []ProviderKind }, error) {
 		out := []ProviderKind{}
-		for _, kind := range []string{teammates.KindAnthropicAPI, teammates.KindOpenAIAPI, teammates.KindOpenAICompatible, teammates.KindClaudeSubscription, teammates.KindChatGPTSubscription} {
+		for _, kind := range []string{teammates.KindAnthropicAPI, teammates.KindOpenAIAPI, teammates.KindOpenAICompatible, teammates.KindClaudeSubscription, teammates.KindChatGPTSubscription, teammates.KindClaudeTerminal} {
 			k, _ := teammates.LookupKind(kind)
-			out = append(out, ProviderKind{Kind: k.Kind, Harnesses: k.Harnesses, APIKey: k.APIKey, Host: k.Host, EnvVar: k.EnvVar})
+			out = append(out, ProviderKind{Kind: k.Kind, Harnesses: k.Harnesses, APIKey: k.APIKey, Host: k.Host, EnvVar: k.EnvVar, Terminal: k.Terminal})
 		}
 		return &struct{ Body []ProviderKind }{out}, nil
 	})
@@ -128,7 +132,7 @@ func (s *Server) registerTeammates(api huma.API) {
 		Env  string `path:"env" doc:"Environment ID"`
 		Body struct {
 			Name    string `json:"name" minLength:"1" maxLength:"64"`
-			Kind    string `json:"kind" enum:"anthropic_api,openai_api,openai_compatible,claude_subscription,chatgpt_subscription"`
+			Kind    string `json:"kind" enum:"anthropic_api,openai_api,openai_compatible,claude_subscription,chatgpt_subscription,claude_terminal"`
 			APIKey  string `json:"apiKey,omitempty" writeOnly:"true" doc:"API-key kinds: the key. It is sealed in the vault on arrival and never returned."`
 			BaseURL string `json:"baseUrl,omitempty" maxLength:"2048" doc:"openai_compatible only: the base URL, https:// on a public host, or http:// on this computer or the local network (which Studio opens to sandboxes in Ports and LAN)"`
 			Model   string `json:"model,omitempty" maxLength:"128" doc:"openai_compatible only: the endpoint's single model"`

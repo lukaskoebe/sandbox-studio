@@ -54,7 +54,7 @@ type EnvironmentFile struct {
 // FileProvider is a provider without its key.
 type FileProvider struct {
 	Name    string `json:"name" minLength:"1" maxLength:"64"`
-	Kind    string `json:"kind" enum:"anthropic_api,openai_api,openai_compatible,claude_subscription,chatgpt_subscription"`
+	Kind    string `json:"kind" enum:"anthropic_api,openai_api,openai_compatible,claude_subscription,chatgpt_subscription,claude_terminal"`
 	BaseURL string `json:"baseUrl,omitempty" maxLength:"2048" doc:"openai_compatible only"`
 	Model   string `json:"model,omitempty" maxLength:"128" doc:"openai_compatible only: the endpoint's single model"`
 	Images  bool   `json:"images,omitempty" doc:"openai_compatible only: the model takes images"`

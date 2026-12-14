@@ -27,7 +27,7 @@ func (Claude) Name() string { return teammates.HarnessClaude }
 
 func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, error) {
 	switch provider.Kind {
-	case teammates.KindAnthropicAPI, teammates.KindClaudeSubscription:
+	case teammates.KindAnthropicAPI, teammates.KindClaudeSubscription, teammates.KindClaudeTerminal:
 	default:
 		return nil, fmt.Errorf("claude can't use a %s provider", provider.Kind)
 	}
@@ -36,8 +36,7 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 		// The VM is the sandbox: every tool runs without asking.
 		"permissions":                       map[string]any{"defaultMode": "bypassPermissions"},
 		"skipDangerousModePermissionPrompt": true,
-		// The binary is installed by the image; the agent user can't update it.
-		"env": map[string]any{"DISABLE_AUTOUPDATER": "1"},
+		"env":                               claudeEnv(provider),
 		// Memory: every hook forwards to Studio through the guest agent.
 		"hooks": claudeStyleHooks(teammates.HarnessClaude),
 	}
@@ -70,6 +69,18 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 	}, nil
 }
 
+// claudeEnv is the env block of the managed settings. Claude Code is installed in the home on
+// the computer's first start (ClaudeCodeVersion), pinned for chats, whose adapter is made for
+// that version, so it doesn't update itself. A terminal-only teammate has no chats: its Claude
+// Code updates itself in the home, and its claude.ai connectors stay off, as they would reach
+// the user's account services past Studio's MCP broker (docs/harnesses.md, terminal only).
+func claudeEnv(provider Provider) map[string]any {
+	if teammates.TerminalOnly(provider.Kind) {
+		return map[string]any{"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+	}
+	return map[string]any{"DISABLE_AUTOUPDATER": "1"}
+}
+
 // claudeState are the keys Studio sets in ~/.claude.json, which Claude Code owns. Without
 // them a fresh home starts with the onboarding screens, which ask to sign in with a Claude
 // account or a Console account although the provider's variable is set, and with
@@ -77,11 +88,16 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 // the other projects' state stays. Claude Code remembers an approved key by its last 20
 // characters, here the placeholder's: 2.1.287 starts without the question with them and asks
 // without them (S7).
+//
+// A terminal-only teammate signs in through Claude Code's own first run, so Studio leaves the
+// onboarding key alone for it: Claude Code shows its sign-in itself.
 func claudeState(provider Provider) map[string]any {
 	state := map[string]any{
-		"hasCompletedOnboarding": true,
 		// The workspace is trusted, like Codex's: the VM is the sandbox.
 		"projects": map[string]any{"/workspace": map[string]any{"hasTrustDialogAccepted": true}},
+	}
+	if !teammates.TerminalOnly(provider.Kind) {
+		state["hasCompletedOnboarding"] = true
 	}
 	if provider.Kind == teammates.KindAnthropicAPI && len(provider.Placeholder) >= 20 {
 		state["customApiKeyResponses"] = map[string]any{

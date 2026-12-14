@@ -2422,6 +2422,36 @@
         ],
         "type": "object"
       },
+      "ClaudeSignIn": {
+        "additionalProperties": false,
+        "properties": {
+          "checked": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ends": {
+            "description": "When the sign-in ends, in Claude Code's words",
+            "type": "string"
+          },
+          "endsBy": {
+            "description": "The earliest the sign-in may end, when Studio could read the date",
+            "format": "date-time",
+            "type": "string"
+          },
+          "signInUrl": {
+            "description": "The sign-in page Claude Code shows in the computer's terminal, for the browser",
+            "type": "string"
+          },
+          "signedIn": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signedIn",
+          "checked"
+        ],
+        "type": "object"
+      },
       "ClientInBody": {
         "additionalProperties": false,
         "properties": {
@@ -3651,7 +3681,8 @@
               "openai_api",
               "openai_compatible",
               "claude_subscription",
-              "chatgpt_subscription"
+              "chatgpt_subscription",
+              "claude_terminal"
             ],
             "type": "string"
           },
@@ -5907,7 +5938,8 @@
               "openai_api",
               "openai_compatible",
               "claude_subscription",
-              "chatgpt_subscription"
+              "chatgpt_subscription",
+              "claude_terminal"
             ],
             "type": "string"
           },
@@ -14738,9 +14770,14 @@
               "openai_api",
               "openai_compatible",
               "claude_subscription",
-              "chatgpt_subscription"
+              "chatgpt_subscription",
+              "claude_terminal"
             ],
             "type": "string"
+          },
+          "terminal": {
+            "description": "Signs in inside the computer's terminal; Studio holds nothing, and the teammates are terminal only",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14838,7 +14875,8 @@
               "openai_api",
               "openai_compatible",
               "claude_subscription",
-              "chatgpt_subscription"
+              "chatgpt_subscription",
+              "claude_terminal"
             ],
             "type": "string"
           },
@@ -14869,6 +14907,10 @@
               "expired"
             ],
             "type": "string"
+          },
+          "terminalOnly": {
+            "description": "The provider signs in inside each computer's terminal; its teammates are terminal only",
+            "type": "boolean"
           },
           "updatedAt": {
             "format": "date-time",
@@ -17038,7 +17080,8 @@
               "sign-in",
               "api-key",
               "computer",
-              "budget"
+              "budget",
+              "terminal-only"
             ],
             "type": "string"
           },
@@ -20692,6 +20735,36 @@
           "id",
           "harness",
           "summary"
+        ],
+        "type": "object"
+      },
+      "TeammateSignOut": {
+        "additionalProperties": false,
+        "properties": {
+          "signedOut": {
+            "description": "The computers whose Claude Code signed out",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skipped": {
+            "description": "The computers that didn't run, or had no Claude Code to sign out; a stopped computer keeps its sign-in until it is signed out there",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "signedOut",
+          "skipped"
         ],
         "type": "object"
       },
@@ -33645,6 +33718,109 @@
         "x-studio-tier": "step-up"
       }
     },
+    "/api/environments/{env}/sandboxes/{id}/claude-sign-in": {
+      "get": {
+        "description": "Asks Claude Code in the computer (`claude auth status`, which prints no token) whether it is signed in to a Claude subscription and when the sign-in ends. While it isn't, signInUrl is the sign-in page a Claude Code terminal of the computer shows. A computer that doesn't run, or has no Claude Code yet, answers 409.",
+        "operationId": "getClaudeSignIn",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeSignIn"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Whether Claude Code is signed in in a running computer",
+        "tags": [
+          "sandboxes"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/claude-sign-in/sign-out": {
+      "post": {
+        "description": "Runs `claude auth logout` in the computer, which removes the sign-in from its home and revokes it.",
+        "operationId": "signOutClaude",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign Claude Code out in a running computer",
+        "tags": [
+          "sandboxes"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
     "/api/environments/{env}/sandboxes/{id}/clone": {
       "post": {
         "description": "Runs git clone as the agent user in the running sandbox, from the virtual remote https://git.studio.internal/\u003cforge\u003e/\u003cpath\u003e.git into /workspace/\u003crepository name\u003e, so the clone fetches and pushes through Studio like any other. A folder of that name that is not empty fails the clone.",
@@ -39255,6 +39431,61 @@
           }
         },
         "summary": "Move a teammate's settings into its repository, or back",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/sign-out": {
+      "post": {
+        "description": "Runs `claude auth logout` in each running computer of the teammate. Stopped computers keep their sign-in until they are signed out there. Use it after switching a terminal-only teammate to another provider, or when a computer may be compromised.",
+        "operationId": "signOutTeammateComputers",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeammateSignOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign a teammate's Claude Code out on its computers",
         "tags": [
           "teammates"
         ],

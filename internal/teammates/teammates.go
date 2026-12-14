@@ -39,6 +39,9 @@ const (
 	KindOpenAICompatible    = "openai_compatible"
 	KindClaudeSubscription  = "claude_subscription"
 	KindChatGPTSubscription = "chatgpt_subscription"
+	// KindClaudeTerminal is a Claude subscription that signs in inside the computer's own Claude
+	// Code: Studio holds no token for it, and its teammates are terminal only (TerminalOnly).
+	KindClaudeTerminal = "claude_terminal"
 )
 
 // Provider states. An API-key provider is key_required until its key is added; a subscription
@@ -75,6 +78,10 @@ type Kind struct {
 	// EnvVar is the variable the harness reads its credential from; the guest gets the
 	// placeholder of the provider's secret in it.
 	EnvVar string
+	// Terminal kinds sign in inside the computer, in the harness's own terminal, and Studio
+	// holds nothing for them. Their teammates are terminal only: no chats, check-ins or
+	// schedules, and Studio's own calls never use them (docs/teammates.md, terminal only).
+	Terminal bool
 }
 
 var kinds = []Kind{
@@ -84,7 +91,20 @@ var kinds = []Kind{
 	{Kind: KindClaudeSubscription, Harnesses: []string{HarnessClaude}, Login: true, Host: "api.anthropic.com", EnvVar: "CLAUDE_CODE_OAUTH_TOKEN"},
 	// verify (S8): the host the ChatGPT login's requests go to; the refresh token never leaves Studio.
 	{Kind: KindChatGPTSubscription, Harnesses: []string{HarnessCodex}, Login: true, Host: "chatgpt.com"},
+	{Kind: KindClaudeTerminal, Harnesses: []string{HarnessClaude}, Terminal: true},
 }
+
+// TerminalOnly reports whether a teammate on a provider of kind is terminal only: its
+// harness runs in a terminal of its computer, signed in there, and Studio never starts a
+// turn for it.
+func TerminalOnly(kind string) bool {
+	k, _ := LookupKind(kind)
+	return k.Terminal
+}
+
+// ErrTerminalOnly is wrapped by refusals of what a terminal-only teammate can't do: a chat,
+// a check-in, a scheduled run or any other turn Studio would start.
+var ErrTerminalOnly = errors.New("terminal only")
 
 // TakesImages reports whether the model of a provider of kind takes images. The models of the
 // vendor kinds all do; an OpenAI-compatible endpoint's does when its provider says so (images).

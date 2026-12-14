@@ -70,7 +70,7 @@ type RoutineProblem struct {
 	Reason  string    `json:"reason" doc:"Why, as it was logged"`
 	// RetryUntil is set while Studio still tries the run: it starts once the reason clears.
 	RetryUntil *time.Time `json:"retryUntil,omitempty" doc:"While Studio tries it again, once its reason clears"`
-	Fix        string     `json:"fix,omitempty" enum:"provider,sign-in,api-key,computer,budget" doc:"What clears what holds the teammate now; empty when nothing Studio knows of does"`
+	Fix        string     `json:"fix,omitempty" enum:"provider,sign-in,api-key,computer,budget,terminal-only" doc:"What clears what holds the teammate now; empty when nothing Studio knows of does"`
 	ProviderID string     `json:"providerId,omitempty" doc:"sign-in and api-key: the provider"`
 	SandboxID  string     `json:"sandboxId,omitempty" doc:"computer: the computer, empty for none"`
 	Card       string     `json:"card,omitempty" doc:"budget: the card that asks for more turns, while it waits"`
