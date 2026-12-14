@@ -12,6 +12,8 @@
 //     an Error.
 //   - KindHarnessUpdate (host → guest): the host writes a HarnessUpdate line; the guest replies
 //     with one Tools line once the harness is installed (see tools.go).
+//   - KindClaudeSignOut (host → guest): no request line; the guest replies like KindKill (see
+//     claude.go).
 //   - KindConfig (host → guest): the host writes a Config line; the guest applies it and
 //     replies like KindKill: {} or an Error.
 //   - KindHomeFiles, KindHomeDir, KindStartSession, KindTitle (host → guest): the host writes

@@ -62,7 +62,14 @@ type Guest struct {
 	ports    []int
 	disks    []agentproto.Disk
 	tools    *agentproto.Tools // what it has installed; nil is defaultTools
-	oldAgent bool              // it answers tools streams as a guest older than them does
+	// claudeAuth is what `claude auth status --text` prints, and claudeOut whether it exits 1
+	// (not signed in); claudeLogouts counts `claude auth logout` runs, signOuts the deletes of
+	// a fork's copy (SetClaudeAuth).
+	claudeAuth    string
+	claudeSigned  bool
+	claudeLogouts int
+	signOuts      int
+	oldAgent      bool // it answers tools streams as a guest older than them does
 	// worktrees adds two linked worktrees to what git status lists (files.go).
 	worktrees bool
 	forwards  []int // a browser VM's forwarded ports
@@ -287,6 +294,12 @@ func (g *Guest) handle(st net.Conn) {
 		}
 		g.mu.Unlock()
 		err = agentproto.WriteJSONLine(st, disks)
+	case agentproto.KindClaudeSignOut:
+		g.mu.Lock()
+		g.signOuts++
+		g.claudeSigned = false
+		g.mu.Unlock()
+		err = agentproto.WriteJSONLine(st, struct{}{})
 	case agentproto.KindTools, agentproto.KindHarnessUpdate:
 		err = g.serveTools(st, br, h.Kind)
 	case agentproto.KindPTY:
@@ -356,7 +369,9 @@ func (g *Guest) handle(st net.Conn) {
 	case agentproto.KindRun:
 		var req agentproto.RunRequest
 		if err = agentproto.ReadJSONLineLimit(br, &req, agentproto.MaxRunLine); err == nil {
-			if len(req.Args) > 0 && req.Args[0] == "git" {
+			if len(req.Args) > 0 && req.Args[0] == "claude" {
+				err = agentproto.WriteJSONLine(st, g.runClaude(req.Args))
+			} else if len(req.Args) > 0 && req.Args[0] == "git" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Duration(req.TimeoutSec)*time.Second)
 				err = agentproto.WriteJSONLine(st, g.runGit(ctx, req))
 				cancel()
@@ -440,6 +455,14 @@ func (g *Guest) tmuxLocked(a []string, stdin string) agentproto.RunResult {
 		return show(a[7], text)
 	case len(a) == 5 && a[0] == "tmux" && a[1] == "send-keys" && a[4] == "Enter":
 		return show(a[3], "\n")
+	case len(a) == 6 && a[0] == "tmux" && a[1] == "capture-pane":
+		// What a Claude Code terminal shows before its sign-in (sandboxes.claudeSignInURL).
+		name := strings.TrimSuffix(strings.TrimPrefix(a[5], "="), ":")
+		if s, ok := g.sessions[name]; ok && s.Harness == "claude" && !g.claudeSigned {
+			return agentproto.RunResult{Stdout: "Welcome to Claude Code\n\nBrowser didn't open? Use the url below to sign in (c to copy)\n\n" +
+				"https://claude.com/cai/oauth/authorize?code=true&client_id=e2e&response_type=code\n\nPaste code here if prompted >\n"}
+		}
+		return agentproto.RunResult{Stdout: "\n"}
 	}
 	return agentproto.RunResult{ExitCode: 127, Stderr: "the e2e guest doesn't run " + strings.Join(a, " ")}
 }
@@ -788,6 +811,45 @@ func (g *Guest) SetTerminal(name string, w TerminalWork) {
 	if len(w.Foreground) > 0 {
 		s.Started = now
 	}
+}
+
+// SetClaudeAuth sets whether Claude Code is signed in in the computer, and when its sign-in
+// ends, as `claude auth status --text` prints it.
+func (g *Guest) SetClaudeAuth(signedIn bool, ends string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.claudeSigned, g.claudeAuth = signedIn, ""
+	if signedIn {
+		g.claudeAuth = "Logged in with a Claude subscription\n"
+		if ends != "" {
+			g.claudeAuth += "Sign-in ends: " + ends + "\n"
+		}
+	}
+}
+
+// ClaudeLogouts counts the `claude auth logout` runs and the deletes of a fork's sign-in.
+func (g *Guest) ClaudeLogouts() (logouts, forkSignOuts int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.claudeLogouts, g.signOuts
+}
+
+// runClaude fakes the Claude Code commands Studio runs: its sign-in's status and sign-out.
+func (g *Guest) runClaude(a []string) agentproto.RunResult {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch {
+	case len(a) >= 3 && a[1] == "auth" && a[2] == "status":
+		if !g.claudeSigned {
+			return agentproto.RunResult{ExitCode: 1, Stdout: "Not logged in. Run claude to sign in.\n"}
+		}
+		return agentproto.RunResult{Stdout: g.claudeAuth}
+	case len(a) == 3 && a[1] == "auth" && a[2] == "logout":
+		g.claudeLogouts++
+		g.claudeSigned, g.claudeAuth = false, ""
+		return agentproto.RunResult{Stdout: "Successfully logged out.\n"}
+	}
+	return agentproto.RunResult{ExitCode: 127, Stderr: "the e2e guest doesn't run " + strings.Join(a, " ")}
 }
 
 func (g *Guest) SetPorts(ports []int) {

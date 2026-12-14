@@ -783,6 +783,13 @@ func (h *Hub) UpdateHarness(ctx context.Context, id string, req agentproto.Harne
 	return out, err
 }
 
+// ClaudeSignOut has the guest delete its home's copy of Claude Code's sign-in, unread
+// (agentproto.KindClaudeSignOut): a fork starts signed out.
+func (h *Hub) ClaudeSignOut(ctx context.Context, id string) error {
+	var ok struct{}
+	return h.request(ctx, id, agentproto.Header{Kind: agentproto.KindClaudeSignOut}, nil, &ok)
+}
+
 // Configure sends a sandbox its environment's configuration.
 func (h *Hub) Configure(ctx context.Context, id string, cfg agentproto.Config) error {
 	var ok struct{}

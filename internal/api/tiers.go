@@ -25,7 +25,7 @@ var tierLists = map[remote.Tier][]string{
 	remote.Read: {
 		// environments, computers and their files
 		"getHealth", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
-		"getSandboxImport", "getSandboxTools", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
+		"getSandboxImport", "getSandboxTools", "getClaudeSignIn", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
 		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "gitBlob", "getTurnChanges", "getPushCommit", "getPushBlob", "getPushPullRequest", "getReviewHead", "listCheckpoints",
 		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
 		// templates and builds
@@ -99,6 +99,8 @@ var tierLists = map[remote.Tier][]string{
 		"revokeRemoteDevice", "revokeAllRemoteDevices", "deleteRemotePasskey",
 	},
 	remote.StepUp: {
+		// Claude Code sign-ins in computers
+		"signOutClaude", "signOutTeammateComputers",
 		// environments, builds and templates
 		"createEnvironment", "renameEnvironment", "deleteEnvironment", "submitBuildJob", "rebuildTemplate",
 		"setTemplateSource", "deleteTemplateSource", "buildTemplateSource",

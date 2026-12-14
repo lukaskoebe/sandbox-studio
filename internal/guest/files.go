@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -83,15 +84,26 @@ func browse(workspace string, owner [2]int, req agentproto.FilesRequest) (agentp
 	defer unix.Close(root)
 	switch req.Op {
 	case agentproto.FilesList:
-		return listDir(root, name, owner)
+		reply, err := listDir(root, name, owner)
+		// Claude Code's sign-in isn't listed: Studio never reads it (privatePath).
+		reply.Entries = slices.DeleteFunc(reply.Entries, func(e agentproto.FileEntry) bool {
+			return privatePath(filepath.Join(workspace, name, e.Name))
+		})
+		return reply, err
 	case agentproto.FilesRead:
 		if name == "." {
 			return agentproto.FilesReply{}, errors.New("no file to read")
+		}
+		if privatePath(filepath.Join(workspace, name)) {
+			return agentproto.FilesReply{}, errPrivate
 		}
 		return readFile(root, name, owner)
 	case agentproto.FilesReadRange:
 		if name == "." {
 			return agentproto.FilesReply{}, errors.New("no file to read")
+		}
+		if privatePath(filepath.Join(workspace, name)) {
+			return agentproto.FilesReply{}, errPrivate
 		}
 		return readRange(root, name, owner, req.Offset, req.Limit)
 	case agentproto.FilesSpace:
@@ -118,6 +130,9 @@ func browseError(err error) error {
 	}
 	return err
 }
+
+// errPrivate refuses Claude Code's sign-in, which stays in the computer: Studio never reads it.
+var errPrivate = errors.New("this is Claude Code's sign-in, which stays in the computer: Studio doesn't read it")
 
 // errUnreachable is a path through a folder the agent user may not search.
 var errUnreachable = errors.New("the sandbox's user can't reach this path")

@@ -677,6 +677,33 @@ func (r *Runtime) Control() http.Handler {
 		g.SetTerminal(req.PathValue("name"), body)
 		writeJSON(w, http.StatusOK, g.State())
 	})
+	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/claude-auth", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		var body struct {
+			SignedIn bool   `json:"signedIn"`
+			Ends     string `json:"ends"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, "want {signedIn, ends}", http.StatusBadRequest)
+			return
+		}
+		g.SetClaudeAuth(body.SignedIn, body.Ends)
+		logouts, forks := g.ClaudeLogouts()
+		writeJSON(w, http.StatusOK, map[string]int{"logouts": logouts, "forkSignOuts": forks})
+	})
+	mux.HandleFunc("GET /api/e2e/sandboxes/{id}/claude-auth", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		logouts, forks := g.ClaudeLogouts()
+		writeJSON(w, http.StatusOK, map[string]int{"logouts": logouts, "forkSignOuts": forks})
+	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/images", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.Guest(req.PathValue("id"))
 		if !ok {

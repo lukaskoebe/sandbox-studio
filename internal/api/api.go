@@ -180,6 +180,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerUploads(api, mux)
 	s.registerPreviews(api)
 	s.registerTools(api)
+	s.registerClaudeSignIn(api)
 	s.registerNetwork(api)
 	s.registerPrivateHosts(api)
 	s.registerSecrets(api)

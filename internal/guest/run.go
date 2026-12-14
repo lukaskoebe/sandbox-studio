@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -60,6 +61,10 @@ func checkRun(req agentproto.RunRequest) error {
 	for _, arg := range req.Args {
 		if len(arg) > agentproto.MaxRunArg || strings.IndexByte(arg, 0) >= 0 {
 			return errors.New("a run argument is too large or contains a NUL byte")
+		}
+		// Claude Code's sign-in stays in the computer: no command Studio runs names it.
+		if strings.Contains(arg, path.Base(agentproto.ClaudeCredentials)) {
+			return errPrivate
 		}
 	}
 	for name, value := range req.Env {

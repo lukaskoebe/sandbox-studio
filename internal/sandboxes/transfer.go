@@ -356,6 +356,8 @@ func (m *Manager) forkInto(ctx context.Context, rt transferRuntime, sb, rec stor
 	if err := m.awaitGuest(ctx, rec); err != nil {
 		return err
 	}
+	// Claude Code's sign-in stays with the computer it was made in.
+	m.claudeSignOutFork(ctx, rec)
 	// Only once the fork succeeded: a restart takes a start time as proof that it did.
 	m.markStarted(ctx, rec)
 	if opts.Script {

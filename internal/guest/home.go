@@ -13,6 +13,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
 
 // Sandboxes have the agent user's home on its own owned disk, so fork, rebase and export
@@ -108,7 +110,7 @@ func copyTree(src, dst string, warn io.Writer) error {
 	return errors.Join(<-exported, err)
 }
 
-// ExportHome writes home as a workspace archive. A home on the root disk (a sandbox from
+// ExportHome writes home as a workspace archive, without Claude Code's sign-in. A home on the root disk (a sandbox from
 // before the home disk) leaves out the toolchains its template put there: templates now
 // keep them in /opt/mise.
 func ExportHome(home string, w io.Writer, warn io.Writer) error {
@@ -121,9 +123,11 @@ func ExportHomeAs(home string, w io.Writer, warn io.Writer, c Compression) error
 	if err != nil {
 		return err
 	}
-	var skip func(string) bool
-	if !mounted {
-		skip = func(rel string) bool { return rel == legacyMiseDir }
+	// An export file leaves out Claude Code's sign-in: it stays in the computer. A rebase
+	// (zstd) keeps it, as the computer is the same; a fork deletes its copy once it boots
+	// (agentproto.KindClaudeSignOut).
+	skip := func(rel string) bool {
+		return !mounted && rel == legacyMiseDir || c == Gzip && rel == agentproto.ClaudeCredentials
 	}
 	return exportTree(home, w, warn, treeOptions{skip: skip}, c)
 }

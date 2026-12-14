@@ -98,6 +98,8 @@ type Manager struct {
 	localNames localNames
 
 	configuring sync.Map // sandbox ID → chan struct{}, see Configure
+	claude      claudeInstalls
+	signIns     claudeSignIns
 	autoFailed  sync.Map // sandbox ID → when its scheduled checkpoint last failed, see scheduledCheckpoint
 	tasksDone   sync.Map // sandbox ID → when its newest task that changed files ended, see TaskDone
 	lowDisks    sync.Map // sandbox ID → its nearly full []agentproto.Disk, see WatchDisks
