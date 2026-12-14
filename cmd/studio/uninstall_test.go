@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -319,5 +321,61 @@ func TestRemoveTreeTakesReadOnlyDirectories(t *testing.T) {
 	}
 	if err := removeTree(dir); err != nil {
 		t.Fatalf("a missing path: %v", err)
+	}
+}
+
+// The vault's key and the pairings go from the OS keychain once the data is gone, and the
+// pairings' index with them; with -keep-data they stay. A keychain that refuses holds up nothing.
+func TestUninstallRemovesStudiosKeychainItems(t *testing.T) {
+	ctx := context.Background()
+	for _, keep := range []bool{false, true} {
+		u, _, _ := newInstall(t)
+		db := filepath.Join(t.TempDir(), "studio.db")
+		st, err := store.Open(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := st.Secret(ctx, "install-id", 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Close()
+		u.pairings = filepath.Join(t.TempDir(), "remotes.json")
+		if err := os.WriteFile(u.pairings, []byte(`[{"origin":"https://studio-host.lan:7881","name":"laptop"}]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		u.keychain = studioKeychain(ctx, db, u.pairings)
+		vaultKey := "master-key-" + hex.EncodeToString(id)
+		if len(u.keychain) != 2 || u.keychain[0].account != vaultKey || u.keychain[1].account != "remote-device https://studio-host.lan:7881" {
+			t.Fatalf("items: %+v", u.keychain)
+		}
+		var deleted []string
+		u.deleteKeychain = func(account string) error {
+			deleted = append(deleted, account)
+			if account == vaultKey {
+				return errors.New("the keychain is locked")
+			}
+			return nil
+		}
+		u.keepData = keep
+		var out bytes.Buffer
+		if code := u.confirmAndRun(ctx, strings.NewReader("uninstall\n"), &out, false); code != 0 {
+			t.Fatalf("keep %v: code %d: %s", keep, code, &out)
+		}
+		if keep {
+			if len(deleted) != 0 || !exists(u.pairings) || strings.Contains(out.String(), "keychain") {
+				t.Fatalf("-keep-data removed %v: %s", deleted, &out)
+			}
+			continue
+		}
+		for _, want := range []string{"The key of Studio's secrets, from the OS keychain", "The pairing with https://studio-host.lan:7881, from the OS keychain",
+			"The key of Studio's secrets stays in the OS keychain (the keychain is locked): remove the item \"" + vaultKey + "\""} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("no %q in:\n%s", want, &out)
+			}
+		}
+		if len(deleted) != 2 || exists(u.pairings) || exists(u.exe) {
+			t.Fatalf("deleted %v, index there %v, program there %v", deleted, exists(u.pairings), exists(u.exe))
+		}
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,8 +22,10 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/desktopentry"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
+	"github.com/lukaskoebe/sandbox-studio/internal/remoteclient"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
+	"github.com/lukaskoebe/sandbox-studio/internal/secrets"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -62,7 +65,17 @@ type uninstaller struct {
 	running    func() bool
 	stopStudio func(context.Context) error
 	closeApps  func()
+
+	// keychain is Studio's own items in the OS keychain that go with the data: the vault's key,
+	// which nothing else can use, and the pairings with remote Studios (`studio pair`).
+	keychain       []keychainItem
+	deleteKeychain func(account string) error
+	// pairings is the index of those pairings (remotes.json), "" when there is none.
+	pairings string
 }
+
+// keychainItem is one of Studio's items in the OS keychain, by account, under "Sandbox Studio".
+type keychainItem struct{ name, account string }
 
 // uninstallPlan is what an uninstall will do, which the user sees before saying yes.
 type uninstallPlan struct {
@@ -165,6 +178,14 @@ func (u *uninstaller) describe(w io.Writer, p uninstallPlan) {
 	if p.msbHome != "" {
 		fmt.Fprintf(w, "  %s (%s): microsandbox and its images; -keep-microsandbox keeps them\n", p.msbHome, humanSize(dirSize(p.msbHome)))
 	}
+	if p.data != "" {
+		for _, it := range u.keychain {
+			fmt.Fprintf(w, "  %s, from the OS keychain\n", it.name)
+		}
+		if u.pairings != "" {
+			fmt.Fprintf(w, "  %s: the list of those pairings\n", u.pairings)
+		}
+	}
 	if u.keepData {
 		fmt.Fprintf(w, "\nThe data in %s and the sandboxes stay, stopped, and come back when you install Studio again.\n", u.data)
 	}
@@ -246,6 +267,9 @@ func (u *uninstaller) run(ctx context.Context, w io.Writer, p uninstallPlan) []e
 	if len(failed) > 0 {
 		return failed
 	}
+	if p.data != "" {
+		u.removeKeychain(w)
+	}
 	for _, program := range p.programs {
 		if u.exeStays && program == u.exe {
 			continue
@@ -253,6 +277,38 @@ func (u *uninstaller) run(ctx context.Context, w io.Writer, p uninstallPlan) []e
 		note(removeTree(program), "remove %s", program)
 	}
 	return failed
+}
+
+// removeKeychain removes Studio's items from the OS keychain, once the data they go with is
+// gone. One that fails is said, with what to remove by hand, and holds up nothing else: a
+// locked keychain shouldn't keep the programs on disk.
+func (u *uninstaller) removeKeychain(w io.Writer) {
+	for _, it := range u.keychain {
+		if err := u.deleteKeychain(it.account); err != nil {
+			fmt.Fprintf(w, "%s stays in the OS keychain (%v): remove the item %q of \"Sandbox Studio\" by hand.\n", it.name, err, it.account)
+		}
+	}
+	if u.pairings != "" {
+		if err := os.Remove(u.pairings); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(w, "%s stays: %v\n", u.pairings, err)
+		}
+	}
+}
+
+// studioKeychain is what Studio keeps in the OS keychain for the data directory whose catalog is
+// db: the vault's key, named after the install, and the pairings in the index at pairings.
+func studioKeychain(ctx context.Context, db, pairings string) []keychainItem {
+	var items []keychainItem
+	if id, err := store.PeekSetting(ctx, db, "install-id"); err == nil && len(id) > 0 {
+		items = append(items, keychainItem{"The key of Studio's secrets", "master-key-" + hex.EncodeToString(id)})
+	}
+	idx := &remoteclient.Store{Index: pairings}
+	if list, err := idx.List(); err == nil {
+		for _, e := range list {
+			items = append(items, keychainItem{"The pairing with " + e.Origin, remoteclient.Account(e.Origin)})
+		}
+	}
+	return items
 }
 
 // runUninstall is `studio uninstall`.
@@ -353,6 +409,15 @@ func hostUninstaller(ctx context.Context, addr string) (*uninstaller, error) {
 				}
 			}
 		},
+	}
+	u.deleteKeychain = secrets.DeleteKeychainItem
+	if idx, err := remoteclient.IndexPath(); err == nil {
+		if exists(idx) {
+			u.pairings = idx
+		}
+		if exists(p.DB()) {
+			u.keychain = studioKeychain(ctx, p.DB(), idx)
+		}
 	}
 	if names, err := store.PeekSandboxNames(ctx, p.DB()); err == nil {
 		u.sandboxes = names

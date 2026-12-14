@@ -106,8 +106,8 @@ func IndexPath() (string, error) {
 	return filepath.Join(dir, "sandbox-studio", "remotes.json"), nil
 }
 
-// account is a pairing's keychain account.
-func account(origin string) string { return "remote-device " + origin }
+// Account is a pairing's keychain account, which `studio uninstall` removes too.
+func Account(origin string) string { return "remote-device " + origin }
 
 // Save keeps a pairing, replacing one with the same origin.
 func (s *Store) Save(p Paired, at time.Time) error {
@@ -115,7 +115,7 @@ func (s *Store) Save(p Paired, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Keychain.Set(account(p.Origin), raw); err != nil {
+	if err := s.Keychain.Set(Account(p.Origin), raw); err != nil {
 		return fmt.Errorf("keep the device's cookie in the OS keychain: %w", err)
 	}
 	s.mu.Lock()
@@ -154,7 +154,7 @@ func (s *Store) Load(origin string) (Saved, error) {
 }
 
 func (s *Store) item(origin string) (item, error) {
-	raw, err := s.Keychain.Get(account(origin))
+	raw, err := s.Keychain.Get(Account(origin))
 	if errors.Is(err, ErrNoItem) {
 		return item{}, fmt.Errorf("%w at %s", ErrNotPaired, origin)
 	}
@@ -183,12 +183,12 @@ func (s *Store) SetCookie(origin, cookie string) error {
 	if err != nil {
 		return err
 	}
-	return s.Keychain.Set(account(origin), raw)
+	return s.Keychain.Set(Account(origin), raw)
 }
 
 // Forget removes the pairing with origin from the keychain and the index.
 func (s *Store) Forget(origin string) error {
-	if err := s.Keychain.Delete(account(origin)); err != nil {
+	if err := s.Keychain.Delete(Account(origin)); err != nil {
 		return fmt.Errorf("remove the device's cookie from the OS keychain: %w", err)
 	}
 	s.mu.Lock()

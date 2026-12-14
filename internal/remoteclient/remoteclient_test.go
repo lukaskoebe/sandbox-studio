@@ -130,7 +130,7 @@ func TestStore(t *testing.T) {
 	if err != nil || len(list) != 2 || list[0].Origin != "https://other.lan:7881" {
 		t.Fatalf("List after Forget: %+v, %v", list, err)
 	}
-	if _, ok := keys[account("https://studio-host.local:7881")]; ok {
+	if _, ok := keys[Account("https://studio-host.local:7881")]; ok {
 		t.Fatal("Forget left the keychain item")
 	}
 	if o, err := s.Resolve("studio-host"); err != nil || o != "https://studio-host.lan:7881" {

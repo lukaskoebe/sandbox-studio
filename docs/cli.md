@@ -76,7 +76,7 @@ These run without a Studio to talk to (`cmd/studio/quit.go`, `restart.go`, `unin
 | `quit` | stops the running Studio and waits until it let go of its data directory; sandboxes keep running. Quit Studio… in the Studio menu (the version line at the foot of the sidebar) does the same (`POST /api/system/shutdown`) |
 | `restart` | stops the running Studio and starts this binary in its place: through the login entry when that starts this binary, else detached, logging to `logs/studio.log`. It does nothing when Studio isn't running, and refuses, leaving that Studio running, when the database is from a newer Studio than this binary. Sandboxes keep running; chats in the middle of a turn stop. A Studio started detached that exits before it answers ends the wait at once. `install.sh` runs it, as a Studio keeps running its old binary until it stops. Restart Studio… in the Studio menu (`POST /api/system/restart`) restarts the running Studio from itself instead: its service manager starts it again, or the process becomes its binary again (`startAgain` in `update.go`) |
 | `diagnostics [-o file]` | saves the diagnostics archive (`internal/diagnostics.Archive`, [diagnostics](diagnostics.md#the-archive)) to `studio-diagnostics-<time>.tar.gz` in the current directory. With a Studio holding the data directory it signs in as the local owner and asks it (`POST /api/system/diagnostics/archive`); without one it builds the archive itself from the data directory, opening the catalog read-only (`store.OpenReadOnly`) and running the host checks as `doctor` does |
-| `uninstall` | removes the programs next to this binary, the launcher entry, the login entry, the SSH Include line, the data directory, this Studio's VMs and checkpoints, and `~/.microsandbox` unless it has other VMs |
+| `uninstall` | removes the programs next to this binary, the launcher entry, the login entry, the SSH Include line, the data directory, Studio's own items in the OS keychain (the vault's key `master-key-<install id>` and each pairing's `remote-device <origin>`) with the pairings' `remotes.json`, this Studio's VMs and checkpoints, and `~/.microsandbox` unless it has other VMs |
 
 `uninstall` lists what goes and asks for the word `uninstall`; without a terminal it needs `-yes`.
 `-keep-data` keeps the data, the sandboxes (stopped) and microsandbox, for installing again;
@@ -90,7 +90,7 @@ their checkpoints and microsandbox itself alone, and refuses while such a Studio
 there is no telling whose the VMs are; `-keep-data` removes no VM, so it still goes on.
 
 If Studio doesn't stop, nothing changes. After that the stages run in order: the login and launcher
-entries, the VMs, microsandbox or the checkpoints, the data, the programs. A failure among the VMs,
+entries, the VMs, microsandbox or the checkpoints, the data, the keychain items, the programs. A keychain item that can't be removed (a locked keychain) is named, to remove by hand, and holds up nothing: the other installations' items, under other install ids, stay. A failure among the VMs,
 microsandbox or the data ends it there, as the catalog tells whose the VMs are and the program is
 what runs it again. An entry that can't be removed keeps only the programs. A data or microsandbox directory that holds the home directory, or doesn't look like
 Studio's, stays: those locations come from the environment. On Windows uninstall closes the tray
