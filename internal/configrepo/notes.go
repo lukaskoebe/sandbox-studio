@@ -11,7 +11,6 @@ import (
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
-	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
@@ -73,7 +72,7 @@ func (s *Service) AddTaskNote(ctx context.Context, tm store.Teammate, t store.Ta
 		}
 		return err
 	})
-	if errors.Is(err, gitreview.ErrNoStudioRepo) {
+	if errors.Is(err, studiorepo.ErrNoStudioRepo) {
 		return "", tasks.ErrNoNoteFiles
 	}
 	return file, err
@@ -150,7 +149,7 @@ func (s *Service) LatestTaskNotes(ctx context.Context, tm store.Teammate, t stor
 		file, content = path.Join("tasks", t.RepoName, "notes", latest), []byte(text)
 		return nil
 	})
-	if errors.Is(err, gitreview.ErrNoStudioRepo) {
+	if errors.Is(err, studiorepo.ErrNoStudioRepo) {
 		return "", nil, 0, nil
 	}
 	return file, content, n, err

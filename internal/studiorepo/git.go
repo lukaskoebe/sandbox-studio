@@ -20,6 +20,10 @@ import (
 // MaxCommits is the most new commits one push may bring.
 const MaxCommits = 500
 
+// ErrNoStudioRepo is a teammate without a Studio repository (gitreview's, which keeps them;
+// defined here so that the packages gitreview imports can tell it too).
+var ErrNoStudioRepo = errors.New("the teammate has no Studio repository; turn it on in the teammate's settings")
+
 // ErrTooManyCommits refuses a push with more than MaxCommits new commits.
 var ErrTooManyCommits = fmt.Errorf("a push brings at most %d new commits", MaxCommits)
 

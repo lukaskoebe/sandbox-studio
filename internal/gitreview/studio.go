@@ -97,7 +97,7 @@ func closeRepo(r *git.Repository) {
 }
 
 // ErrNoStudioRepo is a teammate without a Studio repository.
-var ErrNoStudioRepo = errors.New("the teammate has no Studio repository; turn it on in the teammate's settings")
+var ErrNoStudioRepo = studiorepo.ErrNoStudioRepo
 
 // ReadStudioRepo runs read on the teammate's repository, under its lock: one that was turned
 // off is still read, one that never was is ErrNoStudioRepo.
