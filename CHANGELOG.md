@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.45.0 — 2026-12-14
 
 - **`studio diagnostics`** saves one archive for a bug report: versions, `studio doctor`, the
   logs' last lines, crash files and the computers' states. Secrets, names, hosts, repositories and
