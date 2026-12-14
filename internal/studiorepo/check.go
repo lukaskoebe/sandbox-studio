@@ -186,6 +186,11 @@ type Facts struct {
 	Models []string
 	// Now is the time the checks and renderers count from, in Studio's time zone; zero is now.
 	Now time.Time
+	// UserTasks are the folders, tasks/<name>/, of the tasks the user made: their title and
+	// brief change on main only through a proposal the user approves (checkTasks), unless
+	// ApproveTasks, the teammate's Always approve.
+	UserTasks    map[string]bool
+	ApproveTasks bool
 }
 
 // Check runs the checks on a push or a working tree and returns what it found, errors first.

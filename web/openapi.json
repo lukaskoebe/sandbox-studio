@@ -267,6 +267,19 @@
         ],
         "type": "object"
       },
+      "AlwaysApproveInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "description": "The teammate's changes to the title and brief of your tasks land without asking you",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "type": "object"
+      },
       "ApprovalTeammate": {
         "additionalProperties": false,
         "properties": {
@@ -14450,6 +14463,13 @@
             "description": "The chat the proposal's commit names in its Chat: trailer",
             "type": "string"
           },
+          "decided": {
+            "description": "always: no one was asked; the teammate's Always approve let its change of your tasks land on main, and this card records it",
+            "enum": [
+              "always"
+            ],
+            "type": "string"
+          },
           "files": {
             "description": "The gated files it changes",
             "items": {
@@ -14510,6 +14530,16 @@
           "title": {
             "description": "The first line of the commit's message",
             "type": "string"
+          },
+          "userTasks": {
+            "description": "The files among files that are the task.md of a task you made: approving it may also turn on the teammate's Always approve (option alwaysApproveTasks)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -20326,6 +20356,10 @@
       "Teammate": {
         "additionalProperties": false,
         "properties": {
+          "alwaysApproveTasks": {
+            "description": "Where its settings live in its Studio repository: the teammate's changes to the title and brief of tasks you made land without asking you, each still recorded in the activity; off, each is a proposal you approve",
+            "type": "boolean"
+          },
           "approvalScope": {
             "description": "The scope the approval cards for this teammate's sandboxes preselect for new rules",
             "enum": [
@@ -20484,7 +20518,8 @@
           "memoryDream",
           "studioRepo",
           "memoryStorage",
-          "settingsStorage"
+          "settingsStorage",
+          "alwaysApproveTasks"
         ],
         "type": "object"
       },
@@ -39406,6 +39441,70 @@
           "teammates"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/tasks/always-approve": {
+      "put": {
+        "description": "Sets whether, where its settings live in its Studio repository, the teammate's pushes that change the title or brief of a task you made land on main without a proposal (docs/design/studio-repository.md#the-users-tasks). Each such change is still recorded, as an approved proposal in the activity. Off, the default: each is a proposal you approve. teammate.yaml carries it, as tasks: always-approve:, a gated setting the teammate can't change itself.",
+        "operationId": "setTeammateAlwaysApproveTasks",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlwaysApproveInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{id}/tasks/{task}": {

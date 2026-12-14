@@ -158,3 +158,77 @@ func TestSettingsStorage(t *testing.T) {
 		t.Fatalf("after the way back: %+v", got)
 	}
 }
+
+// TestAlwaysApproveTasks: a proposal that changes a task the user made, approved with Always
+// approve, turns the setting on, which teammate.yaml then carries as the user's change; the
+// settings page turns it off again.
+func TestAlwaysApproveTasks(t *testing.T) {
+	h, s := newTestServer(t)
+	ctx := context.Background()
+	s.Memory = memory.New(s.Store.DB(), nil, s.Log)
+	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
+	s.MemRepo = &memrepo.Service{Store: s.Store, Mem: s.Memory, Repos: s.Git, Log: s.Log}
+	s.Memory.SetRepoHook(s.MemRepo)
+	s.SettingsRepo = &configrepo.Service{Store: s.Store, Repos: s.Git, Tasks: s.tasks(), Sign: s.MemRepo.Signature, Settle: s.Policy.Settle, Log: s.Log}
+	s.Git.Signature = s.MemRepo.Signature
+	s.Git.Landed = func(ctx context.Context, tm store.Teammate, repo *git.Repository) {
+		s.MemRepo.Landed(ctx, tm, repo)
+		s.SettingsRepo.Landed(ctx, tm, repo)
+	}
+	s.MemRepo.SettingsLanded = s.SettingsRepo.Landed
+	s.Integrations = append(s.Integrations, s.Git)
+	env := newEnvironment(t, s, "work")
+	tm, err := s.Store.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Iris", Harness: "claude", GitName: "Iris", GitEmail: "iris@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := s.Store.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "iris-1", TeammateID: tm.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := testOrigin + "/api/environments/" + env.ID
+	teammate := base + "/teammates/" + tm.ID
+	settings := func() string {
+		return decode[RepoFile](t, do(h, "GET", teammate+"/repository/file?path="+studiorepo.SettingsFile, "")).Text
+	}
+	for _, step := range []struct{ path, body string }{{"/repository", `{"on":true}`}, {"/settings/storage", `{"storage":"repository"}`}} {
+		if rec := do(h, "PUT", teammate+step.path, step.body); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", step.path, rec.Code, rec.Body)
+		}
+	}
+	if rec := do(h, "POST", teammate+"/tasks", `{"title":"Weekly report","details":"Sum up the week."}`); rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("task: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(settings(), "always-approve") {
+		t.Fatalf("teammate.yaml names Always approve while it is off:\n%s", settings())
+	}
+	res, err := s.Git.Propose(ctx, sb, studiorepo.ProposalRequest{Name: "brief", Title: "A sharper brief",
+		Edit: func(func(string) ([]byte, bool)) (map[string][]byte, error) {
+			return map[string][]byte{"tasks/weekly-report/task.md": studiorepo.FormatTask(studiorepo.Task{Title: "Weekly report", Status: store.TaskOpen,
+				Brief: "Sum up the week's merges."})}, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := decode[ApprovalView](t, do(h, "GET", base+"/approvals/"+res.Approval, ""))
+	if view.RepoProposal == nil || len(view.RepoProposal.UserTasks) != 1 {
+		t.Fatalf("view: %+v", view.RepoProposal)
+	}
+	if rec := do(h, "POST", base+"/approvals/"+res.Approval+"/decide", `{"action":"allow","options":{"alwaysApproveTasks":true}}`); rec.Code != http.StatusOK {
+		t.Fatalf("allow: %d %s", rec.Code, rec.Body)
+	}
+	if got, _ := s.Store.Teammate(ctx, env.ID, tm.ID); !got.AlwaysApproveTasks {
+		t.Fatal("Always approve stayed off")
+	}
+	if got := settings(); !strings.Contains(got, "tasks:\n  always-approve: true") {
+		t.Fatalf("teammate.yaml:\n%s", got)
+	}
+	tasks, _ := s.Store.TeammateTasks(ctx, env.ID, tm.ID)
+	if len(tasks) != 1 || tasks[0].Details != "Sum up the week's merges." {
+		t.Fatalf("tasks %+v", tasks)
+	}
+	rec := do(h, "PUT", teammate+"/tasks/always-approve", `{"on":false}`)
+	if rec.Code != http.StatusOK || decode[store.Teammate](t, rec).AlwaysApproveTasks || strings.Contains(settings(), "always-approve") {
+		t.Fatalf("off: %d %s\n%s", rec.Code, rec.Body, settings())
+	}
+}

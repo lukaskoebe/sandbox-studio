@@ -253,6 +253,9 @@ func (s *Server) registerDecide(api huma.API) {
 			if err != nil {
 				return nil, err
 			}
+			if err := s.alwaysApproveAfter(ctx, decided, d); err != nil {
+				return nil, err
+			}
 			return &struct{ Body ApprovalView }{s.approvalView(ctx, decided)}, nil
 		}
 		pd := policy.Decision{Action: d.Action, Host: net.Host, Ports: net.Ports, Scope: d.Scope, Method: net.Method, PathPrefix: net.PathPrefix,
@@ -334,6 +337,29 @@ func (s *Server) registerDecide(api huma.API) {
 		s.noteActivity(ctx, a, d, ans.Commit, true)
 		return &struct{ Body ApprovalView }{s.approvalView(ctx, decided)}, nil
 	})
+}
+
+// alwaysApproveAfter turns on the teammate's Always approve for changes to the user's tasks
+// once its proposal was approved with the option (gitreview.ProposalOptions), which Decide
+// checked goes with this proposal.
+func (s *Server) alwaysApproveAfter(ctx context.Context, a store.Approval, d integrations.Decision) error {
+	if a.Kind != gitreview.KindProposal || a.Status != store.StatusApproved {
+		return nil
+	}
+	var opts gitreview.ProposalOptions
+	if d.Read(&opts) != nil || !opts.AlwaysApproveTasks {
+		return nil
+	}
+	p, err := gitreview.ReadProposal(a)
+	if err != nil {
+		return apiError(err)
+	}
+	if _, err := s.setAlwaysApproveTasks(ctx, a.EnvironmentID, p.TeammateID, true); err != nil {
+		s.Log.Warn("settings: turning on Always approve with a proposal", "approval", a.ID, "err", err)
+		return huma.Error500InternalServerError("The proposal merged, but Always approve couldn't be turned on: " + err.Error() +
+			". Turn it on in the teammate's settings, under Tasks.")
+	}
+	return nil
 }
 
 // lifetimesOf are how long an answer to the approval can hold, for its view.

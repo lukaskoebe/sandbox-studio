@@ -208,6 +208,9 @@ type target struct {
 	// envCopies: the environment's settings live in its repository, so the copies of its files
 	// in studio's are proposals on a propose/ branch.
 	envCopies bool
+	// userTasks are the folders of the tasks the user made, in studio's repository
+	// (studiorepo.Facts.UserTasks).
+	userTasks map[string]bool
 	// deny are folders a local forge's repository may not be in, contain or be: Studio's own
 	// data (Service.protected). localRepo refuses a target without them.
 	deny []string

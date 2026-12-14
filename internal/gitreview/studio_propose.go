@@ -54,6 +54,17 @@ type ProposalPayload struct {
 	State string `json:"state,omitempty" enum:"merged,declined,replaced" doc:"merged: approved and merged into main; declined: the user said no; replaced: a newer push of the branch took its place"`
 	Merge string `json:"merge,omitempty" doc:"The merge commit on main, once merged"`
 	Note  string `json:"note,omitempty" doc:"The user's note when they declined it"`
+	// UserTasks are the files of Files that are the task.md of a task the user made, whose
+	// title and brief the user approves (studiorepo.Facts.UserTasks).
+	UserTasks []string `json:"userTasks,omitempty" doc:"The files among files that are the task.md of a task you made: approving it may also turn on the teammate's Always approve (option alwaysApproveTasks)"`
+	// Decided is "always" for a change no one was asked about: the teammate's Always approve let
+	// its push to main through, and the card, approved at once, records it in the activity.
+	Decided string `json:"decided,omitempty" enum:"always" doc:"always: no one was asked; the teammate's Always approve let its change of your tasks land on main, and this card records it"`
+}
+
+// ProposalOptions are a proposal's decision's options.
+type ProposalOptions struct {
+	AlwaysApproveTasks bool `json:"alwaysApproveTasks,omitempty" doc:"studio.proposal: with allow, also turn on the teammate's Always approve, so that its later changes to the title and brief of your tasks land without asking; only for a proposal that changes a task you made"`
 }
 
 // ReadProposal reads a proposal's card.
@@ -69,6 +80,27 @@ func ReadProposal(a store.Approval) (*ProposalPayload, error) {
 // are proposals then.
 func settingsInRepository(tm store.Teammate) bool { return studiorepo.SettingsInRepository(tm) }
 
+// userTasks are the folders, tasks/<name>/, of the tasks the user made for tm, whose title
+// and brief the teammate changes on main only through a proposal (studiorepo.Facts.UserTasks).
+func (s *Service) userTasks(ctx context.Context, tm store.Teammate) (map[string]bool, error) {
+	list, err := s.Store.TeammateTasks(ctx, tm.EnvironmentID, tm.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, t := range list {
+		if t.CreatedBy == store.TaskByUser && t.RepoName != "" {
+			out[t.RepoName] = true
+		}
+	}
+	return out, nil
+}
+
+// facts are what the checks know of tm beyond its files, with userTasks.
+func facts(tm store.Teammate, userTasks map[string]bool) studiorepo.Facts {
+	return studiorepo.Facts{Models: offeredModels(tm), Now: time.Now(), UserTasks: userTasks, ApproveTasks: tm.AlwaysApproveTasks}
+}
+
 // offeredModels are the models tm offers, for the checks.
 func offeredModels(tm store.Teammate) []string {
 	out := slices.Clone(tm.Models)
@@ -80,7 +112,8 @@ func offeredModels(tm store.Teammate) []string {
 
 // proposalKind is the approval kind of proposals.
 func (s *Service) proposalKind() integrations.ApprovalKind {
-	return integrations.ApprovalKind{Kind: KindProposal, Decide: s.decideProposal, Proposed: s.proposedChange, Outcome: s.proposalOutcome}
+	return integrations.ApprovalKind{Kind: KindProposal, Decide: s.decideProposal, Proposed: s.proposedChange, Outcome: s.proposalOutcome,
+		Options: ProposalOptions{}}
 }
 
 // branchFiles are the files branch head changes since it left main: gated ones, and others.
@@ -153,6 +186,12 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 		return []string{"Sandbox Studio: " + branch + " is kept, but Studio could not read main to make it a proposal."}, ""
 	}
 	in := studiorepo.Input{Settings: settingsInRepository(tm), EnvCopies: s.envRepoOn(ctx, tm.EnvironmentID)}
+	users, err := s.userTasks(ctx, tm)
+	if err != nil {
+		s.Log.Warn("studio repository: read a teammate's tasks for a proposal", "teammate", tm.ID, "err", err)
+		return []string{"Sandbox Studio: " + branch + " is kept, but Studio could not read your tasks to make it a proposal; push it again."}, ""
+	}
+	in.Facts.UserTasks = users
 	gated, others, base, err := branchFiles(repo, mainRef.Hash(), head, in)
 	if errors.Is(err, studiorepo.ErrNoMergeBase) {
 		return []string{"Sandbox Studio: " + branch + " shares no commit with main, so it can't be proposed; start it from main."}, ""
@@ -163,7 +202,7 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 	}
 	if len(gated) == 0 {
 		return []string{"Sandbox Studio: " + branch + " changes nothing that needs the user's approval (soul.md, teammate.yaml, " +
-			"a schedule, network/rules.yaml, tools/mcp/); push other files to main."}, ""
+			"a schedule, a task.md of a task the user made, network/rules.yaml, tools/mcp/); push other files to main."}, ""
 	}
 	if envFiles := envCopiesOf(gated); len(envFiles) > 0 && (len(envFiles) < len(gated) || len(others) > 0) {
 		return []string{"Sandbox Studio: " + branch + " is kept, but it changes the environment's files (" + strings.Join(envFiles, ", ") +
@@ -176,6 +215,11 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 	title, reason, chat := messageParts(hc.Message)
 	p := ProposalPayload{Key: tm.ID + ":" + branch, TeammateID: tm.ID, TeammateName: tm.Name, SandboxName: sb.Name, ChatID: chat,
 		Branch: branch, Head: head.String(), Base: base.String(), Title: title, Reason: reason, Files: gated, Others: others}
+	for _, f := range gated {
+		if studiorepo.UserTaskFile(f, in) {
+			p.UserTasks = append(p.UserTasks, f)
+		}
+	}
 	raw, _ := json.Marshal(p)
 	a, _, err := s.Store.RequestApprovalInstead(ctx, store.Approval{EnvironmentID: tm.EnvironmentID, SandboxID: sb.ID, Kind: KindProposal,
 		// The branch is in the subject: a card of the same subject from the same computer is
@@ -190,6 +234,32 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 		fmt.Sprintf("Sandbox Studio: proposal waiting for the user: %s (%s).", title, strings.Join(gated, ", ")),
 		"They see it in Studio. Push " + branch + " again to change it; once they approve, Studio merges it into main.",
 	}, a.ID
+}
+
+// recordAlwaysApproved records the changes to the title and brief of the user's tasks that u, a
+// push to main, brought while the teammate's Always approve was on: as a proposal's card,
+// approved at once (Decided "always"), which shows what changed and which the activity log
+// keeps, as it keeps the user's own answers. No one is asked.
+func (s *Service) recordAlwaysApproved(ctx context.Context, tm store.Teammate, sb store.Sandbox, repo *git.Repository, u studioUpdate) {
+	title, reason, chat := "", "", ""
+	if c, err := repo.CommitObject(u.pushed); err == nil {
+		title, reason, chat = messageParts(c.Message)
+	}
+	p := ProposalPayload{Key: tm.ID + ":" + studiorepo.Branch + ":" + u.new.String(), TeammateID: tm.ID, TeammateName: tm.Name, SandboxName: sb.Name,
+		ChatID: chat, Branch: studiorepo.Branch, Head: u.new.String(), Base: u.old.String(), Title: title, Reason: reason, Files: u.approved,
+		UserTasks: u.approved, State: "merged", Merge: u.new.String(), Decided: "always"}
+	raw, _ := json.Marshal(p)
+	a, _, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: tm.EnvironmentID, SandboxID: sb.ID, Kind: KindProposal,
+		Subject: tm.Name + ": " + title + " (main, " + u.new.String()[:10] + ")", Payload: raw})
+	if err == nil {
+		err = s.Store.DecideApprovalPayload(ctx, tm.EnvironmentID, a.ID, store.StatusApproved, raw)
+	}
+	if err != nil {
+		s.Log.Warn("studio repository: record a change of the user's tasks that Always approve let through", "teammate", tm.ID, "files", u.approved, "err", err)
+		return
+	}
+	s.Log.Info("studio repository: Always approve let a change of the user's tasks through", "teammate", tm.ID, "files", u.approved, "approval", a.ID)
+	s.publish(tm.EnvironmentID, a.ID)
 }
 
 // Propose makes a proposal for the teammate of sb: req's change as a commit by the teammate on
@@ -378,6 +448,13 @@ func (s *Service) decideProposal(ctx context.Context, a store.Approval, d integr
 	p, err := ReadProposal(a)
 	if err != nil {
 		return err
+	}
+	var opts ProposalOptions
+	if err := d.Read(&opts); err != nil {
+		return err
+	}
+	if opts.AlwaysApproveTasks && (d.Action != integrations.Allow || len(p.UserTasks) == 0) {
+		return fmt.Errorf("%w: alwaysApproveTasks goes with allow, on a proposal that changes a task you made", integrations.ErrAction)
 	}
 	switch d.Action {
 	case integrations.Allow:
@@ -615,10 +692,10 @@ func (s *Service) proposedChange(ctx context.Context, a store.Approval) (*approv
 			}
 			return []byte(c)
 		}
-		facts := studiorepo.Facts{Now: time.Now(), Models: offeredModels(tm)}
+		known := facts(tm, nil)
 		for _, path := range p.Files {
 			old, new := read(baseTree, path), read(headTree, path)
-			out.Files = append(out.Files, RenderProposedFile(path, old, new, studiorepo.TreeOf(headTree), facts))
+			out.Files = append(out.Files, RenderProposedFile(path, old, new, studiorepo.TreeOf(headTree), known))
 		}
 		if a.Status == store.StatusPending {
 			out.Stale = s.proposalStale(repo, p, against)

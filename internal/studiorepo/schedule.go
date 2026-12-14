@@ -654,6 +654,9 @@ func checkTasks(in Input) []Diagnostic {
 				continue
 			}
 			t, ds := ParseTask(ch.Path, ch.New)
+			if d, gated := userTaskChange(in, ch, t); gated {
+				out = append(out, d)
+			}
 			if Errors(ds) > 0 || t.Model == "" {
 				continue
 			}
@@ -670,6 +673,47 @@ func checkTasks(in Input) []Diagnostic {
 		}
 	}
 	return out
+}
+
+// userTaskChange refuses a change on main of the title or brief of a task the user made, now
+// t: the user approves those (Facts.UserTasks), through a proposal, unless the teammate's Always
+// approve is on. Its status, due and model stay the teammate's to change, and so do its own
+// tasks.
+func userTaskChange(in Input, ch Change, t Task) (Diagnostic, bool) {
+	if !UserTaskFile(ch.Path, in) || !strings.EqualFold(in.Branch, Branch) || in.Gated || in.Facts.ApproveTasks || ch.Old == nil {
+		return Diagnostic{}, false
+	}
+	old, ds := ParseTask(ch.Path, ch.Old)
+	if Errors(ds) > 0 {
+		return Diagnostic{}, false
+	}
+	what := taskChanges(old, t)
+	if len(what) == 0 {
+		return Diagnostic{}, false
+	}
+	return Diagnostic{Path: ch.Path, Severity: Error, Code: CodeGated, Message: "the user made this task: its " + strings.Join(what, " and ") +
+		" change on main only with their approval: push the change to a branch propose/<name> (git push origin HEAD:propose/<name>), " +
+		"and Studio shows it to them as a proposal. Its status and due are yours to change on main"}, true
+}
+
+// taskChanges names what of a task's title and brief differ between old and t.
+func taskChanges(old, t Task) []string {
+	var what []string
+	if old.Title != t.Title {
+		what = append(what, "title")
+	}
+	if strings.TrimSpace(old.Brief) != strings.TrimSpace(t.Brief) {
+		what = append(what, "brief")
+	}
+	return what
+}
+
+// TaskTextChanged reports whether a task.md's title or brief differ between old and new, as
+// far as both read as a task: what of the user's tasks they approve.
+func TaskTextChanged(old, new []byte) bool {
+	o, ods := ParseTask("task.md", old)
+	n, nds := ParseTask("task.md", new)
+	return Errors(ods) == 0 && Errors(nds) == 0 && len(taskChanges(o, n)) > 0
 }
 
 func clockOf(s string) (hour, minute int, ok bool) {

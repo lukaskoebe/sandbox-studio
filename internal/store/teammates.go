@@ -347,6 +347,10 @@ type Teammate struct {
 	// teammate.yaml, tasks/ and network/rules.yaml in its Studio repository
 	// (docs/design/studio-repository.md#settings-as-files).
 	SettingsStorage string `json:"settingsStorage" enum:"database,repository" doc:"Where the teammate's settings live: the database, or the files of its Studio repository (soul.md, teammate.yaml, tasks/, network/rules.yaml), which Studio applies as they change on main"`
+	// AlwaysApproveTasks lets the teammate change the title and brief of a task the user made
+	// without a proposal, where its settings live in its Studio repository: each change is still
+	// recorded, as an approved proposal (docs/design/studio-repository.md#the-users-tasks).
+	AlwaysApproveTasks bool `json:"alwaysApproveTasks" doc:"Where its settings live in its Studio repository: the teammate's changes to the title and brief of tasks you made land without asking you, each still recorded in the activity; off, each is a proposal you approve"`
 	// Heartbeat is the check-in schedule; nil while it is off.
 	Heartbeat *Heartbeat `json:"heartbeat,omitempty"`
 	// HeartbeatAt is the last check-in of any outcome, which the schedule counts from.
@@ -357,7 +361,7 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage, always_approve_tasks"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
@@ -365,7 +369,7 @@ func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var every, from, to int
 	var models, beatModel, beatThread string
 	var beatQuiet bool
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage)
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage, &p.AlwaysApproveTasks)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
@@ -493,9 +497,9 @@ func (s *Store) SetTeammateSettingsStorage(ctx context.Context, envID, id, stora
 func (s *Store) SetTeammateRepoSettings(ctx context.Context, p Teammate) (Teammate, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE teammates SET role = ?, soul = ?, model = ?, models = ?, security_level = ?, browser_stealth = ?,
 		browser_share_pages = ?, browser_own_tab = ?, browser_own_localhost = ?, memory_learn = ?, memory_dream = ?, git_name = ?, git_email = ?,
-		use_host_git_identity = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
+		use_host_git_identity = ?, always_approve_tasks = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
 		p.Role, p.Soul, p.Model, modelsJSON(p.Models), p.SecurityLevel, p.BrowserStealth, p.BrowserSharePages, p.BrowserOwnTab, p.BrowserOwnLocalhost,
-		p.MemoryLearn, p.MemoryDream, p.GitName, p.GitEmail, p.UseHostGitIdentity, now(), p.EnvironmentID, p.ID)
+		p.MemoryLearn, p.MemoryDream, p.GitName, p.GitEmail, p.UseHostGitIdentity, p.AlwaysApproveTasks, now(), p.EnvironmentID, p.ID)
 	if err != nil {
 		return Teammate{}, err
 	}
@@ -535,6 +539,19 @@ func (s *Store) SetTeammateBrowserSharePages(ctx context.Context, envID, id stri
 // a copy of the browser's logins.
 func (s *Store) SetTeammateBrowserOwnTab(ctx context.Context, envID, id string, on bool) (Teammate, error) {
 	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET browser_own_tab = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Teammate{}, ErrNotFound
+	}
+	return s.Teammate(ctx, envID, id)
+}
+
+// SetTeammateAlwaysApproveTasks sets whether the teammate's changes to the title and brief of
+// the user's tasks land without a proposal.
+func (s *Store) SetTeammateAlwaysApproveTasks(ctx context.Context, envID, id string, on bool) (Teammate, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET always_approve_tasks = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
 	if err != nil {
 		return Teammate{}, err
 	}

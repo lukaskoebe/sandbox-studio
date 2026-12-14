@@ -241,3 +241,55 @@ func TestRenderers(t *testing.T) {
 		t.Errorf("settings: %+v", sr)
 	}
 }
+
+// A task the user made: its title and brief change on main only with the user (a proposal,
+// which a propose/ branch is), or with the teammate's Always approve; its status, due and the
+// teammate's own tasks change freely.
+func TestUserTasksOnMain(t *testing.T) {
+	tr := newRepo(t)
+	md := func(title, status, brief string) string {
+		return string(FormatTask(Task{Title: title, Status: status, Brief: brief}))
+	}
+	base := tr.commit(tr.tip, map[string]string{"tasks/users/task.md": md("Digest", "open", "Sum up."), "tasks/own/task.md": md("Mine", "open", "Mine.")})
+	check := func(branch string, approve bool, files map[string]string) []Diagnostic {
+		t.Helper()
+		old := base
+		if branch != Branch {
+			old = plumbing.ZeroHash
+		}
+		in, err := PushInput(tr.r, branch, old, tr.commit(base, files), []plumbing.Hash{base})
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Author, in.Settings = "Iris", true
+		in.Facts.UserTasks, in.Facts.ApproveTasks = map[string]bool{"users": true}, approve
+		if !Proposable("tasks/users/task.md", in) || Proposable("tasks/own/task.md", in) {
+			t.Fatal("proposable")
+		}
+		return Check(in)
+	}
+	expect(t, check(Branch, false, map[string]string{"tasks/users/task.md": md("Weekly digest", "open", "Sum up the week.")}),
+		"tasks/users/task.md: error[gated]: the user made this task: its title and brief change on main only with their approval")
+	expect(t, check(Branch, false, map[string]string{"tasks/users/task.md": md("Digest", "done", "Sum up.\n"), "tasks/own/task.md": md("Mine too", "open", "Also.")}))
+	expect(t, check(Branch, true, map[string]string{"tasks/users/task.md": md("Weekly digest", "open", "Sum up.")}))
+	expect(t, check("propose/digest", false, map[string]string{"tasks/users/task.md": md("Weekly digest", "open", "Sum up.")}))
+	if !TaskTextChanged([]byte(md("Digest", "open", "Sum up.")), []byte(md("Digest", "open", "Sum up more."))) ||
+		TaskTextChanged([]byte(md("Digest", "open", "Sum up.")), []byte(md("Digest", "done", "Sum up."))) {
+		t.Error("TaskTextChanged")
+	}
+	// teammate.yaml carries Always approve only while it is on.
+	off := FormatSettings(SettingsOf(store.Teammate{}))
+	on := FormatSettings(SettingsOf(store.Teammate{AlwaysApproveTasks: true}))
+	if strings.Contains(string(off), "tasks") || !strings.Contains(string(on), "tasks:\n  always-approve: true\n") {
+		t.Fatalf("off:\n%s\non:\n%s", off, on)
+	}
+	s, ds := ParseSettings(on)
+	var back store.Teammate
+	s.Apply(&back)
+	if len(ds) > 0 || !back.AlwaysApproveTasks {
+		t.Fatalf("read back %+v %s", back, lines(ds))
+	}
+	if r := renderSettings(RenderInput{Old: off, New: on}); r == nil || len(r.Settings) != 1 || r.Settings[0].Label != "Always approve changes to your tasks" {
+		t.Fatalf("render %+v", r)
+	}
+}

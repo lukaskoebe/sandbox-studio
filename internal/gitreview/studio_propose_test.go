@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -517,4 +518,101 @@ func TestProposalNotRaisedWhenNotStored(t *testing.T) {
 	if n := len(p.h.svc.pendingProposals(p.h.ctx, p.tm, "")); n != 0 {
 		t.Errorf("%d proposals wait", n)
 	}
+}
+
+// The title and brief of a task the user made are the user's: on main the teammate changes only
+// its status and due, and its own tasks freely; a proposal shows the change, and approving it
+// may turn on Always approve, after which such a push lands at once, recorded as an approved
+// card the activity keeps.
+func TestUserTasksAreProposals(t *testing.T) {
+	p := newProposalClone(t)
+	ctx := p.h.ctx
+	task := func(name, by string) {
+		if _, err := p.h.st.CreateTask(ctx, store.Task{EnvironmentID: p.h.env.ID, TeammateID: p.tm.ID, Title: "Digest " + name,
+			Details: "Sum up the week.", Status: store.TaskOpen, CreatedBy: by, RepoName: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task("users", store.TaskByUser)
+	task("own", store.TaskByTeammate)
+	md := func(title, status, brief string) string {
+		return string(studiorepo.FormatTask(studiorepo.Task{Title: title, Status: status, Brief: brief}))
+	}
+	studioCommit(t, p.bare, map[string]string{
+		"tasks/users/task.md": md("Digest users", "open", "Sum up the week."),
+		"tasks/own/task.md":   md("Digest own", "open", "Sum up the week."),
+	})
+	p.must(p.git("pull", "-q"))
+
+	// The user's title, refused on main with the way to propose it.
+	p.commit("Rename the digest", map[string]string{"tasks/users/task.md": md("Weekly digest", "open", "Sum up the week.")})
+	out, err := p.git("push", "origin", "HEAD:main")
+	if err == nil {
+		t.Fatalf("a change of the user's task's title went through:\n%s", out)
+	}
+	wants(t, out, "the user made this task: its title change on main only with their approval", "propose/<name>")
+	p.must(p.git("reset", "-q", "--hard", "origin/main"))
+	// Its status, and the teammate's own task, are the teammate's.
+	p.commit("Work on both", map[string]string{
+		"tasks/users/task.md": md("Digest users", "in_progress", "Sum up the week."),
+		"tasks/own/task.md":   md("My digest", "open", "Sum up the week, briefly."),
+	})
+	p.must(p.git("push", "origin", "HEAD:main"))
+
+	// A proposal of the brief: the card says it is the user's task and shows the diff.
+	out = p.propose("brief", "Sharper brief", map[string]string{"tasks/users/task.md": md("Digest users", "in_progress", "Sum up the week's merges.")})
+	wants(t, out, "proposal waiting for the user: Sharper brief (tasks/users/task.md)")
+	a := p.proposal("propose/brief")
+	pp, _ := ReadProposal(a)
+	if len(pp.UserTasks) != 1 || pp.UserTasks[0] != "tasks/users/task.md" {
+		t.Fatalf("payload %+v", pp)
+	}
+	pc, err := p.h.svc.proposedChange(ctx, a)
+	if err != nil || len(pc.Files) != 1 || !adds(pc.Files[0].Patch, "Sum up the week's merges.") {
+		t.Fatalf("proposed %+v (%v)", pc, err)
+	}
+	always := integrations.Options(ProposalOptions{AlwaysApproveTasks: true})
+	if err := p.h.svc.decideProposal(ctx, a, integrations.Decision{Action: integrations.Deny, Options: always}); !errors.Is(err, integrations.ErrAction) {
+		t.Fatalf("Always approve with a decline: %v", err)
+	}
+	if err := p.h.svc.decideProposal(ctx, a, integrations.Decision{Action: integrations.Allow, Options: always}); err != nil {
+		t.Fatal(err)
+	}
+
+	// With Always approve on, the push lands, and a card approved at once records it.
+	tm, err := p.h.st.SetTeammateAlwaysApproveTasks(ctx, p.h.env.ID, p.tm.ID, true)
+	if err != nil || !tm.AlwaysApproveTasks {
+		t.Fatal(err)
+	}
+	p.must(p.git("pull", "-q"))
+	p.commit("Rename the digest", map[string]string{"tasks/users/task.md": md("Weekly digest", "in_progress", "Sum up the week's merges.")})
+	p.must(p.git("push", "origin", "HEAD:main"))
+	list, err := p.h.st.Approvals(ctx, p.h.env.ID, store.StatusApproved, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec *ProposalPayload
+	for _, x := range list {
+		if x.Kind == KindProposal {
+			if pp, _ := ReadProposal(x); pp != nil && pp.Decided == "always" {
+				rec = pp
+				pc, err := p.h.svc.proposedChange(ctx, x)
+				if err != nil || len(pc.Files) != 1 || !adds(pc.Files[0].Patch, "title: Weekly digest") {
+					t.Fatalf("recorded change %+v (%v)", pc, err)
+				}
+			}
+		}
+	}
+	if rec == nil || rec.Title != "Rename the digest" || rec.Branch != "main" || len(rec.Files) != 1 {
+		t.Fatalf("no card records the change: %+v", rec)
+	}
+	rows, err := p.h.st.PendingActivity(ctx, p.h.env.ID, p.tm.ID, 100)
+	if err != nil || !slices.ContainsFunc(rows, func(r store.ActivityRow) bool { return r.Kind == KindProposal && r.By == "always" }) {
+		t.Fatalf("activity %+v (%v)", rows, err)
+	}
+}
+
+// adds reports whether patch adds the line text.
+func adds(patch []approvals.PatchLine, text string) bool {
+	return slices.ContainsFunc(patch, func(l approvals.PatchLine) bool { return l.Op == "add" && l.Text == text })
 }

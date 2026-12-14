@@ -162,6 +162,27 @@ func (s *Server) registerTasks(api huma.API) {
 		return &struct{ Body store.Teammate }{p}, nil
 	})
 
+	type alwaysApproveIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"Teammate ID"`
+		Body struct {
+			On bool `json:"on" doc:"The teammate's changes to the title and brief of your tasks land without asking you"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setTeammateAlwaysApproveTasks", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/tasks/always-approve", Tags: []string{"teammates"},
+		Description: "Sets whether, where its settings live in its Studio repository, the teammate's pushes that change the title or brief of a task you made " +
+			"land on main without a proposal (docs/design/studio-repository.md#the-users-tasks). Each such change is still recorded, as an approved " +
+			"proposal in the activity. Off, the default: each is a proposal you approve. teammate.yaml carries it, as tasks: always-approve:, " +
+			"a gated setting the teammate can't change itself.",
+	}, func(ctx context.Context, in *alwaysApproveIn) (*struct{ Body store.Teammate }, error) {
+		t, err := s.setAlwaysApproveTasks(ctx, in.Env, in.ID, in.Body.On)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		return &struct{ Body store.Teammate }{t}, nil
+	})
+
 	huma.Register(api, huma.Operation{
 		OperationID: "clearTeammateHeartbeat", Method: http.MethodDelete, Path: "/api/environments/{env}/teammates/{id}/heartbeat", Tags: []string{"teammates"},
 		DefaultStatus: http.StatusNoContent,
@@ -184,4 +205,22 @@ func (s *Server) registerTasks(api huma.API) {
 		list, err := s.Store.Beats(ctx, in.Env, in.ID, 20)
 		return &struct{ Body []store.Beat }{list}, apiError(err)
 	})
+}
+
+// setAlwaysApproveTasks turns the teammate's Always approve for changes to the user's tasks on
+// or off, as the user: into teammate.yaml where its settings live in its repository.
+func (s *Server) setAlwaysApproveTasks(ctx context.Context, env, id string, on bool) (store.Teammate, error) {
+	if err := s.checkEnvironment(ctx, env); err != nil {
+		return store.Teammate{}, err
+	}
+	var t store.Teammate
+	if err := s.settingsEdit(ctx, env, []string{id}, func(ctx context.Context) error {
+		var err error
+		t, err = s.Store.SetTeammateAlwaysApproveTasks(ctx, env, id, on)
+		return err
+	}); err != nil {
+		return store.Teammate{}, err
+	}
+	s.publishTeammates(env)
+	return t, nil
 }

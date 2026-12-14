@@ -152,7 +152,8 @@ const tasksReadme = "## A task\n\n`tasks/morning-brief/task.md`:\n\n" +
 	"- A run's notes go in `tasks/<name>/notes/<yyyy-mm-dd>.md`. Link to other files with relative links; Studio checks\n" +
 	"  that they resolve.\n\n" +
 	"Once the user keeps your settings here, Studio runs what these files say: a push that adds or changes a task.md\n" +
-	"adds or changes the task (a finished one is status: done; tasks aren't removed). A schedule changes only with the user's approval: push it to a branch\n" +
+	"adds or changes the task (a finished one is status: done; tasks aren't removed). A schedule, and the title and brief of a\n" +
+	"task the user made, change only with the user's approval (its status and due, and your own tasks, are yours): push it to a branch\n" +
 	"`propose/<name>` (`git push origin HEAD:propose/morning-brief`) and Studio shows it to them as a proposal; when they\n" +
 	"approve, Studio merges it into main. Until then these files are notes, and tasks and schedules are `studio task …`.\n"
 

@@ -1,7 +1,9 @@
 package studiorepo
 
 import (
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 )
@@ -285,8 +287,15 @@ func Lands(p string, in Input) bool {
 }
 
 // Proposable reports whether p is a file a proposal changes: a gated file of a module Active
-// for in.
+// for in, or the task.md of a task the user made (Facts.UserTasks), whose title and brief
+// are the user's.
 func Proposable(p string, in Input) bool {
 	m, t, ok := ModuleOf(p)
-	return ok && (t.Class == Gated && m.active(in) || in.EnvCopies && EnvSource(p) != "")
+	return ok && (t.Class == Gated && m.active(in) || in.EnvCopies && EnvSource(p) != "" || UserTaskFile(p, in))
+}
+
+// UserTaskFile reports whether p is the task.md of a task the user made, where in reads the
+// teammate's settings from the repository.
+func UserTaskFile(p string, in Input) bool {
+	return in.Settings && path.Base(p) == "task.md" && strings.Count(p, "/") == 2 && in.Facts.UserTasks[TaskName(p)]
 }

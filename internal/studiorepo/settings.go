@@ -44,6 +44,11 @@ type Settings struct {
 		Email        string `yaml:"email,omitempty"`
 		HostIdentity bool   `yaml:"host-identity"`
 	} `yaml:"git"`
+	// Tasks.AlwaysApprove lets the teammate change the title and brief of the user's tasks on
+	// main without a proposal; left out while off, so a teammate.yaml without it stays as it was.
+	Tasks struct {
+		AlwaysApprove bool `yaml:"always-approve,omitempty"`
+	} `yaml:"tasks,omitempty"`
 }
 
 // SettingsOf are a teammate's settings as teammate.yaml has them.
@@ -53,6 +58,7 @@ func SettingsOf(tm store.Teammate) Settings {
 	s.Browser.Stealth, s.Browser.SharePages, s.Browser.OwnTab, s.Browser.OwnLocalhost = tm.BrowserStealth, tm.BrowserSharePages, tm.BrowserOwnTab, tm.BrowserOwnLocalhost
 	s.Memory.Learn, s.Memory.Dream = tm.MemoryLearn, tm.MemoryDream
 	s.Git.Name, s.Git.Email, s.Git.HostIdentity = tm.GitName, tm.GitEmail, tm.UseHostGitIdentity
+	s.Tasks.AlwaysApprove = tm.AlwaysApproveTasks
 	return s
 }
 
@@ -71,6 +77,7 @@ func (s Settings) Apply(tm *store.Teammate) {
 	tm.BrowserStealth, tm.BrowserSharePages, tm.BrowserOwnTab, tm.BrowserOwnLocalhost = s.Browser.Stealth, s.Browser.SharePages, s.Browser.OwnTab, s.Browser.OwnLocalhost
 	tm.MemoryLearn, tm.MemoryDream = s.Memory.Learn, s.Memory.Dream
 	tm.GitName, tm.GitEmail, tm.UseHostGitIdentity = s.Git.Name, s.Git.Email, s.Git.HostIdentity
+	tm.AlwaysApproveTasks = s.Tasks.AlwaysApprove
 }
 
 // settingsHeader opens teammate.yaml.
@@ -222,6 +229,7 @@ func renderSettings(r RenderInput) *approvals.ProposedFile {
 	add("git.name", "Git name", before.Git.Name, after.Git.Name)
 	add("git.email", "Git email", before.Git.Email, after.Git.Email)
 	add("git.host-identity", "Commit as you", onOff(before.Git.HostIdentity), onOff(after.Git.HostIdentity))
+	add("tasks.always-approve", "Always approve changes to your tasks", onOff(before.Tasks.AlwaysApprove), onOff(after.Tasks.AlwaysApprove))
 	if len(out) == 0 {
 		return nil
 	}

@@ -117,6 +117,9 @@ type studioUpdate struct {
 	// note is Studio's note on the pushed commit: the checks it was let past.
 	note   string
 	pushed plumbing.Hash
+	// approved are the task.md files of the user's tasks whose title or brief the push to main
+	// changed, which the teammate's Always approve let through: Studio records them on a card.
+	approved []string
 }
 
 // receiveStudio takes a push into the repository at dir, under its lock.
@@ -128,6 +131,14 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 	}
 	t.envCopies = s.envRepoOn(r.Context(), t.studio.EnvironmentID)
 	proposals := settingsInRepository(*t.studio) || t.envCopies
+	if settingsInRepository(*t.studio) {
+		var err error
+		if t.userTasks, err = s.userTasks(r.Context(), *t.studio); err != nil {
+			s.Log.Error("studio repository: read the teammate's tasks for a push", "teammate", t.studio.ID, "err", err)
+			refuse(w, http.StatusInternalServerError, "Sandbox Studio could not read the teammate's tasks to check the push.")
+			return
+		}
+	}
 	q, err := newQuarantine(dir)
 	if err != nil {
 		s.Log.Error("studio repository: quarantine", "teammate", t.studio.ID, "err", err)
@@ -255,6 +266,14 @@ func (s *Service) receiveStudio(w http.ResponseWriter, r *http.Request, t target
 		if fresh, oerr := git.PlainOpen(dir); err == nil && oerr == nil {
 			s.Landed(ctx, tm, fresh)
 			closeRepo(fresh)
+		}
+	}
+	for _, u := range updates {
+		if len(u.approved) > 0 {
+			if fresh, err := git.PlainOpen(dir); err == nil {
+				s.recordAlwaysApproved(context.WithoutCancel(r.Context()), *t.studio, t.sb, fresh, u)
+				closeRepo(fresh)
+			}
 		}
 	}
 }
@@ -531,7 +550,7 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 	// branch, so that a proposal is refused on push and not when the user approves it.
 	in.Settings = settingsInRepository(*t.studio)
 	in.EnvCopies = t.envCopies
-	in.Facts = studiorepo.Facts{Models: offeredModels(*t.studio), Now: time.Now()}
+	in.Facts = facts(*t.studio, t.userTasks)
 	in.MarkStale, in.Skip = o.markStale, o.skip
 	res.ds = studiorepo.Check(in)
 	res.files = len(in.Final)
@@ -567,6 +586,13 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 		}
 	}
 	u := &studioUpdate{name: cmd.Name, old: current, new: tip, pushed: cmd.New}
+	if strings.EqualFold(branch, studiorepo.Branch) && in.Facts.ApproveTasks {
+		for _, ch := range in.Final {
+			if studiorepo.UserTaskFile(ch.Path, in) && !ch.Deleted && ch.Old != nil && studiorepo.TaskTextChanged(ch.Old, ch.New) {
+				u.approved = append(u.approved, ch.Path)
+			}
+		}
+	}
 	if skipped := skippedLines(res.ds); len(skipped) > 0 {
 		u.note = "Pushed with -o skip=" + strings.Join(o.skip, ",") + ", past:\n" + strings.Join(skipped, "\n")
 		s.Log.Info("studio repository: a push skipped checks", "teammate", t.studio.Name, "ref", branch, "commit", cmd.New.String()[:10],

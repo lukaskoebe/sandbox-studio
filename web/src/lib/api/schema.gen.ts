@@ -4083,6 +4083,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/tasks/always-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets whether, where its settings live in its Studio repository, the teammate's pushes that change the title or brief of a task you made land on main without a proposal (docs/design/studio-repository.md#the-users-tasks). Each such change is still recorded, as an approved proposal in the activity. Off, the default: each is a proposal you approve. teammate.yaml carries it, as tasks: always-approve:, a gated setting the teammate can't change itself. */
+        put: operations["setTeammateAlwaysApproveTasks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/tasks/{task}": {
         parameters: {
             query?: never;
@@ -5640,6 +5657,10 @@ export interface components {
             note?: string;
             /** @description What the user changed, as JSON Patch operations (replace, add, remove) on the arguments the card shows. Only these paths change: values the patch doesn't name run as the agent gave them */
             patch: components["schemas"]["PatchOp"][] | null;
+        };
+        AlwaysApproveInBody: {
+            /** @description The teammate's changes to the title and brief of your tasks land without asking you */
+            on: boolean;
         };
         ApprovalTeammate: {
             /**
@@ -10734,6 +10755,11 @@ export interface components {
             branch: string;
             /** @description The chat the proposal's commit names in its Chat: trailer */
             chatId?: string;
+            /**
+             * @description always: no one was asked; the teammate's Always approve let its change of your tasks land on main, and this card records it
+             * @enum {string}
+             */
+            decided?: "always";
             /** @description The gated files it changes */
             files: string[] | null;
             /** @description The branch's commit the card shows */
@@ -10757,6 +10783,8 @@ export interface components {
             teammateName: string;
             /** @description The first line of the commit's message */
             title: string;
+            /** @description The files among files that are the task.md of a task you made: approving it may also turn on the teammate's Always approve (option alwaysApproveTasks) */
+            userTasks?: string[] | null;
         };
         ProposedChange: {
             /** @description Whether the agent can be asked to propose it again, against what is there now */
@@ -12933,6 +12961,8 @@ export interface components {
             until?: string;
         };
         Teammate: {
+            /** @description Where its settings live in its Studio repository: the teammate's changes to the title and brief of tasks you made land without asking you, each still recorded in the activity; off, each is a proposal you approve */
+            alwaysApproveTasks: boolean;
             /**
              * @description The scope the approval cards for this teammate's sandboxes preselect for new rules
              * @enum {string}
@@ -23912,6 +23942,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateAlwaysApproveTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlwaysApproveInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
                 };
             };
             /** @description Error */
