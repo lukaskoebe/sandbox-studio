@@ -179,9 +179,37 @@ export function ComputerReminders({
   )
 }
 
+/** How many of a chat's reminders show above its composer before the rest fold away. */
+const chatShown = 3
+
+/** One of a chat's pending reminders above its composer: its time, its note, Cancel. */
+function ChatReminderRow({ env, r }: { env: string; r: Reminder }) {
+  return (
+    <li
+      aria-label={`Reminder of ${dated(r.dueAt)}`}
+      className="flex items-start gap-2 border-t border-dashed py-1.5 pr-1 pl-3 first:border-t-0"
+    >
+      <div className="min-w-0 flex-1 py-0.5">
+        <p className="line-clamp-3 break-words whitespace-pre-wrap">
+          <span className="mr-1.5 text-muted-foreground tabular-nums">
+            {dated(r.dueAt)}
+          </span>
+          {r.note}
+        </p>
+        {r.reason && (
+          <p className="text-xs break-words text-muted-foreground">
+            Waits: {r.reason}.
+          </p>
+        )}
+      </div>
+      <CancelButton env={env} r={r} />
+    </li>
+  )
+}
+
 /**
- * The chat's pending reminder, above its composer: when Studio writes the agent's note into the
- * chat, with Cancel.
+ * The chat's pending reminders, above its composer, soonest first: when Studio writes each of
+ * the agent's notes into the chat, with Cancel. Past a few, the later ones fold away.
  */
 export function ChatReminder({
   env,
@@ -193,26 +221,39 @@ export function ChatReminder({
   teammateName: string
 }) {
   const reminders = useReminders(env, { chatId, live: true })
-  const r = reminders.data?.[0]
-  if (!r) return null
+  const list = reminders.data ?? []
+  if (list.length === 0) return null
+  const shown = list.length > chatShown + 1 ? list.slice(0, chatShown) : list
+  const folded = list.slice(shown.length)
   return (
-    <section aria-label="Reminder" className="grid gap-1">
+    <section aria-label="Reminders in this chat" className="grid gap-1">
       <p className="flex items-center gap-1.5 px-1 text-caption text-muted-foreground">
         <AlarmIcon className="size-3" aria-hidden />
-        Reminder {teammateName} set: Studio writes it here at {dated(r.dueAt)}
+        {list.length === 1
+          ? `Reminder ${teammateName} set: Studio writes it here at ${dated(list[0].dueAt)}`
+          : `${list.length} reminders ${teammateName} set: Studio writes each here at its time`}
       </p>
-      <div className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/30 py-1.5 pr-1 pl-3 text-xs/relaxed">
-        <div className="min-w-0 flex-1 py-0.5">
-          <p className="line-clamp-3 break-words whitespace-pre-wrap">
-            {r.note}
-          </p>
-          {r.reason && (
-            <p className="text-xs break-words text-muted-foreground">
-              Waits: {r.reason}.
-            </p>
-          )}
-        </div>
-        <CancelButton env={env} r={r} />
+      <div className="rounded-lg border border-dashed bg-muted/30 text-xs/relaxed">
+        <ul className="grid">
+          {shown.map((r) => (
+            <ChatReminderRow key={r.id} env={env} r={r} />
+          ))}
+        </ul>
+        {folded.length > 0 && (
+          <Collapsible className="group/later min-w-0 border-t border-dashed">
+            <CollapsibleTrigger className="flex w-full items-center gap-1 px-3 py-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+              <CaretRightIcon className="size-3 transition-transform group-data-[open]/later:rotate-90" />
+              {folded.length} later
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul className="grid border-t border-dashed">
+                {folded.map((r) => (
+                  <ChatReminderRow key={r.id} env={env} r={r} />
+                ))}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
       </div>
     </section>
   )

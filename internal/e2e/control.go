@@ -46,8 +46,9 @@ var Recorded func(sandboxID string, x gateway.Exchange) bool
 // has (POST /api/e2e/chats/{id}/turns). Studio sets it.
 var SeedChat func(ctx context.Context, chatID string, count int) error
 
-// Due makes a task's next run (kind "task"), a pending reminder ("reminder") or a teammate's
-// check-in ("checkin", inside its window) due now (POST /api/e2e/environments/{env}/due/{kind}/{id});
+// Due makes a task's next run (kind "task"), pending reminders ("reminder", IDs joined by
+// commas, due at the same moment) or a teammate's check-in ("checkin", inside its window)
+// due now (POST /api/e2e/environments/{env}/due/{kind}/{id});
 // Studio looks every second in the e2e build.
 // Studio sets it.
 var Due func(ctx context.Context, envID, kind, id string) error
@@ -116,8 +117,8 @@ func HostDiskFree() (uint64, bool) {
 //	                                    ACPContextSize are in use
 //	PUT  /api/e2e/sandboxes/{id}/asks     {"on": true}: the chat agents it starts from now on
 //	                                    ask a question in each turn (acpAskingTurns)
-//	POST /api/e2e/environments/{env}/due/{kind}/{id} a task's next run (task) or a pending
-//	                                    reminder (reminder) comes due now
+//	POST /api/e2e/environments/{env}/due/{kind}/{id} a task's next run (task) or pending
+//	                                    reminders (reminder, IDs joined by commas) come due now
 //	POST /api/e2e/sandboxes/{id}/calls    {"method": "browser_click", "params": {"ref": "e4"}, "wait": false,
 //	                                    "chat": ""}: a call to Studio from the sandbox, as
 //	                                    `studio-agent mcp` makes for a tool; chat names the chat

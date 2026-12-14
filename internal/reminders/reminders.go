@@ -4,8 +4,8 @@
 //
 // It is a timed watch: like an MCP watch's news, a reminder goes after the turn that runs,
 // starting the computer if it is off, and counts toward the teammate's turns of the day. A
-// chat has one pending reminder at most, between a minute and 7 days ahead; a chat deleted or
-// handed to the terminal drops it.
+// chat holds up to MaxPending pending reminders, each between a minute and 7 days ahead; the
+// ones due together come in one message. A chat deleted or handed to the terminal drops them.
 package reminders
 
 import (
@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,8 @@ const (
 	MinAhead = time.Minute
 	MaxAhead = 7 * 24 * time.Hour
 	MaxNote  = 1000
+	// MaxPending is how many pending reminders a chat may hold.
+	MaxPending = 20
 )
 
 // The events Activity records of a reminder.
@@ -53,19 +56,20 @@ const sendFor = 20 * time.Minute
 // keepFor is how long reminders that ended stay listed.
 const keepFor = 7 * 24 * time.Hour
 
-// Messenger writes a reminder into its chat: after the turn that runs, starting the computer if
-// it is off, as an MCP watch's news goes. Once the chat can take the message, and right before
-// it queues it, it calls claim, which marks the reminder sent: an error from claim, such as
-// for a reminder cancelled while the computer started, queues nothing and is returned.
+// Messenger writes reminders into their chat: after the turn that runs, starting the computer
+// if it is off, as an MCP watch's news goes. Once the chat can take the message, and right
+// before it queues it, it calls claim, which marks the reminders still pending sent and gives
+// the message for them: an error from claim, such as for reminders all cancelled while the
+// computer started, queues nothing and is returned.
 type Messenger interface {
-	SendReminder(ctx context.Context, env, chatID, text string, from chat.FromReminder, claim func(context.Context) error) error
+	SendReminder(ctx context.Context, env, chatID string, claim func(context.Context) (string, chat.FromReminder, error)) error
 }
 
 // ErrTerminal is a Messenger's answer for a chat handed to the terminal, which drops the
 // reminder instead of failing it.
 var ErrTerminal = errors.New("the chat runs in a terminal, so Studio can't write in it")
 
-// errEnded is claim's answer for a reminder that ended before its message was queued:
+// errEnded is claim's answer for reminders that all ended before their message was queued:
 // cancelled, replaced or dropped meanwhile.
 var errEnded = errors.New("the reminder ended before Studio could write it into its chat")
 
@@ -163,12 +167,14 @@ func (s *Service) log() *slog.Logger {
 	return s.Log
 }
 
-// remindIn is the remind tool's arguments.
+// remindIn is the remind tool's arguments. Cancel is a reminder's ID or "all"; true, from
+// older guests, cancels the chat's one pending reminder.
 type remindIn struct {
-	Note   string `json:"note"`
-	In     string `json:"in"`
-	At     string `json:"at"`
-	Cancel bool   `json:"cancel"`
+	Note    string          `json:"note"`
+	In      string          `json:"in"`
+	At      string          `json:"at"`
+	Cancel  json.RawMessage `json:"cancel"`
+	Replace string          `json:"replace"`
 }
 
 // remindOut is the remind tool's answer, in the order `studio remind` prints it.
@@ -179,10 +185,19 @@ type remindOut struct {
 	Note     string `json:"note,omitempty"`
 	Replaced string `json:"replaced,omitempty"`
 	Message  string `json:"message"`
+	// Pending are the chat's pending reminders after the call, soonest first.
+	Pending []pendingOut `json:"pending,omitempty"`
 }
 
-// remind is the remind tool: it sets the calling chat's reminder, cancels it, or says what is
-// set.
+// pendingOut is one of the chat's pending reminders.
+type pendingOut struct {
+	Reminder string `json:"reminder"`
+	Due      string `json:"due" doc:"Studio's local time"`
+	Note     string `json:"note"`
+}
+
+// remind is the remind tool: it adds a reminder to the calling chat, replaces or cancels one
+// (or all), or lists the ones set.
 func (s *Service) remind(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
 	var in remindIn
 	if len(params) > 0 {
@@ -202,34 +217,33 @@ func (s *Service) remind(ctx context.Context, sb store.Sandbox, params json.RawM
 	if err != nil {
 		return nil, err
 	}
-	in.Note, in.In, in.At = strings.TrimSpace(in.Note), strings.TrimSpace(in.In), strings.TrimSpace(in.At)
-	pending, err := s.pending(ctx, c)
+	in.Note, in.In, in.At, in.Replace = strings.TrimSpace(in.Note), strings.TrimSpace(in.In), strings.TrimSpace(in.At), strings.TrimSpace(in.Replace)
+	cancel, err := cancelArg(in.Cancel)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := s.Store.Reminders(ctx, c.EnvironmentID, store.ReminderFilter{ChatID: c.ID, Live: true}, MaxPending+10)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now()
 	switch {
-	case in.Cancel:
-		if in.Note != "" || in.In != "" || in.At != "" {
+	case cancel != "":
+		if in.Note != "" || in.In != "" || in.At != "" || in.Replace != "" {
 			return nil, integrations.ToolError("--cancel takes nothing else")
 		}
-		if pending == nil {
-			return remindOut{Message: "This chat has no reminder to cancel."}, nil
+		return s.cancel(ctx, c, cancel, pending, now)
+	case in.Note == "" && in.In == "" && in.At == "" && in.Replace == "":
+		out := remindOut{Pending: listOut(pending, now)}
+		switch len(pending) {
+		case 0:
+			out.Message = "This chat has no reminder. `studio remind --in 20m \"<note>\"` sets one."
+		case 1:
+			out.Message = "This chat has 1 reminder; Studio writes it into this chat at its time."
+		default:
+			out.Message = fmt.Sprintf("This chat has %d reminders; Studio writes each into this chat at its time.", len(pending))
 		}
-		r, ended, err := s.Store.EndReminder(ctx, c.EnvironmentID, pending.ID, store.ReminderCancelled, "", now)
-		if err != nil {
-			return nil, err
-		}
-		if ended {
-			s.ended(ctx, r, "agent")
-		}
-		return remindOut{Reminder: r.ID, Note: r.Note, Message: "Cancelled the reminder of " + Clock(r.DueAt, now) + "."}, nil
-	case in.Note == "" && in.In == "" && in.At == "":
-		if pending == nil {
-			return remindOut{Message: "This chat has no reminder. `studio remind --in 20m \"<note>\"` sets one."}, nil
-		}
-		return remindOut{Reminder: pending.ID, Due: Clock(pending.DueAt, now), DueAt: pending.DueAt.Format(time.RFC3339), Note: pending.Note,
-			Message: "Studio writes it into this chat then."}, nil
+		return out, nil
 	}
 	if c.State == store.ChatTerminal {
 		return nil, integrations.ToolError("this chat runs in a terminal, where Studio can't write; it can't set a reminder")
@@ -244,9 +258,15 @@ func (s *Service) remind(ctx context.Context, sb store.Sandbox, params json.RawM
 	if err != nil {
 		return nil, integrations.ToolError("%v", err)
 	}
-	r, replaced, err := s.Store.SetReminder(ctx, store.Reminder{ID: store.NewID(), EnvironmentID: c.EnvironmentID, SandboxID: c.SandboxID,
-		ChatID: c.ID, Note: in.Note, CreatedAt: now, DueAt: due})
-	if err != nil {
+	r, replaced, err := s.Store.AddReminder(ctx, store.Reminder{ID: store.NewID(), EnvironmentID: c.EnvironmentID, SandboxID: c.SandboxID,
+		ChatID: c.ID, Note: in.Note, CreatedAt: now, DueAt: due}, in.Replace, MaxPending)
+	switch {
+	case errors.Is(err, store.ErrReminderLimit):
+		return nil, integrations.ToolError("this chat holds %d pending reminders, the most it may; nothing was set. Cancel one "+
+			"(`studio remind --cancel <id>`) or replace one (`--replace <id>`); `studio remind` lists them", MaxPending)
+	case errors.Is(err, store.ErrNotFound) && in.Replace != "":
+		return nil, integrations.ToolError("this chat has no pending reminder %q to replace; nothing was set. `studio remind` lists them", in.Replace)
+	case err != nil:
 		return nil, err
 	}
 	if replaced != nil {
@@ -258,18 +278,101 @@ func (s *Service) remind(ctx context.Context, sb store.Sandbox, params json.RawM
 		Message: fmt.Sprintf("Studio writes %q into this chat then, after a turn that runs, starting the computer if it is off.",
 			chat.ReminderText(r.Note, now, due))}
 	if replaced != nil {
-		out.Replaced = fmt.Sprintf("the reminder of %s: %s", Clock(replaced.DueAt, now), replaced.Note)
+		out.Replaced = fmt.Sprintf("the reminder %s of %s: %s", replaced.ID, Clock(replaced.DueAt, now), replaced.Note)
+	}
+	if out.Pending, err = s.pendingOut(ctx, c, now); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-// pending is the chat's pending reminder, nil for none.
-func (s *Service) pending(ctx context.Context, c store.Chat) (*store.Reminder, error) {
-	list, err := s.Store.Reminders(ctx, c.EnvironmentID, store.ReminderFilter{ChatID: c.ID, Live: true}, 1)
-	if err != nil || len(list) == 0 {
+// cancelArg reads the remind tool's cancel: a reminder's ID, "all", or true (older guests),
+// which comes back as "one".
+func cancelArg(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var b bool
+	if err := json.Unmarshal(raw, &b); err == nil {
+		if b {
+			return "one", nil
+		}
+		return "", nil
+	}
+	var id string
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return "", integrations.ToolError("cancel is a reminder's ID, or all")
+	}
+	return strings.TrimSpace(id), nil
+}
+
+// cancel cancels the chat's pending reminder of that ID, all of them, or ("one") its only one.
+func (s *Service) cancel(ctx context.Context, c store.Chat, which string, pending []store.Reminder, now time.Time) (any, error) {
+	var drop []store.Reminder
+	switch which {
+	case "all":
+		drop = pending
+	case "one":
+		if len(pending) > 1 {
+			return nil, integrations.ToolError("this chat has %d reminders; say which: `studio remind --cancel <id>`, or `--cancel all`. "+
+				"`studio remind` lists them", len(pending))
+		}
+		drop = pending
+	default:
+		i := slices.IndexFunc(pending, func(r store.Reminder) bool { return r.ID == which })
+		if i < 0 {
+			return nil, integrations.ToolError("this chat has no pending reminder %q; `studio remind` lists them", which)
+		}
+		drop = pending[i : i+1]
+	}
+	if len(drop) == 0 {
+		return remindOut{Message: "This chat has no reminder to cancel."}, nil
+	}
+	var done []string
+	for _, p := range drop {
+		r, ended, err := s.Store.EndReminder(ctx, c.EnvironmentID, p.ID, store.ReminderCancelled, "", now)
+		if err != nil {
+			return nil, err
+		}
+		if ended {
+			s.ended(ctx, r, "agent")
+			done = append(done, Clock(r.DueAt, now))
+		}
+	}
+	out := remindOut{}
+	switch len(done) {
+	case 0:
+		out.Message = "This chat has no reminder to cancel."
+	case 1:
+		out.Message = "Cancelled the reminder of " + done[0] + "."
+		if len(drop) == 1 {
+			out.Reminder, out.Note = drop[0].ID, drop[0].Note
+		}
+	default:
+		out.Message = fmt.Sprintf("Cancelled %d reminders.", len(done))
+	}
+	var err error
+	if out.Pending, err = s.pendingOut(ctx, c, now); err != nil {
 		return nil, err
 	}
-	return &list[0], nil
+	if len(out.Pending) > 0 {
+		out.Message += " Still pending:"
+	}
+	return out, nil
+}
+
+// pendingOut lists the chat's pending reminders for the answer.
+func (s *Service) pendingOut(ctx context.Context, c store.Chat, now time.Time) ([]pendingOut, error) {
+	list, err := s.Store.Reminders(ctx, c.EnvironmentID, store.ReminderFilter{ChatID: c.ID, Live: true}, MaxPending+10)
+	return listOut(list, now), err
+}
+
+func listOut(list []store.Reminder, now time.Time) []pendingOut {
+	out := make([]pendingOut, 0, len(list))
+	for _, r := range list {
+		out = append(out, pendingOut{Reminder: r.ID, Due: Clock(r.DueAt, now), Note: r.Note})
+	}
+	return out
 }
 
 // When resolves a reminder's time from in (20m, 2h, 1h30m, 3d) or at (RFC 3339, or HH:MM for
@@ -363,9 +466,9 @@ func (s *Service) Cancel(ctx context.Context, envID, id string) (store.Reminder,
 	return r, nil
 }
 
-// DropChat drops a chat's pending reminder, as it went to the terminal.
+// DropChat drops a chat's pending reminders, as it went to the terminal.
 func (s *Service) DropChat(ctx context.Context, c store.Chat) {
-	list, err := s.Store.Reminders(ctx, c.EnvironmentID, store.ReminderFilter{ChatID: c.ID, Live: true}, 10)
+	list, err := s.Store.Reminders(ctx, c.EnvironmentID, store.ReminderFilter{ChatID: c.ID, Live: true}, MaxPending+10)
 	if err != nil {
 		s.log().Warn("dropping a chat's reminder", "chat", c.ID, "err", err)
 		return
@@ -375,7 +478,8 @@ func (s *Service) DropChat(ctx context.Context, c store.Chat) {
 	}
 }
 
-// sendDue starts the delivery of each reminder whose time came.
+// sendDue starts the delivery of the reminders whose time came: one per chat, with all of
+// its due ones, so reminders due together wake their chat once.
 func (s *Service) sendDue(ctx context.Context) error {
 	s.mu.Lock()
 	m := s.messenger
@@ -387,118 +491,155 @@ func (s *Service) sendDue(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var chats []string
+	byChat := map[string][]store.Reminder{}
 	for _, r := range list {
+		if _, ok := byChat[r.ChatID]; !ok {
+			chats = append(chats, r.ChatID)
+		}
+		byChat[r.ChatID] = append(byChat[r.ChatID], r)
+	}
+	for _, chatID := range chats {
 		s.mu.Lock()
-		busy := s.sending[r.ID]
+		busy := s.sending[chatID]
 		if !busy {
 			if s.sending == nil {
 				s.sending = map[string]bool{}
 			}
-			s.sending[r.ID] = true
+			s.sending[chatID] = true
 		}
 		s.mu.Unlock()
 		if busy {
 			continue
 		}
+		due := byChat[chatID]
 		s.wg.Go(func() {
 			defer func() {
 				s.mu.Lock()
-				delete(s.sending, r.ID)
+				delete(s.sending, chatID)
 				s.mu.Unlock()
 			}()
-			s.send(m, r)
+			s.send(m, due)
 		})
 	}
 	return nil
 }
 
-// send writes a due reminder into its chat. Past the teammate's turns of the day it waits for
-// the user's answer on the budget's card, or while the card the user closed holds the turns,
-// and stays pending, retried until it may go; Not today fails it. One cancelled
-// or replaced before its message is queued, even while its computer starts, writes nothing.
-func (s *Service) send(m Messenger, r store.Reminder) {
+// send writes a chat's due reminders into it, in one message. Past the teammate's turns of the
+// day they wait for the user's answer on the budget's card, or while the card the user closed
+// holds the turns, and stay pending, retried until they may go; Not today fails them. One
+// cancelled or replaced before the message is queued, even while its computer starts, isn't in
+// it, and with none left nothing is written.
+func (s *Service) send(m Messenger, due []store.Reminder) {
 	ctx, cancel := context.WithTimeout(context.Background(), sendFor)
 	defer cancel()
-	// The reminder as it is now: one that ended since it was found due spends no turn.
-	r, err := s.Store.Reminder(ctx, r.EnvironmentID, r.ID)
-	if err != nil || !r.Live() {
+	// The reminders as they are now: ones that ended since they were found due spend no turn.
+	var live []store.Reminder
+	for _, r := range due {
+		if r, err := s.Store.Reminder(ctx, r.EnvironmentID, r.ID); err == nil && r.Live() {
+			live = append(live, r)
+		}
+	}
+	if len(live) == 0 {
 		return
 	}
-	c, err := s.Store.Chat(ctx, r.EnvironmentID, r.ChatID)
+	first := live[0]
+	endAll := func(state, reason string) {
+		for _, r := range live {
+			s.end(ctx, r, state, reason)
+		}
+	}
+	c, err := s.Store.Chat(ctx, first.EnvironmentID, first.ChatID)
 	if errors.Is(err, store.ErrNotFound) {
 		return // the chat went, and its reminders with it
 	}
 	if err != nil {
-		s.log().Warn("sending a reminder", "reminder", r.ID, "err", err)
+		s.log().Warn("sending a reminder", "reminder", first.ID, "err", err)
 		return
 	}
 	if c.State == store.ChatTerminal {
-		s.end(ctx, r, store.ReminderDropped, "Its chat went to the terminal, where Studio can't write.")
+		endAll(store.ReminderDropped, "Its chat went to the terminal, where Studio can't write.")
 		return
 	}
 	if s.Budget != nil {
-		sb, err := s.Store.Sandbox(ctx, r.EnvironmentID, r.SandboxID)
+		sb, err := s.Store.Sandbox(ctx, first.EnvironmentID, first.SandboxID)
 		if err != nil {
-			s.log().Warn("sending a reminder", "reminder", r.ID, "err", err)
+			s.log().Warn("sending a reminder", "reminder", first.ID, "err", err)
 			return
 		}
 		v, err := s.Budget.Spend(ctx, sb, budget.Reminder)
 		switch {
 		case err != nil:
-			s.log().Warn("counting a reminder's turn", "reminder", r.ID, "err", err)
+			s.log().Warn("counting a reminder's turn", "reminder", first.ID, "err", err)
 			return
 		case v.Refused:
-			s.end(ctx, r, store.ReminderFailed, v.Reason)
+			endAll(store.ReminderFailed, v.Reason)
 			return
 		case !v.OK:
-			if r.Reason != v.Reason {
-				if err := s.Store.SetReminderReason(ctx, r.ID, v.Reason); err == nil {
-					s.publish(r)
+			for _, r := range live {
+				if r.Reason != v.Reason {
+					if err := s.Store.SetReminderReason(ctx, r.ID, v.Reason); err == nil {
+						s.publish(r)
+					}
 				}
 			}
 			return
 		}
 	}
-	// Starting the computer can take minutes, and the reminder may be cancelled meanwhile:
-	// claim marks it sent right before its message is queued, only while it is pending, so a
-	// cancel either wins and nothing is written, or comes too late and finds it sent.
-	var claimed *store.Reminder
-	claim := func(ctx context.Context) error {
-		got, ok, err := s.Store.EndReminder(ctx, r.EnvironmentID, r.ID, store.ReminderSent, "", s.now())
-		if err != nil {
-			return err
+	// Starting the computer can take minutes, and a reminder may be cancelled meanwhile: claim
+	// marks each sent right before the message is queued, only while it is pending, so a cancel
+	// either wins and its note isn't written, or comes too late and finds it sent.
+	var claimed []store.Reminder
+	claim := func(ctx context.Context) (string, chat.FromReminder, error) {
+		var notes []chat.DueReminder
+		from := chat.FromReminder{}
+		for _, r := range live {
+			got, ok, err := s.Store.EndReminder(ctx, r.EnvironmentID, r.ID, store.ReminderSent, "", s.now())
+			if err != nil {
+				return "", from, err
+			}
+			if !ok {
+				continue
+			}
+			claimed = append(claimed, got)
+			notes = append(notes, chat.DueReminder{Note: got.Note, SetAt: got.CreatedAt})
+			from.IDs = append(from.IDs, got.ID)
 		}
-		if !ok {
-			return errEnded
+		if len(claimed) == 0 {
+			return "", from, errEnded
 		}
-		claimed = &got
-		return nil
+		from.ID, from.SetAt = claimed[0].ID, claimed[0].CreatedAt
+		if len(from.IDs) == 1 {
+			from.IDs = nil
+		}
+		return chat.RemindersText(notes, s.now()), from, nil
 	}
-	err = m.SendReminder(ctx, r.EnvironmentID, r.ChatID, chat.ReminderText(r.Note, r.CreatedAt, s.now()), chat.FromReminder{ID: r.ID, SetAt: r.CreatedAt}, claim)
+	err = m.SendReminder(ctx, first.EnvironmentID, first.ChatID, claim)
 	state, reason := store.ReminderSent, ""
 	switch {
 	case errors.Is(err, errEnded):
-		return // its end is recorded already
+		return // their ends are recorded already
 	case errors.Is(err, ErrTerminal):
 		state, reason = store.ReminderDropped, "Its chat went to the terminal, where Studio can't write."
 	case err != nil:
-		s.log().Warn("writing a reminder into its chat", "reminder", r.ID, "chat", r.ChatID, "err", err)
+		s.log().Warn("writing a reminder into its chat", "reminder", first.ID, "chat", first.ChatID, "err", err)
 		state, reason = store.ReminderFailed, "Studio couldn't write into its chat: "+err.Error()
 	}
-	if claimed == nil {
-		s.end(ctx, r, state, reason)
+	if len(claimed) == 0 {
+		endAll(state, reason)
 		return
 	}
-	if state != store.ReminderSent {
-		// Claimed, and then not queued after all.
-		got, err := s.Store.RetractReminder(context.WithoutCancel(ctx), r.EnvironmentID, r.ID, state, reason, s.now())
-		if err != nil {
-			s.log().Warn("ending a reminder", "reminder", r.ID, "err", err)
-			return
+	for _, got := range claimed {
+		if state != store.ReminderSent {
+			// Claimed, and then not queued after all.
+			var err error
+			if got, err = s.Store.RetractReminder(context.WithoutCancel(ctx), got.EnvironmentID, got.ID, state, reason, s.now()); err != nil {
+				s.log().Warn("ending a reminder", "reminder", got.ID, "err", err)
+				continue
+			}
 		}
-		claimed = &got
+		s.ended(ctx, got, "")
 	}
-	s.ended(ctx, *claimed, "")
 }
 
 // end ends a pending reminder as state, and records it once.

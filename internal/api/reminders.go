@@ -20,7 +20,7 @@ func (s *Server) ReminderMessenger() reminders.Messenger { return reminderMessen
 
 type reminderMessenger struct{ lead leadMessenger }
 
-func (m reminderMessenger) SendReminder(ctx context.Context, env, chatID, text string, from chat.FromReminder, claim func(context.Context) error) error {
+func (m reminderMessenger) SendReminder(ctx context.Context, env, chatID string, claim func(context.Context) (string, chat.FromReminder, error)) error {
 	chats, err := m.lead.s.chats()
 	if err != nil {
 		return err
@@ -39,16 +39,18 @@ func (m reminderMessenger) SendReminder(ctx context.Context, env, chatID, text s
 	if err != nil {
 		return err
 	}
-	// The computer may have taken minutes to start, and the reminder been cancelled meanwhile
-	// (or dropped, its chat handed to the terminal): claim refuses one that isn't pending.
-	if err := claim(ctx); err != nil {
+	// The computer may have taken minutes to start, and a reminder been cancelled meanwhile
+	// (or dropped, its chat handed to the terminal): claim leaves out the ones that aren't
+	// pending, and refuses when none is.
+	text, from, err := claim(ctx)
+	if err != nil {
 		return err
 	}
 	_, _, err = chats.Enqueue(ctx, env, chatID, launch, chat.Prompt{Text: text, Reminder: &from}, nil)
 	return err
 }
 
-// dropReminders drops the reminder of a chat that went to the terminal, where Studio can't
+// dropReminders drops the reminders of a chat that went to the terminal, where Studio can't
 // write.
 func (s *Server) dropReminders(ctx context.Context, env, chatID string) {
 	if s.Reminders == nil {

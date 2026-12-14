@@ -4,6 +4,7 @@ import {
   expect,
   openRow,
   sandboxName,
+  shoot,
   teammateWithChat,
   test,
   type Api,
@@ -375,8 +376,11 @@ test("a reminder shows in its chat, on its computer and in Activity, and comes b
   )
   expect(set.message).toContain("Studio writes")
 
-  // A chat has one reminder, shown above its composer, with Cancel.
-  const banner = main.getByRole("region", { name: "Reminder", exact: true })
+  // The chat's reminders show above its composer, each with Cancel.
+  const banner = main.getByRole("region", {
+    name: "Reminders in this chat",
+    exact: true,
+  })
   await expect(banner).toContainText(note)
   await expect(banner).toContainText("Studio writes it here at")
 
@@ -421,4 +425,81 @@ test("a reminder shows in its chat, on its computer and in Activity, and comes b
   await expect(
     rows.filter({ hasText: note }).filter({ hasText: "Told the chat" })
   ).toBeVisible()
+})
+
+test("a chat holds several reminders: each shows with Cancel, and two due together come in one message", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { sb, chat, main } = await teammateWithChat(
+    page,
+    api,
+    env,
+    `Planner ${sandboxName("")}`
+  )
+  const packing = `DM about the packing list ${sandboxName("")}`
+  const voucher = `DM about the voucher ${sandboxName("")}`
+  const later = `look at the logs ${sandboxName("")}`
+  const a = await api.agentCall<{ reminder: string }>(
+    sb,
+    "remind",
+    { note: packing, in: "2h" },
+    chat
+  )
+  const b = await api.agentCall<{
+    reminder: string
+    replaced?: string
+    pending: { reminder: string; note: string }[]
+  }>(sb, "remind", { note: voucher, in: "3h" }, chat)
+  // The second adds to the first, and the answer lists both.
+  expect(b.replaced).toBeUndefined()
+  expect(b.pending.map((p) => p.note)).toEqual([packing, voucher])
+  const c = await api.agentCall<{ reminder: string }>(
+    sb,
+    "remind",
+    { note: later, in: "5h" },
+    chat
+  )
+
+  const banner = main.getByRole("region", {
+    name: "Reminders in this chat",
+    exact: true,
+  })
+  await expect(banner).toContainText("3 reminders")
+  await expect(banner.getByRole("listitem")).toHaveCount(3)
+  await expect(
+    banner.getByRole("button", { name: /^Cancel the reminder of / })
+  ).toHaveCount(3)
+  await shoot(page, "chat-reminders", async () => {
+    await banner.scrollIntoViewIfNeeded()
+  })
+
+  // Cancel drops only its own.
+  await banner
+    .getByRole("listitem")
+    .filter({ hasText: later })
+    .getByRole("button", { name: /^Cancel the reminder of / })
+    .click()
+  await expect(banner.getByRole("listitem")).toHaveCount(2)
+  await expect(banner).not.toContainText(later)
+
+  // The two left come due together: one message carries both notes.
+  await due(api, env, "reminder", `${a.reminder},${b.reminder}`)
+  const sent = page.getByTestId("sent-message").last()
+  await expect(sent).toContainText("2 reminders you set came due", {
+    timeout: 20_000,
+  })
+  await expect(sent).toContainText(packing)
+  await expect(sent).toContainText(voucher)
+  await expect(banner).toHaveCount(0)
+  const list = await api.json<Reminder[]>(
+    "GET",
+    `/api/environments/${env}/reminders?chatId=${chat}`
+  )
+  expect(Object.fromEntries((list ?? []).map((r) => [r.id, r.state]))).toEqual({
+    [a.reminder]: "sent",
+    [b.reminder]: "sent",
+    [c.reminder]: "cancelled",
+  })
 })

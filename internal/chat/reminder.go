@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -11,22 +12,54 @@ import (
 type FromReminder struct {
 	ID    string    `json:"id"`
 	SetAt time.Time `json:"setAt" doc:"When the agent set it"`
+	// IDs are all the reminders a message carries, when several came due together: one wake
+	// with each note.
+	IDs []string `json:"ids,omitempty" doc:"All the reminders the message carries, when several came due together"`
 }
 
-// ReminderText is a reminder's message as the chat shows it: "Reminder you set at 14:05:
-// check the deploy", with the day when it was set on another.
-func ReminderText(note string, setAt, now time.Time) string {
+// DueReminder is one note of a reminder message.
+type DueReminder struct {
+	Note  string
+	SetAt time.Time
+}
+
+// RemindersText is the message for reminders that came due together: ReminderText for one,
+// a line per note for several.
+func RemindersText(list []DueReminder, now time.Time) string {
+	if len(list) == 1 {
+		return ReminderText(list[0].Note, list[0].SetAt, now)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d reminders you set came due:", len(list))
+	for _, r := range list {
+		fmt.Fprintf(&b, "\n- Set %s: %s", setWhen(r.SetAt, now), r.Note)
+	}
+	return b.String()
+}
+
+// setWhen is when a reminder was set: "at 14:05", with the day when it was another.
+func setWhen(setAt, now time.Time) string {
 	setAt, now = setAt.In(time.Local), now.In(time.Local)
 	when := "at " + setAt.Format("15:04")
 	if setAt.Format(time.DateOnly) != now.Format(time.DateOnly) {
 		when = "on " + setAt.Format("Mon 2 Jan") + " at " + setAt.Format("15:04")
 	}
-	return fmt.Sprintf("Reminder you set %s: %s", when, note)
+	return when
+}
+
+// ReminderText is a reminder's message as the chat shows it: "Reminder you set at 14:05:
+// check the deploy", with the day when it was set on another.
+func ReminderText(note string, setAt, now time.Time) string {
+	return fmt.Sprintf("Reminder you set %s: %s", setWhen(setAt, now), note)
 }
 
 // reminderNote tells the agent that a message is its own reminder, which Studio sends, not
 // the user's words.
 func reminderNote(f *FromReminder) string {
+	if len(f.IDs) > 1 {
+		return fmt.Sprintf("This message is from Studio, not the user: the reminders %s you set with `studio remind`, which came due together. "+
+			"Their notes are your own, from then; check what each asks before you act on it, as things may have moved since.", strings.Join(f.IDs, ", "))
+	}
 	return fmt.Sprintf("This message is from Studio, not the user: the reminder %s you set with `studio remind`. Its note is your own, "+
 		"from then; check what it asks before you act on it, as things may have moved since.", f.ID)
 }

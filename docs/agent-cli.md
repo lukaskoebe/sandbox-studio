@@ -192,15 +192,21 @@ something slow.
 - **When.** `--in` takes `90s`, `20m`, `1h30m` or `3d`; `--at` an RFC 3339 time, or `HH:MM` for
   the next such time in Studio's local time. At least a minute ahead and at most 7 days; the
   answer gives the time in Studio's local time (`"due": "14:25 (CET)"`).
-- **One per chat.** A new reminder replaces the pending one, and the answer names it
-  (`replaced`). `studio remind` alone says what is set; `studio remind --cancel` cancels it,
-  even while Studio starts the computer for it: nothing is written then.
+- **Several per chat.** A chat holds up to 20 pending reminders, each with its ID, time and
+  note; a new one adds to them, and the answer lists the chat's pending ones (`pending`). One
+  more past 20 is refused. `studio remind` alone lists them; `studio remind --cancel <id>`
+  cancels one and `--cancel all` all of them, even while Studio starts the computer: that note
+  isn't written then. `--replace <id>` sets the new one in that one's place, and the answer
+  names it (`replaced`). A bare `--cancel`, from older instructions, cancels the chat's only
+  reminder and asks which when there are several.
+- **Due together, one message.** Reminders of a chat that are due at the same time wake it
+  once, with each note on its own line ("2 reminders you set came due: …").
 - **Only from a chat Studio runs.** A call from a terminal, or a chat handed to the terminal,
-  is refused; handing a chat to the terminal drops its reminder.
+  is refused; handing a chat to the terminal drops its reminders.
 - **It is a turn of the day.** Past the teammate's [turns of the
   day](teammates.md#turns-of-the-day) the reminder waits for the user's card, and for an hour
   after the user closes it without an answer; after Not today it fails.
-- The user sees it above the chat's composer, on the computer's Details and in Activity, each
+- The user sees them above the chat's composer, on the computer's Details and in Activity, each
   with Cancel. See [scheduled-tasks](design/scheduled-tasks.md#reminders).
 
 ## Links into Studio

@@ -307,7 +307,7 @@ func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine,
 		case "task":
 			return st.SetTaskNextRun(ctx, envID, id, &now)
 		case "reminder":
-			return st.SetReminderDue(ctx, envID, id, now)
+			return st.SetRemindersDue(ctx, envID, strings.Split(id, ","), now) // several due together
 		case "checkin": // a teammate's check-ins, due once the last is a day back
 			return st.RecordBeat(ctx, store.Beat{EnvironmentID: envID, TeammateID: id, At: now.Add(-24 * time.Hour)})
 		}

@@ -103,6 +103,34 @@ func TestCLIPositionalAndFlags(t *testing.T) {
 	}
 }
 
+// `studio remind --cancel <id>` and `--cancel all` name what to cancel; a bare --cancel, as
+// when a chat had one reminder, still goes as true.
+func TestCLIRemindCancel(t *testing.T) {
+	f := &fakeCaller{reply: func(string, json.RawMessage) (any, error) { return "ok", nil }}
+	for _, c := range []struct {
+		args []string
+		want any
+	}{
+		{[]string{"remind", "--cancel", "r1"}, "r1"},
+		{[]string{"remind", "--cancel=all"}, "all"},
+		{[]string{"remind", "--cancel"}, true},
+		{[]string{"remind", "--cancel", "--json"}, true},
+	} {
+		f.calls = nil
+		if r := runCLI(t, f, "", nil, c.args...); r.code != ExitOK {
+			t.Fatalf("%v: code %d, stderr %q", c.args, r.code, r.stderr)
+		}
+		if got := params(t, f.calls[0])["cancel"]; got != c.want {
+			t.Errorf("%v: cancel %v, want %v", c.args, got, c.want)
+		}
+	}
+	f.calls = nil
+	runCLI(t, f, "", nil, "remind", "--at", "16:00", "--replace", "r1", "the voucher")
+	if got := params(t, f.calls[0]); got["replace"] != "r1" || got["note"] != "the voucher" {
+		t.Fatalf("replace: %v", got)
+	}
+}
+
 func TestCLIUnknownFlagAndMissingArgument(t *testing.T) {
 	f := &fakeCaller{}
 	if r := runCLI(t, f, "", nil, "memory", "search", "x", "--nope", "1"); r.code != ExitUsage || !strings.Contains(r.stderr, "unknown flag --nope") {

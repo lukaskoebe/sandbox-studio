@@ -85,9 +85,9 @@ When a job exits by itself, Studio tells your teammate in the chat, with the exi
 
 ## Reminders
 
-Your teammate can set itself a reminder in a chat, such as to look at a deploy again in 20 minutes. At that time Studio writes the note into the same chat as its own message, not yours, and starts the computer if it is off; your teammate carries on from there. A chat has one reminder at a time, at most 7 days ahead.
+Your teammate can set itself a reminder in a chat, such as to look at a deploy again in 20 minutes. At that time Studio writes the note into the same chat as its own message, not yours, and starts the computer if it is off; your teammate carries on from there. A chat can hold several reminders, up to 20, each at most 7 days ahead, so a teammate can promise one thing for Wednesday and another for Saturday in the same chat; reminders due at the same time come in one message.
 
-While one is set, a line above the message box says so, with the time, the note and **Cancel**. The computer's **Details** list it under **Reminders**, and **Activity** keeps it. Reminders count toward the teammate's [turns of the day](../teammates-providers/#turns-of-the-day).
+While any are set, they are listed above the message box, each with its time, its note and **Cancel**. The computer's **Details** list them under **Reminders**, and **Activity** keeps it. Reminders count toward the teammate's [turns of the day](../teammates-providers/#turns-of-the-day).
 
 ## Context and compacting
 
