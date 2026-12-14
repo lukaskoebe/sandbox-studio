@@ -4,11 +4,17 @@ package guest
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
+	goruntime "runtime"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -16,15 +22,15 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
 
-// Claude Code isn't in the base image: its licence doesn't let Studio pass it on. A computer
-// whose teammate runs it installs it on its first start from Anthropic's own distribution, the
-// native installer, into the agent user's home (docs/harnesses.md, installing Claude Code). The
-// home disk keeps it through stops, rebases and forks; /usr/local/bin/claude points at it, so
-// every path that names it, and the login shell's PATH on older images, still find it.
+// Claude Code isn't in the base image: it is Anthropic's software under Anthropic's terms. A
+// computer whose teammate runs it installs it on its first start from Anthropic's own
+// distribution, the native build, into the agent user's home (docs/harnesses.md, installing
+// Claude Code). The home disk keeps it through stops, rebases and forks; /usr/local/bin/claude
+// points at it, so every path that names it, and the login shell's PATH on older images, still
+// find it.
 var (
-	// claudeBootstrap is the installer that https://claude.ai/install.sh redirects to. Fetching
-	// it from here needs one host fewer through the network rules.
-	claudeBootstrap = "https://downloads.claude.ai/claude-code-releases/bootstrap.sh"
+	// claudeReleases is where Anthropic's native installer downloads Claude Code from.
+	claudeReleases = "https://downloads.claude.ai/claude-code-releases"
 	// claudeHomeBin is the launcher the native installer writes, a link to its version under
 	// ~/.local/share/claude/versions that Claude Code's own updates move.
 	claudeHomeBin = Home + "/.local/bin/claude"
@@ -39,16 +45,64 @@ func claudeNative() bool {
 	return err != nil
 }
 
-// installClaude runs Anthropic's native installer as the agent user for version, then links
-// the launcher into /usr/local/bin. Its downloads go through the environment's network rules;
-// Studio lets them reach downloads.claude.ai (policy.ClaudeCodeHosts). No secret is passed.
-func (a *Agent) installClaude(ctx context.Context, version string) error {
+// claudePlatform is the name Claude Code's releases give this computer's platform.
+func claudePlatform() (string, error) {
+	switch goruntime.GOARCH {
+	case "amd64":
+		return "linux-x64", nil
+	case "arm64":
+		return "linux-arm64", nil
+	}
+	return "", fmt.Errorf("Claude Code has no build for %s", goruntime.GOARCH)
+}
+
+// installClaude installs Claude Code version in the home as Anthropic's native installer does:
+// it downloads the release's build, checks it against agentproto.ClaudeCodeChecksums (or, for
+// a version Studio doesn't pin, the release's manifest), and has the build install itself as
+// the agent user. The copy it leaves in the home is checked again, and /usr/local/bin linked to
+// it. Then, when adapter asks for it, Claude's chat adapter is installed if the computer has
+// none. The downloads go
+// through the environment's network rules: Studio lets them reach downloads.claude.ai, and
+// npm's registry while this runs (policy.ClaudeCodeHosts). No secret is passed.
+func (a *Agent) installClaude(ctx context.Context, version string, adapter bool) error {
+	if claudeHomeVersion() != version {
+		if err := a.installClaudeCode(ctx, version); err != nil {
+			return err
+		}
+	}
+	if err := linkClaude(); err != nil {
+		return err
+	}
+	if !adapter || packageVersion(harnessModules, agentproto.ClaudeACPPackage) != "" {
+		return nil
+	}
+	spec := agentproto.ClaudeACPPackage + "@" + agentproto.ClaudeACPVersion
+	return npmInstall(ctx, spec, "--omit=optional", "--before="+agentproto.ClaudeACPBefore)
+}
+
+func (a *Agent) installClaudeCode(ctx context.Context, version string) error {
+	platform, err := claudePlatform()
+	if err != nil {
+		return err
+	}
+	sums, ok := agentproto.ClaudeCodeChecksums[platform]
+	if version != agentproto.ClaudeCodeVersion || !ok {
+		if sums, err = a.claudeManifest(ctx, version, platform); err != nil {
+			return fmt.Errorf("installing Claude Code %s: %w", version, err)
+		}
+	}
 	const script = `set -eu
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-curl -fsSL --retry 2 -o "$d/bootstrap.sh" "$1"
-bash "$d/bootstrap.sh" "$2"`
-	cmd := a.command("/bin/bash", "-c", script, "studio-claude-install", claudeBootstrap, version)
+curl -fsSL --retry 2 -o "$d/claude.zst" "$1"
+echo "$2  $d/claude.zst" | sha256sum -c --quiet -
+zstd -d -q -o "$d/claude" "$d/claude.zst"
+echo "$3  $d/claude" | sha256sum -c --quiet -
+chmod +x "$d/claude"
+cd "$d"
+"$d/claude" install "$4"`
+	url := claudeReleases + "/" + version + "/" + platform + "/claude.zst"
+	cmd := a.command("/bin/bash", "-c", script, "studio-claude-install", url, sums.Zst, sums.Binary, version)
 	cmd.Env = append(cmd.Env, "NO_COLOR=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_TELEMETRY=1")
 	res, err := execRun(ctx, cmd, agentproto.RunRequest{Args: []string{"claude installer"}, TimeoutSec: int(updateTimeout / time.Second)})
 	if err != nil {
@@ -61,7 +115,81 @@ bash "$d/bootstrap.sh" "$2"`
 	if got := claudeHomeVersion(); got != version {
 		return fmt.Errorf("the installer left Claude Code at %q, not %s: %s", got, version, tail(out, agentproto.MaxUpdateOutput))
 	}
-	return linkClaude()
+	target, err := filepath.EvalSymlinks(claudeHomeBin)
+	if err == nil {
+		err = checkSHA256(target, sums.Binary)
+	}
+	if err != nil {
+		// What the installer left isn't the build that was checked: it doesn't stay.
+		_ = os.Remove(claudeHomeBin)
+		if target != "" {
+			_ = os.Remove(target)
+		}
+		return fmt.Errorf("installing Claude Code %s: the installed copy: %w", version, err)
+	}
+	return nil
+}
+
+// claudeManifest reads the checksums of version's build for platform from its release's
+// manifests, for a version Studio doesn't pin.
+func (a *Agent) claudeManifest(ctx context.Context, version, platform string) (agentproto.ClaudeCodeChecksum, error) {
+	var sums agentproto.ClaudeCodeChecksum
+	for _, m := range []struct {
+		file string
+		into *string
+	}{{"manifest.zst.json", &sums.Zst}, {"manifest.json", &sums.Binary}} {
+		cmd := a.command("curl", "-fsSL", "--retry", "2", "--max-filesize", "1048576", claudeReleases+"/"+version+"/"+m.file)
+		res, err := execRun(ctx, cmd, agentproto.RunRequest{Args: []string{"curl"}, TimeoutSec: 60})
+		if err == nil && res.ExitCode != 0 {
+			err = fmt.Errorf("%s: exit code %d: %s", m.file, res.ExitCode, tail(res.Stderr, 200))
+		}
+		if err != nil {
+			return sums, err
+		}
+		sum, err := manifestChecksum([]byte(res.Stdout), platform)
+		if err != nil {
+			return sums, fmt.Errorf("%s: %w", m.file, err)
+		}
+		*m.into = sum
+	}
+	return sums, nil
+}
+
+// sha256Hex is a SHA-256 checksum as the manifests write one.
+var sha256Hex = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+// manifestChecksum reads platform's checksum from a release manifest.
+func manifestChecksum(data []byte, platform string) (string, error) {
+	var m struct {
+		Platforms map[string]struct {
+			Checksum string `json:"checksum"`
+		} `json:"platforms"`
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return "", err
+	}
+	sum := m.Platforms[platform].Checksum
+	if !sha256Hex.MatchString(sum) {
+		return "", fmt.Errorf("no checksum for %s", platform)
+	}
+	return sum, nil
+}
+
+// checkSHA256 checks the file at path against want, a hex SHA-256.
+func checkSHA256(path, want string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != want {
+		return fmt.Errorf("its checksum is %s, not %s", got, want)
+	}
+	return nil
 }
 
 // linkClaude points /usr/local/bin/claude at the home's launcher when the home has one and the

@@ -268,26 +268,43 @@ The base image (`images/base/Dockerfile`) installs these versions.
 | Node.js | 24.21.0 LTS | official tarball, checked against its sha256 |
 | OpenCode | 2.4.5 | [GitHub release](https://github.com/anomalyco/opencode/releases/tag/v2.4.5) `opencode-linux-x64.tar.gz` or `-arm64`, checked against its `SHA256SUMS`; 2.x is not on npm. The version is in `/usr/local/lib/opencode/version`, which the guest agent reads for **Tools** (`opencode-ai`'s `package.json` on older images, which had 1.18.35) |
 | `@openai/codex` | 0.162.1 | npm, exact version |
-| `@agentclientprotocol/claude-agent-acp` | 0.107.3, whose Agent SDK (0.3.325) matches Claude Code | npm, exact version, `--omit=optional --before=2026-11-17`; it serves ACP v1 to Studio, which asks for v1 |
 | `@agentclientprotocol/codex-acp` | 2.1.1 | npm, exact version, `--omit=optional --before=2026-10-08` |
 
-Claude Code is not in the image ([installing Claude Code](#installing-claude-code)).
+Claude Code and Claude's chat adapter, `@agentclientprotocol/claude-agent-acp`, are not in the
+image ([installing Claude Code](#installing-claude-code)).
 
 ### Installing Claude Code
 
-Claude Code is Anthropic's software under Anthropic's terms, so the base image doesn't carry it.
-A computer whose teammate runs Claude Code installs it on its first start, from Anthropic's
-official distribution: once the guest agent connects, Studio asks it for its tools and, without
-Claude Code, runs `bootstrap.sh <version>` from `https://downloads.claude.ai/claude-code-releases`
-as the agent user (`internal/guest/claudecode.go`). The script checks the download against the
-release's `manifest.json` and installs the native build into the home: the launcher
-`~/.local/bin/claude`, the versions under `~/.local/share/claude/versions/`. The guest links
-`/usr/local/bin/claude` to the launcher on every start, so chats and terminals keep the path
-they use. The version is `agentproto.ClaudeCodeVersion` (2.1.325; 2.1.290 or newer runs
-Fable 5.2). Starting a session or a chat waits up to three minutes for the install, then answers
-409 to try again; a failed install is tried again after five minutes. `downloads.claude.ai` is
-preapproved for computers whose teammate runs Claude Code, and the login and utility VMs of a
-Claude subscription Studio holds install it the same way (`internal/login`).
+Claude Code is Anthropic's software under Anthropic's terms, so the base image doesn't carry it,
+nor Claude's chat adapter, which brings Anthropic's Agent SDK. A computer whose teammate runs
+Claude Code installs both on its first start: once the guest agent connects, Studio asks it for
+its tools and, without Claude Code or the adapter, asks it to install them
+(`KindHarnessUpdate` with `adapter`; `internal/guest/claudecode.go`).
+
+- **Claude Code** comes from Anthropic's official distribution, as its native installer gets it:
+  the guest downloads `claude.zst` for the version and platform from
+  `https://downloads.claude.ai/claude-code-releases`, checks it and the binary in it against the
+  SHA-256 checksums Studio pins for the version (`agentproto.ClaudeCodeChecksums`, copied from the
+  release's `manifest.zst.json` and `manifest.json`), and has the binary install itself as the
+  agent user: the launcher `~/.local/bin/claude`, the versions under
+  `~/.local/share/claude/versions/`. The copy it leaves is checked against the pin again, and
+  removed if it differs. A version Studio doesn't pin, such as an update the user picks, is
+  checked against its release's manifests instead, which rests on TLS to `downloads.claude.ai`.
+  Change the checksums with the version.
+- **The adapter**, `@agentclientprotocol/claude-agent-acp` 0.107.3 (Agent SDK 0.3.325, made for
+  the pinned Claude Code), comes from npm into `/usr/local` as root, exact version,
+  `--omit=optional --before=2026-11-17` (`agentproto.ClaudeACPVersion`); it serves ACP v1 to
+  Studio, which asks for v1. npm checks the registry's integrity hashes. A rebase brings a new
+  root disk without it, so the next start installs it again.
+
+The guest links `/usr/local/bin/claude` to the launcher on every start, so chats and terminals
+keep the path they use. The version is `agentproto.ClaudeCodeVersion` (2.1.325; 2.1.290 or newer
+runs Fable 5.2). Starting a session or a chat waits up to three minutes for the install, then
+answers 409 to try again; a failed install is tried again after five minutes.
+`downloads.claude.ai` is preapproved for computers whose teammate runs Claude Code, and
+`registry.npmjs.org` only while their install runs. The login and utility VMs of a Claude
+subscription Studio holds install Claude Code the same way, without the adapter
+(`internal/login`).
 
 Because the install is in the home, it survives rebases and disk resizes, and a fork has it.
 A teammate on an API key runs the pinned version (`DISABLE_AUTOUPDATER`); a terminal-only

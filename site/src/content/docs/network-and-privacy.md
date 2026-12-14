@@ -14,7 +14,7 @@ Studio sends no telemetry. It has no analytics, no usage statistics and no crash
 | [microsandbox runtime](#microsandbox-runtime) | `github.com` | At start, when it is missing or too old | No switch: computers need it |
 | [Images](#images) | `ghcr.io`, or the registry a template names | When a computer or browser first needs one | No switch: computers need them |
 | [Embedding model](#memory-embeddings) | `github.com`, `huggingface.co` | The first time something is stored in memory | Keep memory empty |
-| [Claude Code](#claude-code) | `downloads.claude.ai`, from the computer | A Claude Code teammate's computer's first start, and its updates | Use another agent |
+| [Claude Code](#claude-code) | `downloads.claude.ai`, and `registry.npmjs.org` for its chat adapter, from the computer | A Claude Code teammate's computer's first start, and its updates | Use another agent |
 | [Harness versions](#harness-versions) | `registry.npmjs.org` | When you look for a harness update | Don't look |
 | [MCP catalog](#mcp-catalog) | `registry.modelcontextprotocol.io`, `registry.npmjs.org`, `pypi.org`, `github.com`, `raw.githubusercontent.com` | When you search the catalog or add a server by its link | Don't use it |
 
@@ -49,7 +49,7 @@ An empty memory downloads nothing. To keep it empty, turn off **Learn from its c
 
 ### Claude Code
 
-Claude Code is Anthropic's software, so Studio doesn't ship it. A computer whose teammate runs Claude Code downloads it on its first start, from Anthropic's official distribution, through the computer's own network fence. A teammate on a Claude subscription keeps it up to date by itself; the computer's **Details** shows the version.
+Claude Code is Anthropic's software, so Studio doesn't ship it, nor Claude's chat adapter, which brings Anthropic's Agent SDK. A computer whose teammate runs Claude Code downloads it on its first start, from Anthropic's official distribution, through the computer's own network fence, and checks it against the checksums Studio pins for its version; the adapter comes from npm's registry, which the computer reaches only while that install runs. A teammate on a Claude subscription keeps it up to date by itself; the computer's **Details** shows the version.
 
 ### Harness versions
 

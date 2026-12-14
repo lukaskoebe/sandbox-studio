@@ -49,7 +49,8 @@ func (a *Agent) replyTools(st net.Conn) error {
 }
 
 func (a *Agent) installedTools(ctx context.Context) agentproto.Tools {
-	t := agentproto.Tools{Harnesses: withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), Mise: []agentproto.MiseTool{}}
+	t := agentproto.Tools{Harnesses: withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), Mise: []agentproto.MiseTool{},
+		ClaudeACP: packageVersion(harnessModules, agentproto.ClaudeACPPackage)}
 	out, err := a.miseList(ctx)
 	if err == nil {
 		t.Mise, err = parseMiseList(out)
@@ -210,8 +211,9 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
 	defer cancel()
 	if req.Harness == "claude" && claudeNative() {
-		// An image without Claude Code: the native installer puts it in the home.
-		if err := a.installClaude(ctx, req.Version); err != nil {
+		// An image without Claude Code: its native build goes in the home, and its chat
+		// adapter, if missing, in /usr/local.
+		if err := a.installClaude(ctx, req.Version, req.Adapter); err != nil {
 			return replyError(st, err)
 		}
 		tctx, tcancel := context.WithTimeout(context.Background(), toolsTimeout)
@@ -244,13 +246,14 @@ func harnessSpec(req agentproto.HarnessUpdate) (string, error) {
 // npmInstall installs spec globally, as the base image does, with a cache of its own that it
 // removes after. Its downloads go through the environment's network rules, which trust the
 // environment's CA through /etc/environment's NODE_EXTRA_CA_CERTS. No secret is passed.
-func npmInstall(ctx context.Context, spec string) error {
+func npmInstall(ctx context.Context, spec string, flags ...string) error {
 	cache, err := os.MkdirTemp("", "studio-npm-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(cache)
-	cmd := exec.CommandContext(ctx, npmBinary, "install", "-g", "--no-fund", "--no-audit", "--no-update-notifier", spec)
+	args := append([]string{"install", "-g", "--no-fund", "--no-audit", "--no-update-notifier"}, flags...)
+	cmd := exec.CommandContext(ctx, npmBinary, append(args, spec)...)
 	cmd.Env = append([]string{
 		"HOME=/root", "LANG=C.UTF-8", "NO_COLOR=1",
 		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",

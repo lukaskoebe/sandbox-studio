@@ -42,12 +42,12 @@ func TestSignInURL(t *testing.T) {
 	// a shorter last line, or after the state, the address's last parameter.
 	const first = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c&scope=x"
 	for name, tc := range map[string]struct{ text, want string }{
-		"blank line": {first + "\n\nAbC123-pasted#code\n", first},
+		"blank line":      {first + "\n\nAbC123-pasted#code\n", first},
 		"short last line": {first + "\n" + strings.Repeat("a", len(first)) + "\n&tail=1\nAbC123#code\n", first + strings.Repeat("a", len(first)) + "&tail=1"},
 		"complete state": {"https://claude.ai/oauth/authorize?code=true&state=" + strings.Repeat("s", 43) + "\nAbC123#code\n",
 			"https://claude.ai/oauth/authorize?code=true&state=" + strings.Repeat("s", 43)},
 		"longer line": {first + "\n" + strings.Repeat("b", len(first)+1) + "\n", first},
-		"indented": {"  " + first + "\n  &more=1\n", first + "&more=1"},
+		"indented":    {"  " + first + "\n  &more=1\n", first + "&more=1"},
 	} {
 		if got := SignInURL(tc.text); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
@@ -63,7 +63,9 @@ func TestForkSignsClaudeOut(t *testing.T) {
 	tf.guestBoots = true
 	tf.setWorkspace(VMName(f.sandbox), "files")
 	var kept []string
-	f.manager.ForkSignInKept = func(_ context.Context, fork store.Sandbox, err error) { kept = append(kept, fork.Name+": "+err.Error()) }
+	f.manager.ForkSignInKept = func(_ context.Context, fork store.Sandbox, err error) {
+		kept = append(kept, fork.Name+": "+err.Error())
+	}
 	fork := func(name string) {
 		t.Helper()
 		answered, err := f.manager.Fork(f.ctx, f.env.ID, f.sandbox.ID, name, ForkOptions{})

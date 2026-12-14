@@ -95,17 +95,14 @@ RUN set -eu; \
     mkdir -p /usr/local/lib/opencode; \
     echo "$OPENCODE_VERSION" > /usr/local/lib/opencode/version
 
-# The ACP adapters chats run (docs/design/chat-mode.md). --omit=optional skips their own
-# copies of the Claude Code and Codex binaries: CLAUDE_CODE_EXECUTABLE and CODEX_PATH point
-# them at the one the computer installs and the pinned one above. --before makes their
-# caret-range dependencies resolve the same way on every build. Claude's adapter is the one
-# whose Agent SDK matches agentproto.ClaudeCodeVersion (SDK 0.3.325 for 2.1.325).
-ARG CLAUDE_AGENT_ACP_VERSION=0.107.3
+# Codex's ACP adapter, which chats run (docs/design/chat-mode.md). --omit=optional skips its
+# own copy of the Codex binary: CODEX_PATH points it at the pinned one above. --before makes
+# its caret-range dependencies resolve the same way on every build. Claude's adapter isn't
+# here: it brings Anthropic's Agent SDK, also under Anthropic's terms, so a computer whose
+# teammate runs Claude Code installs it on its first start, with Claude Code
+# (agentproto.ClaudeACPVersion).
 ARG CODEX_ACP_VERSION=2.1.1
 RUN npm install -g --no-fund --no-audit --no-update-notifier --omit=optional \
-        --before=2026-11-17T00:00:00Z \
-        "@agentclientprotocol/claude-agent-acp@${CLAUDE_AGENT_ACP_VERSION}" \
-    && npm install -g --no-fund --no-audit --no-update-notifier --omit=optional \
         --before=2026-10-08T00:00:00Z \
         "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}" \
     && npm cache clean --force && rm -rf /root/.npm

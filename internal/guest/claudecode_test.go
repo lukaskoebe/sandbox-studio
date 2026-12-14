@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -107,5 +108,35 @@ func TestClaudeSignInByAnotherName(t *testing.T) {
 	}
 	if r, err := browse(home, me, agentproto.FilesRequest{Op: agentproto.FilesRead, Path: "notes.txt"}); err != nil || string(r.Data) != "hello" {
 		t.Fatalf("an ordinary file: %q %v", r.Data, err)
+	}
+}
+
+// The install checks Claude Code against Studio's pins, or a release manifest's checksums for a
+// version it doesn't pin, and the copy the installer leaves.
+func TestClaudeChecksums(t *testing.T) {
+	for platform, sums := range agentproto.ClaudeCodeChecksums {
+		if !sha256Hex.MatchString(sums.Zst) || !sha256Hex.MatchString(sums.Binary) {
+			t.Errorf("%s: %+v", platform, sums)
+		}
+	}
+	if p, err := claudePlatform(); err != nil || agentproto.ClaudeCodeChecksums[p] == (agentproto.ClaudeCodeChecksum{}) {
+		t.Errorf("no pin for this platform: %q %v", p, err)
+	}
+	manifest := []byte(`{"version":"9.9.9","platforms":{"linux-x64":{"checksum":"` + strings.Repeat("a", 64) + `"},"linux-arm64":{"checksum":"nope"}}}`)
+	if sum, err := manifestChecksum(manifest, "linux-x64"); err != nil || sum != strings.Repeat("a", 64) {
+		t.Errorf("x64: %q %v", sum, err)
+	}
+	for _, p := range []string{"linux-arm64", "darwin-x64"} {
+		if _, err := manifestChecksum(manifest, p); err == nil {
+			t.Errorf("%s: no error", p)
+		}
+	}
+	f := filepath.Join(t.TempDir(), "claude")
+	must(t, os.WriteFile(f, []byte("hello"), 0o755))
+	if err := checkSHA256(f, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"); err != nil {
+		t.Error(err)
+	}
+	if err := checkSHA256(f, strings.Repeat("0", 64)); err == nil {
+		t.Error("a wrong checksum passed")
 	}
 }

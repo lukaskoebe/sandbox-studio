@@ -32,6 +32,13 @@ type tmuxGuest struct {
 
 func (g *tmuxGuest) connect(t *testing.T, hub *agentchan.Hub, id string) {
 	t.Helper()
+	connectFakeGuest(t, hub, id, g.answer)
+}
+
+// connectFakeGuest connects a guest agent for sandbox id to hub, which answers each request
+// stream with answer.
+func connectFakeGuest(t *testing.T, hub *agentchan.Hub, id string, answer func(net.Conn)) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "tg")
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +70,7 @@ func (g *tmuxGuest) connect(t *testing.T, hub *agentchan.Hub, id string) {
 			if err != nil {
 				return
 			}
-			go g.answer(st)
+			go answer(st)
 		}
 	}()
 	if err := hub.WaitConnected(context.Background(), id); err != nil {

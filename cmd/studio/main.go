@@ -602,6 +602,13 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Claude Code's install and a terminal-only teammate's sign-in (docs/network.md, Claude Code).
 	claudeKinds := &sandboxes.ClaudeKinds{Store: st}
 	gw.ClaudeCode = claudeKinds.Of
+	// npm's registry while Claude Code's install runs, for its chat adapter; the manager that
+	// runs installs comes later.
+	var installs atomic.Pointer[sandboxes.Manager]
+	gw.ClaudeInstalling = func(id string) bool {
+		m := installs.Load()
+		return m != nil && m.ClaudeInstalling(id)
+	}
 	// The format guard and the sign-in cards of Claude subscriptions that sign in on the computer.
 	claudeSub := &claudesub.Service{Store: st, Bus: bus, Log: log, Terminal: func(ctx context.Context, sb store.Sandbox) bool {
 		_, terminal := claudeKinds.Of(ctx, sb)
@@ -679,6 +686,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// lists them once it connects, and on each change.
 	claudeSub.SignIns = mgr
 	mgr.ForkSignInKept = claudeSub.ForkSignInKept
+	installs.Store(mgr)
 	jobSvc := &jobs.Service{Store: st, Guest: hub, Bus: bus, Log: log, Stopped: sandboxStopped(mgr)}
 	integs = append(integs, jobSvc) // serves the job tools and settles job.ended cards
 	gitRemote.Studio = hub

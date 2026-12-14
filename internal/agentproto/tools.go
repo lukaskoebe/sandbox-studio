@@ -28,10 +28,36 @@ var HarnessPackages = map[string]string{
 }
 
 // ClaudeCodeVersion is the Claude Code a computer installs on its first start, when its teammate
-// runs it and the image has none: the version Claude's chat adapter in the base image is made
-// for (images/base/Dockerfile). The guest installs it with Anthropic's native installer, in the
-// home (KindHarnessUpdate).
+// runs it and the image has none: the version Claude's chat adapter (ClaudeACPVersion) is made
+// for. The guest installs Anthropic's native build in the home (KindHarnessUpdate), checked
+// against ClaudeCodeChecksums.
 const ClaudeCodeVersion = "2.1.325"
+
+// ClaudeCodeChecksum is the SHA-256 of a native Claude Code release for one platform: of the
+// zstd-compressed download, and of the binary in it.
+type ClaudeCodeChecksum struct{ Zst, Binary string }
+
+// ClaudeCodeChecksums pins ClaudeCodeVersion's downloads by platform, as Anthropic's
+// manifest.json and manifest.zst.json for the release list them: the install checks the
+// download, the binary and the copy the installer leaves in the home against them, so it rests
+// on Studio's pin rather than on the connection to downloads.claude.ai. Change them with the
+// version. Another version, such as an update the user picks, is checked against its release's
+// manifest instead.
+var ClaudeCodeChecksums = map[string]ClaudeCodeChecksum{
+	"linux-x64":   {Zst: "00b1b977bcc3f32eb69129f0ac3277aafb1aecbfb87c17c0af53806832ed436a", Binary: "0dc4f4a9a165fc60746d7ae8489712e5fc352f1e7ad4eb22e7141bd0812eb0cf"},
+	"linux-arm64": {Zst: "9e0304bfa6890a8badad29f40061f90a2a6fd704d9d47b44efc10ab74184a0ee", Binary: "7b6e484b1989a5a14a4b354709ccc8672518a3ec5b9ccd7981fc6254327fde67"},
+}
+
+// Claude's chat adapter. It isn't in the base image either: it brings Anthropic's Agent SDK, which
+// is under Anthropic's terms like Claude Code. A computer whose teammate runs Claude Code installs it
+// with npm on its first start, with Claude Code, into /usr/local as the image used to
+// (KindHarnessUpdate). --omit=optional leaves out the SDK's own copy of the Claude Code binary,
+// and --before makes its dependencies resolve the same way every time.
+const (
+	ClaudeACPPackage = "@agentclientprotocol/claude-agent-acp"
+	ClaudeACPVersion = "0.107.3" // its Agent SDK is 0.3.325, made for ClaudeCodeVersion
+	ClaudeACPBefore  = "2026-11-17T00:00:00Z"
+)
 
 // UpdatableHarnesses are the harnesses KindHarnessUpdate installs. Codex and OpenCode stay as
 // the base image has them: their chat adapters are pinned to them (docs/harnesses.md).
@@ -44,7 +70,9 @@ var HarnessVersionPattern = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1
 // Tools is what a sandbox has installed: the harnesses' CLIs and what mise manages.
 type Tools struct {
 	Harnesses []HarnessVersion `json:"harnesses"`
-	Mise      []MiseTool       `json:"mise"`
+	// ClaudeACP is the version of Claude's chat adapter (ClaudeACPPackage), or "" without one.
+	ClaudeACP string     `json:"claudeAcp,omitempty"`
+	Mise      []MiseTool `json:"mise"`
 	// MiseError says why mise didn't list its tools; the harnesses are still listed.
 	MiseError string `json:"miseError,omitempty"`
 }
@@ -73,4 +101,7 @@ type MiseTool struct {
 type HarnessUpdate struct {
 	Harness string `json:"harness"`
 	Version string `json:"version"`
+	// Adapter, for Claude on an image without it, also installs Claude's chat adapter
+	// (ClaudeACPPackage) when the computer has none. A login VM, which runs no chats, leaves it.
+	Adapter bool `json:"adapter,omitempty"`
 }

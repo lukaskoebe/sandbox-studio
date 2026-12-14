@@ -13,9 +13,10 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
-// Claude Code isn't in the base image. A computer whose owner teammate runs it installs it on
-// its first start, when its guest connects: the guest runs Anthropic's native installer in the
-// home (agentproto.ClaudeCodeVersion). A session start waits for an install that runs.
+// Claude Code isn't in the base image, nor its chat adapter. A computer whose owner teammate
+// runs it installs them on its first start, when its guest connects: the guest installs
+// Anthropic's native build in the home (agentproto.ClaudeCodeVersion), and the adapter with npm
+// (agentproto.ClaudeACPVersion). A session start waits for an install that runs.
 
 // claudeRetry is how long a failed install waits before a connect tries again.
 const claudeRetry = 5 * time.Minute
@@ -139,16 +140,31 @@ func (m *Manager) installClaude(sb store.Sandbox) error {
 		}
 		return err
 	}
-	if slices.ContainsFunc(t.Harnesses, func(h agentproto.HarnessVersion) bool { return h.Harness == teammates.HarnessClaude }) {
+	version := agentproto.ClaudeCodeVersion
+	i := slices.IndexFunc(t.Harnesses, func(h agentproto.HarnessVersion) bool { return h.Harness == teammates.HarnessClaude })
+	if i >= 0 && t.ClaudeACP != "" {
 		return nil
 	}
-	m.Log.Info("installing Claude Code", "sandbox", sb.ID, "version", agentproto.ClaudeCodeVersion)
-	if _, err := m.Hub.UpdateHarness(ctx, sb.ID, agentproto.HarnessUpdate{Harness: teammates.HarnessClaude, Version: agentproto.ClaudeCodeVersion}); err != nil {
+	if i >= 0 {
+		// Claude Code is there, its chat adapter isn't, as after a rebase brought a new root
+		// disk: the guest installs only the adapter for the version it has.
+		version = t.Harnesses[i].Version
+	}
+	m.Log.Info("installing Claude Code", "sandbox", sb.ID, "version", version, "adapter", t.ClaudeACP == "")
+	if _, err := m.Hub.UpdateHarness(ctx, sb.ID, agentproto.HarnessUpdate{Harness: teammates.HarnessClaude, Version: version, Adapter: true}); err != nil {
 		m.Log.Warn("installing Claude Code", "sandbox", sb.ID, "err", err)
 		return err
 	}
 	m.Log.Info("installed Claude Code", "sandbox", sb.ID)
 	return nil
+}
+
+// ClaudeInstalling reports whether Claude Code's install runs in computer id: the gateway lets
+// it reach npm's registry only then, for the chat adapter (gateway.Gateway.ClaudeInstalling).
+func (m *Manager) ClaudeInstalling(id string) bool {
+	m.claude.mu.Lock()
+	defer m.claude.mu.Unlock()
+	return m.claude.running[id] != nil
 }
 
 // EnsureClaudeCode makes sure a computer whose teammate runs Claude Code has it before a
