@@ -15,6 +15,8 @@ If creating a computer or signing in says that `ghcr.io` refused the login saved
 
 ## Report a problem
 
+When Studio crashes, Go's error and the stacks go to `logs/crash-<time>.log` in the data directory too, and `studio doctor` and **Settings → Diagnostics** say "Studio crashed last time" with the file until Studio has run once without a crash. The five newest crash files are kept.
+
 **Settings → Diagnostics** runs the host checks and creates a report to paste into an issue: Studio's and microsandbox's versions, the system, the checks, how many computers, chats, teammates and MCP servers you have, and the last 500 lines of Studio's log. Before you see it, Studio replaces names, hosts, paths, addresses and emails, each value with the same stand-in everywhere, such as `<host-1>`. **Copy** or **Save…** it; Studio sends it nowhere. Read it before you share it: the replacing is a best effort. The report can only be created on the computer Studio runs on.
 
 ## Find Studio's log

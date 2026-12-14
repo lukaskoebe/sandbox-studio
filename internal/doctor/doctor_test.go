@@ -6,6 +6,9 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/logfiles"
 )
 
 // healthy returns probes for a Linux host on which every check passes.
@@ -467,5 +470,24 @@ func TestStorageBeforeMSBIsInstalled(t *testing.T) {
 	c = find(t, Run(context.Background(), p, opts), "msb-storage")
 	if c.Status != Warn || !strings.Contains(c.Message, "io error") {
 		t.Fatalf("storage with another msb: %+v", c)
+	}
+}
+
+func TestLastRun(t *testing.T) {
+	p := healthy()
+	p.LastRun = func() (logfiles.Crash, bool, error) {
+		return logfiles.Crash{Path: "/data/logs/crash-20261214-100000.log", At: time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC), Size: 812}, true, nil
+	}
+	if c := find(t, Run(context.Background(), p, opts), "last-run"); c.Status != Warn ||
+		!strings.Contains(c.Message, "Studio crashed last time: /data/logs/crash-20261214-100000.log") || !strings.Contains(c.Fix, "studio diagnostics") {
+		t.Fatalf("crashed: %+v", c)
+	}
+	p.LastRun = func() (logfiles.Crash, bool, error) { return logfiles.Crash{Path: "/data/logs/crash-x.log"}, true, nil }
+	if c := find(t, Run(context.Background(), p, opts), "last-run"); c.Status != OK || c.Message != "Studio didn't crash last time." {
+		t.Fatalf("clean: %+v", c)
+	}
+	p.LastRun = func() (logfiles.Crash, bool, error) { return logfiles.Crash{}, false, nil }
+	if c := find(t, Run(context.Background(), p, opts), "last-run"); c.Status != OK {
+		t.Fatalf("first run: %+v", c)
 	}
 }

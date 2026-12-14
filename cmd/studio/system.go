@@ -17,6 +17,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/launcher"
+	"github.com/lukaskoebe/sandbox-studio/internal/logfiles"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
@@ -53,6 +54,7 @@ func doctorCheck(ctx context.Context, dataDir, image, addr string, owned bool, a
 		}
 		return len(st.Keys), "", nil
 	}
+	p.LastRun = func() (logfiles.Crash, bool, error) { return lastRun(dataDir, owned) }
 	ports := []string{addr}
 	if gatewayAddr, registryAddr, err := serviceAddrs(addr); err == nil {
 		ports = append(ports, gatewayAddr, registryAddr)

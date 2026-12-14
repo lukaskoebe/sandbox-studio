@@ -388,6 +388,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		return err
 	}
 	defer func() { _ = release() }()
+	startCrashFile(p.Data, log)
 	// One Studio per microsandbox home too: Studios with different data directories otherwise
 	// share it, and one repairing msb's database while another uses it damages the database.
 	releaseMSB, msbDir, err := lockMSB()

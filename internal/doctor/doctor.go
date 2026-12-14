@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/logfiles"
 	"github.com/lukaskoebe/sandbox-studio/internal/resources"
 )
 
@@ -130,6 +131,10 @@ type Probes struct {
 	// SSHAgent reports how many keys the host's SSH agent holds, or why Studio can't reach
 	// it and how to fix that.
 	SSHAgent func(ctx context.Context) (keys int, fix string, err error)
+
+	// LastRun is the crash file of Studio's run before this one (logfiles.LastRun); ok is
+	// false when none left one.
+	LastRun func() (c logfiles.Crash, ok bool, err error)
 }
 
 // LostVM is a sandbox whose VM msb's catalog has no record of, typically after its damaged
@@ -228,6 +233,9 @@ func Run(ctx context.Context, p Probes, o Options) Report {
 	if p.Embedder != nil {
 		checks = append(checks, checkEmbedder(p))
 	}
+	if p.LastRun != nil {
+		checks = append(checks, checkLastRun(p))
+	}
 	r := Report{Status: OK, Checks: checks, CheckedAt: time.Now().UTC()}
 	for _, c := range checks {
 		if c.Status.rank() > r.Status.rank() {
@@ -235,6 +243,23 @@ func Run(ctx context.Context, p Probes, o Options) Report {
 		}
 	}
 	return r
+}
+
+// checkLastRun warns when Studio crashed the last time it ran, naming the file with the
+// crash's stacks.
+func checkLastRun(p Probes) Check {
+	c := Check{ID: "last-run", Name: "Last run"}
+	last, ok, err := p.LastRun()
+	switch {
+	case err != nil:
+		return c.with(Warn, "Whether Studio crashed last time is unknown: "+err.Error(), "")
+	case !ok:
+		return c.with(OK, "No earlier run of Studio left a crash file.", "")
+	case last.Crashed():
+		return c.with(Warn, fmt.Sprintf("Studio crashed last time: %s (started %s).", last.Path, last.At.Local().Format("2006-01-02 15:04")),
+			"Studio started again by itself. If it keeps crashing, file a bug with `studio diagnostics`' archive, which holds this file, after looking at it.")
+	}
+	return c.with(OK, "Studio didn't crash last time.", "")
 }
 
 // checkEmbedder reports memory's embedding model. One that can't load is a warning: search

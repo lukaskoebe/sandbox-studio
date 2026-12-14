@@ -40,6 +40,18 @@ it before sharing it.
 
 The route is local only: it reads the host's log, so a paired device can't create one.
 
+## Crashes
+
+A Studio that holds its data directory makes `logs/crash-<UTC time>.log` and points
+`debug.SetCrashOutput` at it (`logfiles.StartCrashFile`): a fatal error writes its stacks there
+besides stderr, which the Windows tray's Studio doesn't have and a journal rotates away. The
+file stays empty otherwise, and stays after the run, as the marker of the last run: the next
+start logs a warning when it isn't empty, and the doctor's **Last run** check
+(`logfiles.LastRun`, the newest crash file but this run's) warns "Studio crashed last time:
+<file>" until a run ends without one. A start removes the empty files of older runs and keeps
+the five newest crashes (`TidyCrashes`). A run killed from outside, as by the out-of-memory
+killer, leaves its file empty.
+
 ## Logs
 
 Studio's log goes to stderr, which is a terminal, a systemd user journal, launchd's
@@ -58,5 +70,5 @@ and `.3` first; three are kept. The journal is left to journald's limits.
 
 `internal/diagnostics` (no name, host, path, address or email survives; the same value is the
 same stand-in; the log is its last 500 lines), `internal/reports` (`Replacer`),
-`internal/logring`, `internal/logfiles`, `TestDiagnosticsReport` in `internal/api`, and
+`internal/logring`, `internal/logfiles` (rotation, crash files), `TestDiagnosticsReport` in `internal/api`, and
 `web/e2e/diagnostics.spec.ts`.
