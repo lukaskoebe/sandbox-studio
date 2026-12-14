@@ -41,7 +41,7 @@ teammate.yaml                      gated      models, security level, browser sw
 memory/<slug>.md                   free       a page: front matter, what holds now, dated entries
 memory/inbox.md                    free       facts no page holds yet
 memory/shared/…                    generated  copy of shared memory; a change is a proposal
-tasks/<name>/task.md               free       front matter (status, model, thread) + the brief
+tasks/<name>/task.md               free       front matter (status, model, thread) + the brief; a task the user made: title and brief gated
 tasks/<name>/schedule              gated      one cron line (+ an options line: until= runs= jitter= thread=)
 tasks/<name>/notes/<date>.md       free       a run's notes
 tasks/check-ins/schedule           gated      check-ins as a routine
@@ -85,6 +85,26 @@ links reach it, but in `.gitignore`. A path that matches no line above is refuse
 
 Generated and comments rules, sections, sizes and secrets hold on every branch; gated files only
 on `main`.
+
+### The user's tasks
+
+A task.md is free, but for a task the user made (`created_by` user) its **title and brief** are
+the user's, as the user wrote them: a teammate whose settings live in the repository changes
+them on `main` only through a merged proposal, so that a task it runs unattended on a schedule
+does what the user asked. A push to `main` that changes either is refused (`error[gated]`) with
+the way to propose it; its status and due, and the whole of the teammate's own tasks, stay free.
+The checker knows which folders those are from Studio (`Facts.UserTasks`), and `Proposable`
+counts such a task.md as a file a proposal changes, so its card shows it, with its diff, and
+`ProposalPayload.UserTasks` names it.
+
+**Always approve** (`teammates.always_approve_tasks`, teammate.yaml's `tasks: always-approve:`,
+off by default) lets such pushes land at once. teammate.yaml is gated, so only the user turns it
+on: in the teammate's settings under Tasks, or with **Always approve** on such a proposal's card,
+which merges it and turns the setting on (option `alwaysApproveTasks`). Every change it lets
+through is still recorded: Studio raises a `studio.proposal` card already approved, with
+`decided: always`, the push's commit as its head and main before it as its base, so the card
+shows the diff, Activity lists it as "Always approved", and the activity log commits it as it
+does the user's answers.
 
 ## Committers
 
@@ -678,7 +698,7 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 | `teammate.yaml` | gated | strict YAML, every value as the settings page checks it (`yaml`) | `settings`: the changed settings | `updateTeammate` |
 | `tasks/check-ins/schedule` | gated | a window of hours, options `model=`, `thread=` and `quiet` only (`cron`) | `schedule` | `setTeammateHeartbeat` |
 | `tasks/<name>/schedule` | gated | cron line and options (`cron`); a task.md beside it (`task`) | `schedule`: a sentence, the cron line, the next three runs | `task.schedule` |
-| `tasks/<name>/task.md` | free | front matter (`front-matter`); never removed (`task`); its model offered and only with a schedule | diff | `updateTeammateTask` |
+| `tasks/<name>/task.md` | free; gated title and brief for a task the user made | front matter (`front-matter`); never removed (`task`); its model offered and only with a schedule; a user's task's title and brief on main (`gated`) | diff | `updateTeammateTask` |
 | `network/rules.yaml` | gated | strict YAML, each rule as the Rules page checks it, no duplicates (`yaml`) | `rules`: the list, added and removed marked | `createRule` |
 | anything else | its class | as before | `diff` (`approvals.Patch`) | none |
 
@@ -687,7 +707,7 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 | File | Holds |
 |---|---|
 | `soul.md` | the instructions, as written |
-| `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`) |
+| `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`), `tasks` (`always-approve`, only while on) |
 | `tasks/<name>/task.md` | front matter `title`, `status` (open, in_progress, done), `due`, `model` (the scheduled runs' model), then the brief |
 | `tasks/<name>/schedule` | line 1 a cron line (minute hour day month weekday, names and ranges and steps; no `@daily`); line 2 options: `until=YYYY-MM-DD`, `runs=N` (1–1000), `jitter=Nm` (0–60), `thread=same` (the default: every run continues the task's one thread) or `thread=new` (every run opens its own), `quiet`, `paused`. `#` lines are comments |
 | `tasks/check-ins/schedule` | `0 <from>-<to>/<every> * * *` (or one hour); options `model=`, `thread=same` (the default: every check-in continues the check-in thread) or `thread=new` (every check-in opens its own), and `quiet`; absent: check-ins off |
@@ -750,7 +770,8 @@ older `teammate.soul` or `task.schedule` card is decided and committed inside on
 
 #### Proposals
 
-A branch `propose/<name>` that changes a gated file is a proposal (`gitreview/studio_propose.go`).
+A branch `propose/<name>` that changes a gated file, or the title or brief of a task the user
+made, is a proposal (`gitreview/studio_propose.go`).
 Its push is checked as any branch is (with the settings checks, since `Input.Settings` holds on
 every branch), and once its objects are stored Studio raises or replaces a `studio.proposal`
 card: the branch, its commit and merge base, the commit's title and the rest of its message as
