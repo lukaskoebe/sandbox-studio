@@ -24,6 +24,10 @@ func (m *Manager) BootBuildSandbox(ctx context.Context, envID, jobID, sandboxID 
 	if err != nil {
 		return err
 	}
+	// A template's build writes an image and a VM's disks: none on a nearly full disk.
+	if err := m.roomForNew(); err != nil {
+		return err
+	}
 	if job.Status != store.BuildSettingUp {
 		return fmt.Errorf("build job %s is not setting up: %w", jobID, store.ErrConflict)
 	}

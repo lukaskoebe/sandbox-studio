@@ -7749,6 +7749,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "refuses": {
+            "description": "Whether Studio refuses new computers when the level is full. Not on macOS, whose free space leaves out what it can purge (caches, local snapshots), so there it only warns",
+            "type": "boolean"
+          },
           "warnBelow": {
             "format": "int64",
             "minimum": 0,
@@ -7760,7 +7764,8 @@
           "free",
           "warnBelow",
           "refuseBelow",
-          "checkedAt"
+          "checkedAt",
+          "refuses"
         ],
         "type": "object"
       },

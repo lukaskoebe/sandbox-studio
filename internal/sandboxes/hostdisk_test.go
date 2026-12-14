@@ -46,3 +46,29 @@ func TestNoNewComputersOnAFullHostDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A template's build and a disk that grows are refused on a nearly full disk too; a restore
+// goes ahead, with a warning.
+func TestBuildsAndGrowingDisksOnAFullHostDisk(t *testing.T) {
+	f := newCheckpointFixture(t)
+	newTransferFake(f)
+	setHomeMiB(t, f, DefaultHomeMiB)
+	job, sb := createOwnedBuildSandbox(t, f)
+	watch := &hostdisk.Watch{Dirs: []string{"/data"}, Free: func(string) (uint64, error) { return 2 << 30, nil }}
+	f.manager.RoomForNew = watch.RoomForNew
+	var warned []string
+	f.manager.LowDisk = func(what string) { warned = append(warned, what) }
+
+	if err := f.manager.BootBuildSandbox(f.ctx, f.env.ID, job.ID, sb.ID, privateBuildImageSourceForTest(f.env.ID)); !errors.Is(err, hostdisk.ErrLowDisk) {
+		t.Fatalf("build: %v", err)
+	}
+	if _, err := f.manager.ResizeDisks(f.ctx, f.env.ID, f.sandbox.ID, DiskSizes{WorkspaceMiB: f.sandbox.WorkspaceMiB * 2}); !errors.Is(err, hostdisk.ErrLowDisk) {
+		t.Fatalf("grow: %v", err)
+	}
+	if _, err := f.manager.RestoreCheckpoint(f.ctx, f.env.ID, f.sandbox.ID, "none"); err == nil {
+		t.Fatal("restored a checkpoint that isn't there")
+	}
+	if len(warned) != 1 || warned[0] != "restoring a checkpoint" {
+		t.Errorf("warned %q", warned)
+	}
+}

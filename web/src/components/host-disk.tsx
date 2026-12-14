@@ -6,7 +6,8 @@ import { formatBytes } from "@/lib/utils"
 /**
  * Home's and Computers' notice while the disk with Studio's data or microsandbox's home is
  * getting full (getHostDisk): under warnBelow it warns, under refuseBelow Studio makes no new
- * computers. Asked every half minute, as the disk fills while nobody clicks.
+ * computers, except on macOS (refuses false), whose figure leaves out purgeable space. Asked
+ * every half minute, as the disk fills while nobody clicks.
  */
 export function HostDiskNotice() {
   const disk = $api.useQuery("get", "/api/system/host-disk", undefined, {
@@ -25,7 +26,13 @@ export function HostDiskNotice() {
         </>
       )}
       .{" "}
-      {full ? (
+      {!disk.refuses ? (
+        <>
+          That leaves out what macOS can purge, such as caches and local
+          snapshots, so more may be free. Keep {formatBytes(disk.warnBelow)}{" "}
+          free: when the disk fills, running computers stop writing.
+        </>
+      ) : full ? (
         <>
           Studio makes no new computers until {formatBytes(disk.refuseBelow)}{" "}
           are free; running ones keep going, but stop writing when the disk

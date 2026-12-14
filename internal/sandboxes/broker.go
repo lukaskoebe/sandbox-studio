@@ -41,6 +41,7 @@ func (m *Manager) EnsureBroker(ctx context.Context, envID, mcpID, slug string) (
 }
 
 func (m *Manager) createBroker(ctx context.Context, envID, mcpID, slug string) (store.Sandbox, error) {
+	m.lowDisk("creating an MCP server's VM")
 	r := brokerResources
 	row := store.Sandbox{
 		EnvironmentID: envID, Name: BrokerName(slug),

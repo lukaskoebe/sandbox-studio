@@ -377,11 +377,20 @@ home, every minute and on every look (`Watch.Check`, a `statfs`), and logs when 
 changes. Under 15 GB free (`WarnBelow`, as the docs ask to keep) Home and Computers show a
 **Host disk** notice (`GET /api/system/host-disk`, `getHostDisk`, polled every 30 seconds).
 Under 5 GB (`RefuseBelow`) Studio makes no new computers: a create, a create from a template, a
-fork (a merge's scratch fork too) and an import fail with 507 and a `LowDiskError` that says how
-much is free, where, and what to remove (`Manager.RoomForNew`). Running computers keep going,
-and stopped ones still start: a computer is how its files get out. `studio doctor`'s **Free disk
-space** check uses the same thresholds. Studio doesn't remove microsandbox's older base images
-itself: one a computer was made from still backs its disk, so the message names them instead.
+fork (a merge's scratch fork too), an import, a template's build and a disk resize that grows a
+disk fail with 507 and a `LowDiskError` that says how much is free, where, and what to remove
+(`Manager.RoomForNew`). Running computers keep going, and stopped ones still start: a computer
+is how its files get out. What else writes a lot goes ahead with a warning in the log
+(`Manager.LowDisk`, `Watch.Warn`): a rebase or resize that copies disks rather than handing them
+over, a checkpoint's restore, and a teammate's browser, a login window's or an MCP server's VM.
+`studio doctor`'s **Free disk space** check uses the same thresholds. Studio doesn't remove
+microsandbox's older base images itself: one a computer was made from still backs its disk, so
+the message names them instead.
+
+On macOS the free space `statfs` reports leaves out what the system can purge (caches, local
+snapshots), which only Foundation's "available for important usage" adds back, and that takes
+cgo. So there Studio only warns under 5 GB (`Watch.WarnOnly`, `hostdisk.Purgeable`, the state's
+`refuses` false), and the notice and the doctor say the figure leaves purgeable space out.
 The e2e build's disk has 100 GB free unless a test sets it (`PUT /api/e2e/host-disk`).
 
 ## Checkpoints

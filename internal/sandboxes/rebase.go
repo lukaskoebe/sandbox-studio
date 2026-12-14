@@ -251,6 +251,7 @@ func (m *Manager) rebaseInto(ctx context.Context, rt transferRuntime, sb, target
 	}
 	disks := m.planDisks(sb, target, docker)
 	if disks.copies(tools) {
+		m.lowDisk("copying " + sb.Name + "'s disks into its new VM")
 		if err := m.copyInto(ctx, rt, sb, target, disks, tools, clock); err != nil {
 			return true, err
 		}

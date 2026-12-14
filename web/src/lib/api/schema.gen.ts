@@ -8563,6 +8563,8 @@ export interface components {
             level: "ok" | "low" | "full";
             /** Format: int64 */
             refuseBelow: number;
+            /** @description Whether Studio refuses new computers when the level is full. Not on macOS, whose free space leaves out what it can purge (caches, local snapshots), so there it only warns */
+            refuses: boolean;
             /** Format: int64 */
             warnBelow: number;
         };

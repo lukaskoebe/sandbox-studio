@@ -50,6 +50,12 @@ func (m *Manager) ResizeDisks(ctx context.Context, envID, id string, sizes DiskS
 		if workspace == sb.WorkspaceMiB && docker == sb.DockerMiB && home == sb.HomeMiB {
 			return store.RebaseOperation{}, fmt.Errorf("%w: the disks already have these sizes", resources.ErrInvalid)
 		}
+		// A disk that grows is copied into a larger one: not on a nearly full host disk.
+		if workspace > sb.WorkspaceMiB || docker > sb.DockerMiB || home > sb.HomeMiB {
+			if err := m.roomForNew(); err != nil {
+				return store.RebaseOperation{}, err
+			}
+		}
 		return store.RebaseOperation{
 			Kind: store.RebaseDisks, SandboxID: sb.ID, EnvironmentID: envID, TemplateID: sb.TemplateID,
 			CPUs: sb.CPUs, MemoryMiB: sb.MemoryMiB, MaxMemoryMiB: sb.MaxMemoryMiB,

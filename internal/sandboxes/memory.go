@@ -68,9 +68,13 @@ func (m *Manager) memoryWarning(ctx context.Context, rec store.Sandbox) string {
 	if !resources.Overcommitted(others+own, total) {
 		return ""
 	}
-	msg := fmt.Sprintf("%s's %s and the %s already running take %s of this machine's %s of memory, more than %d%%: "+
-		"if they use it, the host runs out and its out-of-memory killer may end a computer. Stop computers you don't need, or give them less memory.",
-		rec.Name, gb(own<<20), plural(n, "VM", "VMs"), gb((others+own)<<20), gb(total), int(resources.MemoryShare*100))
+	with := ""
+	if n > 0 {
+		with = fmt.Sprintf("Together with the %s already running, ", plural(n, "computer", "computers"))
+	}
+	msg := fmt.Sprintf("%s%s brings the memory the computers are given to %s, more than %d%% of this machine's %s. "+
+		"If they use it, the machine runs out, and its out-of-memory killer may end a computer. Stop computers you don't need, or give them less memory.",
+		with, rec.Name, gb((others+own)<<20), int(resources.MemoryShare*100), gb(total))
 	m.Log.Warn("starting a computer overcommits the host's memory", "sandbox", rec.ID, "computers", gb((others+own)<<20), "host", gb(total))
 	return msg
 }

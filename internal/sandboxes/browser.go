@@ -112,6 +112,7 @@ func runEnded(status runtime.Status) bool {
 }
 
 func (m *Manager) createBrowser(ctx context.Context, envID, teammateID, image string) (store.Sandbox, error) {
+	m.lowDisk("creating a teammate's browser VM")
 	r := browserResources
 	rec, err := m.Store.CreateBrowserSandbox(ctx, store.Sandbox{
 		EnvironmentID: envID, TeammateID: teammateID, Name: BrowserName(teammateID),

@@ -60,3 +60,30 @@ func TestWatchWithoutAnyKnownDisk(t *testing.T) {
 		t.Fatalf("refused without knowing: %v", err)
 	}
 }
+
+// With WarnOnly, as on macOS, a nearly full disk warns and refuses nothing; Warn logs what
+// goes ahead on a low disk.
+func TestWarnOnlyAndWarn(t *testing.T) {
+	var log bytes.Buffer
+	w := &Watch{Dirs: []string{"/data"}, WarnOnly: true, Log: slog.New(slog.NewTextHandler(&log, nil)),
+		Free: func(string) (uint64, error) { return 3 << 30, nil }}
+	if st := w.Check(); st.Level != Full || st.Refuses {
+		t.Fatalf("state %+v", st)
+	}
+	if err := w.RoomForNew(); err != nil {
+		t.Fatalf("WarnOnly refused: %v", err)
+	}
+	w.Warn("restoring a checkpoint")
+	for _, want := range []string{"not counting what macOS can purge", "purgeable space", `what="restoring a checkpoint"`} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("no %q in\n%s", want, log.String())
+		}
+	}
+	w.WarnOnly = false
+	if st := w.Check(); !st.Refuses {
+		t.Fatalf("state %+v", st)
+	}
+	if err := w.RoomForNew(); !errors.Is(err, ErrLowDisk) {
+		t.Fatalf("refuses: %v", err)
+	}
+}

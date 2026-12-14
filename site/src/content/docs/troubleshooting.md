@@ -15,7 +15,7 @@ If creating a computer or signing in says that `ghcr.io` refused the login saved
 
 ## The disk is nearly full
 
-Home and Computers say **Only … free on this machine's disk** when the disk with Studio's data or microsandbox's home has less than 15 GB free. Under 5 GB Studio doesn't create, fork or import computers, and says how much is free; the computers that run keep going, and stopped ones still start. Delete computers, forks and checkpoints you no longer need (each holds copies of its disks), empty Docker's caches inside computers with `docker system prune`, or free space elsewhere on the disk. microsandbox keeps older base images too; Studio doesn't remove those itself.
+Home and Computers say **Only … free on this machine's disk** when the disk with Studio's data or microsandbox's home has less than 15 GB free. Under 5 GB Studio doesn't create, fork or import computers, build templates or grow disks, and says how much is free; the computers that run keep going, and stopped ones still start. On a Mac the figure leaves out space macOS can purge, such as caches and local snapshots, so there Studio only warns. Delete computers, forks and checkpoints you no longer need (each holds copies of its disks), empty Docker's caches inside computers with `docker system prune`, or free space elsewhere on the disk. microsandbox keeps older base images too; Studio doesn't remove those itself.
 
 ## A computer may run out of memory
 

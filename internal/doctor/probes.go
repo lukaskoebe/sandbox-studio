@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/diskspace"
+	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 )
 
 // HostProbes returns the probes for this host. The msb and image probes need the
@@ -26,7 +27,7 @@ func HostProbes() Probes {
 			return DockerLogins(dockerConfig())
 		},
 		Writable: writable,
-		DiskFree: diskspace.Free,
+		DiskFree: diskspace.Free, Purgeable: hostdisk.Purgeable(),
 		PortFree: portFree,
 		Memory:   hostMemory,
 	}

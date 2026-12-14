@@ -692,8 +692,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	// The disks of the data and of msb's home: Home warns when they fill, and no new computer
 	// is made when they are nearly full (docs/sandboxes.md#host-disk).
-	hostDisk := &hostdisk.Watch{Dirs: hostDiskDirs(p.Data), Free: hostDiskFree, Log: log}
-	mgr.RoomForNew = hostDisk.RoomForNew
+	hostDisk := &hostdisk.Watch{Dirs: hostDiskDirs(p.Data), Free: hostDiskFree, Log: log, WarnOnly: hostdisk.Purgeable()}
+	mgr.RoomForNew, mgr.LowDisk = hostDisk.RoomForNew, hostDisk.Warn
 	mgr.HostMemory = hostMemoryTotal
 	liveComputersMemory = func(ctx context.Context) (uint64, int, uint64, error) {
 		used, n, err := mgr.RunningMemory(ctx, "")

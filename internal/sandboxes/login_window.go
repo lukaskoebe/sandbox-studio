@@ -15,6 +15,7 @@ import (
 // CreateLoginBrowser creates the browser VM of a login window in envID from image and returns
 // it with its guest agent connected and configured. A VM that doesn't come up is removed.
 func (m *Manager) CreateLoginBrowser(ctx context.Context, envID, image string) (store.Sandbox, error) {
+	m.lowDisk("creating a login window's browser VM")
 	r := browserResources
 	rec, err := m.Store.CreateLoginSandbox(ctx, store.Sandbox{
 		EnvironmentID: envID,

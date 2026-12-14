@@ -120,6 +120,9 @@ type Probes struct {
 	Writable func(dir string) error
 	// DiskFree returns the bytes available to the user under dir.
 	DiskFree func(dir string) (uint64, error)
+	// Purgeable says DiskFree leaves out what the system can purge, as on macOS
+	// (hostdisk.Purgeable): there Studio only warns of a full disk.
+	Purgeable bool
 	// PortFree checks that a TCP address can be listened on.
 	PortFree func(addr string) error
 	// Memory returns the host's total memory in bytes.
@@ -723,9 +726,14 @@ func checkDisk(p Probes, dir, msbHome string) Check {
 	switch {
 	case firstErr != nil && st.Dir == "":
 		return c.with(Warn, "Free disk space is unknown: "+firstErr.Error(), "")
+	case st.Level == hostdisk.Full && p.Purgeable:
+		return c.with(Warn, fmt.Sprintf("Only %s free under %s, not counting what macOS can purge: running computers stop when the disk fills.",
+			gib(st.Free), st.Dir), fix)
 	case st.Level == hostdisk.Full:
 		return c.with(Warn, fmt.Sprintf("Only %s free under %s: Studio makes no new computers under %s, and running ones stop when the disk fills.",
 			gib(st.Free), st.Dir, gib(hostdisk.RefuseBelow)), fix)
+	case st.Level == hostdisk.Low && p.Purgeable:
+		return c.with(Warn, fmt.Sprintf("Only %s free under %s, not counting what macOS can purge; keep %s free.", gib(st.Free), st.Dir, gib(hostdisk.WarnBelow)), fix)
 	case st.Level == hostdisk.Low:
 		return c.with(Warn, fmt.Sprintf("Only %s free under %s; keep %s free.", gib(st.Free), st.Dir, gib(hostdisk.WarnBelow)), fix)
 	}
@@ -759,13 +767,21 @@ func checkComputersMemory(ctx context.Context, p Probes) Check {
 	case n == 0:
 		return c.with(OK, "No computer runs.", "")
 	case total > 0 && resources.Overcommitted(used, total):
-		return c.with(Warn, fmt.Sprintf("The %d running VMs are given %s of this machine's %s of memory, more than %d%%.",
-			n, gib(used<<20), gib(total), int(resources.MemoryShare*100)),
+		return c.with(Warn, fmt.Sprintf("%s given %s of memory, more than %d%% of this machine's %s.",
+			runningComputers(n), gib(used<<20), int(resources.MemoryShare*100), gib(total)),
 			"If they use it, the host runs out and its out-of-memory killer may end a computer. Stop computers you don't need, or give them less memory in their settings.")
 	case total > 0:
-		return c.with(OK, fmt.Sprintf("The %d running VMs are given %s of %s.", n, gib(used<<20), gib(total)), "")
+		return c.with(OK, fmt.Sprintf("%s given %s of this machine's %s of memory.", runningComputers(n), gib(used<<20), gib(total)), "")
 	}
-	return c.with(OK, fmt.Sprintf("The %d running VMs are given %s.", n, gib(used<<20)), "")
+	return c.with(OK, fmt.Sprintf("%s given %s of memory.", runningComputers(n), gib(used<<20)), "")
+}
+
+// runningComputers is "The running computer is" or "The 3 running computers are".
+func runningComputers(n int) string {
+	if n == 1 {
+		return "The running computer is"
+	}
+	return fmt.Sprintf("The %d running computers are", n)
 }
 
 func checkPort(p Probes, addr string, owned bool) Check {

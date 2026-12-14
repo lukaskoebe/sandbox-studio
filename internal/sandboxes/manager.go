@@ -87,6 +87,9 @@ type Manager struct {
 	// couldn't be asked to delete: the fork may still hold the sign-in of the computer it
 	// was made from (internal/claudesub puts a card on Home).
 	ForkSignInKept func(ctx context.Context, fork store.Sandbox, err error)
+	// LowDisk, if set, warns that what writes a lot to the host disk goes ahead while it is
+	// low (hostdisk.Watch.Warn).
+	LowDisk func(what string)
 	// HostMemory, if set, is the host's memory in bytes: starting a computer that takes the
 	// running VMs past resources.MemoryShare of it answers with a MemoryWarning.
 	HostMemory func() (uint64, error)
@@ -669,6 +672,14 @@ func (m *Manager) roomForNew() error {
 		return nil
 	}
 	return m.RoomForNew()
+}
+
+// lowDisk logs, when the host disk is low, that what writes a lot to it goes ahead anyway: a
+// rebase that copies, a checkpoint's restore, a helper VM a teammate or an MCP server needs.
+func (m *Manager) lowDisk(what string) {
+	if m.LowDisk != nil {
+		m.LowDisk(what)
+	}
 }
 
 // VMState is one of Studio's VMs, of any kind, and its runtime status.

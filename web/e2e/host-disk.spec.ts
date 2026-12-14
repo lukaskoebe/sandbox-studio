@@ -97,8 +97,10 @@ test("Creating a computer that overcommits the host's memory warns, and creates 
     const toast = page
       .getByRole("listitem")
       .filter({ hasText: "This computer may run out of memory" })
-    await expect(toast).toContainText(`${name}'s 4.0 GB`)
-    await expect(toast).toContainText("of this machine's 4.0 GB of memory")
+    await expect(toast).toContainText(
+      `already running, ${name} brings the memory the computers are given to`
+    )
+    await expect(toast).toContainText("more than 90% of this machine's 4.0 GB")
     await expect(
       page.getByRole("region", { name: `${name}'s screen` })
     ).toBeVisible()

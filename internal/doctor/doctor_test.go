@@ -516,6 +516,14 @@ func TestDiskThresholds(t *testing.T) {
 			t.Errorf("%d/%d GB: %+v, want %s %q", c.data>>30, c.msb>>30, got, c.status, c.want)
 		}
 	}
+	// On macOS the free space leaves out what it can purge, so a full disk only warns.
+	p.Purgeable = true
+	p.DiskFree = func(string) (uint64, error) { return 3 << 30, nil }
+	if got := find(t, Run(context.Background(), p, o), "disk"); got.Status != Warn || !strings.Contains(got.Message, "not counting what macOS can purge") ||
+		strings.Contains(got.Message, "no new computers") {
+		t.Errorf("purgeable: %+v", got)
+	}
+	p.Purgeable = false
 	p.DiskFree = func(string) (uint64, error) { return 0, errors.New("statfs failed") }
 	if got := find(t, Run(context.Background(), p, o), "disk"); got.Status != Warn || !strings.Contains(got.Message, "statfs failed") {
 		t.Errorf("unknown: %+v", got)
@@ -526,11 +534,11 @@ func TestComputersMemory(t *testing.T) {
 	p := healthy()
 	p.ComputersMemory = func(context.Context) (uint64, int, uint64, error) { return 3 * 4096, 3, 13 << 30, nil }
 	if c := find(t, Run(context.Background(), p, opts), "computers-memory"); c.Status != Warn ||
-		!strings.Contains(c.Message, "The 3 running VMs are given 12.0 GB of this machine's 13.0 GB of memory, more than 90%.") || c.Fix == "" {
+		!strings.Contains(c.Message, "The 3 running computers are given 12.0 GB of memory, more than 90% of this machine's 13.0 GB.") || c.Fix == "" {
 		t.Fatalf("overcommitted: %+v", c)
 	}
 	p.ComputersMemory = func(context.Context) (uint64, int, uint64, error) { return 2 * 4096, 2, 32 << 30, nil }
-	if c := find(t, Run(context.Background(), p, opts), "computers-memory"); c.Status != OK || c.Message != "The 2 running VMs are given 8.0 GB of 32.0 GB." {
+	if c := find(t, Run(context.Background(), p, opts), "computers-memory"); c.Status != OK || c.Message != "The 2 running computers are given 8.0 GB of this machine's 32.0 GB of memory." {
 		t.Fatalf("roomy: %+v", c)
 	}
 	p.ComputersMemory = func(context.Context) (uint64, int, uint64, error) { return 0, 0, 32 << 30, nil }

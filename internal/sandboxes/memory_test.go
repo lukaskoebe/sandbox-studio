@@ -40,7 +40,8 @@ func TestMemoryWarningOnStart(t *testing.T) {
 	if err := f.manager.Wait(f.ctx, v.ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"tight's 4.0 GB", "of memory, more than 90%", "Stop computers you don't need"} {
+	for _, want := range []string{"Together with the " + plural(m, "computer", "computers") + " already running, tight brings the memory the computers are given to ",
+		"more than 90% of this machine's", "Stop computers you don't need"} {
 		if !strings.Contains(v.MemoryWarning, want) {
 			t.Errorf("no %q in %q", want, v.MemoryWarning)
 		}
@@ -53,7 +54,7 @@ func TestMemoryWarningOnStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(started.MemoryWarning, "tight's 4.0 GB") {
+	if !strings.Contains(started.MemoryWarning, "already running, tight brings the memory the computers are given to") {
 		t.Errorf("start: %q", started.MemoryWarning)
 	}
 }

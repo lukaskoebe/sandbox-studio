@@ -170,6 +170,7 @@ func (m *Manager) RestoreCheckpoint(ctx context.Context, envID, id, checkpointID
 	if err := m.ensureSettled(ctx, envID, id, ""); err != nil {
 		return View{}, err
 	}
+	m.lowDisk("restoring a checkpoint")
 	sb, err := m.PublicSandbox(ctx, envID, id)
 	if err != nil {
 		return View{}, err
