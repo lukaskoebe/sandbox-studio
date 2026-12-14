@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,6 +51,10 @@ func answerGuest(socket string) error {
 	return nil
 }
 
+// guestSignOuts counts the Claude sign-outs answerRequest was asked for; guestSignOutFails
+// has it answer them with an error.
+var guestSignOuts, guestSignOutFails = new(atomic.Int32), new(atomic.Bool)
+
 // guestSessions has the sessions answerRequest was asked to start.
 var guestSessions = make(chan agentproto.StartSession, 8)
 
@@ -69,6 +74,13 @@ func answerRequest(stream net.Conn) {
 		}
 	case agentproto.KindSessions:
 		_ = agentproto.WriteJSONLine(stream, []agentproto.Session{})
+	case agentproto.KindClaudeSignOut:
+		guestSignOuts.Add(1)
+		if guestSignOutFails.Load() {
+			_ = agentproto.WriteJSONLine(stream, agentproto.Error{Error: "injected"})
+			return
+		}
+		_ = agentproto.WriteJSONLine(stream, struct{}{})
 	case agentproto.KindConfig:
 		var cfg agentproto.Config
 		if agentproto.ReadJSONLine(br, &cfg) == nil {

@@ -678,6 +678,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Jobs agents start with `studio job start` (docs/agent-cli.md#jobs): each computer's guest
 	// lists them once it connects, and on each change.
 	claudeSub.SignIns = mgr
+	mgr.ForkSignInKept = claudeSub.ForkSignInKept
 	jobSvc := &jobs.Service{Store: st, Guest: hub, Bus: bus, Log: log, Stopped: sandboxStopped(mgr)}
 	integs = append(integs, jobSvc) // serves the job tools and settles job.ended cards
 	gitRemote.Studio = hub

@@ -83,6 +83,10 @@ type Manager struct {
 	// NestedVirt says whether the host can give a VM nested virtualization, and why not when it
 	// can't; nil can't.
 	NestedVirt func(context.Context) (bool, string)
+	// ForkSignInKept, if set, is told of a fork whose copy of Claude Code's sign-in the guest
+	// couldn't be asked to delete: the fork may still hold the sign-in of the computer it
+	// was made from (internal/claudesub puts a card on Home).
+	ForkSignInKept func(ctx context.Context, fork store.Sandbox, err error)
 	// StorageEvery is how long views trust what msb last said of the layout of the VMs' disks;
 	// 0 is 30 seconds. A move, or a start refused for the layout, asks again at once.
 	StorageEvery time.Duration

@@ -314,8 +314,9 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
 - Studio asks `claude auth status --text`, which prints no token, whether a running computer is
   signed in and when the sign-in ends; the sign-in page's address comes from the terminal Claude
   Code shows it in. **Sign out** runs `claude auth logout`.
-- One sign-in per computer: a fork starts signed out (the guest deletes the file unread), a
-  rebase keeps it, and an exported home leaves it out. The guest agent refuses to list or read
+- One sign-in per computer: a fork starts signed out (the guest of every fork, whoever owns it,
+  deletes the file unread; a fork whose guest couldn't gets a `claude.signin` card on Home with
+  `kept`), a rebase keeps it, and an exported home leaves it out. The guest agent refuses to list or read
   the file for Studio, and `cat` of it through the run channel.
 - A request such a computer makes to a host that isn't Anthropic's, on a connection the gateway
   terminates, is held when it carries something shaped like the sign-in (`sk-ant-oat…`,

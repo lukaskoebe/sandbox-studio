@@ -204,13 +204,17 @@ func firstLine(s string) string {
 }
 
 // claudeSignOutFork deletes a fork's copy of Claude Code's sign-in, so it starts signed out
-// (agentproto.KindClaudeSignOut). A guest from before it, or one that fails, is only logged.
+// (agentproto.KindClaudeSignOut). Every fork is asked, whoever owns it and whatever it runs: a
+// home may hold a sign-in from an earlier owner, and the guest does nothing without one. A fork
+// whose guest couldn't do it is told of (ForkSignInKept), not only logged.
 func (m *Manager) claudeSignOutFork(ctx context.Context, rec store.Sandbox) {
-	if runs, _ := (&ClaudeKinds{Store: m.Store}).Of(ctx, rec); !runs {
+	err := m.Hub.ClaudeSignOut(ctx, rec.ID)
+	if err == nil {
 		return
 	}
-	if err := m.Hub.ClaudeSignOut(ctx, rec.ID); err != nil {
-		m.Log.Warn("signing the fork's Claude Code out", "sandbox", rec.ID, "err", err)
+	m.Log.Warn("signing the fork's Claude Code out", "sandbox", rec.ID, "err", err)
+	if m.ForkSignInKept != nil {
+		m.ForkSignInKept(ctx, rec, err)
 	}
 }
 

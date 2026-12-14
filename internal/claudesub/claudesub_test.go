@@ -2,6 +2,7 @@ package claudesub
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -132,5 +133,20 @@ func TestSignInCards(t *testing.T) {
 	card, _ = ReadSignIn(cards()[0])
 	if !card.Ended {
 		t.Fatalf("ended: %+v", card)
+	}
+}
+
+// A fork whose guest couldn't delete its copy of the sign-in gets a card on Home, owned or not.
+func TestForkSignInKeptCard(t *testing.T) {
+	s, sb := newService(t)
+	ctx := context.Background()
+	s.ForkSignInKept(ctx, sb, errors.New("the guest is too old"))
+	all, err := s.Store.Approvals(ctx, sb.EnvironmentID, store.StatusPending, 10)
+	if err != nil || len(all) != 1 || all[0].Kind != KindSignIn || all[0].SandboxID != sb.ID {
+		t.Fatalf("cards: %+v %v", all, err)
+	}
+	card, _ := ReadSignIn(all[0])
+	if !card.Kept || card.Computer != "shop" || card.Problem != "the guest is too old" || card.Ended {
+		t.Fatalf("card: %+v", card)
 	}
 }

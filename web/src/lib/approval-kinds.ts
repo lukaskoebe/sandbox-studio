@@ -497,12 +497,14 @@ const kinds: Record<string, ApprovalKind> = {
     icon: KeyIcon,
     area: "network",
   },
-  // A computer's Claude Code sign-in that ends soon, or ended.
+  // A computer's Claude Code sign-in that ends soon, or ended, or a fork that may have kept the
+  // sign-in it was copied with.
   "claude.signin": {
     title: "Claude sign-in",
     summary: (a) => {
       const c = a.claudeSignIn
       if (!c) return a.subject
+      if (c.kept) return `${c.computer} may have kept a copied sign-in`
       if (c.ended) return `${c.teammate}'s sign-in on ${c.computer} ended`
       return c.endsBy
         ? `${c.teammate}'s sign-in on ${c.computer} ends ${endsIn(c.endsBy)}`

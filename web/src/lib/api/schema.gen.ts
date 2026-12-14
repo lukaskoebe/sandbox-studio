@@ -12777,6 +12777,8 @@ export interface components {
             ended?: boolean;
             /** Format: date-time */
             endsBy?: string;
+            kept?: boolean;
+            problem?: string;
             teammate: string;
             teammateId: string;
         };

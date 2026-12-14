@@ -1,8 +1,12 @@
 package sandboxes
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 func TestParseClaudeAuthStatus(t *testing.T) {
@@ -32,5 +36,37 @@ func TestSignInURL(t *testing.T) {
 	}
 	if got := SignInURL("see https://example.com/oauth/authorize\n"); got != "" {
 		t.Fatalf("another host: %q", got)
+	}
+}
+
+// Every fork is asked to delete its copy of Claude Code's sign-in, whoever owns it, and a fork
+// whose guest couldn't is told of, not only logged.
+func TestForkSignsClaudeOut(t *testing.T) {
+	f := newCheckpointFixture(t)
+	tf := newTransferFake(f)
+	tf.guestBoots = true
+	tf.setWorkspace(VMName(f.sandbox), "files")
+	var kept []string
+	f.manager.ForkSignInKept = func(_ context.Context, fork store.Sandbox, err error) { kept = append(kept, fork.Name+": "+err.Error()) }
+	fork := func(name string) {
+		t.Helper()
+		answered, err := f.manager.Fork(f.ctx, f.env.ID, f.sandbox.ID, name, ForkOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.manager.Wait(f.ctx, answered.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := guestSignOuts.Load()
+	fork("copy")
+	if guestSignOuts.Load() != before+1 || len(kept) != 0 {
+		t.Fatalf("sign-outs %d, kept %v", guestSignOuts.Load()-before, kept)
+	}
+	guestSignOutFails.Store(true)
+	t.Cleanup(func() { guestSignOutFails.Store(false) })
+	fork("again")
+	if len(kept) != 1 || !strings.Contains(kept[0], "again: ") || !strings.Contains(kept[0], "injected") {
+		t.Fatalf("kept %v", kept)
 	}
 }

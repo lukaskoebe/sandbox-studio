@@ -112,13 +112,17 @@ type TokenCard struct {
 	Where string `json:"where"`
 }
 
-// SignInCard is a computer's sign-in that ends soon, or ended.
+// SignInCard is a computer's sign-in that ends soon, or ended, or a fork that may have kept the
+// sign-in of the computer it was made from.
 type SignInCard struct {
 	Teammate   string     `json:"teammate"`
 	TeammateID string     `json:"teammateId"`
 	Computer   string     `json:"computer"`
 	Ended      bool       `json:"ended,omitempty"`
 	EndsBy     *time.Time `json:"endsBy,omitempty"`
+	// Kept is a fork whose guest couldn't delete its copy of the sign-in, and Problem why.
+	Kept    bool   `json:"kept,omitempty"`
+	Problem string `json:"problem,omitempty"`
 }
 
 // SignIns asks a computer's Claude Code about its sign-in (sandboxes.Manager).
@@ -315,9 +319,23 @@ func (s *Service) check(ctx context.Context) error {
 	return nil
 }
 
+// ForkSignInKept puts a card on Home for a fork whose guest couldn't delete the copy of Claude
+// Code's sign-in it may have brought along (sandboxes.Manager.ForkSignInKept): signing it out by
+// hand keeps the two computers from sharing one sign-in.
+func (s *Service) ForkSignInKept(ctx context.Context, fork store.Sandbox, err error) {
+	problem := err.Error()
+	if len(problem) > 200 {
+		problem = problem[:200]
+	}
+	s.card(ctx, fork, SignInCard{Kept: true, Problem: problem})
+}
+
 func (s *Service) card(ctx context.Context, sb store.Sandbox, c SignInCard) {
 	what := "ended"
-	if c.EndsBy != nil {
+	switch {
+	case c.Kept:
+		what = "kept"
+	case c.EndsBy != nil:
 		what = c.EndsBy.UTC().Format(time.DateOnly)
 	}
 	s.mu.Lock()
@@ -330,11 +348,14 @@ func (s *Service) card(ctx context.Context, sb store.Sandbox, c SignInCard) {
 	if again {
 		return
 	}
-	t, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
-	if err != nil {
-		return
+	c.Computer = sb.Name
+	if sb.TeammateID != "" {
+		t, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+		if err != nil {
+			return
+		}
+		c.Teammate, c.TeammateID = t.Name, t.ID
 	}
-	c.Teammate, c.TeammateID, c.Computer = t.Name, t.ID, sb.Name
 	raw, _ := json.Marshal(c)
 	a, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindSignIn,
 		Subject: "claude-signin:" + sb.ID, Payload: raw})

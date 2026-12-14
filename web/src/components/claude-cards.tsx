@@ -7,7 +7,7 @@ import type { Approval } from "@/lib/api/client"
 /*
  * The cards of a Claude subscription that signs in on the computer (internal/claudesub): a
  * request held because it carries what looks like Claude Code's sign-in to a host that isn't
- * Anthropic's, and a sign-in that ends soon or ended.
+ * Anthropic's, a sign-in that ends soon or ended, and a fork that may have kept a copied one.
  */
 
 /** Deny, or Allow once: the next such request to the host goes. */
@@ -93,7 +93,7 @@ export function ClaudeSignInActions({ approval }: { approval: Approval }) {
         {decide.isPending && <Spinner />}
         Seen
       </Button>
-      {c && (
+      {c?.teammateId && (
         <Button
           size="sm"
           render={
@@ -117,10 +117,15 @@ export function ClaudeSignInRecord({ approval }: { approval: Approval }) {
   return (
     <div className="grid min-w-0 gap-2 text-xs/relaxed">
       <p>
-        {c.ended
-          ? `Claude Code on ${c.computer} is signed out, so ${c.teammate} can't work there until you sign in again in its terminal.`
-          : `Claude Code's sign-in on ${c.computer} ends soon. Sign in again in its terminal with /login to keep ${c.teammate} working.`}
+        {c.kept
+          ? `Studio couldn't make sure the fork ${c.computer} starts signed out of Claude Code. If it has the sign-in of the computer it was made from, the two invalidate each other: run claude auth logout in its terminal, then sign in again there.`
+          : c.ended
+            ? `Claude Code on ${c.computer} is signed out, so ${c.teammate} can't work there until you sign in again in its terminal.`
+            : `Claude Code's sign-in on ${c.computer} ends soon. Sign in again in its terminal with /login to keep ${c.teammate} working.`}
       </p>
+      {c.kept && c.problem && (
+        <p className="text-muted-foreground">{c.problem}</p>
+      )}
       {approval.status === "pending" && (
         <div className="flex justify-end gap-2">
           <ClaudeSignInActions approval={approval} />

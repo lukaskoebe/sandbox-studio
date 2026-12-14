@@ -19592,6 +19592,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "kept": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          },
           "teammate": {
             "type": "string"
           },
