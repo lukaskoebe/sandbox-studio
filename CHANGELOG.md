@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Several reminders per chat.** A teammate can set up to 20 reminders in one chat: `studio
+  remind` lists them, `--cancel <id>` or `--cancel all` drops them, `--replace <id>` swaps one,
+  and reminders due together arrive in one message. Computers that haven't restarted since an
+  older Studio keep one reminder per chat until they do.
+- **Tidier browser sessions.** Opening a login link again replaces that browser's session.
+  Settings → General shows this browser first and when each session was last used, names
+  command-line clients as such, folds sessions unused for a week, and signs out one at a time.
+- **Remote access keeps its name.** When the network stops handing out a DNS suffix, Studio keeps
+  answering the router's name devices paired on, while it still points here, and no longer
+  offers a `.local` name that points to a Docker bridge.
+- **Remote access says when it isn't listening.** Home and `studio doctor` warn when remote access
+  is on but this computer is on a network that isn't ticked, and the doctor shows where the name
+  resolves, IPv6 included.
 - **Custom JSON keeps written-out values as values.** In an `mcpServers` entry, a value such as
   `"993"` or `"true"` is the variable's own; only `${VAR}` becomes a field, a secret when its name
   says so (password, token, key…). A field can be switched between **Value** and **Secret** when
