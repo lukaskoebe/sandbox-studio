@@ -26,7 +26,7 @@ The same goes for what a forge lets it fetch. A computer fetches through Studio 
 
 ### A Claude subscription's sign-in is on its computer
 
-A teammate on a Claude subscription signs in inside its computer, and Claude Code keeps that sign-in in the computer's home, where the agent can read it. It is the one secret a computer holds ([Secrets](../secrets/#the-one-exception)). Studio never reads, copies or exports it, and holds a request that carries something shaped like it to a host other than Anthropic's, on connections Studio opens, until you allow it once. An agent determined to leak it can still get past that: through a connection Studio passes through unopened, or by encoding it. Use **Sign out on its computers** in the teammate's settings if you no longer trust a computer; the sign-in also ends on Anthropic's side when you sign out there.
+A teammate on a Claude subscription signs in inside its computer, and Claude Code keeps that sign-in in the computer's home, where the agent can read it. It is the one secret a computer holds ([Secrets](../secrets/#the-one-exception)). Studio never reads, copies or exports it, and holds a request that carries something shaped like it to a host other than Anthropic's, on connections Studio opens, until you allow that request once; it then goes if the agent sends it again within a minute. An agent determined to leak it can still get past that: through a connection Studio passes through unopened, or by encoding it. Use **Sign out on its computers** in the teammate's settings if you no longer trust a computer; the sign-in also ends on Anthropic's side when you sign out there.
 
 ### Anthropic's hosts are a channel Studio can't watch
 

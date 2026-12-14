@@ -10,7 +10,7 @@ import type { Approval } from "@/lib/api/client"
  * Anthropic's, a sign-in that ends soon or ended, and a fork that may have kept a copied one.
  */
 
-/** Deny, or Allow once: the next such request to the host goes. */
+/** Deny, or Allow once: the same request, sent again within a minute, goes. */
 export function ClaudeTokenActions({ approval }: { approval: Approval }) {
   const decide = useDecideApproval()
   const busy = (action: string) =>
@@ -33,7 +33,7 @@ export function ClaudeTokenActions({ approval }: { approval: Approval }) {
       </Button>
       <Button
         size="sm"
-        title="Let the next such request to this host go"
+        title="Let this request go if it is sent again within a minute"
         disabled={decide.isPending}
         onClick={() => send("allow")}
       >
@@ -61,8 +61,9 @@ export function ClaudeTokenRecord({ approval }: { approval: Approval }) {
         </p>
       )}
       <p className="text-muted-foreground">
-        Allow once only if you meant it to leave the computer. Studio never
-        shows or keeps the sign-in.
+        Allow once only if you meant it to leave the computer: this request,
+        sent again within a minute, goes. Studio never shows or keeps the
+        sign-in.
       </p>
       {approval.status === "pending" && (
         <div className="flex justify-end gap-2">

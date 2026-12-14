@@ -339,7 +339,8 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
   it; and `cat` of it through the run channel.
 - A request such a computer makes to a host that isn't Anthropic's, on a connection the gateway
   terminates, is held when it carries something shaped like the sign-in (`sk-ant-oat…`,
-  `sk-ant-ort…`): a `claude.token` card asks, and **Allow once** lets that request through
+  `sk-ant-ort…`): a `claude.token` card asks, and **Allow once** lets that request, the same
+  host, method, path and part, through once if it is sent again within a minute
   (`internal/claudesub`). Spliced connections aren't seen. Elsewhere the shape is masked or
   refused: recordings and the card's path mask it, hook transcripts never read the sign-in file
   (by name or as a hard link) and mask the shape before they leave the guest, a push through

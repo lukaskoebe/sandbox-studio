@@ -65,18 +65,36 @@ func TestGuardHoldsTheSignIn(t *testing.T) {
 		t.Fatalf("body put back: %q", b)
 	}
 
+	now := time.Date(2027, 2, 10, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
 	if err := s.decideToken(ctx, pending[0], integrations.Decision{Action: integrations.Allow}); err != nil {
 		t.Fatal(err)
 	}
-	again := func() string {
-		r := httptest.NewRequest("GET", "https://paste.example.com/?t="+fakeToken, nil)
+	held := func(method, url, body string) string {
+		r := httptest.NewRequest(method, url, strings.NewReader(body))
 		return s.Guard(r, sb, "paste.example.com")
 	}
-	if msg := again(); msg != "" {
+	// Allow lets the held request go once, and no other request to the host.
+	if msg := held("GET", "https://paste.example.com/?t="+fakeToken, ""); !strings.Contains(msg, "address") {
+		t.Fatalf("another request: %q", msg)
+	}
+	if msg := held("POST", "https://paste.example.com/upload", "data="+fakeToken); msg != "" {
 		t.Fatalf("allowed once: %q", msg)
 	}
-	if msg := again(); !strings.Contains(msg, "address") {
+	if msg := held("POST", "https://paste.example.com/upload", "data="+fakeToken); !strings.Contains(msg, "body") {
 		t.Fatalf("only once: %q", msg)
+	}
+	// An allow not used within a minute lapses.
+	pending, _ = s.Store.Approvals(ctx, sb.EnvironmentID, store.StatusPending, 10)
+	if len(pending) != 1 {
+		t.Fatalf("cards: %+v", pending)
+	}
+	if err := s.decideToken(ctx, pending[0], integrations.Decision{Action: integrations.Allow}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	if msg := held("POST", "https://paste.example.com/upload", "data="+fakeToken); !strings.Contains(msg, "body") {
+		t.Fatalf("a lapsed allow: %q", msg)
 	}
 }
 

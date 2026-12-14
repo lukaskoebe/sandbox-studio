@@ -28,7 +28,8 @@ import (
 // Approval kinds.
 const (
 	// KindToken holds a request that carries what looks like Claude Code's sign-in to a host
-	// that isn't Anthropic's. Allow lets the next such request to the host go, once.
+	// that isn't Anthropic's. Allow lets the same request go once, if it comes again within
+	// onceFor.
 	KindToken = "claude.token"
 	// KindSignIn tells of a computer's sign-in that ends soon or ended. Nothing waits on it.
 	KindSignIn = "claude.signin"
@@ -142,8 +143,8 @@ type Service struct {
 	Now  func() time.Time
 
 	mu sync.Mutex
-	// once are the hosts the user allowed one held request to, by sandbox and host.
-	once map[string]int
+	// once are the held requests the user allowed, by onceKey, until when they may come again.
+	once map[string]time.Time
 	// signedIn is what the last check saw, by sandbox: a sign-in that goes away gets a card.
 	signedIn map[string]bool
 	// carded is the card each sandbox last got, so that one is put up once, not every hour.
@@ -188,19 +189,29 @@ func (s *Service) publish(a store.Approval) {
 
 func tokenSubject(host string) string { return "claude-token:" + host }
 
+// onceFor is how long after Allow the held request may come again and go.
+const onceFor = time.Minute
+
+// onceKey names a held request: its computer, host, method, path (masked) and where in it the
+// sign-in's shape was.
+func onceKey(sandboxID string, c TokenCard) string {
+	return strings.Join([]string{sandboxID, c.Host, c.Method, c.Path, c.Where}, "\x00")
+}
+
 // Hold is the format guard's answer to a request of computer sb to host whose where (headers, address or body)
-// holds something shaped like Claude Code's sign-in. Unless the user allowed one such request to
-// the host, it is held: a card asks, and the message says why the request failed.
+// holds something shaped like Claude Code's sign-in. Unless the user allowed this request in the
+// last minute, it is held: a card asks, and the message says why the request failed.
 func (s *Service) Hold(ctx context.Context, sb store.Sandbox, host, method, path, where string) string {
-	key := sb.ID + " " + host
+	card := TokenCard{Host: host, Method: method, Path: path, Computer: sb.Name, Where: where}
+	key := onceKey(sb.ID, card)
 	s.mu.Lock()
-	if s.once[key] > 0 {
-		s.once[key]--
-		s.mu.Unlock()
+	until, allowed := s.once[key]
+	delete(s.once, key)
+	s.mu.Unlock()
+	if allowed && s.now().Before(until) {
 		return ""
 	}
-	s.mu.Unlock()
-	raw, _ := json.Marshal(TokenCard{Host: host, Method: method, Path: path, Computer: sb.Name, Where: where})
+	raw, _ := json.Marshal(card)
 	a, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindToken,
 		Subject: tokenSubject(host), Payload: raw})
 	if err != nil {
@@ -212,11 +223,11 @@ func (s *Service) Hold(ctx context.Context, sb store.Sandbox, host, method, path
 		s.publish(a)
 	}
 	return fmt.Sprintf("Sandbox Studio held this request to %s: its %s carries what looks like Claude Code's sign-in, "+
-		"which only goes to Anthropic. The user can allow one such request in Sandbox Studio; retry after that.", host, where)
+		"which only goes to Anthropic. The user can allow this request once in Sandbox Studio; send it again within a minute after that.", host, where)
 }
 
-// decideToken: Allow lets the next held request to the card's host go, once; Deny and Dismiss
-// only close the card.
+// decideToken: Allow lets the card's request go once, when it comes again within onceFor; Deny
+// and Dismiss only close the card.
 func (s *Service) decideToken(ctx context.Context, a store.Approval, d integrations.Decision) error {
 	status := store.StatusDenied
 	switch d.Action {
@@ -236,9 +247,15 @@ func (s *Service) decideToken(ctx context.Context, a store.Approval, d integrati
 		if err := json.Unmarshal(a.Payload, &c); err == nil && c.Host != "" {
 			s.mu.Lock()
 			if s.once == nil {
-				s.once = map[string]int{}
+				s.once = map[string]time.Time{}
 			}
-			s.once[a.SandboxID+" "+c.Host]++
+			now := s.now()
+			for k, until := range s.once {
+				if !now.Before(until) {
+					delete(s.once, k)
+				}
+			}
+			s.once[onceKey(a.SandboxID, c)] = now.Add(onceFor)
 			s.mu.Unlock()
 		}
 	}
