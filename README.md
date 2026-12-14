@@ -16,7 +16,8 @@ You review and approve those from a local web UI, a terminal UI or the command l
 > and a 0.x release can change or break how things work.
 > [Back up Studio](https://lukaskoebe.github.io/sandbox-studio/troubleshooting/#back-up-and-restore-studio)
 > before you upgrade. Windows support is a preview. See
-> [Status](https://lukaskoebe.github.io/sandbox-studio/getting-started/#status).
+> [Status](https://lukaskoebe.github.io/sandbox-studio/getting-started/#status), and the
+> [roadmap](ROADMAP.md) for what works today and what comes next.
 
 ## Quick start
 
