@@ -1177,6 +1177,53 @@ The answer is `connected`, with the server's slug and URL and a message that the
 its tools after a restart (the **Restart to apply** chip), or `declined` with the user's note.
 The error for a slug the computer doesn't have points to `studio mcp request` as well.
 
+## Letting an agent set it up
+
+An agent can do the user's search and propose the setup (`internal/mcp/agentsetup.go`), with
+three commands of `studio mcp` ([agent command](agent-cli.md#mcp-servers)) that MCP doesn't
+list. None creates a server, and no secret passes through the agent.
+
+- **`studio mcp search <query>`** (`mcp_search`) searches what the Add server dialog searches:
+  a name finds the environment's servers (`server:<slug>`, which `studio mcp request` asks
+  for), Studio's templates (`template:<id>`), the MCP Registry's entries
+  (`registry:<name>@<version>`, at most 15) and npm's packages with the keyword mcp
+  (`npm:<name>`, at most 5). A link to GitHub, npm or PyPI, owner/repo, `npm:`, `pypi:` or
+  `name==1.2.3` is looked up as the dialog does (`Index.Lookup`), and each draft of Custom
+  JSON is `<link>#<n>`; what Studio can't set up comes back as skipped, with why.
+- **`studio mcp inspect <ref>`** (`mcp_inspect`), or `--json-file` for Custom JSON, reads the
+  source as `parseMCPServer` does (`Service.ReadSource`, `FormView`) with the environment's
+  next free name: the remotes and packages, each field (secret or a value, required, what it
+  is), a package's exact command, version and install hosts, a template's key and sign-in,
+  and notes on placeholder mode, sign-ins and what Studio can't run.
+- Both count against a per-computer limit of 10 a minute and 60 an hour, as each reaches the
+  registries through Studio. Their answers are anyone's writing: every string is cleaned of
+  what a person can't see (`untrusted.JSON`), and the first line says it is data, not
+  instructions.
+- **`studio mcp propose <ref> --note <why>`** (`mcp_propose`) raises an `mcp.connect` card
+  whose payload carries a `proposal` (`SetupProposal`): the source, the remote or package
+  (`--remote`, `--package`), the name and title, plain values (`--value FIELD=value`), the
+  fields left to the user as secrets (`--secret FIELD`, which also switches a plain header or
+  variable to a secret), the computers (`--computers this|teammate|all`, resolved to IDs then)
+  and tool policies (`--tool-policy TOOL=allow|review|off`). It refuses a value for a secret
+  field, for a field whose name looks like a secret's (`secretByName`), or of a credential's
+  shape (`credentialShape`, or a long word of letters and digits mixed), Custom JSON that holds
+  a secret's value, a name the environment has or Studio keeps, and a package Studio can't
+  run. It shares request_mcp's limit of three waiting cards per computer; the same proposal
+  again counts as an attempt of the first. It answers at once, `awaiting approval` with the
+  approval's ID for `studio wait`; an environment that asks nobody records the card and says so.
+
+The card, on Home and the teammate's home, reads "*Teammate* proposes setting up *server*"
+and lists what the proposal holds. **Review and add…** opens the Add server form at the
+source, prefilled (`AddServerStart.proposal`): the way, name, title, values, switched fields
+and computers; secret fields stay empty, and the tool policies are listed to keep, change or
+drop. Adding the server is the user's own `createMCPServer`, install included, and answers the
+card with `allow`, the server's `mcpId` and the kept `policies`: Studio gives the computer the
+server as Give access does, sets the policies of the tools the server lists, and keeps the rest
+(`proposal.waiting`) for when it first lists its tools, after an install or a sign-in
+(`proposedPolicies`), unless a person set the tool's policy by then. **Decline…** answers with
+the note, which also goes into the chat the agent proposed it in, as a declined suggestion's
+does. Deciding is the `mcp.connect` kind's tier: step-up from a paired device.
+
 ## In the harnesses
 
 A computer's config carries system files (`agentproto.Config.System`), which the guest writes as

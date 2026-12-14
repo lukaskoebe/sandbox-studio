@@ -125,6 +125,17 @@ An agent that needs a server its computer doesn't have asks for it, with a reaso
 
 The agent never gets the key: you set the server up in Studio. It hears your answer within 30 seconds, or later with `studio wait` ([Command line](../cli/)), and sees the server's tools once it restarts (see **Restart to apply** below).
 
+## Let a teammate set it up
+
+A teammate can do the searching for you. It searches what **Add server** searches (your servers, Studio's templates, the MCP Registry and npm, or a link to GitHub, npm or PyPI), reads a result as the form would show it, with each field, the exact command and version of a package and the hosts its install reaches, and then proposes the setup.
+
+The proposal is an **MCP server** card on Home and on the teammate's home: "*Teammate* proposes setting up *server*". It shows where the server comes from, how Studio would run it, the plain values the teammate filled in, the secret fields left for you, the computers it is for, the tool policies it suggests and why it needs the server.
+
+- **Review and add…** opens **Add server** with all of it filled in. Paste the keys into the secret fields, or pick secrets from the vault, change anything you like, keep or drop each tool policy, and add the server. Studio connects to it, or installs it, as for any server you add, and the computer that proposed it gets it.
+- **Decline…** says no, with a note that goes into the teammate's chat.
+
+A teammate never sees a key and never adds a server by itself: it can't fill in a secret field, a value that looks like a key or token is refused, and it never asks you to paste a key into the chat. What it found in the registries is anyone's writing, so read what a server does before you add it. In an environment set to **Deny at once** ([An environment nobody watches](../network/#an-environment-nobody-watches)), the proposal is recorded, and the teammate is told nobody is asked.
+
 ## Tools and what agents may do
 
 A server's page opens on its **Tools** tab, which lists its tools, each with its description as the server wrote it: agents read the same text, and **Details** shows all of a long one. Each tool has one of three settings:

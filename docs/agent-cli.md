@@ -70,6 +70,11 @@ command without extra work:
   Studio, so no token passes through the agent. It waits up to 30 seconds and answers
   `connected` with the server's slug, or `declined` with the user's note; the agent sees the
   server's tools after a restart. See [mcp.md](mcp.md#asking-for-a-server).
+- **`studio mcp search <name|link>`**, **`studio mcp inspect <ref>`** and **`studio mcp
+  propose <ref> --note <why>`** search for an MCP server as the user's Add server dialog does,
+  show what its form would, and propose a setup on a card, the form prefilled and secret
+  fields left for the user. Propose answers at once with the approval for `studio wait`. See
+  [mcp.md](mcp.md#letting-an-agent-set-it-up).
 - **`studio suggest …`** offers the user a change to a setting of the computer, such as a
   network rule, and returns at once; see [Suggested changes](#suggested-changes).
 - **`studio mcp …`** runs the tools of the MCP servers Studio gives the computer as commands,
@@ -133,7 +138,7 @@ With `--wait` the command keeps asking every 5 seconds:
 ### Waiting for the user
 
 An answer that waits for the user names its approval: `approval` in `pr review`'s, `pr
-comment`'s, `soul propose`'s and `mcp request`'s answers and in `pr create`'s `pullRequest`, and on a pending push in `git pushes`. The command's stderr
+comment`'s, `soul propose`'s, `mcp request`'s and `mcp propose`'s answers and in `pr create`'s `pullRequest`, and on a pending push in `git pushes`. The command's stderr
 then names `studio wait <id>`.
 
 `studio wait <id>` asks `approval_status` every 5 seconds until the approval is settled, then
@@ -295,6 +300,9 @@ is [design/mcp-scripting.md](design/mcp-scripting.md).
     studio mcp watch <server> <tool> ...    a watch, below
     studio mcp watches                      the computer's watches
     studio mcp watch stop <id>              stops one
+    studio mcp search <name|link>           search as the Add server dialog does; refs for the next two
+    studio mcp inspect <ref>                what setting it up takes, as the Add form shows it
+    studio mcp propose <ref> --note ...     propose a setup on the user's Home
     studio mcp --server <name> ...          a server named like one of the subcommands
 
 - **Scripting.** A call or a watch needs the server's Scripting switch on. Off, Studio asks
