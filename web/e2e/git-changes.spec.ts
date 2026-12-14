@@ -124,6 +124,8 @@ test("A change's diff expands the unchanged lines between its hunks", async ({
   api,
   env,
 }) => {
+  // The diff draws only the lines near the screen: a tall one shows all of cart.ts's.
+  await page.setViewportSize({ width: 1280, height: 2400 })
   const name = sandboxName("expand")
   const id = await api.createSandbox(name)
   await api.guestReady(id)
@@ -206,9 +208,6 @@ test("A change's diff expands the unchanged lines between its hunks", async ({
   // Down shows the twenty lines below the hunk above, up the twenty above the hunk below.
   await gap(46).getByRole("button", { name: "Expand 20 lines down" }).click()
   await expect(line("export function removeItem")).toBeVisible()
-  // The diff draws the lines near the screen only: on a short one, itemCount is below it.
-  await line("export function removeItem").scrollIntoViewIfNeeded()
-  await gap(26).scrollIntoViewIfNeeded()
   await expect(line("export function itemCount")).toBeVisible()
   await expect(gap(26)).toBeVisible()
   await expect(line("export function withCoupon")).toHaveCount(0)
