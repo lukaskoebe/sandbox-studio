@@ -58,6 +58,7 @@ type Hub struct {
 
 type conn struct {
 	sess        *yamux.Session
+	nc          net.Conn
 	hello       agentproto.Hello
 	since       time.Time
 	requestOpen chan struct{}
@@ -102,8 +103,18 @@ func (h *Hub) Close(id string) {
 		ln.Close()
 	}
 	if c != nil {
-		c.sess.Close()
+		c.hangUp()
 	}
+}
+
+// hangUp ends the guest's connection. It shuts the sending side first: closing a Unix socket
+// on Windows can cancel its pending read without telling the guest, which then waits on a
+// session that is gone.
+func (c *conn) hangUp() {
+	if cw, ok := c.nc.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
+	c.sess.Close()
 }
 
 // Disconnect drops the current session of id but keeps listening, so the guest agent can
@@ -114,7 +125,7 @@ func (h *Hub) Disconnect(id string) {
 	delete(h.sessions, id)
 	h.mu.Unlock()
 	if c != nil {
-		c.sess.Close()
+		c.hangUp()
 	}
 }
 
@@ -167,7 +178,7 @@ func (h *Hub) serve(id string, nc net.Conn, helloDone func()) {
 		return
 	}
 
-	c := &conn{sess: sess, hello: hello, since: time.Now(), requestOpen: make(chan struct{}, 32)}
+	c := &conn{sess: sess, nc: nc, hello: hello, since: time.Now(), requestOpen: make(chan struct{}, 32)}
 	h.mu.Lock()
 	old := h.sessions[id]
 	if old != nil && !old.sess.IsClosed() {
@@ -184,7 +195,7 @@ func (h *Hub) serve(id string, nc net.Conn, helloDone func()) {
 	delete(h.waiters, id)
 	h.mu.Unlock()
 	if old != nil {
-		old.sess.Close()
+		old.hangUp()
 	}
 	for _, w := range waiters {
 		close(w)
