@@ -1,5 +1,12 @@
 import { devices, request } from "@playwright/test"
-import { addTeammate, approvals, expect, sandboxName, test } from "./fixtures"
+import {
+  addTeammate,
+  approvals,
+  expect,
+  sandboxName,
+  shoot,
+  test,
+} from "./fixtures"
 import {
   fetchIn,
   homeWifi,
@@ -286,7 +293,25 @@ test("on a new network Studio stops listening until that network is ticked", asy
     // The laptop joins a café's Wi-Fi on the same interface: the phone loses Studio there.
     await api.json("PUT", "/api/e2e/remote/wifi", { away: true })
     await expect(fetchIn(phone, "/api/environments")).rejects.toThrow()
+
+    // Home says so, with the network the laptop is on now, until it is dismissed.
+    await page.goto(`/e/${env}`)
+    const notice = page.getByRole("region", { name: "Remote access" })
+    await expect(notice).toContainText(
+      "Remote access listens on no network now: this computer is on 127.0.1.0/24 (Wi-Fi, wlan0), which isn't ticked"
+    )
+    await shoot(page, "remote-idle-home", async () => {
+      await notice.scrollIntoViewIfNeeded()
+    })
+    await notice.getByRole("button", { name: "Dismiss" }).click()
+    await expect(notice).toHaveCount(0)
     await page.reload()
+    await expect(
+      page.getByRole("heading", { name: "Home", level: 1 })
+    ).toBeAttached()
+    await expect(notice).toHaveCount(0)
+
+    await page.goto(`/e/${env}/settings/remote`)
     await expect(
       page.getByText("Off. Studio answers only on this computer.")
     ).toBeVisible()

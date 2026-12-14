@@ -24,7 +24,7 @@ type Access struct {
 	On          bool     `json:"on" doc:"The listener is listening on at least one address"`
 	OffByFlag   bool     `json:"offByFlag" doc:"Studio was started with -remote=off: the listener stays closed whatever the settings say"`
 	URL         string   `json:"url,omitempty" doc:"The address devices open, by the name they should use"`
-	Names       []string `json:"names" nullable:"false" doc:"The names the listener answers: the one devices should use first, then <hostname>.local, each address, and your own certificate's names"`
+	Names       []string `json:"names" nullable:"false" doc:"The names the listener answers: the one devices should use first, the router's other names for this computer, <hostname>.local, each address, and your own certificate's names"`
 	URLTrusted  bool     `json:"urlTrusted" doc:"Your own certificate covers the URL's name: devices that open it don't need Studio's CA"`
 	Listening   []string `json:"listening" nullable:"false" doc:"The addresses listened on, with the port"`
 	Problems    []string `json:"problems" nullable:"false" doc:"Why an address isn't listened on, such as a port in use"`
@@ -42,6 +42,8 @@ type Access struct {
 	CAQR            string       `json:"caQr,omitempty" doc:"QR 1 as SVG: the address of the CA's page, for a phone's camera"`
 	OwnCert         *OwnCertView `json:"ownCert,omitempty" doc:"Your own certificate, such as tailscale cert's for a tailnet name; absent without one"`
 	Devices         int          `json:"devices"`
+	// Unticked is set while remote access is on but listens nowhere: Home says so.
+	Unticked []UntickedNetwork `json:"unticked" nullable:"false" doc:"While remote access is on but listens on no network: the networks this computer is on now that aren't ticked"`
 }
 
 // CAView is the CA as Settings shows it.
@@ -65,9 +67,13 @@ func (s *Server) View(ctx context.Context) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
+	unticked := s.Unticked()
+	if unticked == nil {
+		unticked = []UntickedNetwork{}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v := Access{
+	v := Access{Unticked: unticked,
 		On: len(s.listeners) > 0, OffByFlag: s.Off, URL: s.urlLocked(), Names: slices.Clone(s.names), Listening: []string{}, Problems: []string{},
 		Settings: s.settings, DefaultPort: s.DefaultPort, Interfaces: ifs, Hostname: d.host, RouterName: s.routerName,
 		Domains: d.domains, Devices: len(devices),

@@ -619,7 +619,16 @@ Built on 2026-12-07, beside the client half above.
 - **Names:** an own certificate's names join the listener's names, so the Host check takes
   them; the certificate's holder controls where they lead, so they don't open a rebinding
   hole. The order is the Name setting, then own-certificate names that resolve to a bound
-  address, the router's name, `<host>.local`, the addresses, then its other names. So with
+  address, the router's name, `<host>.local`, the addresses, then its other names. Since
+  2026-12-14 the router's names the listener used are kept (setting `remote-access-names`):
+  a lease without a search domain (`search .`) no longer drops the name devices paired on,
+  which the guard then answered with 421. A kept name is served while it resolves to a bound
+  address, left out while it resolves to nothing, and forgotten once it resolves elsewhere.
+  `<host>.local` that resolves only to addresses the listener doesn't bind (Avahi announcing a
+  Docker bridge) goes after the addresses. The doctor's name check says which addresses the
+  name resolves to, notes IPv6 ones the IPv4-only listener doesn't take, and while remote
+  access listens nowhere names the unticked network the host is on; Home shows the same
+  (`unticked` on `GET /api/remote`). So with
   the Name field empty, the URL and the QR codes move to the tailnet name, and devices open
   Studio without its CA. The Name field also takes a name only the own certificate covers
   (one the CA's constraints don't), and loses it again when the certificate goes.

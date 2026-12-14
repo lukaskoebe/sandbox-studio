@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -840,4 +841,176 @@ func TestRunCanceledWhileLoading(t *testing.T) {
 	if err := s.Run(ctx, app, tier); err != nil {
 		t.Fatalf("Run after its context ended: %v, want nil", err)
 	}
+}
+
+// reresolve makes the next apply look the names up again, as resolveEvery does.
+func (ts *testServer) reresolve(t *testing.T) {
+	t.Helper()
+	ts.mu.Lock()
+	ts.resolvedOn = ""
+	ts.mu.Unlock()
+	ts.apply(context.Background())
+}
+
+func (ts *testServer) listenerNames() []string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return slices.Clone(ts.names)
+}
+
+// TestRouterNameOutlivesItsSearchDomain: a DHCP lease without a search domain hides the
+// router's name from discover, but the router still resolves it and paired devices open it:
+// the listener keeps it, across a restart too, until it stops resolving to the listener.
+func TestRouterNameOutlivesItsSearchDomain(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ctx := context.Background()
+	ts.turnOn(t)
+
+	ts.Discover = func(context.Context) (string, []string) { return "TestHost", nil }
+	ts.reresolve(t)
+	if names := ts.listenerNames(); len(names) == 0 || names[0] != "testhost.lan" {
+		t.Fatalf("without a search domain: names %v", names)
+	}
+	if v, _ := ts.View(ctx); v.URL != "https://testhost.lan:17881" {
+		t.Fatalf("URL %q", v.URL)
+	}
+	ts.mu.Lock()
+	leaf := ts.leaf.Leaf.DNSNames
+	ts.mu.Unlock()
+	if !slices.Contains(leaf, "testhost.lan") || !slices.Contains(ts.Hosts(), "testhost.lan:17881") {
+		t.Fatalf("leaf %v, hosts %v", leaf, ts.Hosts())
+	}
+	// A restart remembers it.
+	again := New(ts.st, plainSealer{}, nil, slog.New(slog.DiscardHandler))
+	if err := again.load(ctx); err != nil || !slices.Equal(again.knownNames, []string{"testhost.lan"}) {
+		t.Fatalf("after a restart: %v, %v", again.knownNames, err)
+	}
+
+	// It stops resolving: no longer served, still remembered, as the router may answer again.
+	lookup := ts.Lookup
+	answer := map[string][]netip.Addr{"testhost.lan": nil}
+	ts.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		if a, ok := answer[host]; ok {
+			return a, nil
+		}
+		return lookup(ctx, host)
+	}
+	ts.reresolve(t)
+	if names := ts.listenerNames(); slices.Contains(names, "testhost.lan") || names[0] != "testhost.local" {
+		t.Fatalf("unresolved: names %v", names)
+	}
+	ts.mu.Lock()
+	known := slices.Clone(ts.knownNames)
+	ts.mu.Unlock()
+	if !slices.Equal(known, []string{"testhost.lan"}) {
+		t.Fatalf("known %v", known)
+	}
+	// It leads to another computer now: forgotten.
+	answer["testhost.lan"] = []netip.Addr{netip.MustParseAddr("10.1.2.99")}
+	ts.reresolve(t)
+	ts.mu.Lock()
+	known = slices.Clone(ts.knownNames)
+	ts.mu.Unlock()
+	if len(known) != 0 || slices.Contains(ts.listenerNames(), "testhost.lan") {
+		t.Fatalf("elsewhere: known %v, names %v", known, ts.listenerNames())
+	}
+}
+
+// TestLocalNameElsewhereIsNotPreferred: <hostname>.local that resolves here to a Docker
+// bridge's address only, as Avahi may announce it, comes after the addresses, so devices aren't
+// sent there; the doctor says where the name leads.
+func TestLocalNameElsewhereIsNotPreferred(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ctx := context.Background()
+	ts.Discover = func(context.Context) (string, []string) { return "TestHost", nil }
+	ts.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "testhost.local" {
+			return []netip.Addr{netip.MustParseAddr("192.168.128.3")}, nil
+		}
+		return nil, nil
+	}
+	suffix := "lan"
+	if _, err := ts.Update(ctx, Update{Settings: Settings{Networks: home}, Suffix: &suffix}); err != nil {
+		t.Fatal(err)
+	}
+	names := ts.listenerNames()
+	if want := []string{"10.1.2.3", "testhost.local"}; !slices.Equal(names, want) {
+		t.Fatalf("names %v, want %v", names, want)
+	}
+	check := checkOf(ts.Checks(ctx), "remote-name")
+	if check.Status != doctor.Warn || !strings.Contains(check.Message, "Devices use the address 10.1.2.3") {
+		t.Fatalf("name check: %+v", check)
+	}
+
+	// Resolving to this computer, it is the name again, and the doctor says to which address.
+	ts.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "testhost.local" {
+			return []netip.Addr{netip.MustParseAddr("10.1.2.3"), netip.MustParseAddr("fd00::3")}, nil
+		}
+		return nil, nil
+	}
+	ts.reresolve(t)
+	if names := ts.listenerNames(); names[0] != "testhost.local" {
+		t.Fatalf("names %v", names)
+	}
+	check = checkOf(ts.Checks(ctx), "remote-name")
+	if check.Status != doctor.OK || !strings.Contains(check.Message, "testhost.local resolves to 10.1.2.3, this computer.") ||
+		!strings.Contains(check.Message, "also resolves to IPv6 addresses (fd00::3), which remote access doesn't listen on") {
+		t.Fatalf("name check: %+v", check)
+	}
+	// Resolving elsewhere while it is the name the owner chose: the doctor names both sides.
+	if _, err := ts.Update(ctx, Update{Settings: Settings{Networks: home, Name: "studio.lan"}}); err != nil {
+		t.Fatal(err)
+	}
+	ts.Lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "studio.lan" {
+			return []netip.Addr{netip.MustParseAddr("192.168.128.3")}, nil
+		}
+		return nil, nil
+	}
+	check = checkOf(ts.Checks(ctx), "remote-name")
+	if check.Status != doctor.Warn || !strings.Contains(check.Message, "studio.lan resolves to 192.168.128.3, which remote access doesn't listen on (it listens on 10.1.2.3)") {
+		t.Fatalf("name check: %+v", check)
+	}
+}
+
+// TestDoctorNamesTheUntickedNetwork: on but listening nowhere, as on a laptop that joined
+// another Wi-Fi, the doctor and the view name the network it is on now.
+func TestDoctorNamesTheUntickedNetwork(t *testing.T) {
+	app, tier := testApp()
+	ts := newTestServer(t, app, tier)
+	ctx := context.Background()
+	ts.turnOn(t)
+	if v, _ := ts.View(ctx); len(v.Unticked) != 0 {
+		t.Fatalf("listening: unticked %v", v.Unticked)
+	}
+	ts.net.set("wlan0", "10.9.0.5/24")
+	ts.apply(ctx)
+	check := checkOf(ts.Checks(ctx), "remote-addresses")
+	if check.Status != doctor.Warn ||
+		check.Message != "Remote access is on but listens on no network now: this computer is on 10.9.0.0/24 (wlan0), which isn't ticked." ||
+		!strings.Contains(check.Fix, "Tick it in Settings → Remote access") {
+		t.Fatalf("addresses check: %+v", check)
+	}
+	v, err := ts.View(ctx)
+	if err != nil || len(v.Unticked) != 1 || v.Unticked[0].Subnet != "10.9.0.0/24" || v.Unticked[0].Interface != "wlan0" {
+		t.Fatalf("unticked %+v, %v", v.Unticked, err)
+	}
+	// Off the network altogether: nothing to tick.
+	ts.net.set("wlan0")
+	ts.apply(ctx)
+	if check := checkOf(ts.Checks(ctx), "remote-addresses"); !strings.Contains(check.Message, "isn't on a ticked one (wlan0 10.1.2.0/24)") {
+		t.Fatalf("addresses check: %+v", check)
+	}
+}
+
+func checkOf(list []doctor.Check, id string) doctor.Check {
+	for _, c := range list {
+		if c.ID == id {
+			return c
+		}
+	}
+	return doctor.Check{}
 }

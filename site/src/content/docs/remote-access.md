@@ -42,13 +42,13 @@ Remote access is off until you turn it on, and only the computer running Studio 
 1. On the computer running Studio, open **Settings → Remote access**.
 2. Under **Listen on**, tick your Wi-Fi, and the VPN you use from outside if it has an interface on this computer (`wg0`, `tailscale0`). Docker's and VMs' bridges wait under **Show all**. Studio listens only on private addresses, never on all of them.
 
-   A tick is for that network, such as `192.168.178.0/24`, not for the Wi-Fi card: when a laptop joins another network, Studio doesn't listen there, and **Listen on** shows it as a new network you can tick. A ticked network the computer isn't on stays ticked and says "not connected now". Leaving a network, or unticking it, closes the pages that came in over it.
+   A tick is for that network, such as `192.168.178.0/24`, not for the Wi-Fi card: when a laptop joins another network, Studio doesn't listen there, and **Listen on** shows it as a new network you can tick. A ticked network the computer isn't on stays ticked and says "not connected now". Leaving a network, or unticking it, closes the pages that came in over it. While remote access is on but listens on no network, Home says so and names the network the computer is on now, with a link here, and `studio doctor` warns.
 3. Check **Your network's DNS suffix**. Studio suggests the one your router hands out, such as `lan`. Leave it empty if there is none.
 4. Choose **Make the CA and turn on**.
 
 Studio makes a certificate authority of its own for remote access. It can only vouch for names ending in `.local`, `home.arpa` and your suffix, and for private addresses, so even if someone stole it, it couldn't stand in for your bank. The suffix is fixed once the CA is made: changing it later means **Make a new CA**, which every device installs again.
 
-The port is Studio's plus 3, so `7881` by default. The name is your router's name for the computer, such as `my-pc.lan`, when it has one; otherwise `my-pc.local`. Use the same address on every device: a device that uses the IP at home and the name away has to pair twice.
+The port is Studio's plus 3, so `7881` by default. The name is your router's name for the computer, such as `my-pc.lan`, when it has one; otherwise `my-pc.local`. Studio remembers the router's name: if the network later hands out no DNS suffix, it keeps answering that name as long as it still leads to this computer. A `.local` name that leads elsewhere, such as to a Docker bridge, isn't used as the address devices open. Use the same address on every device: a device that uses the IP at home and the name away has to pair twice.
 
 **Give the computer a fixed address in your router**, so the phone's bookmark keeps working. Studio follows a new address by itself, but the phone only finds it under the name.
 
