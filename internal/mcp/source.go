@@ -91,6 +91,7 @@ type SetupField struct {
 	Description string   `json:"description,omitempty"`
 	Required    bool     `json:"required"`
 	Secret      bool     `json:"secret" doc:"The value is kept in Studio's vault as a studio-only secret, and never reaches a computer"`
+	SecretName  bool     `json:"secretName,omitempty" doc:"The name looks like a secret's, such as a key, token or password: custom JSON's fields of such a name are secret by default, others plain values. A field of an environment variable or a header can be switched (secretFields)"`
 	Default     string   `json:"default,omitempty"`
 	Choices     []string `json:"choices,omitempty"`
 	Format      string   `json:"format,omitempty"`
@@ -105,7 +106,7 @@ type Parsed struct {
 	Slug       string // suggested from the JSON
 	Title      string
 	// Values are field values the JSON itself held: the literal headers or environment values
-	// of a Claude-style entry, which are secret.
+	// of a Claude-style entry that are fields (claudeValue), most of them secret.
 	Values map[string]string
 	// Unusable says, by index, why Studio can't run a package of the server.json; empty for one
 	// it can.
@@ -201,10 +202,9 @@ func parseServerJSON(raw []byte) (Parsed, error) {
 	return Parsed{ServerJSON: json.RawMessage(raw), Server: sj, Slug: slugFrom(name), Title: title, Values: map[string]string{}, Unusable: unusable}, nil
 }
 
-// parseClaude converts a Claude-style entry into a server.json. Its headers' values are
-// secret, as an Authorization header is: a literal value becomes the field's value, kept in
-// the vault, and each ${NAME} a secret field of its own. An entry with a command is a stdio
-// server (parseStdio).
+// parseClaude converts a Claude-style entry into a server.json. A header's value is the
+// header's own when it is written out, and each ${NAME} in it a field (claudeValue). An entry
+// with a command is a stdio server (parseStdio).
 func parseClaude(name string, raw []byte) (Parsed, error) {
 	var e struct {
 		Type    string            `json:"type"`
@@ -237,17 +237,11 @@ func parseClaude(name string, raw []byte) (Parsed, error) {
 	r := Remote{Type: kind, URL: e.URL}
 	values := map[string]string{}
 	for _, h := range slices.Sorted(maps.Keys(e.Headers)) {
-		v := e.Headers[h]
-		if claudeVariable.MatchString(v) {
-			hd := Header{Name: h, Input: Input{IsRequired: true, IsSecret: true, Value: claudeVariable.ReplaceAllString(v, "{$1}")}, Variables: map[string]Input{}}
-			for _, m := range claudeVariable.FindAllStringSubmatch(v, -1) {
-				hd.Variables[m[1]] = Input{IsRequired: true, IsSecret: true}
-			}
-			r.Headers = append(r.Headers, hd)
-			continue
+		in, vars, given := claudeValue(h, e.Headers[h])
+		r.Headers = append(r.Headers, Header{Name: h, Input: in, Variables: vars})
+		if given {
+			values[h] = e.Headers[h]
 		}
-		r.Headers = append(r.Headers, Header{Name: h, Input: Input{IsRequired: true, IsSecret: true}})
-		values[h] = v
 	}
 	if err := checkRemote(r); err != nil {
 		return Parsed{}, invalid("%v", err)
@@ -263,6 +257,53 @@ func parseClaude(name string, raw []byte) (Parsed, error) {
 		return Parsed{}, err
 	}
 	return Parsed{ServerJSON: b, Server: sj, Slug: slugFrom(name), Title: name, Values: values}, nil
+}
+
+// claudeValue converts the value of a Claude-style entry's header or environment variable
+// into a server.json's:
+//   - each ${NAME} in it is a field, secret when its name or the entry's looks like a
+//     secret's (secretByName);
+//   - an empty value is a field of the entry's name, secret by its name;
+//   - a value written out is the entry's own, as a server.json's value is, and needs no field.
+//     One whose name or shape looks secret, such as Authorization or ghp_…, is a secret field
+//     instead, whose value the JSON gives (given), kept in the vault; so is one with a {name}
+//     part, which a server.json would read as a field, but not secret unless it looks so.
+func claudeValue(name, v string) (in Input, vars map[string]Input, given bool) {
+	secret := secretByName(name)
+	if claudeVariable.MatchString(v) {
+		vars = map[string]Input{}
+		for _, m := range claudeVariable.FindAllStringSubmatch(v, -1) {
+			vars[m[1]] = Input{IsRequired: true, IsSecret: secret || secretByName(m[1])}
+		}
+		return Input{IsRequired: true, IsSecret: secret, Value: claudeVariable.ReplaceAllString(v, "{$1}")}, vars, false
+	}
+	if v == "" {
+		return Input{IsRequired: true, IsSecret: secret}, nil, false
+	}
+	if secret || credentialShape.MatchString(v) || variable.MatchString(v) {
+		return Input{IsRequired: true, IsSecret: secret || credentialShape.MatchString(v)}, nil, true
+	}
+	return Input{Value: v}, nil, false
+}
+
+// credentialShape is a value that looks like a credential whatever its name: an
+// Authorization scheme, a private key, or a token of a well-known shape.
+var credentialShape = regexp.MustCompile(`^(?:Bearer|Basic|Token) |-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{20,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16})`)
+
+// secretByName tells whether a value of this name is a secret by default: a word of the name
+// is key, token, secret or password (secretLike), or auth, authorization, credential, cookie,
+// pass or pwd, as MAIL_PASSWORD, X-Api-Key, Authorization or DB_CREDENTIALS.
+func secretByName(name string) bool {
+	if secretLike(name) {
+		return true
+	}
+	for _, w := range nameWords(name) {
+		switch w {
+		case "auth", "authorization", "credential", "credentials", "cookie", "pass", "pwd":
+			return true
+		}
+	}
+	return false
 }
 
 // hostLabel names a server after the host it answers at: the first label of its registrable
@@ -366,7 +407,7 @@ func (r Remote) Fields() []SetupField {
 		if slices.ContainsFunc(out, func(f SetupField) bool { return f.Name == name }) {
 			return
 		}
-		out = append(out, SetupField{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, Default: in.Default,
+		out = append(out, SetupField{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, SecretName: secretByName(name), Default: in.Default,
 			Choices: in.Choices, Format: in.Format, In: where})
 	}
 	for _, m := range variable.FindAllStringSubmatch(r.URL, -1) {

@@ -30,7 +30,7 @@ func TestParseStdio(t *testing.T) {
 	for i, f := range fields {
 		names[i] = f.Name
 	}
-	if !slices.Equal(names, []string{"TOOLSETS", "HOST", "GITHUB_PERSONAL_ACCESS_TOKEN"}) || fields[0].Secret || !fields[1].Secret || !fields[2].Secret {
+	if !slices.Equal(names, []string{"TOOLSETS", "HOST", "GITHUB_PERSONAL_ACCESS_TOKEN"}) || fields[0].Secret || fields[1].Secret || !fields[2].Secret {
 		t.Fatalf("fields %+v", fields)
 	}
 	if p.Values["GITHUB_PERSONAL_ACCESS_TOKEN"] != "ghp_secret" {

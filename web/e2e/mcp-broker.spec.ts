@@ -1,4 +1,4 @@
-import { expect, sandboxName, test } from "./fixtures"
+import { expect, sandboxName, shoot, test } from "./fixtures"
 
 // A local MCP server Studio owns, through the API and the fake guests (docs/mcp.md#local-servers).
 // Studio installs its package in a broker VM of its own, then runs a process of it for each
@@ -312,6 +312,118 @@ test("a local MCP server is set up from Custom JSON in Settings, and its page sh
       `/api/environments/${env}/mcp`
     )) ?? []
   const made = list.find((s) => s.slug === slug)!
+  await api.json("DELETE", `/api/environments/${env}/mcp/${made.id}`)
+})
+
+test("a Claude-style entry's written-out values stay values, and Setup switches a field between a value and a secret", async ({
+  page,
+  api,
+  env,
+}) => {
+  const slug = sandboxName("mail")
+  await page.goto(`/e/${env}/settings/mcp`)
+  await page.getByRole("button", { name: "Add server" }).first().click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("tab", { name: "Custom JSON" }).click()
+  await dialog.getByRole("textbox", { name: "Custom JSON" }).fill(
+    JSON.stringify({
+      mcpServers: {
+        mail: {
+          command: "npx",
+          args: ["-y", "@e2e/tracker@1.4.2", "--project", "${PROJECT}"],
+          env: {
+            MAIL_ACCOUNT_NAME: "work",
+            MAIL_PASSWORD: "${MAIL_PASSWORD}",
+            MAIL_IMAP_HOST: "${MAIL_IMAP_HOST}",
+            MAIL_IMAP_PORT: "993",
+            MAIL_IMAP_SSL: "true",
+          },
+        },
+      },
+    })
+  )
+  await dialog.getByRole("button", { name: "Next" }).click()
+
+  // What is written out is the variable's own; each ${VAR} is a field, a secret by its name.
+  await expect(dialog).toContainText("MAIL_IMAP_PORT=993")
+  await expect(dialog).toContainText("MAIL_IMAP_SSL=true")
+  await expect(dialog).toContainText("MAIL_ACCOUNT_NAME=work")
+  await expect(dialog).not.toContainText("The JSON already holds")
+  const host = dialog.getByRole("combobox", {
+    name: "What MAIL_IMAP_HOST holds",
+  })
+  await expect(host).toContainText("Value")
+  await expect(
+    dialog.getByRole("combobox", { name: "What MAIL_PASSWORD holds" })
+  ).toContainText("Secret")
+  await expect(
+    dialog.getByRole("combobox", { name: "What PROJECT holds" })
+  ).toHaveCount(0)
+  await dialog.getByLabel("Name", { exact: true }).fill(slug)
+  await dialog.getByLabel("PROJECT", { exact: true }).fill("core")
+  await dialog.getByLabel("MAIL_PASSWORD", { exact: true }).fill("e2e-mail-pw")
+  await dialog
+    .getByLabel("MAIL_IMAP_HOST", { exact: true })
+    .fill("imap.example.com")
+  await shoot(page, "mcp-literal-form", () => host.scrollIntoViewIfNeeded())
+  await dialog.getByRole("button", { name: "Add server" }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/mcp/[0-9a-z]+$`))
+  await page.getByRole("tab", { name: "Runtime" }).click()
+  await expect(page.getByTestId("server-status")).toContainText("Ready", {
+    timeout: 30_000,
+  })
+  const install = page.getByRole("region", { name: "Install" })
+  await expect(install).toContainText("MAIL_IMAP_HOST=imap.example.com")
+  await expect(install).toContainText("MAIL_IMAP_SSL=true")
+  await expect(install).toContainText("MAIL_PASSWORD=****")
+
+  // Setup makes the host a secret: its value moves into the vault.
+  const setup = page.getByRole("region", { name: "Setup" })
+  const switchHost = setup.getByRole("combobox", {
+    name: "What MAIL_IMAP_HOST holds",
+  })
+  await switchHost.click()
+  await page
+    .getByRole("listbox")
+    .getByRole("option", { name: "Secret" })
+    .click()
+  await expect(setup).toContainText(
+    "Saving moves its value into Studio's vault"
+  )
+  await setup.getByRole("button", { name: "Save" }).click()
+  await expect(install).toContainText("MAIL_IMAP_HOST=****")
+
+  // A secret whose name isn't a secret's, as servers set up before kept a host or a port,
+  // says it might rather be a value; back to Value, it takes the value Studio kept.
+  await expect(setup).toContainText(
+    "MAIL_IMAP_HOST is kept as a secret, though its name isn't a secret's"
+  )
+  await shoot(page, "mcp-setup-hint", () => switchHost.scrollIntoViewIfNeeded())
+  await switchHost.click()
+  await page.getByRole("listbox").getByRole("option", { name: "Value" }).click()
+  await setup.getByRole("button", { name: "Save" }).click()
+  await expect(install).toContainText("MAIL_IMAP_HOST=imap.example.com")
+  await expect(setup.getByLabel("MAIL_IMAP_HOST", { exact: true })).toHaveValue(
+    "imap.example.com"
+  )
+  await expect(setup).not.toContainText("is kept as a secret")
+  await expect(page.locator("body")).not.toContainText("e2e-mail-pw")
+
+  const list =
+    (await api.json<(Server & { slug: string })[]>(
+      "GET",
+      `/api/environments/${env}/mcp`
+    )) ?? []
+  const made = list.find((s) => s.slug === slug)!
+  const secrets =
+    (await api.json<{ name: string }[]>(
+      "GET",
+      `/api/environments/${env}/secrets`
+    )) ?? []
+  expect(secrets.map((s) => s.name).filter((n) => n.includes("IMAP"))).toEqual(
+    []
+  )
   await api.json("DELETE", `/api/environments/${env}/mcp/${made.id}`)
 })
 

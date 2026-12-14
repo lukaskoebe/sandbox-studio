@@ -75,6 +75,11 @@ type Change struct {
 	// Extras replace the server's extra settings. A new one's value, or a changed one's, is in
 	// Values, SecretIDs and Placeholders under its field.
 	Extras *[]store.MCPExtra
+	// SecretFields switch fields of an environment variable or a header of the server.json
+	// between a secret (true) and a plain value (false). A field keeps its value, unless Values
+	// or SecretIDs give another: a plain one goes into a secret Studio makes, and the value of
+	// a secret Studio made becomes plain, while the secret goes.
+	SecretFields map[string]bool
 }
 
 // serverFields lists what a server's setup takes, of its remote or its package, and its extra
@@ -134,6 +139,13 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 		}
 		applyExtras(&next, *c.Extras)
 	}
+	values := c.Values
+	if len(c.SecretFields) > 0 {
+		var err error
+		if values, err = s.switchFields(ctx, &next, c); err != nil {
+			return m, err
+		}
+	}
 	if len(c.Placeholders) > 0 {
 		if !IsPackage(m) {
 			return m, invalid("placeholder mode is for a package's secret fields: a remote server's secrets never leave Studio")
@@ -162,7 +174,7 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			next.Status, next.StatusNote = "ready", ""
 		}
 	}
-	reconnect := len(c.Values) > 0 || len(c.SecretIDs) > 0 || c.Extras != nil
+	reconnect := len(values) > 0 || len(c.SecretIDs) > 0 || c.Extras != nil || len(c.SecretFields) > 0
 	newValues := map[string]string{} // secret fields' new values
 	if reconnect {
 		fields, err := serverFields(next)
@@ -179,7 +191,7 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			}
 			return fields[i], nil
 		}
-		for name, v := range c.Values {
+		for name, v := range values {
 			f, err := field(name)
 			if err != nil {
 				return m, err
@@ -323,6 +335,58 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 	}
 	s.Changed(m.EnvironmentID, m.ID)
 	return out, nil
+}
+
+// switchFields switches fields of next's server.json between a secret and a plain value
+// (Change.SecretFields), and returns the values c gives with those a switched field keeps: a
+// plain value that turns secret, for a new secret to hold. One turning plain takes the value of
+// the secret Studio made for it; a secret of the user's own stays theirs, and its value isn't
+// copied out of the vault: the field then needs a value in c.Values.
+func (s *Service) switchFields(ctx context.Context, next *store.MCPServer, c Change) (map[string]string, error) {
+	before, err := serverFields(*next)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := switchSecret(next.ServerJSON, next.Target, c.SecretFields)
+	if err != nil {
+		return nil, err
+	}
+	next.ServerJSON = raw
+	values := maps.Clone(c.Values)
+	if values == nil {
+		values = map[string]string{}
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.SecretFields)) {
+		secret := c.SecretFields[name]
+		f, _ := findField(before, name)
+		if f.Secret == secret {
+			continue
+		}
+		_, given := values[name]
+		if secret {
+			if v := next.FieldValues[name]; v != "" && !given && c.SecretIDs[name] == "" {
+				values[name] = v
+			}
+			delete(next.FieldValues, name)
+			continue
+		}
+		id := next.Secrets[name]
+		delete(next.Secrets, name)
+		delete(next.Placeholders, name)
+		delete(next.PlaceholderHosts, name)
+		if given || id == "" {
+			continue
+		}
+		if !s.ownSecret(ctx, *next, name, id) {
+			return nil, invalid("%s takes a secret of your own, whose value Studio doesn't copy out of the vault: give the field's value to make it a plain one", name)
+		}
+		v, err := s.Vault.Value(ctx, next.EnvironmentID, id)
+		if err != nil {
+			return nil, fmt.Errorf("the secret of field %s: %w", name, err)
+		}
+		next.FieldValues[name] = v
+	}
+	return values, nil
 }
 
 // ownSecret tells whether Studio made the secret for the server's field.

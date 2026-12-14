@@ -75,7 +75,7 @@ type MCPPackage struct {
 	Package  string           `json:"package"`
 	Version  string           `json:"version" doc:"The exact version Studio installs"`
 	Fields   []mcp.SetupField `json:"fields" doc:"Secret fields can be in placeholder mode: see createMCPServer's placeholders"`
-	Given    []string         `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal env values: they need no value in createMCPServer"`
+	Given    []string         `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal env value of a secret's name (MAIL_PASSWORD) or shape: they need no value in createMCPServer"`
 	Command  *mcp.Command     `json:"command,omitempty" doc:"What Studio will install and run, fields as {name}; absent for a package it can't use"`
 	Unusable string           `json:"unusable,omitempty" doc:"Why Studio can't use the package, such as an OCI image"`
 }
@@ -85,7 +85,7 @@ type MCPRemote struct {
 	Transport string           `json:"transport" enum:"streamable-http,sse"`
 	URL       string           `json:"url" doc:"The URL, {field} parts filled in from fields"`
 	Fields    []mcp.SetupField `json:"fields"`
-	Given     []string         `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal headers: they need no value in createMCPServer"`
+	Given     []string         `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal Authorization header: they need no value in createMCPServer"`
 }
 
 // SandboxMCP is what a computer has of the MCP servers Studio owns.
@@ -250,7 +250,7 @@ func (s *Server) registerMCP(api huma.API) {
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "parseMCPServer", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/parse", Tags: tags,
-		Description: "Reads custom JSON, a template or a registry entry without storing anything: the name and title it suggests (the environment's next free ones, such as tracker-2 and \"Tracker (2)\", when it has a server by that name), the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed.",
+		Description: "Reads custom JSON, a template or a registry entry without storing anything: the name and title it suggests (the environment's next free ones, such as tracker-2 and \"Tracker (2)\", when it has a server by that name), the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Secret values the JSON held are never echoed; a value written out that is no secret is the variable's or header's own, and shows in the command.",
 	}, func(ctx context.Context, in *parseIn) (*struct{ Body MCPParsed }, error) {
 		svc, err := s.mcpService()
 		if err != nil {
@@ -319,7 +319,8 @@ func (s *Server) registerMCP(api huma.API) {
 			// Companions are a package server's companion programs.
 			Companions []store.MCPCompanion `json:"companions,omitempty" maxItems:"4" doc:"A package server's companion programs, which run next to its processes in its broker VM: the install makes them, and pins each download's SHA-256"`
 			// Extras are settings the server.json doesn't declare.
-			Extras []store.MCPExtra `json:"extras,omitempty" maxItems:"32" doc:"Settings the server.json doesn't declare, such as an environment variable the server's docs name: variables of a package server's processes, or headers of a remote server. Each one's value goes in values (a secret one's may be a secret in secretIds, and in placeholder mode in placeholders) under its field: env:<NAME> or header:<Name>. A name the server.json declares, or one Studio sets itself, is refused"`
+			Extras       []store.MCPExtra `json:"extras,omitempty" maxItems:"32" doc:"Settings the server.json doesn't declare, such as an environment variable the server's docs name: variables of a package server's processes, or headers of a remote server. Each one's value goes in values (a secret one's may be a secret in secretIds, and in placeholder mode in placeholders) under its field: env:<NAME> or header:<Name>. A name the server.json declares, or one Studio sets itself, is refused"`
+			SecretFields map[string]bool  `json:"secretFields,omitempty" doc:"Switches fields of an environment variable or a header between a secret (true), kept in Studio's vault, and a plain value (false), whatever the server.json says. A field that also goes on the command line or in the URL can't be secret"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -348,7 +349,7 @@ func (s *Server) registerMCP(api huma.API) {
 		}
 		m, err := svc.Create(ctx, s.Vault, mcp.Setup{EnvironmentID: in.Env, Parsed: p, Slug: in.Body.Slug, Title: in.Body.Title, Remote: in.Body.Remote,
 			Package: in.Body.Package, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs, Placeholders: in.Body.Placeholders, AssignAll: all,
-			SandboxIDs: in.Body.SandboxIDs, Source: source, Companions: in.Body.Companions, Extras: in.Body.Extras})
+			SandboxIDs: in.Body.SandboxIDs, Source: source, Companions: in.Body.Companions, Extras: in.Body.Extras, SecretFields: in.Body.SecretFields})
 		if err != nil {
 			return nil, mcpError(err)
 		}
@@ -400,7 +401,8 @@ func (s *Server) registerMCP(api huma.API) {
 			Scripting *bool            `json:"scripting,omitempty" doc:"Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches"`
 			Limits    *store.MCPLimits `json:"limits,omitempty" doc:"The server's own rate limits, per computer; 0 is the default of its Scripting state"`
 			// StopIdleMinutes is how long a package server's broker VM may sit idle.
-			StopIdleMinutes *int `json:"stopIdleMinutes,omitempty" minimum:"-1" maximum:"1440" doc:"A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started. Its processes take the new time at once"`
+			StopIdleMinutes *int            `json:"stopIdleMinutes,omitempty" minimum:"-1" maximum:"1440" doc:"A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started. Its processes take the new time at once"`
+			SecretFields    map[string]bool `json:"secretFields,omitempty" doc:"Switches fields of an environment variable or a header between a secret (true) and a plain value (false). A field keeps its value unless values or secretIds give another: a plain one goes into a secret Studio makes; a secret Studio made gives its value to the plain field and goes. One that takes a secret of your own needs its value in values"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -413,7 +415,7 @@ func (s *Server) registerMCP(api huma.API) {
 			return nil, err
 		}
 		m, err = svc.Update(ctx, s.Vault, m, mcp.Change{Title: in.Body.Title, Off: in.Body.Off, Values: in.Body.Values, SecretIDs: in.Body.SecretIDs,
-			Placeholders: in.Body.Placeholders, Companions: in.Body.Companions, Extras: in.Body.Extras})
+			Placeholders: in.Body.Placeholders, Companions: in.Body.Companions, Extras: in.Body.Extras, SecretFields: in.Body.SecretFields})
 		if err != nil {
 			return nil, mcpError(err)
 		}

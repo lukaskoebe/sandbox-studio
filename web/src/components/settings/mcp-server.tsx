@@ -21,6 +21,7 @@ import {
 import {
   McpFieldInput,
   newValue,
+  switchable,
   useFieldSecrets,
 } from "@/components/mcp/fields"
 import {
@@ -93,6 +94,7 @@ import {
   thousands,
   transportLabels,
   type McpCall,
+  type McpField,
   type McpServer,
 } from "@/lib/mcp"
 import { plural } from "@/lib/approval-kinds"
@@ -467,6 +469,22 @@ function ServerActions({ env, server }: { env: string; server: McpServer }) {
 }
 
 /**
+ * The note under a field of the Setup form that switches between a value and a secret: what
+ * saving a switch does, or, for a secret whose name isn't a secret's (as a server set up
+ * before Studio told them apart keeps a host or a port), why it might rather be a value.
+ */
+function switchHint(f: McpField, switched: boolean) {
+  if (!switchable(f)) return undefined
+  if (switched)
+    return f.secret
+      ? "Saving moves its value into Studio's vault, unless you paste another."
+      : "Saving makes it a plain value: the value Studio kept for it comes back here, unless you type another. A secret of your own stays in the vault, so type its value."
+  if (f.secret && !f.secretName)
+    return `${f.name} is kept as a secret, though its name isn't a secret's: Studio masks its value in every result, and drops a result the mask would break. If it is no secret, such as a host, a port or true, switch it to Value.`
+  return undefined
+}
+
+/**
  * What the Setup form starts from. It starts over when that changes, as after a save, and not
  * on every other update of the server, such as its tools or its install, which would drop what
  * was typed.
@@ -490,7 +508,19 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
   const queryClient = useQueryClient()
   const secrets = useFieldSecrets(env)
   // The server.json's fields; the extra settings' come with them, as env:<NAME> or header:<Name>.
-  const fields = (m.fields ?? []).filter((f) => !f.name.includes(":"))
+  const declared = (m.fields ?? []).filter((f) => !f.name.includes(":"))
+  // Fields switched between a value and a secret, by name: true is a secret.
+  const [secretSwitch, setSecretSwitch] = useState<Record<string, boolean>>({})
+  const switched = Object.fromEntries(
+    declared.flatMap((f) =>
+      f.name in secretSwitch && secretSwitch[f.name] !== f.secret
+        ? [[f.name, secretSwitch[f.name]]]
+        : []
+    )
+  )
+  const fields = declared.map((f) =>
+    f.name in switched ? { ...f, secret: switched[f.name] } : f
+  )
   const pkg = !!m.install
   const kind = pkg ? "env" : "header"
   const [title, setTitle] = useState(m.title)
@@ -555,7 +585,9 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
         fields.flatMap((f) => {
           const v = values[f.name] ?? ""
           if (f.secret)
-            return secretIds[f.name] === newValue && v ? [[f.name, v]] : []
+            return (secretIds[f.name] ?? newValue) === newValue && v
+              ? [[f.name, v]]
+              : []
           return v !== (f.value ?? "") ? [[f.name, v]] : []
         })
       ),
@@ -577,9 +609,11 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
       ? { ...changedPlaceholders, ...extraPart.placeholders }
       : undefined,
     extras: extraPart.extras,
+    secretFields: Object.keys(switched).length > 0 ? switched : undefined,
   }
   const dirty =
     body.title !== undefined ||
+    body.secretFields !== undefined ||
     Object.keys(body.values).length > 0 ||
     Object.keys(body.secretIds).length > 0 ||
     Object.keys(changedPlaceholders).length > 0 ||
@@ -594,12 +628,19 @@ function Setup({ env, server: m }: { env: string; server: McpServer }) {
         secretId={secretIds[f.name]}
         onSecretId={(sid) => setSecretIds((cur) => ({ ...cur, [f.name]: sid }))}
         secrets={secrets}
-        current={f.secretId}
+        current={f.name in switched ? undefined : f.secretId}
         kept={
           pkg && f.secret
             ? "Kept in Studio's vault. Computers never see it."
             : undefined
         }
+        onSecret={
+          switchable(f)
+            ? (secret) =>
+                setSecretSwitch((cur) => ({ ...cur, [f.name]: secret }))
+            : undefined
+        }
+        hint={switchHint(f, f.name in switched)}
       />
       {pkg && f.secret && (
         <PlaceholderMode

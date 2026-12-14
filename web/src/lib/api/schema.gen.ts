@@ -1247,7 +1247,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Reads custom JSON, a template or a registry entry without storing anything: the name and title it suggests (the environment's next free ones, such as tracker-2 and "Tracker (2)", when it has a server by that name), the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Values the JSON held are never echoed. */
+        /** @description Reads custom JSON, a template or a registry entry without storing anything: the name and title it suggests (the environment's next free ones, such as tracker-2 and "Tracker (2)", when it has a server by that name), the fields each remote or package takes, and the exact commands a package's install and processes run, for the setup form. Secret values the JSON held are never echoed; a value written out that is no secret is the variable's or header's own, and shows in the command. */
         post: operations["parseMCPServer"];
         delete?: never;
         options?: never;
@@ -7029,6 +7029,10 @@ export interface components {
             remote?: number;
             /** @description With assignAll false: the computers that get it */
             sandboxIds?: string[] | null;
+            /** @description Switches fields of an environment variable or a header between a secret (true), kept in Studio's vault, and a plain value (false), whatever the server.json says. A field that also goes on the command line or in the URL can't be secret */
+            secretFields?: {
+                [key: string]: boolean;
+            };
             /** @description Existing secrets of the environment for secret fields, by field, instead of values */
             secretIds?: {
                 [key: string]: string;
@@ -9717,6 +9721,8 @@ export interface components {
             secret: boolean;
             /** @description The studio-only secret a secret field takes its value from */
             secretId?: string;
+            /** @description The name looks like a secret's, such as a key, token or password: custom JSON's fields of such a name are secret by default, others plain values. A field of an environment variable or a header can be switched (secretFields) */
+            secretName?: boolean;
             /** @description The value of a field that isn't secret */
             value?: string;
         };
@@ -9766,7 +9772,7 @@ export interface components {
             command?: components["schemas"]["Command"];
             /** @description Secret fields can be in placeholder mode: see createMCPServer's placeholders */
             fields: components["schemas"]["SetupField"][] | null;
-            /** @description Fields whose value the JSON held, such as a Claude-style entry's literal env values: they need no value in createMCPServer */
+            /** @description Fields whose value the JSON held, such as a Claude-style entry's literal env value of a secret's name (MAIL_PASSWORD) or shape: they need no value in createMCPServer */
             given: string[] | null;
             package: string;
             /** @description npm, pypi, or another registry Studio doesn't install from */
@@ -9824,7 +9830,7 @@ export interface components {
         };
         MCPRemote: {
             fields: components["schemas"]["SetupField"][] | null;
-            /** @description Fields whose value the JSON held, such as a Claude-style entry's literal headers: they need no value in createMCPServer */
+            /** @description Fields whose value the JSON held, such as a Claude-style entry's literal Authorization header: they need no value in createMCPServer */
             given: string[] | null;
             /** @enum {string} */
             transport: "streamable-http" | "sse";
@@ -10670,6 +10676,10 @@ export interface components {
             };
             /** @description Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches */
             scripting?: boolean;
+            /** @description Switches fields of an environment variable or a header between a secret (true) and a plain value (false). A field keeps its value unless values or secretIds give another: a plain one goes into a secret Studio makes; a secret Studio made gives its value to the plain field and goes. One that takes a secret of your own needs its value in values */
+            secretFields?: {
+                [key: string]: boolean;
+            };
             /** @description Other secrets of the environment for secret fields, by field */
             secretIds?: {
                 [key: string]: string;
@@ -12757,6 +12767,8 @@ export interface components {
             required: boolean;
             /** @description The value is kept in Studio's vault as a studio-only secret, and never reaches a computer */
             secret: boolean;
+            /** @description The name looks like a secret's, such as a key, token or password: custom JSON's fields of such a name are secret by default, others plain values. A field of an environment variable or a header can be switched (secretFields) */
+            secretName?: boolean;
         };
         SetupSteps: {
             /**

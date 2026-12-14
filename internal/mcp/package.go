@@ -185,7 +185,7 @@ func (p Package) Fields() []SetupField {
 		if slices.ContainsFunc(out, func(f SetupField) bool { return f.Name == name }) {
 			return
 		}
-		out = append(out, SetupField{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, Default: in.Default,
+		out = append(out, SetupField{Name: name, Description: in.Description, Required: in.IsRequired, Secret: in.IsSecret, SecretName: secretByName(name), Default: in.Default,
 			Choices: in.Choices, Format: in.Format, In: where})
 	}
 	vars := func(value string, vars map[string]Input) {
@@ -365,7 +365,7 @@ func displayValues(m store.MCPServer, fields []SetupField) map[string]string {
 }
 
 // ParsedCommand is the command of package i of custom JSON before any value is given: a field
-// shows as {name}, and a secret value the JSON held as ****.
+// shows as {name}, a value the JSON held as it is, and a secret one as ****.
 func ParsedCommand(p Parsed, i int) Command {
 	pkg := p.Server.Packages[i]
 	values := map[string]string{}
@@ -373,6 +373,8 @@ func ParsedCommand(p Parsed, i int) Command {
 		switch {
 		case f.Secret && p.Values[f.Name] != "":
 			values[f.Name] = "****"
+		case p.Values[f.Name] != "":
+			values[f.Name] = p.Values[f.Name]
 		case f.Default != "":
 			values[f.Name] = f.Default
 		default:
@@ -430,8 +432,8 @@ func shellQuote(s string) string {
 // parseStdio converts a Claude-style stdio entry into a server.json with one package. Studio
 // installs the package at setup and runs its program, so the command must be npx or uvx with
 // an exact version: `npx -y pkg@1.2.3`, `uvx pkg==1.2.3` or `uvx --from pkg==1.2.3 tool`. The
-// rest of args are the program's. Environment values are secret, as headers are: a literal one
-// becomes its field's value, kept in the vault, and each ${NAME} a secret field of its own.
+// rest of args are the program's, each ${NAME} in them a field. An environment value is the
+// variable's own when it is written out, and each ${NAME} in it a field (claudeValue).
 func parseStdio(name, command string, args []string, env map[string]string) (Parsed, error) {
 	var p Package
 	var bin string
@@ -463,17 +465,11 @@ func parseStdio(name, command string, args []string, env map[string]string) (Par
 	}
 	values := map[string]string{}
 	for _, k := range slices.Sorted(maps.Keys(env)) {
-		v := env[k]
-		if claudeVariable.MatchString(v) {
-			e := EnvVar{Name: k, Input: Input{IsRequired: true, IsSecret: true, Value: claudeVariable.ReplaceAllString(v, "{$1}")}, Variables: map[string]Input{}}
-			for _, m := range claudeVariable.FindAllStringSubmatch(v, -1) {
-				e.Variables[m[1]] = Input{IsRequired: true, IsSecret: true}
-			}
-			p.EnvironmentVariables = append(p.EnvironmentVariables, e)
-			continue
+		in, vars, given := claudeValue(k, env[k])
+		p.EnvironmentVariables = append(p.EnvironmentVariables, EnvVar{Name: k, Input: in, Variables: vars})
+		if given {
+			values[k] = env[k]
 		}
-		p.EnvironmentVariables = append(p.EnvironmentVariables, EnvVar{Name: k, Input: Input{IsRequired: true, IsSecret: true}})
-		values[k] = v
 	}
 	if err := checkPackage(p); err != nil {
 		return Parsed{}, invalid("%v", err)

@@ -6,7 +6,8 @@ import (
 )
 
 func TestParseCustom(t *testing.T) {
-	// A Claude-style entry: ${VAR} headers become secret fields, literal ones secret values.
+	// A Claude-style entry: ${VAR} headers become fields, secret by name; a literal one is the
+	// header's own value.
 	p, err := ParseCustom([]byte(`{"mcpServers":{"Jira Cloud":{"type":"http","url":"https://mcp.example.com/v1",
 		"headers":{"Authorization":"Bearer ${JIRA_TOKEN}","X-Team":"core-team"}}}}`))
 	if err != nil {
@@ -16,10 +17,10 @@ func TestParseCustom(t *testing.T) {
 		t.Fatalf("parsed %+v", p)
 	}
 	fields := p.Server.Remotes[0].Fields()
-	if len(fields) != 2 || !fields[0].Secret || !fields[1].Secret || p.Values["X-Team"] != "core-team" {
+	if len(fields) != 1 || fields[0].Name != "JIRA_TOKEN" || !fields[0].Secret || len(p.Values) != 0 {
 		t.Fatalf("fields %+v, values %v", fields, p.Values)
 	}
-	u, h, err := resolve(p.Server.Remotes[0], map[string]string{"JIRA_TOKEN": "t0k3n", "X-Team": "core-team"})
+	u, h, err := resolve(p.Server.Remotes[0], map[string]string{"JIRA_TOKEN": "t0k3n"})
 	if err != nil || u != "https://mcp.example.com/v1" || h.Get("Authorization") != "Bearer t0k3n" || h.Get("X-Team") != "core-team" {
 		t.Fatalf("resolved %s %v %v", u, h, err)
 	}

@@ -187,7 +187,7 @@ func TestMCPPackageParse(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := "http://localhost:7878/api/environments/" + env.ID
-	quoted, _ := json.Marshal(`{"mcpServers":{"tracker":{"command":"npx","args":["-y","@acme/tracker@1.4.2","--project","${PROJECT}"],"env":{"TRACKER_TOKEN":"tok-literal-99"}}}}`)
+	quoted, _ := json.Marshal(`{"mcpServers":{"tracker":{"command":"npx","args":["-y","@acme/tracker@1.4.2","--project","${PROJECT}"],"env":{"TRACKER_TOKEN":"tok-literal-99","LOG_LEVEL":"debug"}}}}`)
 	rec := do(h, "POST", base+"/mcp/parse", `{"json":`+string(quoted)+`}`)
 	var parsed MCPParsed
 	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil || rec.Code != 200 || len(parsed.Remotes) != 0 || len(parsed.Packages) != 1 {
@@ -197,7 +197,7 @@ func TestMCPPackageParse(t *testing.T) {
 	if p.Registry != "npm" || p.Package != "@acme/tracker" || p.Version != "1.4.2" || p.Command == nil || len(p.Given) != 1 || p.Given[0] != "TRACKER_TOKEN" {
 		t.Fatalf("package %+v", p)
 	}
-	if p.Command.Run != "/opt/mcp/tracker/node_modules/.bin/tracker --project '{PROJECT}'" || p.Command.Env["TRACKER_TOKEN"] != "****" ||
+	if p.Command.Run != "/opt/mcp/tracker/node_modules/.bin/tracker --project '{PROJECT}'" || p.Command.Env["TRACKER_TOKEN"] != "****" || p.Command.Env["LOG_LEVEL"] != "debug" || len(p.Fields) != 2 ||
 		!strings.HasPrefix(p.Command.Install[0], "npm install --prefix /opt/mcp/tracker ") || strings.Contains(rec.Body.String(), "tok-literal-99") {
 		t.Fatalf("command %s", rec.Body)
 	}

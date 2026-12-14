@@ -12,6 +12,7 @@ import {
 import {
   McpFieldInput,
   newValue,
+  switchable,
   useFieldSecrets,
 } from "@/components/mcp/fields"
 import {
@@ -183,6 +184,8 @@ function AddServerForm({
   const [companions, setCompanions] = useState<CompanionDraft[]>([])
   // Variables or headers the server.json doesn't declare, which the user adds.
   const [extras, setExtras] = useState<ExtraDraft[]>([])
+  // Fields switched between a value and a secret, by name: true is a secret.
+  const [secretSwitch, setSecretSwitch] = useState<Record<string, boolean>>({})
   const [assignment, setAssignment] = useState<Assignment>(
     start?.sandboxId
       ? { all: false, ids: [start.sandboxId] }
@@ -206,7 +209,20 @@ function AddServerForm({
     ),
   ]
   const given = new Set((r ?? pkg)?.given ?? [])
-  const declared = (r ?? pkg)?.fields ?? []
+  const original = (r ?? pkg)?.fields ?? []
+  const declared = original.map((f) =>
+    f.name in secretSwitch ? { ...f, secret: secretSwitch[f.name] } : f
+  )
+  const switched = Object.fromEntries(
+    original.flatMap((f) =>
+      f.name in secretSwitch && secretSwitch[f.name] !== f.secret
+        ? [[f.name, secretSwitch[f.name]]]
+        : []
+    )
+  )
+  const givenSecret = declared.filter(
+    (f) => given.has(f.name) && f.secret
+  ).length
   const fields = declared.filter((f) => !given.has(f.name))
   // A package's environment variables, or a remote's headers, group with the extra ones.
   const kind = pkg ? "env" : "header"
@@ -246,6 +262,20 @@ function AddServerForm({
         kept={
           pkg && f.secret
             ? "Kept in Studio's vault. Computers never see it."
+            : undefined
+        }
+        onSecret={
+          switchable(f)
+            ? (secret) => {
+                setSecretSwitch((cur) => ({ ...cur, [f.name]: secret }))
+                // A value has no placeholder mode.
+                if (!secret)
+                  setPlaceholders((cur) => {
+                    const next = { ...cur }
+                    delete next[f.name]
+                    return next
+                  })
+              }
             : undefined
         }
       />
@@ -292,6 +322,7 @@ function AddServerForm({
     setSlug(data.slug)
     setValues({})
     setSecretIds({})
+    setSecretSwitch({})
   }
 
   // A card's Set up starts at the template's or entry's form, once. Until that read ends the
@@ -342,6 +373,7 @@ function AddServerForm({
           slug: slug.trim() || undefined,
           values: { ...typed, ...extraPart.values },
           secretIds: { ...chosen, ...extraPart.secretIds },
+          secretFields: Object.keys(switched).length > 0 ? switched : undefined,
           assignAll: assignment.all,
           sandboxIds: assignment.all ? undefined : assignment.ids,
         },
@@ -651,7 +683,10 @@ function AddServerForm({
               <span className="font-mono">{g}</span>
             </span>
           ))}
-          . Studio keeps {given.size === 1 ? "it" : "them"} in its vault.
+          .
+          {givenSecret === given.size
+            ? ` Studio keeps ${given.size === 1 ? "it" : "them"} in its vault.`
+            : givenSecret > 0 && " Studio keeps the secret ones in its vault."}
         </p>
       )}
       <Field>

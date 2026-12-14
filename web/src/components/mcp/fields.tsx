@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
@@ -13,6 +14,8 @@ import type { McpField } from "@/lib/mcp"
 /** What a secret field's choice of a new value is called in its select. */
 export const newValue = "new"
 
+const holds = { value: "Value", secret: "Secret" }
+
 /**
  * The secrets a secret field can take its value from: the environment's own and Studio's,
  * such as a forge's token. A computer's secret would go with the computer, and a browser login
@@ -27,9 +30,15 @@ export function useFieldSecrets(env: string) {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** Whether a field of the server.json can switch between a value and a secret (secretFields). */
+export function switchable(f: McpField) {
+  return (f.in === "env" || f.in === "header") && !f.name.includes(":")
+}
+
 /**
  * One field of a server's setup. A secret field takes a new value, which goes into the vault,
- * or one of the environment's secrets; a field with choices is a select.
+ * or one of the environment's secrets; a field with choices is a select. With onSecret, the
+ * field switches between a value and a secret.
  */
 export function McpFieldInput({
   id,
@@ -41,6 +50,8 @@ export function McpFieldInput({
   secrets,
   current,
   kept,
+  onSecret,
+  hint,
 }: {
   id: string
   field: McpField
@@ -54,8 +65,12 @@ export function McpFieldInput({
   current?: string
   /** Where a secret's value goes, when it isn't only to a remote server. */
   kept?: string
+  /** Switches the field between a value and a secret. */
+  onSecret?: (secret: boolean) => void
+  /** A note under the field, such as why it might rather be a value. */
+  hint?: ReactNode
 }) {
-  const label = (
+  const name = (
     <FieldLabel htmlFor={id}>
       <span className="font-mono">{field.name}</span>
       {!field.required && (
@@ -63,6 +78,31 @@ export function McpFieldInput({
       )}
     </FieldLabel>
   )
+  const label = onSecret ? (
+    <div className="flex min-w-0 items-center justify-between gap-2">
+      {name}
+      <Select
+        value={field.secret ? "secret" : "value"}
+        onValueChange={(v) => v && onSecret(v === "secret")}
+        items={holds}
+      >
+        <SelectTrigger
+          size="sm"
+          aria-label={`What ${field.name} holds`}
+          className="w-24 shrink-0"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="value">{holds.value}</SelectItem>
+          <SelectItem value="secret">{holds.secret}</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  ) : (
+    name
+  )
+  const note = hint && <FieldDescription>{hint}</FieldDescription>
   const description = field.description && (
     <FieldDescription>{field.description}</FieldDescription>
   )
@@ -118,6 +158,7 @@ export function McpFieldInput({
               ? "Kept in Studio's vault and sent only to the server. Computers never see it."
               : "Studio sends this secret's value to the server. Computers never see it.")}
         </FieldDescription>
+        {note}
       </Field>
     )
   }
@@ -142,6 +183,7 @@ export function McpFieldInput({
           </SelectContent>
         </Select>
         {description}
+        {note}
       </Field>
     )
   return (
@@ -157,6 +199,7 @@ export function McpFieldInput({
         onChange={(e) => onValue(e.target.value)}
       />
       {description}
+      {note}
     </Field>
   )
 }

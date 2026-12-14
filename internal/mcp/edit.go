@@ -540,12 +540,7 @@ var (
 // secret or password, as api_key, apiKey, accessToken or client_secret. The web's form has the
 // same rule (web/src/lib/json-patch.ts), so a field it shows locked is refused here too.
 func secretLike(name string) bool {
-	spaced := camelUpper.ReplaceAllString(camelLower.ReplaceAllString(name, "${1} ${2}"), "${1} ${2}")
-	words := strings.FieldsFunc(spaced, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
-	})
-	for _, w := range words {
-		w = strings.ToLower(w)
+	for _, w := range nameWords(name) {
 		switch {
 		case w == "key", w == "apikey", w == "privatekey", w == "secretkey", w == "accesskey",
 			strings.HasSuffix(w, "token"),
@@ -554,6 +549,18 @@ func secretLike(name string) bool {
 		}
 	}
 	return false
+}
+
+// nameWords are the words of a name, lower case: api_key, apiKey and X-Api-Key are api key.
+func nameWords(name string) []string {
+	spaced := camelUpper.ReplaceAllString(camelLower.ReplaceAllString(name, "${1} ${2}"), "${1} ${2}")
+	words := strings.FieldsFunc(spaced, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
+	})
+	for i, w := range words {
+		words[i] = strings.ToLower(w)
+	}
+	return words
 }
 
 // secretKeyIn is the first member name of a value, at any depth, that looks like a secret's.

@@ -274,6 +274,9 @@ type Setup struct {
 	// Extras are settings the server.json doesn't declare: their values are in Values,
 	// SecretIDs and Placeholders under their fields, env:<NAME> or header:<Name>.
 	Extras []store.MCPExtra
+	// SecretFields switch fields of an environment variable or a header between a secret
+	// (true) and a plain value (false), whatever the server.json says (switchSecret).
+	SecretFields map[string]bool
 }
 
 // SecretStore keeps the studio-only secrets of a server's secret fields (secrets.Vault).
@@ -324,6 +327,9 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	}
 	if in.Remote < 0 || in.Remote >= len(in.Parsed.Server.Remotes) {
 		return store.MCPServer{}, invalid("the server.json has %d remotes", len(in.Parsed.Server.Remotes))
+	}
+	if err := switchParsed(&in.Parsed, Target(in.Remote), in.SecretFields); err != nil {
+		return store.MCPServer{}, err
 	}
 	r := in.Parsed.Server.Remotes[in.Remote]
 	m := store.MCPServer{EnvironmentID: in.EnvironmentID, Slug: in.Slug, Title: in.Title, Source: cmp.Or(in.Source, "custom"), ServerJSON: in.Parsed.ServerJSON,
@@ -457,6 +463,9 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	}
 	if i < 0 || i >= len(in.Parsed.Server.Packages) {
 		return store.MCPServer{}, invalid("the server.json has %d packages", len(in.Parsed.Server.Packages))
+	}
+	if err := switchParsed(&in.Parsed, PackageTarget(i), in.SecretFields); err != nil {
+		return store.MCPServer{}, err
 	}
 	p := in.Parsed.Server.Packages[i]
 	if err := checkPackage(p); err != nil {
