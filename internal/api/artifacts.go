@@ -433,7 +433,9 @@ func acceptsGzip(r *http.Request) bool {
 type artifactGrant struct {
 	env, teammate, commit string
 	session, device       string
-	issued                time.Time
+	// seq orders the grants by when they were given: the clock can give thousands the same
+	// time, on Windows above all.
+	seq uint64
 }
 
 // maxArtifactGrants bounds the grants kept; past it the oldest goes.
@@ -445,12 +447,13 @@ type artifactGrants struct {
 	mu      sync.Mutex
 	byToken map[string]*artifactGrant
 	byKey   map[string]string
+	seq     uint64
 }
 
 // grant returns the token of a grant for (teammate, commit) to the session or device of ctx:
 // the same one while it lasts.
 func (gs *artifactGrants) grant(ctx context.Context, env, teammate, commit string) (string, error) {
-	g := &artifactGrant{env: env, teammate: teammate, commit: commit, issued: time.Now()}
+	g := &artifactGrant{env: env, teammate: teammate, commit: commit}
 	if d, ok := remote.DeviceFrom(ctx); ok {
 		g.device = d.ID
 	} else if id, ok := webauth.SessionFrom(ctx); ok {
@@ -473,6 +476,8 @@ func (gs *artifactGrants) grant(ctx context.Context, env, teammate, commit strin
 	if len(gs.byToken) >= maxArtifactGrants {
 		gs.dropOldestLocked()
 	}
+	gs.seq++
+	g.seq = gs.seq
 	gs.byToken[token] = g
 	gs.byKey[key] = token
 	return token, nil
@@ -481,13 +486,13 @@ func (gs *artifactGrants) grant(ctx context.Context, env, teammate, commit strin
 func (gs *artifactGrants) dropOldestLocked() {
 	type aged struct {
 		token string
-		at    time.Time
+		seq   uint64
 	}
 	all := make([]aged, 0, len(gs.byToken))
 	for t, g := range gs.byToken {
-		all = append(all, aged{t, g.issued})
+		all = append(all, aged{t, g.seq})
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
+	sort.Slice(all, func(i, j int) bool { return all[i].seq < all[j].seq })
 	for _, a := range all[:len(all)/4+1] {
 		gs.removeLocked(a.token)
 	}
