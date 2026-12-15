@@ -197,7 +197,11 @@ func TestFollowOwnersEndsSessionsOnEvents(t *testing.T) {
 		bus.Publish(events.Event{Topic: events.TopicChats, EnvironmentID: f.env, ID: c.ID})
 		time.Sleep(10 * time.Millisecond)
 	}
-	if d := f.closeDetail(id); !strings.Contains(d, "chat") {
-		t.Errorf("action log: %q", d)
+	// The session leaves the list before its close is logged.
+	for !strings.Contains(f.closeDetail(id), "chat") {
+		if time.Now().After(deadline) {
+			t.Fatalf("action log: %q", f.closeDetail(id))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
