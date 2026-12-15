@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.46.1 — 2026-12-15
 
 - **Security: lookups can't go around Studio.** A computer could send DNS queries over TCP straight
   to a public server it picked, as in `dig +tcp @1.1.1.1`, past the network rules and the
