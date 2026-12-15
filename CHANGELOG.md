@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## v0.46.1 — 2026-12-15
 
 - **Security: lookups can't go around Studio.** A computer could send DNS queries over TCP straight
