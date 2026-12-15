@@ -990,6 +990,20 @@ func TestSlowLookupsAreBounded(t *testing.T) {
 	<-done
 }
 
+// A name asked twice, as a kept router's name the network hands out again is, keeps its
+// answer: one that came in before the second ask isn't wiped. Each round races its lookups, so
+// many rounds catch a wipe.
+func TestLookupManyKeepsARepeatedNamesAnswer(t *testing.T) {
+	here := netip.MustParseAddr("10.1.2.3")
+	s := &Server{Lookup: func(context.Context, string) ([]netip.Addr, error) { return []netip.Addr{here}, nil }}
+	for i := range 2000 {
+		got := s.lookupMany(context.Background(), []string{"testhost.lan", "a.lan", "b.lan", "testhost.local", "testhost.lan"})
+		if !slices.Equal(got["testhost.lan"], []netip.Addr{here}) {
+			t.Fatalf("round %d: testhost.lan answered %v", i, got["testhost.lan"])
+		}
+	}
+}
+
 // TestLocalNameElsewhereIsNotPreferred: <hostname>.local that resolves here to a Docker
 // bridge's address only, as Avahi may announce it, comes after the addresses, so devices aren't
 // sent there; the doctor says where the name leads.

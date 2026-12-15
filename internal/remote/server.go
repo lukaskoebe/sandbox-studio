@@ -249,8 +249,11 @@ func connFrom(ctx context.Context) net.Conn {
 	return c
 }
 
-// load reads the settings and the CA.
+// load reads the settings and the CA. It holds updateMu: a change made while it reads, such as
+// turning remote access on as Studio starts, would be undone by what it read before.
 func (s *Server) load(ctx context.Context) error {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
 	var set Settings
 	if raw, err := s.Store.Setting(ctx, settingsKey); err == nil {
 		if err := json.Unmarshal(raw, &set); err != nil {
@@ -341,9 +344,13 @@ func (s *Server) lookupMany(ctx context.Context, names []string) map[string][]ne
 	var wg sync.WaitGroup
 	out := map[string][]netip.Addr{}
 	for _, n := range names {
+		// A name asked twice, such as a kept router's name the network hands out again, is
+		// looked up once: marking it again would wipe an answer already in.
 		mu.Lock()
 		_, seen := out[n]
-		out[n] = nil
+		if !seen {
+			out[n] = nil
+		}
 		mu.Unlock()
 		if seen {
 			continue
