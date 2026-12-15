@@ -10,6 +10,12 @@ Studio's gateway. Code: `internal/gateway` (SOCKS5, naming, interception), `inte
 microsandbox's own policy, fixed at creation (see [sandboxes](sandboxes.md#network)):
 DNS only to the sandbox's resolver, TCP only to public addresses and only through the
 gateway's SOCKS5 port, everything else denied. UDP is blocked, so QUIC falls back to TCP.
+TCP to port 53 of a public address is denied too, by a rule ahead of the one that allows public TCP
+(msb takes the first that matches): msb answers port 53 itself, and sends a query to a resolver the
+guest picked, as in `dig +tcp @1.1.1.1`, there directly if the rules allow the address, past the
+sandbox's resolver and the gateway. Now it answers NXDOMAIN. A VM keeps the rules it was created
+with, and so do its forks: one made by Studio 0.46.0 or older is closed by its next rebase or disk
+resize, which create a new VM.
 Private and host addresses are unreachable; host services are virtual hosts (below) or the
 [agent channel](guest-agent.md). The environment's opt-ins are the exceptions, and the gateway
 dials them: the ports of [this machine](#this-machine) it opened, as `host.studio.internal`,

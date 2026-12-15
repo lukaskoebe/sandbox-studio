@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Security: lookups can't go around Studio.** A computer could send DNS queries over TCP straight
+  to a public server it picked, as in `dig +tcp @1.1.1.1`, past the network rules and the
+  connection log, and so carry data out. New computers can't. A computer keeps the network it was
+  made with, so rebase existing ones, and the bases tasks are forked from, to close it there.
+
 ## v0.46.0 — 2026-12-15
 
 - **A closed port of this computer is explained.** A computer's HTTP request to a port of this

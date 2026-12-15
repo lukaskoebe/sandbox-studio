@@ -45,6 +45,7 @@ A lookup leaves Studio only for a name the computer may already connect to: one 
 - TXT, MX and SRV lookups come back empty, and Connections says so. A tool that needs those records, such as `mongodb+srv://`, needs a rule for the name first.
 - A name under no real top-level domain, such as `metadata.google.internal` or `nas.local`, fails at once, unless a rule or the [local network](#local-network) list covers it.
 - A name a deny rule refuses doesn't exist for the computer.
+- Only Studio's resolver answers. Asking another one, as in `dig @1.1.1.1`, fails, over TCP too. A computer made by Studio 0.46.0 or older can still ask others over TCP until you rebase it.
 - A name that resolves to a private address, such as a host behind a VPN, doesn't resolve either until it is on the [local network](#local-network) list, even if a rule allows it. Connections says so, with the address.
 
 Studio asks the resolvers this machine uses, and follows them when they change, so a VPN you connect later is asked too.

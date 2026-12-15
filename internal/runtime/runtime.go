@@ -153,6 +153,11 @@ func (r *Runtime) Create(ctx context.Context, name string, spec Spec, agentSocke
 // addresses leave the guest, and the TCP goes through the gateway. UDP and ICMP would bypass it;
 // QUIC falls back to TCP.
 //
+// TCP to port 53 of a public address is denied, ahead of the rule that allows the rest: msb
+// answers port 53 itself, and a query to a resolver the guest picked (dig +tcp @1.1.1.1) it sends
+// there directly if the rules allow the address, past the sandbox's resolver and the gateway.
+// msb takes the first rule that matches.
+//
 // microsandbox's own rebind protection is off: with it, 0.8 answers every name under .local with
 // NXDOMAIN before the sandbox's resolver hears of it, so .local hosts behind a VPN on the local
 // network list could not be looked up (RefusesLocalNames). The sandbox's resolver is Studio's
@@ -163,6 +168,7 @@ func egressNetwork(egress Egress) *msb.NetworkConfig {
 	return &msb.NetworkConfig{
 		Rules: []msb.PolicyRule{
 			msb.Rule.AllowDNS(),
+			{Action: msb.PolicyActionDeny, Direction: msb.PolicyDirectionEgress, Destination: "public", Protocols: []msb.PolicyProtocol{msb.PolicyProtocolTCP}, Port: "53"},
 			{Action: msb.PolicyActionAllow, Direction: msb.PolicyDirectionEgress, Destination: "public", Protocols: []msb.PolicyProtocol{msb.PolicyProtocolTCP}},
 		},
 		DefaultEgress:  msb.PolicyActionDeny,

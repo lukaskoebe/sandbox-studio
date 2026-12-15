@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"slices"
 	"testing"
 
 	msb "github.com/superradcompany/microsandbox/sdk/go"
@@ -34,7 +35,22 @@ func TestEgressNetworkLooksUpLocalNames(t *testing.T) {
 	if len(n.DNS.Nameservers) != 1 || n.DNS.Nameservers[0] != "127.0.0.1:5300" {
 		t.Fatalf("nameservers: %q", n.DNS.Nameservers)
 	}
-	if n.DefaultEgress != msb.PolicyActionDeny || len(n.Rules) != 2 {
+	if n.DefaultEgress != msb.PolicyActionDeny || len(n.Rules) != 3 {
 		t.Fatalf("the firewall changed: default %q, %d rules", n.DefaultEgress, len(n.Rules))
 	}
+}
+
+// msb sends a query over TCP to a resolver the guest picked there directly, past the sandbox's
+// resolver and the gateway, if the first rule that matches port 53 of its address allows it.
+func TestEgressNetworkDeniesOtherResolvers(t *testing.T) {
+	for _, rule := range egressNetwork(Egress{Nameserver: "127.0.0.1:5300"}).Rules {
+		if rule.Destination != "public" || !slices.Contains(rule.Protocols, msb.PolicyProtocolTCP) || rule.Port != "" && rule.Port != "53" {
+			continue
+		}
+		if rule.Action != msb.PolicyActionDeny {
+			t.Fatalf("the first rule for TCP to port 53 of a public address is %+v", rule)
+		}
+		return
+	}
+	t.Fatal("no rule for TCP to public addresses")
 }

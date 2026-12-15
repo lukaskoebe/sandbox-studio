@@ -436,9 +436,16 @@ func checkEgress(configJSON []byte, egress Egress) error {
 	// Only the two allowances Create makes: DNS to the host, which lands on the sandbox's
 	// resolver, and TCP to public addresses, which the proxy carries to the gateway. The
 	// stored ConfigJSON shape uses protocols/ports arrays; reject legacy singular fields too,
-	// since the SDK accepts them as additional values on FFI input.
-	var hasDNS, hasPublicTCP bool
+	// since the SDK accepts them as additional values on FFI input. The public allowance must come
+	// after the denial of port 53, or msb sends queries to resolvers the guest picks directly
+	// (egressNetwork).
+	var hasDNS, hasPublicTCP, deniesPublicDNS bool
 	for _, rule := range n.Policy.Rules {
+		if rule.Action == string(msb.PolicyActionDeny) && rule.Direction == string(msb.PolicyDirectionEgress) &&
+			rule.Destination.Group == "public" && slices.Equal(rule.Protocols, []string{"tcp"}) &&
+			len(rule.Ports) == 1 && rule.Ports[0].Start == 53 && rule.Ports[0].End == 53 {
+			deniesPublicDNS = true
+		}
 		if rule.Action != string(msb.PolicyActionAllow) {
 			continue
 		}
@@ -455,6 +462,9 @@ func checkEgress(configJSON []byte, egress Egress) error {
 			slices.Equal(rule.Protocols, []string{"tcp"}) && len(rule.Ports) == 0
 		if !dns && !publicTCP {
 			return errors.New("the sandbox's network policy allows more than Studio's")
+		}
+		if publicTCP && !deniesPublicDNS {
+			return errors.New("the sandbox's network policy lets it reach other resolvers")
 		}
 		hasDNS = hasDNS || dns
 		hasPublicTCP = hasPublicTCP || publicTCP
