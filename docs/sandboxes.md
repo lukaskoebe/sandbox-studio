@@ -143,7 +143,8 @@ link, and the `msb-storage` check names the folder with the `chmod` for it.
 Fixed at creation (`runtime.Create`):
 
 - egress: DNS to the sandbox's own resolver, TCP to public addresses only; everything else is
-  denied (UDP and ICMP would bypass the gateway; QUIC falls back to TCP);
+  denied (UDP and ICMP would bypass the gateway; QUIC falls back to TCP), and so is TCP to port 53
+  of public addresses, which msb would send there past the gateway ([network](network.md#the-fence));
 - TCP goes to the gateway as SOCKS5, user = sandbox ID, password from an env var;
 - a vsock route from the host socket `<data>/run/<id>.sock` (a named pipe on Windows) to
   guest port 5000 for the [agent channel](guest-agent.md).

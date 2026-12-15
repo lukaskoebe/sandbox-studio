@@ -69,10 +69,11 @@ func TestCheckpointRemovalDoesNotMoveAnUnrelatedGroupHead(t *testing.T) {
 	}
 }
 
-// storedConfig is msb 0.7.7's stored configuration of a sandbox Create made.
+// storedConfig is msb's stored configuration of a sandbox Create made.
 const storedConfig = `{"init":null,"network":{
  "policy":{"default_egress":"deny","default_ingress":"allow","rules":[
   {"direction":"egress","destination":{"group":"host"},"protocols":["udp","tcp"],"ports":[{"start":53,"end":53}],"action":"allow"},
+  {"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[{"start":53,"end":53}],"action":"deny"},
   {"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[],"action":"allow"}]},
  "dns":{"rebind_protection":true,"nameservers":["127.0.0.1:17102"],"query_timeout_ms":5000},
  "outbound_proxy":{"protocol":"socks5","address":"127.0.0.1:7879",
@@ -87,7 +88,7 @@ func TestCheckEgress(t *testing.T) {
 		"no network":        {`"network":{`, `"network_gone":{`},
 		"default allow":     {`"default_egress":"deny"`, `"default_egress":"allow"`},
 		"public udp":        {`"protocols":["tcp"],"ports":[]`, `"protocols":["tcp","udp"],"ports":[]`},
-		"legacy public udp": {`{"group":"public"},"protocols":["tcp"]`, `{"group":"public"},"protocol":"udp","protocols":["tcp"]`},
+		"legacy public udp": {`{"group":"public"},"protocols":["tcp"],"ports":[]`, `{"group":"public"},"protocol":"udp","protocols":["tcp"],"ports":[]`},
 		"missing DNS allowance": {
 			`{"direction":"egress","destination":{"group":"host"},"protocols":["udp","tcp"],"ports":[{"start":53,"end":53}],"action":"allow"},`,
 			``,
@@ -97,13 +98,24 @@ func TestCheckEgress(t *testing.T) {
   {"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[],"action":"allow"}`,
 			``,
 		},
+		"public port 53": {
+			`{"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[{"start":53,"end":53}],"action":"deny"},`,
+			``,
+		},
+		"public port 53 denied too late": {
+			`{"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[{"start":53,"end":53}],"action":"deny"},
+  {"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[],"action":"allow"}`,
+			`{"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[],"action":"allow"},
+  {"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[{"start":53,"end":53}],"action":"deny"}`,
+		},
 		"empty rules": {
 			`"rules":[
   {"direction":"egress","destination":{"group":"host"},"protocols":["udp","tcp"],"ports":[{"start":53,"end":53}],"action":"allow"},
+  {"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[{"start":53,"end":53}],"action":"deny"},
   {"direction":"egress","destination":{"group":"public"},"protocols":["tcp"],"ports":[],"action":"allow"}]`,
 			`"rules":[]`,
 		},
-		"private tcp":      {`{"group":"public"}`, `{"group":"private"}`},
+		"private tcp":      {`{"group":"public"},"protocols":["tcp"],"ports":[]`, `{"group":"private"},"protocols":["tcp"],"ports":[]`},
 		"no resolver":      {`"dns":{`, `"dns_gone":{`},
 		"other resolver":   {`127.0.0.1:17102`, `127.0.0.1:17103`},
 		"no proxy":         {`"outbound_proxy":{`, `"proxy_gone":{`},
