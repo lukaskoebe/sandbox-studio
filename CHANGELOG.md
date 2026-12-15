@@ -4,8 +4,10 @@
 
 - **Security: lookups can't go around Studio.** A computer could send DNS queries over TCP straight
   to a public server it picked, as in `dig +tcp @1.1.1.1`, past the network rules and the
-  connection log, and so carry data out. New computers can't. A computer keeps the network it was
-  made with, so rebase existing ones, and the bases tasks are forked from, to close it there.
+  connection log, and so carry data out. New computers can't, forks included. A VM keeps the
+  network it was made with, so after upgrading: **Rebase** each existing computer, delete and add
+  again each MCP server that runs on this machine, and use **Reset profile…** on a teammate's
+  browser, which signs it out of its sites.
 
 ## v0.46.0 — 2026-12-15
 
