@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.46.0 — 2026-12-15
 
 - **A closed port of this computer is explained.** A computer's HTTP request to a port of this
   computer that isn't open in **Settings → Ports and LAN** gets an answer saying so, instead of a
