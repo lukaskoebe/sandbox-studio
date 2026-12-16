@@ -1,4 +1,5 @@
 import { MemoryPanel } from "@/components/memory-panel"
+import { MemoryRemovals } from "@/components/memory-removals"
 
 /** A teammate's own memory, in the profile's Memory sheet. */
 export function TeammateMemory({
@@ -21,12 +22,15 @@ export function TeammateMemory({
 }) {
   // The sheet's title and description already say whose memory it is and who sees it.
   return (
-    <MemoryPanel
-      env={env}
-      scope={`teammate:${id}`}
-      open={open}
-      onOpen={onOpen}
-      files={inRepository ? { onOpen: onFile } : undefined}
-    />
+    <div className="grid min-w-0 gap-4">
+      <MemoryRemovals env={env} teammate={id} />
+      <MemoryPanel
+        env={env}
+        scope={`teammate:${id}`}
+        open={open}
+        onOpen={onOpen}
+        files={inRepository ? { onOpen: onFile } : undefined}
+      />
+    </div>
   )
 }

@@ -1,0 +1,110 @@
+package memory
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+)
+
+func TestRemovalWarnings(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	f.svc.now = func() time.Time { return now }
+	facts := map[string][]Fact{}
+	add := func(teammate string, n int) {
+		for i := range n {
+			facts[teammate] = append(facts[teammate], f.fact(f.env, TeammateScope(teammate), "fact", fmt.Sprintf("Shelf %d of %s", i, teammate), UserOrigin))
+		}
+	}
+	forget := func(teammate string, n int) {
+		t.Helper()
+		for _, x := range facts[teammate][:n] {
+			old, err := f.svc.SetFactStatus(ctx, f.env, x.ID, StatusRetracted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.svc.Forgot(ctx, f.env, teammate, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+		facts[teammate] = facts[teammate][n:]
+	}
+	removed := func(teammate string) RemovalWarning {
+		t.Helper()
+		w, err := f.svc.RemovalWarning(ctx, f.env, teammate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+
+	// Few of many are the teammate's business, ten in a day are not.
+	add("a", 60)
+	forget("a", 9)
+	if w := removed("a"); len(w.Removed) != 0 {
+		t.Fatalf("nine of sixty warned: %+v", w)
+	}
+	forget("a", 1)
+	if w := removed("a"); len(w.Removed) != 10 || w.Left != 50 || w.Removed[0].Kind != RemovedFact {
+		t.Fatalf("ten: %+v", w)
+	}
+	// Five are enough when they are a quarter of its memory.
+	add("b", 20)
+	forget("b", 4)
+	if w := removed("b"); len(w.Removed) != 0 {
+		t.Fatalf("four of twenty warned: %+v", w)
+	}
+	forget("b", 1)
+	if w := removed("b"); len(w.Removed) != 5 {
+		t.Fatalf("five of twenty: %+v", w)
+	}
+	// Spread over days they are not many.
+	add("x", 60)
+	for range 4 {
+		forget("x", 4)
+		now = now.Add(20 * time.Hour)
+	}
+	if w := removed("x"); len(w.Removed) != 0 {
+		t.Fatalf("a few a day warned: %+v", w)
+	}
+	// The warning stays until answered, less what came back, and the answer counts as read.
+	w := removed("a")
+	if _, err := f.svc.SetFactStatus(ctx, f.env, w.Removed[0].Item, StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if got := removed("a"); len(got.Removed) != 9 {
+		t.Fatalf("after one came back: %d", len(got.Removed))
+	}
+	var ids []int64
+	for _, r := range w.Removed {
+		ids = append(ids, r.ID)
+	}
+	if err := f.svc.SettleRemovals(ctx, f.env, "a", ids); err != nil {
+		t.Fatal(err)
+	}
+	forget("a", 2)
+	if got := removed("a"); len(got.Removed) != 0 {
+		t.Fatalf("two after the answer warned: %+v", got)
+	}
+	all, err := f.svc.RemovalWarnings(ctx, f.env)
+	if err != nil || len(all) != 1 || all[0].TeammateID != "b" {
+		t.Fatalf("all: %+v %v", all, err)
+	}
+}
+
+func TestReworded(t *testing.T) {
+	added := []string{"The staging server listens on port 8080, behind nginx", "Pat prefers dark mode"}
+	for old, want := range map[string]bool{
+		"The staging server listens on 8080":  true,
+		"Staging server behind nginx":         true,
+		"Pat prefers tabs":                    false,
+		"Deploys go out on Tuesday mornings":  false,
+		"The staging server has 2 GB of swap": false,
+	} {
+		if got := reworded(old, added); got != want {
+			t.Errorf("%q: %v", old, got)
+		}
+	}
+}

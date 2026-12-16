@@ -1956,6 +1956,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/memory/removals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Teammates that removed many memories
+         * @description The teammates that took 10 or more facts and pages out of their own memory within a day, or 5 or more when that is a quarter of it, and what is still gone, until the user answers. Facts reworded, what Studio tidies and what the user removes don't count.
+         */
+        get: operations["listMemoryRemovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/memory/removals/{teammate}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back what a teammate removed, or leave it removed */
+        post: operations["answerMemoryRemovals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/memory/scopes": {
         parameters: {
             query?: never;
@@ -5911,6 +5948,15 @@ export interface components {
         AlwaysApproveInBody: {
             /** @description The teammate's changes to the title and brief of your tasks land without asking you */
             on: boolean;
+        };
+        AnswerInBody: {
+            /**
+             * @description restore brings them back, a page as its file was with its facts; keep leaves them removed
+             * @enum {string}
+             */
+            action: "restore" | "keep";
+            /** @description The removals this answers, as listed */
+            ids: number[] | null;
         };
         ApprovalTeammate: {
             /**
@@ -11694,6 +11740,30 @@ export interface components {
             ip?: string;
             /** @enum {string} */
             kind: "paired" | "denied" | "revoked" | "expired" | "new-ip" | "failed" | "passkey-added" | "passkey-removed" | "signed-in" | "step-up";
+        };
+        Removal: {
+            /** Format: date-time */
+            at: string;
+            /** @description The commit of its repository that removed it; empty for a fact it forgot */
+            commit?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description The fact's ID or the page's slug */
+            item: string;
+            /** @enum {string} */
+            kind: "fact" | "page";
+            /** @description The fact's text or the page's title */
+            title: string;
+        };
+        RemovalWarning: {
+            /**
+             * Format: int64
+             * @description The facts and pages its memory still has
+             */
+            left: number;
+            /** @description Newest first, without what is back in its memory */
+            removed: components["schemas"]["Removal"][] | null;
+            teammateId: string;
         };
         RenameCheckpointInBody: {
             /** @description Human-readable checkpoint name */
@@ -19236,6 +19306,74 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["QualityView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listMemoryRemovals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovalWarning"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    answerMemoryRemovals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                teammate: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerInBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

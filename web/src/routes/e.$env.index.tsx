@@ -16,6 +16,7 @@ import { DisksNotice } from "@/components/move-disks"
 import { HostDiskNotice } from "@/components/host-disk"
 import { RemoteIdleNotice } from "@/components/remote-idle"
 import { McpFailingNotice } from "@/components/mcp-failing"
+import { MemoryRemovals } from "@/components/memory-removals"
 import { SkippedRunsNotice } from "@/components/routines"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
 import { NeedsYouList } from "@/components/needs-you"
@@ -98,6 +99,7 @@ function Home() {
       <BaseNotice env={env} sandboxes={sandboxes.data ?? []} />
       <DiskNotice env={env} sandboxes={sandboxes.data ?? []} />
       <McpFailingNotice env={env} />
+      <MemoryRemovals env={env} />
       <SkippedRunsNotice env={env} />
       {empty ? (
         <GetStarted env={env} />

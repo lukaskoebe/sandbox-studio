@@ -361,6 +361,11 @@ func (s *Service) toolForget(ctx context.Context, c caller, params json.RawMessa
 	if err != nil {
 		return nil, err
 	}
+	if old.Status == memory.StatusActive || old.Status == memory.StatusDisputed {
+		if err := s.Memory.Forgot(ctx, c.env, c.teammate.ID, f); err != nil {
+			s.Log.Warn("memory: keeping what a teammate forgot", "teammate", c.teammate.ID, "err", err)
+		}
+	}
 	se, _ := s.latestSession(ctx, c)
 	s.log(ctx, c, se.id, entry{kind: LogWrite, itemType: "fact", itemID: f.ID, summary: "retracted: " + f.Text})
 	return map[string]any{"retracted": f.ID}, nil

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **A new thread from a thread, on a phone.** An open thread's top bar has a **+** that starts the
+  next thread with the same teammate; Search is in the sidebar. The menu at the thread's title has
+  **New thread** at every width.
+- **A warning when a teammate removes many memories.** When one forgets or deletes 10 or more facts
+  and pages in a day, or 5 that are a quarter of its memory, Home says so, lists them and brings
+  them back.
+- **Teammates build their own tools.** Agents are told to write a script when they do the same steps
+  for the third time, keep it in their Studio repository's `projects/tools/` and remember it.
+  Computers get this when they restart.
+- **Rewritten history reads on a phone.** The commits a force-push drops show their whole subject.
+
 ## v0.47.0 — 2026-12-17
 
 - **microsandbox 0.8.5.** Deleted checkpoints give their disk space back, and commands that print

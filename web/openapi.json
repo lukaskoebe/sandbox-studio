@@ -280,6 +280,37 @@
         ],
         "type": "object"
       },
+      "AnswerInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "restore brings them back, a page as its file was with its facts; keep leaves them removed",
+            "enum": [
+              "restore",
+              "keep"
+            ],
+            "type": "string"
+          },
+          "ids": {
+            "description": "The removals this answers, as listed",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "ids"
+        ],
+        "type": "object"
+      },
       "ApprovalTeammate": {
         "additionalProperties": false,
         "properties": {
@@ -16287,6 +16318,75 @@
         ],
         "type": "object"
       },
+      "Removal": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit of its repository that removed it; empty for a fact it forgot",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "item": {
+            "description": "The fact's ID or the page's slug",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "fact",
+              "page"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "description": "The fact's text or the page's title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "item",
+          "title",
+          "at"
+        ],
+        "type": "object"
+      },
+      "RemovalWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "left": {
+            "description": "The facts and pages its memory still has",
+            "format": "int64",
+            "type": "integer"
+          },
+          "removed": {
+            "description": "Newest first, without what is back in its memory",
+            "items": {
+              "$ref": "#/components/schemas/Removal"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "teammateId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "teammateId",
+          "removed",
+          "left"
+        ],
+        "type": "object"
+      },
       "RenameCheckpointInBody": {
         "additionalProperties": false,
         "properties": {
@@ -31402,6 +31502,114 @@
           "memory"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/memory/removals": {
+      "get": {
+        "description": "The teammates that took 10 or more facts and pages out of their own memory within a day, or 5 or more when that is a quarter of it, and what is still gone, until the user answers. Facts reworded, what Studio tidies and what the user removes don't count.",
+        "operationId": "listMemoryRemovals",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RemovalWarning"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Teammates that removed many memories",
+        "tags": [
+          "memory"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/memory/removals/{teammate}": {
+      "post": {
+        "operationId": "answerMemoryRemovals",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "teammate",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Bring back what a teammate removed, or leave it removed",
+        "tags": [
+          "memory"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/memory/scopes": {

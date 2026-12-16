@@ -42,7 +42,7 @@ var tierLists = map[remote.Tier][]string{
 		// memory
 		"getMemoryIndex", "getMemoryPage", "listMemoryPages", "listMemoryFacts", "getMemoryFact", "listMemoryScopes", "searchMemory", "listMemorySessions",
 		"getMemorySessionLog", "listMemorySuggestions", "listMemoryConflicts", "getMemoryConflict", "listMemoryDreams", "getMemoryQuality",
-		"getMemoryUsage", "lintMemory",
+		"getMemoryUsage", "lintMemory", "listMemoryRemovals",
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listModelPrices", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
 		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "listJobs", "getJobLog", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
@@ -75,7 +75,7 @@ var tierLists = map[remote.Tier][]string{
 		// memory edits
 		"createMemoryPage", "updateMemoryPage", "deleteMemoryPage", "createMemoryFact", "updateMemoryFact", "deleteMemoryFact", "promoteMemoryFact",
 		"editTeammateRepositoryFile",
-		"retractMemoryFact", "acceptMemorySuggestion", "dismissMemorySuggestion", "resolveMemoryConflict", "appendMemoryTimeline", "startMemoryDream",
+		"retractMemoryFact", "answerMemoryRemovals", "acceptMemorySuggestion", "dismissMemorySuggestion", "resolveMemoryConflict", "appendMemoryTimeline", "startMemoryDream",
 		// merges between computers
 		"checkMerge", "startMerge", "acceptMerge", "abortMerge",
 		// computers

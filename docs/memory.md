@@ -184,6 +184,7 @@ All under `/api/environments/{env}/memory`, behind the usual guard:
 | `POST dream`, `GET dreams?scope=` | start consolidating a scope (202, 409 while one runs); runs with stats |
 | `POST facts/{id}/promote` | propose a teammate fact for shared memory (`memory.share` approval) |
 | `GET suggestions?scope=`, `POST suggestions/{id}/accept`, `POST suggestions/{id}/dismiss` | open suggestions of a scope; accept or dismiss one ([Suggestions](#suggestions)) |
+| `GET removals`, `POST removals/{teammate}` | teammates that removed many memories; bring them back or leave them removed ([Many memories removed](#many-memories-removed)) |
 | `GET sessions?teammate=`, `GET sessions/{id}/log` | agent sessions and what memory did in each, with reasons |
 | `GET usage` | today's extraction calls and spend against the daily budget, utility model per provider, and `sharedJudge`: whose utility model consolidates shared memory |
 | `GET quality` | the quality numbers of the environment ([Quality](#quality)) |
@@ -331,6 +332,26 @@ decided one is never made again.
 
 Dreams open suggestions: after new facts, nightly, or on "Tidy now" (the UI calls a dream tidying). Each run also notes
 how many it opened (`suggested`).
+
+## Many memories removed
+
+A teammate corrects and forgets facts on its own, and, with its
+[memory in the repository](#memory-in-the-repository), deletes lines and pages by a push. When
+it removes much at once, Studio warns you: Home, and the teammate's Memory, say how many facts
+and pages went and how many are left. **Review** lists them, with **Bring back** for one,
+**Bring all back** and **Leave them removed**. The warning stays until you answer.
+
+It takes 10 or more within 24 hours, or 5 or more when that is a quarter or more of the
+teammate's memory (`internal/memory/removals.go`). What doesn't count:
+
+- a fact said in other words, or two made one, in the commit that drops the old line;
+- a fact that is back, also as another with the same words;
+- what the [dream](#consolidation) tidies, and what you remove yourself.
+
+A fact forgotten is retracted, never deleted, so bringing it back makes its row active again. A
+page comes back as its file was before the commit that removed it, with its facts and timeline;
+the facts no page brings back go to their page or the inbox, in a commit by you. Removals are
+kept for 90 days (`memory_removals`).
 
 ## Export and import
 

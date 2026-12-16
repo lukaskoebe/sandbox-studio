@@ -471,7 +471,7 @@ func (s *Service) options(ctx context.Context, tm store.Teammate, c *object.Comm
 			return o
 		}
 	}
-	o.Author = tm.ID
+	o.Author, o.Commit = tm.ID, c.Hash.String()
 	return o
 }
 

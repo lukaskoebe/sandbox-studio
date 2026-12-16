@@ -206,6 +206,8 @@ type IndexOptions struct {
 	Tier string
 	// Author is the teammate that committed; "" for the user, Studio and Studio Memory.
 	Author string
+	// Commit is the commit read, which what Author removed is kept under (removals.go).
+	Commit string
 	// SessionRef is the session the commit came from, if it names one.
 	SessionRef string
 	// At is the commit's time: when a fact the files add without observed= was observed.
@@ -338,7 +340,9 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 		}
 	}
 	var chunks []int64
-	var withdrawn []string
+	var withdrawn, added []string
+	var lost []Removal
+	byTeammate := opt.Author != "" && !opt.Trusted
 	for i, p := range parsed {
 		if match[i] < 0 && pend.shadows[memfile.Normalize(p.f.Text)] {
 			continue // a line of a fact Studio changed or let go since: its commit rewrites it
@@ -353,6 +357,7 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			}
 			_ = id
 			chunks = append(chunks, cs...)
+			added = append(added, p.f.Text)
 			st.Added++
 			continue
 		}
@@ -402,6 +407,9 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			return st, err
 		}
 		withdrawn = append(withdrawn, a...)
+		if byTeammate && !reworded(c.Text, added) {
+			lost = append(lost, Removal{Kind: RemovedFact, Item: c.ID, Title: c.Text, Commit: opt.Commit})
+		}
 		st.Removed++
 	}
 
@@ -415,12 +423,15 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			continue // Studio removed or wrote this page since its last commit
 		}
 		if file.Doc == nil {
-			res, err := tx.ExecContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug)
+			r, ok, err := dropPage(ctx, tx, envID, scope, slug, opt.Commit)
 			if err != nil {
 				return st, err
 			}
-			if n, _ := res.RowsAffected(); n > 0 {
+			if ok {
 				st.Pages++
+				if byTeammate {
+					lost = append(lost, r)
+				}
 			}
 			continue
 		}
@@ -452,11 +463,18 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 		}
 		rows.Close()
 		for _, slug := range gone {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug); err != nil {
+			r, _, err := dropPage(ctx, tx, envID, scope, slug, opt.Commit)
+			if err != nil {
 				return st, err
+			}
+			if byTeammate {
+				lost = append(lost, r)
 			}
 			st.Pages++
 		}
+	}
+	if err := s.recordRemovals(ctx, tx, envID, opt.Author, lost); err != nil {
+		return st, err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_repo_indexing WHERE scope = ?", scope); err != nil {
 		return st, err

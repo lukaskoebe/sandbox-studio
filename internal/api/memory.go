@@ -28,6 +28,7 @@ type memoryPath struct {
 // registerMemory adds the memory endpoints (docs/memory.md). Everything written here comes from
 // the user, so it is stored with tier user and no author teammate.
 func (s *Server) registerMemory(api huma.API) {
+	s.registerMemoryRemovals(api)
 	tags := []string{"memory"}
 	base := "/api/environments/{env}/memory"
 
