@@ -310,7 +310,7 @@ export function JobRow({
           ) : (
             <>
               <JobStatus job={j} />
-              {j.endedAt && (
+              {j.endedAt && !waiting(j) && (
                 <span>
                   · {dated(j.endedAt)}, ran {ranFor(j)}
                 </span>
