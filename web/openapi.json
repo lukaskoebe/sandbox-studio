@@ -5850,6 +5850,33 @@
         ],
         "type": "object"
       },
+      "FallbackView": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "description": "The model; empty for an OpenAI-compatible provider's own",
+            "type": "string"
+          },
+          "providerId": {
+            "description": "The AI provider; empty when the teammate has no fallback",
+            "type": "string"
+          },
+          "reason": {
+            "description": "With until: why, such as that the provider reached its limit",
+            "type": "string"
+          },
+          "until": {
+            "description": "Set while the teammate's chats run on it: until when, after which the next message tries its own model again",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "providerId",
+          "model"
+        ],
+        "type": "object"
+      },
       "FeedbackInBody": {
         "additionalProperties": false,
         "properties": {
@@ -12248,7 +12275,8 @@
               "compaction",
               "terminal",
               "undo",
-              "job"
+              "job",
+              "fallback"
             ],
             "type": "string"
           },
@@ -19301,6 +19329,26 @@
         },
         "required": [
           "spec"
+        ],
+        "type": "object"
+      },
+      "SetInBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "description": "The model; empty for an OpenAI-compatible provider's own",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "providerId": {
+            "description": "A provider that runs the teammate's harness, its own included; empty for no fallback",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "providerId",
+          "model"
         ],
         "type": "object"
       },
@@ -39310,6 +39358,176 @@
           "teammates"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/fallback": {
+      "get": {
+        "description": "The model the teammate's chats go on with while its own AI provider is at a limit or down, and whether they do now.",
+        "operationId": "getTeammateFallback",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FallbackView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Sets the model the teammate's chats go on with while its own AI provider is at a limit or down. 422 for a provider that can't run the teammate's harness or can't run chats.",
+        "operationId": "setTeammateFallback",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FallbackView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/fallback/use": {
+      "delete": {
+        "description": "Ends the use of the teammate's fallback now: its chats' next messages try its own model again.",
+        "operationId": "endTeammateFallback",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FallbackView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/teammates/{id}/heartbeat": {

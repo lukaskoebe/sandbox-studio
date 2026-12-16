@@ -58,6 +58,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/fallback"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
@@ -590,6 +591,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		log.Warn("MCP watches can't run --select or --until", "err", err)
 	}
 	integs = append(integs, mcpServers)
+	answers := &fallback.Watch{}        // which AI providers are at a limit or down, by what they answer
 	transfers := &sandboxes.Transfers{} // archives source VMs upload when a copy moves their disks
 	gw := &gateway.Gateway{
 		Addr: gatewayAddr, Key: key, Policy: engine, Sandbox: st.LookupSandbox,
@@ -598,6 +600,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		PrivateHosts: st.PrivateHosts, HostPorts: st.HostPorts, Own: []string{addr, gatewayAddr, templateRegistryAddr},
 		Listening: remoteAccess.Ports, // remote access's port, which Settings can change
 		Rejected:  secretCheck.Rejected,
+		Answered: func(sb store.Sandbox, host, path string, status int, h http.Header) {
+			answers.Answered(sb.EnvironmentID, sb.ID, host, path, status, h)
+		},
 		// An MCP broker VM's cards name its server, and it reaches the registry during its install.
 		Broker: mcpServers.BrokerInfo,
 	}
@@ -967,6 +972,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// times, until ctx ends (docs/teammates.md).
 	beats.Sandboxes, beats.Chats, beats.Plan, beats.NoWait = mgr, chats, apiServer.ChatLaunch, integs.NoWaitKinds()
 	apiServer.TaskRuns = beats
+	apiServer.Answers, answers.Stalled = answers, apiServer.Stalled
+	chats.Fallback, chats.Relaunch = apiServer.FallBack, apiServer.ChatRelaunch
 	go beats.Run(ctx)
 	// Lead writes each environment's day at its time, from what Studio records (docs/lead.md).
 	apiServer.Lead = &lead.Service{Store: st, AgentMem: agentMem, Keys: vault, Utility: leadUtility(agentMem.Utility), Bus: bus,

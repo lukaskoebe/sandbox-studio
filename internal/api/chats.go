@@ -599,10 +599,28 @@ func (s *Server) chatPlan(ctx context.Context, sb store.Sandbox) (chat.Launch, s
 	if err := s.claudeCode(ctx, sb); err != nil {
 		return chat.Launch{}, plan, err
 	}
+	launch := launchOf(plan)
+	launch.Provider = plan.teammate.ProviderID
+	f, err := s.Store.TeammateFallback(ctx, sb.EnvironmentID, sb.TeammateID)
+	if err != nil {
+		return launch, plan, apiError(err)
+	}
+	launch.Alone = f.ProviderID != ""
+	if f.Active(time.Now()) && s.checkFallback(ctx, plan.teammate, f) == nil {
+		// One that can't run now leaves the chat on its own model.
+		if on, err := s.fallbackLaunch(ctx, sb, plan.teammate, f); err == nil {
+			return on, plan, nil
+		}
+	}
+	return launch, plan, nil
+}
+
+// launchOf is how a chat's agent starts as plan says, on the teammate's default model.
+func launchOf(plan sessionPlan) chat.Launch {
 	def := harness.DefaultModel(harness.Teammate{Model: plan.teammate.Model}, plan.provider)
 	return chat.Launch{Harness: plan.harness, Files: plan.files, Command: plan.harness.ACPCommand(plan.provider),
 		Env: harness.ACPEnvironment(plan.harness, plan.provider), TUIEnv: plan.env, NoImages: !plan.provider.Images,
-		DefaultModel: harness.ChatModel(plan.harness, plan.provider, def), ModelName: def}, plan, nil
+		DefaultModel: harness.ChatModel(plan.harness, plan.provider, def), ModelName: def}
 }
 
 // terminalOnlyMessage refuses a turn Studio would start for a terminal-only teammate.
@@ -616,9 +634,9 @@ func terminalOnlyDetail() error {
 }
 
 // chatModel puts launch on the chat's model. A model the teammate no longer offers falls back
-// to its default.
+// to its default. On the teammate's fallback every chat runs on that.
 func chatModel(launch chat.Launch, plan sessionPlan, c store.Chat) chat.Launch {
-	if c.Model != "" && c.Model != launch.ModelName && plan.teammate.Offers(c.Model) {
+	if !launch.Fallback && c.Model != "" && c.Model != launch.ModelName && plan.teammate.Offers(c.Model) {
 		launch.Model = harness.ChatModel(plan.harness, plan.provider, c.Model)
 		launch.ModelName = c.Model
 	}

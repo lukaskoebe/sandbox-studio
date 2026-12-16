@@ -2,6 +2,7 @@ import {
   AlarmIcon,
   ArrowCounterClockwiseIcon,
   ArrowsInSimpleIcon,
+  ArrowsLeftRightIcon,
   CaretRightIcon,
   CompassIcon,
   EyeIcon,
@@ -61,6 +62,7 @@ const markers: Record<MarkerKind, { icon: Icon; text: string }> = {
   terminal: { icon: TerminalWindowIcon, text: "Continued in the terminal" },
   undo: { icon: ArrowCounterClockwiseIcon, text: "Changes undone" },
   job: { icon: TerminalWindowIcon, text: "A job ended" },
+  fallback: { icon: ArrowsLeftRightIcon, text: "Went on with the fallback" },
 }
 
 export type ItemContext = {

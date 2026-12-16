@@ -165,6 +165,9 @@ func (g *Guest) serveACP(st net.Conn, br *bufio.Reader) error {
 	}
 	if g.quiet {
 		a.Turns = acpQuietTurns(20, g.quietContext)
+		if g.quietFail != "" {
+			a.Turns = append([]acptest.Turn{{Fail: g.quietFail}}, a.Turns...)
+		}
 	}
 	if g.asks {
 		a.Turns = acpAskingTurns(20)

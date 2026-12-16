@@ -128,6 +128,11 @@ func (s *Server) planSession(ctx context.Context, sb store.Sandbox) (sessionPlan
 	if err != nil {
 		return sessionPlan{}, apiError(err)
 	}
+	return s.planSessionOf(ctx, sb, p)
+}
+
+// planSessionOf is planSession for p as sb's owner, whose provider and model may be its fallback's.
+func (s *Server) planSessionOf(ctx context.Context, sb store.Sandbox, p store.Teammate) (sessionPlan, error) {
 	if p.ProviderID == "" {
 		return sessionPlan{}, huma.Error409Conflict(fmt.Sprintf("teammate %s has no provider; choose one in its settings first", p.Name))
 	}

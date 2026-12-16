@@ -745,7 +745,9 @@ remove, and the threat model says so.
 The sandbox only sees placeholders, so it can't tell an expired or mistyped value from any
 other failure. The gateway notes which secrets it swapped into each request, in the headers,
 path, query or a rule's `{secret.NAME}` headers, and reports a `401` answer to one with the
-names of those secrets (`Gateway.Rejected`). `internal/secretcheck` counts the reports per
+names of those secrets (`Gateway.Rejected`). It reports every answer to such a request too
+(`Gateway.Answered`), by which Studio knows that an AI provider is at a limit
+([fallback](teammates.md#fallback)). `internal/secretcheck` counts the 401s per
 sandbox, secret and host: three within ten minutes post a `secret.rejected` card, "<host>
 refused the secret <NAME>". **Update secret** opens the secret's dialog under **Settings →
 Secrets** (`?edit=<id>`); for a provider's API key, **Update key** opens **Settings → AI

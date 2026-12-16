@@ -190,6 +190,14 @@ A scheduled run that couldn't start says why in its row, with what fixes it: **S
 
 A teammate can propose a schedule for one of its tasks, for example when you ask it to check something every morning. Nothing runs until you agree: a card on Home says *Iris wants to run “Triage the queue” on a schedule*. **Review** shows the whole task, the schedule in this Studio's time, when it ends, the computer it runs on, and that Iris can add notes to the task, which each run reads. **Apply** sets it; **Decline…** takes an optional note that Iris reads. A schedule Iris proposes always ends, by a day or a number of runs, and runs only on the computer that proposed it: deleting that computer ends it. Iris can't change a schedule you set; it can only propose a new one, and the card shows the schedule before and after. If you change or remove the task's schedule after Iris proposed, the card says it can't be applied as it is: **See both** shows the schedule now beside the proposed one, and **Ask Iris again** declines it with a note of what changed.
 
+### Fallback
+
+**Fallback** in a teammate's settings names the model its chats go on with while its own provider is at its rate or usage limit, or down: another model of that provider, or one of another provider that runs the same agent (Claude Code, Codex or OpenCode). A chat can't change its agent.
+
+The turn that failed goes on by itself, and a line in the chat says why, with what and until when. Until then the teammate's other chats use the fallback too. **Use its own model** in the settings goes back at once. Other failures, such as a wrong key, don't switch.
+
+The other provider gets the whole conversation and bills you for it. The terminal doesn't fall back.
+
 ### Turns of the day
 
 Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs (for up to an hour) and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.

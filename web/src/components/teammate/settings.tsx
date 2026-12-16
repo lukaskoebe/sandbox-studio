@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
+  ArrowsLeftRightIcon,
   BrowserIcon,
   CheckSquareIcon,
   ClockIcon,
@@ -39,6 +40,10 @@ import {
 } from "@/components/security-level"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import {
+  FallbackSummary,
+  TeammateFallback,
+} from "@/components/teammate-fallback"
 import { TeammateForm } from "@/components/teammate-form"
 import { TeammateHeartbeat } from "@/components/teammate-heartbeat"
 import { TeammateTurns, TurnsSummary } from "@/components/teammate-turns"
@@ -233,6 +238,22 @@ export function TeammateSettings({
               <TeammateHeartbeat env={env} teammate={teammate} />
             )}
           </DisclosureRow>
+          {!terminal && (
+            <DisclosureRow
+              {...row(
+                "fallback",
+                ArrowsLeftRightIcon,
+                "Fallback",
+                <FallbackSummary env={env} id={id} providers={providers.data} />
+              )}
+            >
+              <TeammateFallback
+                env={env}
+                teammate={teammate}
+                providers={providers.data}
+              />
+            </DisclosureRow>
+          )}
           {!terminal && (
             <DisclosureRow
               {...row(

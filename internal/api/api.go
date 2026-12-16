@@ -26,6 +26,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/fallback"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
@@ -102,6 +103,9 @@ type Server struct {
 	// spend them, and the teammate's settings show and set them; nil counts none, and the
 	// turn budget endpoints answer 503.
 	Budget *budget.Service
+	// Answers knows which AI providers are at a limit or down; nil keeps chats off their
+	// teammates' fallbacks.
+	Answers *fallback.Watch
 	// Reminders keeps the reminders agents set with `studio remind` (internal/reminders); nil
 	// answers 503 to Cancel.
 	Reminders *reminders.Service
@@ -203,6 +207,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerTasks(api)
 	s.registerRoutines(api)
 	s.registerTurns(api)
+	s.registerFallback(api)
 	s.registerReminders(api)
 	s.registerTimeline(api)
 	s.registerLogins(api)

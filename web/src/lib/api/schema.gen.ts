@@ -3911,6 +3911,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/fallback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The model the teammate's chats go on with while its own AI provider is at a limit or down, and whether they do now. */
+        get: operations["getTeammateFallback"];
+        /** @description Sets the model the teammate's chats go on with while its own AI provider is at a limit or down. 422 for a provider that can't run the teammate's harness or can't run chats. */
+        put: operations["setTeammateFallback"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/fallback/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Ends the use of the teammate's fallback now: its chats' next messages try its own model again. */
+        delete: operations["endTeammateFallback"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/heartbeat": {
         parameters: {
             query?: never;
@@ -7967,6 +8002,19 @@ export interface components {
              */
             state: "restarted" | "failing";
         };
+        FallbackView: {
+            /** @description The model; empty for an OpenAI-compatible provider's own */
+            model: string;
+            /** @description The AI provider; empty when the teammate has no fallback */
+            providerId: string;
+            /** @description With until: why, such as that the provider reached its limit */
+            reason?: string;
+            /**
+             * Format: date-time
+             * @description Set while the teammate's chats run on it: until when, after which the next message tries its own model again
+             */
+            until?: string;
+        };
         FeedbackInBody: {
             /** @description A chat of the approval's sandbox to send the feedback to */
             chat?: string;
@@ -10239,7 +10287,7 @@ export interface components {
         MarkerBody: {
             job?: components["schemas"]["JobMarker"];
             /** @enum {string} */
-            kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo" | "job";
+            kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo" | "job" | "fallback";
             text: string;
         };
         McpPasteInBody: {
@@ -12802,6 +12850,12 @@ export interface components {
         SetInBody: {
             /** @description The template's spec in YAML, as a build takes it (template.yaml) */
             spec: string;
+        };
+        SetInBody1: {
+            /** @description The model; empty for an OpenAI-compatible provider's own */
+            model: string;
+            /** @description A provider that runs the teammate's harness, its own included; empty for no fallback */
+            providerId: string;
         };
         SetLevelInBody: {
             /**
@@ -23958,6 +24012,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTeammateFallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FallbackView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateFallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FallbackView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    endTeammateFallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FallbackView"];
                 };
             };
             /** @description Error */

@@ -81,7 +81,7 @@ func TestSuggestionKinds(t *testing.T) {
 	}
 	never := []string{"createSecret", "updateSecret", "deleteSecret", "getSecretValue", "setSecurityLevel", "setTeammateSecurityLevel",
 		"setPrivateHosts", "setHostPorts", "updateRemoteAccess", "createRemoteCA", "allowRemotePairing", "listHostFolders", "getHostLogins",
-		"setGitSigning", "setSSHAccess", "installUpdate", "setUpdates", "updateTeammate", "createTeammate", "deleteTeammate", "setTeammateTurns",
+		"setGitSigning", "setSSHAccess", "installUpdate", "setUpdates", "updateTeammate", "createTeammate", "deleteTeammate", "setTeammateTurns", "setTeammateFallback",
 		"setTrackers", "setMCPAssignments"}
 	for _, kind := range suggest.Kinds {
 		op := suggest.Operation(kind)

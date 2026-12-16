@@ -91,6 +91,10 @@ type Gateway struct {
 	// gateway swapped in, with the names of those secrets. sb is the sandbox the secrets are
 	// the scope of.
 	Rejected func(sb store.Sandbox, host string, names []string)
+	// Answered, if set, is told what an upstream answered a request that carried secrets, such as
+	// an AI provider's key: path is the request's, and status 0 when the upstream couldn't be
+	// reached.
+	Answered func(sb store.Sandbox, host, path string, status int, h http.Header)
 	// BrowserLogins, if set, returns the browser logins of a teammate, which the gateway sends
 	// as Basic credentials to the pages of their hosts that ask in the teammate's browser.
 	BrowserLogins func(ctx context.Context, envID, teammateID string) ([]secrets.BrowserLogin, error)
@@ -465,9 +469,13 @@ func (g *Gateway) handle(c net.Conn) {
 		}
 		g.Conns.opened(entry, ruleID, true)
 		verdict = VerdictAllowed
-		var rejected func([]string)
-		if g.Rejected != nil {
-			rejected = func(names []string) { g.Rejected(decider, host, names) }
+		answered := func(path string, status int, h http.Header, names []string) {
+			if status == http.StatusUnauthorized && g.Rejected != nil {
+				g.Rejected(decider, host, names)
+			}
+			if g.Answered != nil {
+				g.Answered(decider, host, path, status, h)
+			}
 		}
 		var auth *browserAuth
 		if browserTLS && caddy == nil {
@@ -477,7 +485,7 @@ func (g *Gateway) handle(c net.Conn) {
 		if browserTLS && g.Turns != nil {
 			stale = func() bool { return g.Turns(sb) != turn }
 		}
-		sent, received, problem = g.intercept(c, br, sb.EnvironmentID, host, port, proto == "tls", rule, all, caddy, gate, stale, rejected, auth, recordTo{g.Records, sb.ID, entry.ID}, nil)
+		sent, received, problem = g.intercept(c, br, sb.EnvironmentID, host, port, proto == "tls", rule, all, caddy, gate, stale, answered, auth, recordTo{g.Records, sb.ID, entry.ID}, nil)
 		return
 	}
 

@@ -38,7 +38,7 @@ var tierLists = map[remote.Tier][]string{
 		"getTeammateRepository", "readTeammateRepositoryFile", "getEnvironmentSettingsRepository", "getEnvironmentRepository",
 		"readEnvironmentRepositoryFile", "getEnvironmentRepositoryLog", "planEnvironmentRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "getTeammateMemoryStorage", "getTeammateSettingsApplied",
 		"listTeammateArtifacts", "getTeammateArtifact", "downloadTeammateArtifact", "downloadTeammateActivity", "listHeartbeats", "listTeammateTasks",
-		"listTeammateTaskRuns", "listTaskRuns", "listRoutines", "getTeammateTurns", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
+		"listTeammateTaskRuns", "listTaskRuns", "listRoutines", "getTeammateTurns", "getTeammateFallback", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
 		// memory
 		"getMemoryIndex", "getMemoryPage", "listMemoryPages", "listMemoryFacts", "getMemoryFact", "listMemoryScopes", "searchMemory", "listMemorySessions",
 		"getMemorySessionLog", "listMemorySuggestions", "listMemoryConflicts", "getMemoryConflict", "listMemoryDreams", "getMemoryQuality",
@@ -64,7 +64,7 @@ var tierLists = map[remote.Tier][]string{
 		// MCP watches agents started
 		"stopMCPWatch",
 		// reminders agents set
-		"cancelReminder",
+		"cancelReminder", "endTeammateFallback",
 		// a local MCP server's VM, as a computer's
 		"stopMCPBroker",
 		// jobs and a chat's background work
@@ -110,7 +110,7 @@ var tierLists = map[remote.Tier][]string{
 		"createRule", "updateRule", "deleteRule", "revokeGrant", "editEnvironmentRepositoryFile", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setTeammateSettingsStorage", "setLeadSettings",
-		"setTeammateTurns", "setTeammateAlwaysApproveTasks",
+		"setTeammateTurns", "setTeammateFallback", "setTeammateAlwaysApproveTasks",
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "switchProviderToTerminal", "setStudioModel", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",
 		"sendProviderLoginCode", "pasteProviderLoginToken",

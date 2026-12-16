@@ -16,6 +16,9 @@
 - **Teammates ask each other.** With `studio ask` a teammate asks another one a question, and the
   answer comes back into its chat. You allow each pair once, and each question when the other
   teammate's security level is more open. A teammate's message never counts as your approval.
+- **A fallback model.** When a teammate's provider reaches its limit or is down, its chats can go on
+  with another model, also another provider's that runs the same agent, and the chat says so. Choose
+  it under **Fallback** in the teammate's settings.
 - **Files for MCP tools.** `studio mcp put` copies a file from a teammate's computer to the machine an
   MCP server runs on, so it can attach one to a draft, say. The call's card lists the files, and you
   can open the copy the server gets before you allow it.

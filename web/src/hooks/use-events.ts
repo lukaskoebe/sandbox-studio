@@ -65,6 +65,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/teammates",
     "/api/environments/{env}/routines",
     "/api/environments/{env}/teammates/{id}/turns",
+    "/api/environments/{env}/teammates/{id}/fallback",
     "/api/environments/{env}/providers",
     "/api/approvals",
     "/api/environments/{env}/approvals",

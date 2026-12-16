@@ -511,6 +511,37 @@ schedule** sets it, **Decline…** keeps the task as it was with an optional not
 
 See [scheduled-tasks](design/scheduled-tasks.md#schedules-agents-propose).
 
+### Fallback
+
+A teammate can have one fallback (`teammate_fallbacks`, `GET`/`PUT .../teammates/{id}/fallback`):
+the model its chats go on with while its own provider is at a limit or down. It is another model
+of its provider, or one of another provider that runs the same harness, as a chat's session
+belongs to its harness (`Server.checkFallback`). Claude subscriptions can't be one.
+
+- **When.** Only when a turn fails for a rate limit, a usage limit or an outage. The gateway sees
+  what the provider answers the calls that carry its key (`Gateway.Answered` → `fallback.Watch`):
+  a 429, a 5xx or no connection as the last answer. Where it sees nothing, as with a keyless local
+  server, the agent's own error decides (`limitWords`, `outageWords`). Any other failure, such as
+  a refused key or a model that doesn't exist, ends the turn as before.
+- **An agent that tries for ever.** After 2 minutes with nothing but at least 4 failed calls,
+  Studio stops an agent whose turn waits on its model (`chat.Service.Stalled`) and goes on. It does
+  so only for a teammate with a fallback.
+- **How.** The same turn goes on (`internal/chat/fallback.go`): a model of the same provider is
+  switched to in place, another provider's agent is a new process that resumes the session. The
+  prompt goes again when the agent had done nothing, else a note tells it to go on where it stopped.
+  A line in the chat says what failed, what it goes on with and until when, and the turn keeps the
+  fallback's model (`chat_turns.model`). Scheduled runs, check-ins and questions between teammates
+  go on the same way.
+- **Until when.** Until the provider's `Retry-After` or Claude's limit reset, 10 minutes to 7 days;
+  else 30 minutes for a limit and 10 for an outage. Until then all of the teammate's chats run on
+  the fallback, whatever model they picked; **Use its own model** in the settings ends it
+  (`DELETE .../fallback/use`). Then the next message tries the teammate's own. A fallback has none of its
+  own: when it fails too, the turn fails.
+- **Limits.** The terminal doesn't fall back. Going back to its own provider starts the agent again,
+  which waits until the harness's background tasks ended. The other provider gets the whole
+  conversation, and a smaller context window may need compacting first. The fallback isn't part of
+  the environment's files or of a teammate's copy.
+
 ### Turns of the day
 
 A teammate's agent may start 48 turns a day without the user by default: scheduled runs,

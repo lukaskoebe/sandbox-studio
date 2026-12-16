@@ -1,0 +1,172 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/acp/acptest"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
+)
+
+// on is the fixture's launch on a provider.
+func (f *fixture) on(provider, model string, fallback bool) Launch {
+	l := f.launch()
+	l.Provider, l.Model, l.ModelName, l.Fallback, l.Alone = provider, model, model, fallback, true
+	return l
+}
+
+func (f *fixture) sendOn(t *testing.T, l Launch, text string) store.ChatTurn {
+	t.Helper()
+	turn, err := f.s.Send(context.Background(), f.sb.EnvironmentID, f.chat.ID, l, Prompt{Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return turn
+}
+
+func (f *fixture) idle(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if c, err := f.s.Store.Chat(t.Context(), f.sb.EnvironmentID, f.chat.ID); err == nil && c.State == store.ChatIdle {
+			return
+		}
+	}
+	t.Fatal("the turn didn't end")
+}
+
+func says(text string) acptest.Step {
+	b, _ := json.Marshal(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": text}})
+	return acptest.Step{Update: b}
+}
+
+// body is every item of the chat as JSON lines, "kind body".
+func (f *fixture) body(t *testing.T) string {
+	t.Helper()
+	items, err := f.s.Store.ChatItems(t.Context(), f.chat.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, it := range items {
+		b.WriteString(it.Kind + " " + string(it.Body) + "\n")
+	}
+	return b.String()
+}
+
+// A turn whose model fails goes on as the same turn: on another model of the same agent, with
+// the prompt again when nothing was done, and else with a word to go on.
+func TestFallBack(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{
+		{Fail: "429 rate limit"}, {Steps: []acptest.Step{says("Done by the other.")}},
+		{Steps: []acptest.Step{says("Half of it")}, Fail: "overloaded"}, {Steps: []acptest.Step{says("the other half.")}},
+		{Fail: "still at the limit"},
+	}}
+	f := newFixture(t, agent)
+	var failures []string
+	f.s.Fallback = func(_ context.Context, _ store.Chat, failure string) (Switch, bool) {
+		failures = append(failures, failure)
+		return Switch{Launch: f.on("p", "small", true), Text: "p reached its limit. Going on with small."}, true
+	}
+	ended := 0
+	f.s.OnTurnEnd = func(store.Chat, store.ChatTurn, bool) { ended++ }
+	f.sendOn(t, f.on("p", "", false), "Do it")
+	f.idle(t)
+	got := f.body(t)
+	if ended != 1 || len(failures) != 1 || !strings.Contains(failures[0], "429 rate limit") ||
+		!strings.Contains(got, "Going on with small") || !strings.Contains(got, "Done by the other.") || strings.Contains(got, "The request failed") {
+		t.Fatalf("ended %d, failures %q, chat:\n%s", ended, failures, got)
+	}
+	prompts, _, _ := agent.Snapshot()
+	if len(prompts) != 2 || !strings.Contains(string(prompts[1]), "Do it") {
+		t.Fatalf("prompts %s", prompts)
+	}
+	if m := agent.SwitchedModels(); len(m) != 1 || m[0] != "small" {
+		t.Fatalf("models %v", m)
+	}
+	turns, err := f.s.Store.ChatTurns(t.Context(), f.chat.ID)
+	if err != nil || len(turns) != 1 || turns[0].Model != "small" || turns[0].StopReason != "end_turn" {
+		t.Fatalf("turns %+v, %v", turns, err)
+	}
+
+	f.sendOn(t, f.on("p", "", false), "More") // its own model serves again, then fails halfway
+	f.idle(t)
+	prompts, _, _ = agent.Snapshot()
+	if len(prompts) != 4 || strings.Contains(string(prompts[3]), "More") || !strings.Contains(string(prompts[3]), "Go on with the user's last message") {
+		t.Fatalf("prompts %s", prompts)
+	}
+
+	f.sendOn(t, f.on("p", "small", true), "On the fallback") // which has none of its own
+	f.idle(t)
+	if got := f.body(t); len(failures) != 2 || !strings.Contains(got, "The request failed: still at the limit") {
+		t.Fatalf("failures %q, chat:\n%s", failures, got)
+	}
+}
+
+// Another provider's agent is a new process that resumes the session, and the next message on
+// the teammate's own starts another.
+func TestFallBackProvider(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Fail: "503"}, {Steps: []acptest.Step{says("Here.")}}, {Steps: []acptest.Step{says("Back.")}}}}
+	f := newFixture(t, agent)
+	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) {
+		return Switch{Launch: f.on("q", "other", true), Text: "Going on with q."}, true
+	}
+	f.sendOn(t, f.on("p", "", false), "Do it")
+	f.idle(t)
+	if got := f.body(t); !strings.Contains(got, "Here.") {
+		t.Fatalf("chat:\n%s", got)
+	}
+	l := f.s.get(f.chat.ID)
+	if l == nil || l.provider != "q" || !l.fallback {
+		t.Fatalf("runs on %+v", l)
+	}
+	f.sendOn(t, f.on("p", "", false), "Again")
+	f.idle(t)
+	if back := f.s.get(f.chat.ID); back == nil || back == l || back.provider != "p" || back.fallback {
+		t.Fatalf("runs on %+v", back)
+	}
+	if got := f.body(t); !strings.Contains(got, "Back.") {
+		t.Fatalf("chat:\n%s", got)
+	}
+}
+
+// Without a fallback, or when it can't start, the turn fails with what the agent said.
+func TestNoFallBack(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Fail: "429"}, {Fail: "429 again"}}, RefuseModel: []string{"refused"}}
+	f := newFixture(t, agent)
+	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) { return Switch{}, false }
+	f.sendOn(t, f.on("p", "", false), "Do it")
+	f.idle(t)
+	if got := f.body(t); !strings.Contains(got, "The request failed: 429") {
+		t.Fatalf("chat:\n%s", got)
+	}
+	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) {
+		return Switch{Launch: f.on("p", "refused", true), Text: "Going on."}, true
+	}
+	f.sendOn(t, f.on("p", "", false), "Do it")
+	f.idle(t)
+	if got := f.body(t); !strings.Contains(got, "429 again Going on with the fallback failed too") {
+		t.Fatalf("chat:\n%s", got)
+	}
+}
+
+// An agent that goes on trying a provider that only fails is stopped, and goes on elsewhere.
+func TestStalledFallsBack(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Steps: []acptest.Step{{WaitCancel: true}}}, {Steps: []acptest.Step{says("Here.")}}}}
+	f := newFixture(t, agent)
+	f.s.Fallback = func(_ context.Context, _ store.Chat, failure string) (Switch, bool) {
+		return Switch{Launch: f.on("p", "small", true), Text: failure}, true
+	}
+	f.sendOn(t, f.on("p", "", false), "Do it")
+	f.s.Stalled(f.sb.ID, time.Now().Add(-time.Minute), "p isn't answering") // it heard from its model since
+	if got := f.body(t); strings.Contains(got, "isn't answering") {
+		t.Fatalf("stopped too soon:\n%s", got)
+	}
+	f.s.Stalled(f.sb.ID, time.Now().Add(time.Second), "p isn't answering")
+	f.idle(t)
+	if got := f.body(t); !strings.Contains(got, "p isn't answering") || !strings.Contains(got, "Here.") || strings.Contains(got, "Stopped.") {
+		t.Fatalf("chat:\n%s", got)
+	}
+}

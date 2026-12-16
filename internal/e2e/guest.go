@@ -94,7 +94,9 @@ type Guest struct {
 	quiet    bool // the chat agents it starts answer in a line, without a tool call
 	// quietContext is the tokens in use a quiet agent's answers report; 0 for none.
 	quietContext int64
-	asks         bool // the chat agents it starts ask a question first (acpAskingTurns)
+	// quietFail is the error a quiet agent's first prompt fails with; "" for none.
+	quietFail string
+	asks      bool // the chat agents it starts ask a question first (acpAskingTurns)
 	// jobs are the agents' jobs of this boot, and jobWatches wake their watch streams (jobs.go).
 	jobs       []*fakeJob
 	jobWatches []chan struct{}
@@ -771,11 +773,12 @@ func (g *Guest) SetImages(on bool) {
 
 // SetQuiet says whether the chat agents the guest starts from now on answer each prompt in a
 // line, without a tool call: a scheduled run that does nothing the user must see. With context,
-// each answer says that many tokens of ACPContextSize are in use.
-func (g *Guest) SetQuiet(on bool, context int64) {
+// each answer says that many tokens of ACPContextSize are in use; with fail, each agent's first
+// prompt fails with that error.
+func (g *Guest) SetQuiet(on bool, context int64, fail string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.quiet, g.quietContext = on, context
+	g.quiet, g.quietContext, g.quietFail = on, context, fail
 }
 
 // SetAsks says whether the chat agents the guest starts from now on ask a question in each

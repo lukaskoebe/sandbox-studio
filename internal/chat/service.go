@@ -112,6 +112,13 @@ type Launch struct {
 	Model        string
 	DefaultModel string
 	ModelName    string
+	// Provider is the provider's ID: a running agent of another one starts again. Fallback says
+	// that it is the teammate's fallback, which has none of its own.
+	Provider string
+	Fallback bool
+	// Alone starts the sandbox's agents one after another: the harness's config is one for the
+	// whole sandbox, and two chats' may be of two providers.
+	Alone bool
 }
 
 // Service runs the chats of every environment.
@@ -141,6 +148,12 @@ type Service struct {
 	// and whether it changed the sandbox's files or may have. A quiet scheduled run is marked
 	// then (heartbeat.Service.TurnEnded).
 	OnTurnEnd func(c store.Chat, t store.ChatTurn, changed bool)
+	// Fallback, when set, says what a turn goes on with that the agent ended with the error
+	// failure; false when its model isn't at fault, or the teammate has no fallback.
+	Fallback func(ctx context.Context, c store.Chat, failure string) (Switch, bool)
+	// Relaunch, when set, plans a chat's agent again for a queued message: the teammate may be
+	// on its fallback since it was queued.
+	Relaunch func(ctx context.Context, envID, chatID string) (Launch, error)
 	// OnOwnTurn, when set, is told of a turn the agent started by itself (claim), once it
 	// runs; false stops it, as Stop does: the teammate used its turns of the day
 	// (internal/budget).
@@ -166,6 +179,8 @@ type Service struct {
 	// stops holds the chats whose message Send starts, and whether the user stopped it
 	// before its turn existed.
 	stops map[string]bool
+	// starts holds a lock for each sandbox whose agents start one after another (startAlone).
+	starts sync.Map
 	// copying holds the pictures being copied out of sandboxes, by item and src, until done.
 	copying map[string]chan struct{}
 }
@@ -518,6 +533,7 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 	}
 	s.stops[c.ID] = false
 	s.mu.Unlock()
+	launch = s.onProvider(ctx, c, launch)
 	l, err := s.ensure(ctx, c, launch)
 	if err == nil {
 		l, err = s.useModel(ctx, c, l, launch)
@@ -938,6 +954,11 @@ func (s *Service) sendNext(chatID string) {
 	}
 	q := list[0]
 	s.mu.Unlock()
+	if s.Relaunch != nil {
+		if launch, err := s.Relaunch(context.Background(), q.envID, chatID); err == nil {
+			q.launch = launch
+		}
+	}
 	_, err := s.Send(context.Background(), q.envID, chatID, q.launch, q.p)
 	if errors.Is(err, ErrBusy) {
 		return // it goes when the turn that runs now ends
@@ -1025,6 +1046,9 @@ type live struct {
 	session   string
 	model     string // the model the session was switched to (Launch.Model); "" while it runs on the default
 	harness   string // the harness's name, which a background task's end names
+	provider  string // Launch.Provider
+	fallback  bool   // it runs on the teammate's fallback
+	launched  Launch // what it was started with
 	// unattended is the agent of a scheduled run or a check-in that nobody sent a message
 	// since: once its turn ended, it is retired after runIdle, not idleTimeout, so it doesn't
 	// hold one of the sandbox's agent slots for long. prompted is set by the first message. A
@@ -1065,6 +1089,9 @@ type run struct {
 	settled  bool                      // takes no more messages
 	updated  time.Time                 // when the agent last sent an update
 
+	blocks []acp.ContentBlock // the prompt
+	stall  string             // what failed, when Studio stops it to go on with the fallback
+
 	// A turn the agent started on its own, with no message (see claim), ends with the async
 	// task that stands for it.
 	own      bool
@@ -1103,6 +1130,9 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	h := launch.Harness
+	if launch.Alone {
+		defer s.startAlone(c.SandboxID)()
+	}
 	if err := s.Guest.WriteHomeFiles(ctx, c.SandboxID, launch.Files); err != nil {
 		return nil, nil, fmt.Errorf("writing the harness config: %w", err)
 	}
@@ -1114,7 +1144,7 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 	if err != nil {
 		return nil, nil, fmt.Errorf("starting %s's chat agent: %w", h.Name(), err)
 	}
-	l := &live{s: s, envID: c.EnvironmentID, chatID: c.ID, sandboxID: c.SandboxID, harness: h.Name(), textOnly: launch.NoImages, asks: map[string]*ask{}, used: time.Now(),
+	l := &live{s: s, envID: c.EnvironmentID, chatID: c.ID, sandboxID: c.SandboxID, harness: h.Name(), provider: launch.Provider, fallback: launch.Fallback, launched: launch, textOnly: launch.NoImages, asks: map[string]*ask{}, used: time.Now(),
 		unattended: false} // a run's or check-in's message says so itself (start)
 	if j, ok := h.(harness.PromptJoiner); ok {
 		l.joins = j.JoinsPrompts()
@@ -1885,7 +1915,7 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 		return t, err
 	}
 	t = l.s.snapshot(ctx, c, t)
-	r := &run{turn: t, f: newFolder(store.NewID), promptSent: make(chan struct{}), answered: make(chan struct{}), done: make(chan struct{}), woken: make(chan struct{}, 1), updated: time.Now()}
+	r := &run{turn: t, blocks: blocks, f: newFolder(store.NewID), promptSent: make(chan struct{}), answered: make(chan struct{}), done: make(chan struct{}), woken: make(chan struct{}, 1), updated: time.Now()}
 	l.mu.Lock()
 	l.turn = r
 	l.used = time.Now()
@@ -1965,7 +1995,12 @@ func (l *live) run(r *run, prompt <-chan acp.PromptResult) {
 	}()
 	result := l.settle(r, <-prompt)
 	close(stop)
-	l.end(r, result.Response, result.Err)
+	next, answer, err := l.fallBack(r, result.Err)
+	if answer != nil {
+		next.run(r, answer)
+		return
+	}
+	next.end(r, result.Response, err)
 }
 
 // settle waits, once the turn's prompt is answered, for the messages steered into it: the
@@ -2054,7 +2089,7 @@ func (l *live) end(r *run, resp acp.PromptResponse, err error) {
 	reason := resp.StopReason
 	var kind, text string
 	switch {
-	case err != nil && (errors.Is(err, acp.ErrClosed) || errors.Is(err, io.EOF) || isClosed(l.conn)):
+	case err != nil && !errors.As(err, new(modelError)) && (errors.Is(err, acp.ErrClosed) || errors.Is(err, io.EOF) || isClosed(l.conn)):
 		reason, kind, text = StopInterrupted, MarkerInterrupted, "The agent stopped before it finished."
 		if r.cancelled {
 			text = "Stopped. The agent didn't stop in time, so Studio ended it."

@@ -57,12 +57,12 @@ type interception struct {
 	stale      func() bool                // true once the connection's decider no longer drives the browser
 	proxy      *httputil.ReverseProxy
 	log        *slog.Logger
-	rejected   func(names []string)  // told when the upstream refuses a request that carried secrets
-	login      *secrets.BrowserLogin // sent as Basic credentials to a page asking for them
-	held       string                // a login of the host's the agent driving may not use
-	signIn     func(*BasicAsk)       // told of the pages asking for Basic credentials, and nil after one that didn't
-	record     recordTo              // where requests are recorded while the user records the sandbox's traffic
-	sites      *LoginSites           // a login window's sites, which its redirects add to (login.go)
+	answered   func(path string, status int, h http.Header, names []string) // told what the upstream answers a request that carried secrets
+	login      *secrets.BrowserLogin                                        // sent as Basic credentials to a page asking for them
+	held       string                                                       // a login of the host's the agent driving may not use
+	signIn     func(*BasicAsk)                                              // told of the pages asking for Basic credentials, and nil after one that didn't
+	record     recordTo                                                     // where requests are recorded while the user records the sandbox's traffic
+	sites      *LoginSites                                                  // a login window's sites, which its redirects add to (login.go)
 
 	mu      sync.Mutex
 	problem string // the last refused request, for the connection log
@@ -150,11 +150,11 @@ func caddySecrets(host string, c *caddyrule.Compiled, all []secrets.Binding) (ma
 
 // intercept serves the sandbox's requests on c until it hangs up, through caddy if it isn't
 // nil. It returns the bytes sent and received on c and the last refused request, if any.
-func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, port int, isTLS bool, rule store.Rule, all []secrets.Binding, caddy *caddyrule.Compiled, gate func(*http.Request) string, stale func() bool, rejected func(names []string), auth *browserAuth, record recordTo, sites *LoginSites) (sent, received int64, problem string) {
+func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, port int, isTLS bool, rule store.Rule, all []secrets.Binding, caddy *caddyrule.Compiled, gate func(*http.Request) string, stale func() bool, answered func(path string, status int, h http.Header, names []string), auth *browserAuth, record recordTo, sites *LoginSites) (sent, received int64, problem string) {
 	// Requests go to the rule's upstream, which is the host unless the rule names another. The
 	// secrets are bound to the upstream, since that is what receives them.
 	upstream, upPort := upstreamOf(rule.Config.Upstream, host, port)
-	ic := &interception{host: host, upstream: upstream, tls: isTLS, headers: rule.Config.Headers, hostHeader: rule.Config.HostHeader, log: g.Log, gate: gate, stale: stale, rejected: rejected, record: record, sites: sites}
+	ic := &interception{host: host, upstream: upstream, tls: isTLS, headers: rule.Config.Headers, hostHeader: rule.Config.HostHeader, log: g.Log, gate: gate, stale: stale, answered: answered, record: record, sites: sites}
 	var transport http.RoundTripper
 	if caddy == nil {
 		ic.bound, ic.unbound = boundTo(all, upstream)
@@ -215,7 +215,7 @@ func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, po
 		Transport:     transport,
 		FlushInterval: -1, // streamed responses (server-sent events) pass through as they come
 		ModifyResponse: func(resp *http.Response) error {
-			ic.noteRejection(resp)
+			ic.noteAnswer(resp.Request, resp.StatusCode, resp.Header)
 			ic.noteSignIn(resp)
 			if ic.sites != nil {
 				ic.sites.redirected(ic.host, resp)
@@ -226,6 +226,7 @@ func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, po
 			if errors.Is(err, context.Canceled) { // the sandbox went away
 				return
 			}
+			ic.noteAnswer(r, 0, nil)
 			ic.refuse(w, r, http.StatusBadGateway, upstreamFailure(host, ic.mask(err.Error()), offline(err)))
 		},
 		ErrorLog: slog.NewLogLogger(g.Log.Handler(), slog.LevelDebug),
@@ -313,14 +314,15 @@ func (s *sentSecrets) add(name string) {
 
 type sentSecretsKey struct{}
 
-// noteRejection tells rejected when the upstream answers 401 to a request that carried
-// secrets: the values are probably wrong or expired (docs/network.md).
-func (ic *interception) noteRejection(resp *http.Response) {
-	if ic.rejected == nil || resp.StatusCode != http.StatusUnauthorized || resp.Request == nil {
+// noteAnswer tells answered what the upstream answered a request that carried secrets: a 401
+// says that the values are probably wrong or expired (docs/network.md), and an AI provider's
+// 429 that it is at a limit (internal/fallback).
+func (ic *interception) noteAnswer(r *http.Request, status int, h http.Header) {
+	if ic.answered == nil || r == nil {
 		return
 	}
-	if sent, _ := resp.Request.Context().Value(sentSecretsKey{}).(*sentSecrets); sent != nil && len(sent.names) > 0 {
-		ic.rejected(sent.names)
+	if sent, _ := r.Context().Value(sentSecretsKey{}).(*sentSecrets); sent != nil && len(sent.names) > 0 {
+		ic.answered(r.URL.Path, status, h, sent.names)
 	}
 }
 
