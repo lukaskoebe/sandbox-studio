@@ -60,6 +60,7 @@ type upstream struct {
 	// calls counts the calls under way on it, guarded by Service.mu: a session with one isn't
 	// idle however long the call takes, and its idle time starts when the last one ends.
 	calls  int
+	told   bool // a page may have looked during a call, when the VM has no stop time (done)
 	status *statusLog
 	idle   time.Duration // closes it after this long unused; zero is idleClose
 	proc   *brokerProc   // a local server's process; nil for a remote server
@@ -302,6 +303,7 @@ func (s *Service) session(ctx context.Context, m store.MCPServer, sandboxID stri
 		if u != nil && u.config == e.hash() {
 			moved := s.usedBroker(u)
 			u.calls++
+			u.told = u.told || moved
 			u.used.Store(time.Now().Unix())
 			s.mu.Unlock()
 			if moved {
@@ -346,6 +348,9 @@ func (s *Service) done(u *upstream) {
 	u.calls--
 	u.used.Store(time.Now().Unix())
 	moved := s.usedBroker(u)
+	if u.calls == 0 && u.told {
+		moved, u.told = true, false
+	}
 	s.mu.Unlock()
 	if moved {
 		s.publish(u.proc.server.EnvironmentID, u.proc.server.ID) // the page's stop time moved
@@ -377,6 +382,7 @@ func (s *Service) connect(ctx context.Context, m store.MCPServer, e endpoint, ke
 	}
 	s.sessions[key] = u
 	u.calls++ // the call session made it for
+	u.told = u.proc != nil
 	s.mu.Unlock()
 	if u.proc != nil {
 		s.publish(m.EnvironmentID, m.ID) // the server's page counts its VM's processes
