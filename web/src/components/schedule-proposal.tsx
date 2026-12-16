@@ -28,7 +28,8 @@ import {
 
 type Action = "allow" | "deny" | "dismiss"
 
-function useAnswer(approval: Approval) {
+/** Sends the user's answer to a card, and says which is under way. */
+export function useAnswer(approval: Approval) {
   const decide = useDecideApproval()
   const send = (action: Action, note?: string) =>
     decide.mutate({
@@ -238,6 +239,7 @@ const turnKinds: [string, string][] = [
   ["watch", "watch message"],
   ["job", "job message"],
   ["scan", "scan message"],
+  ["ask", "message between teammates"],
   ["own", "turn of its own"],
 ]
 

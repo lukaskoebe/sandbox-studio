@@ -21,7 +21,7 @@ import { $api, errorMessage, type Grant } from "@/lib/api/client"
 import { ago, dated } from "@/lib/time"
 
 const explanation =
-  "What is answered without asking, across kinds: network rules, browser actions, MCP tools and credentials you allowed or denied for good, for a time, or until a computer or browser stops. Revoke one and what it covered asks again."
+  "What is answered without asking, across kinds: network rules, browser actions, MCP tools, credentials and questions between teammates you allowed or denied for good, for a time, or until a computer or browser stops. Revoke one and what it covered asks again."
 
 /** What a standing answer is about, by the approval kind it answers. */
 const kindLabels: Record<string, string> = {
@@ -30,6 +30,7 @@ const kindLabels: Record<string, string> = {
   "browser.action": "Browser",
   "mcp.call": "MCP tool",
   "credential.issue": "Credentials",
+  "teammate.ask": "Teammates",
 }
 
 const originLabels: Record<NonNullable<Grant["origin"]>, string> = {

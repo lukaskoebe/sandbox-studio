@@ -4,6 +4,7 @@ import {
   CalendarDotsIcon,
   ChatCircleDotsIcon,
   ChatCircleTextIcon,
+  ChatsTeardropIcon,
   ChecksIcon,
   CodeIcon,
   CompassIcon,
@@ -346,6 +347,16 @@ const kinds: Record<string, ApprovalKind> = {
     icon: CalendarDotsIcon,
     area: "chat",
   },
+  // A teammate wants to ask another a question with `studio ask`.
+  "teammate.ask": {
+    title: "Question to a teammate",
+    summary: (a) => {
+      const p = a.teammateAsk
+      return p ? `${p.from} wants to ask ${p.to}: ${p.question}` : a.subject
+    },
+    icon: ChatsTeardropIcon,
+    area: "chat",
+  },
   // A teammate used the turns a day it may start without the user.
   "teammate.budget": {
     title: "Turns of the day",
@@ -658,6 +669,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.mcpWatch?.computer ??
     a.taskSchedule?.sandboxName ??
     a.turnBudget?.teammateName ??
+    a.teammateAsk?.computer ??
     a.chatReminder?.computer ??
     a.suggestion?.sandboxName ??
     a.leadPlan?.lead
@@ -753,6 +765,12 @@ export function approvalDecision(a: Approval): string {
     if (a.status === "denied") return "Declined"
     if (p?.state === "outdated") return "The schedule changed since"
     return p?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
+  }
+  if (a.kind === "teammate.ask") {
+    const p = a.teammateAsk
+    if (a.status === "approved")
+      return p?.remembered ? "Allowed from now on" : "Allowed once"
+    return a.status === "denied" ? "Denied" : "Dismissed"
   }
   if (a.kind === "teammate.budget") {
     const p = a.turnBudget

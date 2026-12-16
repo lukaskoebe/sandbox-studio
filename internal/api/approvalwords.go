@@ -37,6 +37,8 @@ func ApprovalKindTitle(kind string) string {
 		return "Browser handback"
 	case "chat.permission":
 		return "Agent permission"
+	case "teammate.ask":
+		return "Question to a teammate"
 	}
 	return "Request"
 }
@@ -54,6 +56,8 @@ func ApprovalSource(a ApprovalView) string {
 		return firstOf(a.ForgeComment.Teammate, a.ForgeComment.Sandbox)
 	case a.ForgeResolve != nil:
 		return firstOf(a.ForgeResolve.Teammate, a.ForgeResolve.Sandbox)
+	case a.TeammateAsk != nil:
+		return a.TeammateAsk.From
 	case a.MemoryShare != nil:
 		return a.MemoryShare.TeammateName
 	case a.BrowserAction != nil:
@@ -104,6 +108,8 @@ func ApprovalSummary(a ApprovalView) string {
 		return firstOf(a.BrowserControl.TeammateName, "An agent") + " asks for the browser back: " + oneLineOf(a.BrowserControl.Reason)
 	case a.ChatPermission != nil:
 		return a.ChatPermission.Title
+	case a.TeammateAsk != nil:
+		return a.TeammateAsk.From + " wants to ask " + a.TeammateAsk.To + ": " + oneLineOf(a.TeammateAsk.Question)
 	case a.LeadPlan != nil:
 		n := len(PlanMessages(a.LeadPlan.Steps))
 		return fmt.Sprintf("%s wants to send %d %s: %s", firstOf(a.LeadPlan.Lead, "Lead"), n, wordFor(n, "message", "messages"), a.LeadPlan.Title)

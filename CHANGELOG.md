@@ -13,6 +13,9 @@
   their computer stopped or was rebased.
 - **A teammate's chats know of each other.** With `studio chats` a teammate sees what its other chats
   work on, what they did, and their jobs, reminders and watches, so it doesn't do an errand twice.
+- **Teammates ask each other.** With `studio ask` a teammate asks another one a question, and the
+  answer comes back into its chat. You allow each pair once, and each question when the other
+  teammate's security level is more open. A teammate's message never counts as your approval.
 - **Files for MCP tools.** `studio mcp put` copies a file from a teammate's computer to the machine an
   MCP server runs on, so it can attach one to a draft, say. The call's card lists the files, and you
   can open the copy the server gets before you allow it.

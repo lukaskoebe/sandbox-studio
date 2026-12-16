@@ -48,6 +48,9 @@ const (
 	// Scan is Studio's word about a network scan it refused, when it starts a turn
 	// (internal/api/scans.go); one that goes into the running turn spends none.
 	Scan = "scan"
+	// Ask is a question another teammate asked with `studio ask`, or the answer to the agent's
+	// own (internal/peers).
+	Ask = "ask"
 	// Own is a turn the harness started by itself, such as Claude Code's once a command it
 	// ran in the background ended (internal/chat claim).
 	Own = "own"

@@ -33,6 +33,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+	"github.com/lukaskoebe/sandbox-studio/internal/peers"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
@@ -122,6 +123,8 @@ type ApprovalView struct {
 	RepoProposal *gitreview.ProposalPayload `json:"repoProposal,omitempty" doc:"A teammate proposes a change to its settings as a branch propose/<name> of its Studio repository; proposed has its files as each type shows them"`
 	// TurnBudget is set for teammate.budget approvals.
 	TurnBudget *budget.TurnCard `json:"turnBudget,omitempty" doc:"A teammate used its turns of the day and asks for more, and what became of it"`
+	// TeammateAsk is set for teammate.ask approvals.
+	TeammateAsk *peers.AskPayload `json:"teammateAsk,omitempty" doc:"A teammate wants to ask another a question (studio ask)"`
 	// ChatReminder is set for chat.reminder records.
 	ChatReminder *reminders.Record `json:"chatReminder,omitempty" doc:"A reminder an agent set with studio remind, and what became of it"`
 	// Suggestion is set for suggest.* approvals.
@@ -261,6 +264,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.RepoProposal, _ = gitreview.ReadProposal(a)
 	case budget.Kind:
 		v.TurnBudget, _ = budget.ReadCard(a)
+	case peers.KindAsk:
+		v.TeammateAsk, _ = peers.ReadAsk(a)
 	case reminders.Kind:
 		v.ChatReminder, _ = reminders.ReadRecord(a)
 	}

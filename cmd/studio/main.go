@@ -728,7 +728,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Kinds reads integs when called, by when every integration is in it.
 	integs = append(integs, &sandboxinfo.Service{Store: st, Ports: hub.Ports, Level: engine.Level,
 		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }})
-	integs = append(integs, &peers.Service{Store: st}) // a teammate's chats see each other's work
+	// A teammate's chats see each other's work, and teammates ask each other; settles teammate.ask.
+	mates := &peers.Service{Store: st, Bus: bus, Log: log, Waiters: waits, Level: engine.Level}
+	integs = append(integs, mates)
 	// Every integration that serves MCP tools is in integs by now; the chat service serves none.
 	tsk := &tasks.Service{Store: st, Bus: bus, Log: log}
 	integs = append(integs, tsk) // serves task_schedule and settles task.schedule approvals
@@ -820,6 +822,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled, StopCause: mgr.StopCause,
 		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent,
 		OnTurnEnd: func(c store.Chat, t store.ChatTurn, changed bool) {
+			mates.TurnEnded(c) // it may have answered another teammate's question
 			// A quiet scheduled run, and Studio's /compact in a task's thread, aren't news.
 			if beats.TurnEnded(c, t, changed) {
 				notifier.TurnEnded(c, t, changed)
@@ -983,6 +986,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		jobSvc.Connected(id)
 	}
 	rem.SetMessenger(apiServer.ReminderMessenger())
+	mates.SetMessenger(apiServer.PeerMessenger())
 	// A network scan the gateway refused is told to the computer's running chat, once.
 	engine.SetScanNews(apiServer.ScanNews)
 	// Applying a suggestion takes the settings pages' own steps.

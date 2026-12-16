@@ -17,7 +17,7 @@ import (
 // (docs/approvals.md#standing-answers).
 type Grant struct {
 	ID     string `json:"id" doc:"The source and the source's own ID, as rule:<rule ID>"`
-	Source string `json:"source" doc:"Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential or credential-run"`
+	Source string `json:"source" doc:"Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run or teammate-ask"`
 	Kind   string `json:"kind" doc:"The approval kind whose requests it answers, such as network or mcp.call"`
 	Effect string `json:"effect" enum:"allow,deny"`
 	What   string `json:"what" doc:"What it covers, in words: a host with its ports, an action on an origin, a server's tool, a secret"`

@@ -515,7 +515,7 @@ See [scheduled-tasks](design/scheduled-tasks.md#schedules-agents-propose).
 
 A teammate's agent may start 48 turns a day without the user by default: scheduled runs,
 reminders (`studio remind`, [agent-cli](agent-cli.md#reminders)), MCP watch messages, job
-messages and its harness's own turns, such as Claude Code waking when a background task ends.
+messages, questions and answers of [other teammates](#questions-between-teammates) and its harness's own turns, such as Claude Code waking when a background task ends.
 The user's messages, Run now and check-ins don't count. Past the budget Studio raises one card a
 day, "Atlas has used its 48 turns of the day": **Allow 24 more**, or **Not today**. Until the user
 answers, runs wait for an hour past their time (then are missed), reminders wait, watch and job news go to Home and the
@@ -537,6 +537,36 @@ the schedule moves on.
 with the check-ins. Outcomes are `started`, `queued` (waiting in its thread's queue), `done`,
 `skipped` and `missed`. Runs are kept 90
 days, and past that a task's newest 100, what its list shows, so its last run stays.
+
+## Questions between teammates
+
+An agent asks another teammate with `studio ask <teammate> "<question>"` (`ask_teammate`,
+`internal/peers/ask.go`; the command's only, MCP doesn't list it). Without arguments the command
+lists the teammates, whether each may be asked, and the chat's open questions.
+
+- **The question** goes into a chat of the asked teammate's, "Questions from Atlas", on its newest
+  computer, after a turn that may run and starting the computer if it is off. A follow-up from the
+  same chat goes to the same chat. The asked agent sees only the question.
+- **The answer** is the last message of the turn with the question. Studio writes it into the chat
+  that asked, as a turn of its own. When there is none (denied, failed, nothing said, a day
+  passed), the chat is told why.
+- **The user allows each pair once**, in one direction, with a `teammate.ask` card that shows the
+  question. The pair is then a [standing answer](approvals.md#standing-answers), revoked under
+  Settings → Standing answers. A no stands for a day.
+- **Network levels.** When the asked teammate's level is freer than the asker's (locked, guarded,
+  assisted, open), every question has its own card, also for an allowed pair: else a locked-down
+  teammate could reach through the other what its own rules refuse. Only the level is compared, not
+  single rules, MCP servers or secrets, and the card says that the other works with its own.
+- **No authority.** Each message is marked as another teammate's (`chat.FromPeer`), in the chat and
+  in the note the agent reads before it: it is never the user's word or approval, and whatever needs
+  approval still asks. That note is an instruction, not a fence; the approvals are the fence.
+- **Limits** against agents keeping each other busy: 3 open questions a chat, 30 a day for each
+  teammate, not back to a teammate that waits for this chat's answer, and at most 3 teammates in a
+  row. A question counts as a turn of the asked teammate's day and an answer as one of the asker's
+  ([Turns of the day](#turns-of-the-day)).
+
+Questions are rows in `teammate_asks` (waiting, queued, sent, then answered, failed or denied) and
+are kept for 30 days; a sweep every 30 seconds takes them further after a restart.
 
 ## Check-ins (heartbeats)
 

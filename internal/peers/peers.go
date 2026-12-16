@@ -1,6 +1,7 @@
 // Package peers lets a teammate's chats see each other (docs/agent-cli.md#other-chats): each is
 // an agent of its own, which otherwise knows of the others only what memory kept, so that two of
-// them do the same errand or message the same person twice.
+// them do the same errand or message the same person twice. It also carries the questions
+// teammates ask each other (ask.go).
 package peers
 
 import (
@@ -8,13 +9,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -33,21 +38,49 @@ const (
 	defaultTurns = 3
 )
 
-// Service serves the tools.
+// Service serves the tools, and carries the questions between teammates (ask.go).
 type Service struct {
 	Store *store.Store
+	Bus   *events.Bus
+	Log   *slog.Logger
+	// Waiters wakes what waits for a card's answer.
+	Waiters *approvals.Waiters
+	// Level is the network level that decides a teammate's requests (policy.Engine.Level); nil
+	// takes them for the same.
+	Level func(ctx context.Context, envID, teammateID string) (string, error)
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+
+	mu        sync.Mutex
+	messenger Messenger
+	busy      map[string]bool  // questions being taken further, by ID
+	again     map[string]bool  // and those to look at again after
+	tries     map[string]retry // messages that couldn't be written
+	wg        sync.WaitGroup
 }
 
-func (s *Service) ID() string                                 { return "peers" }
-func (s *Service) Routes() []gateway.VirtualHost              { return nil }
-func (s *Service) ApprovalKinds() []integrations.ApprovalKind { return nil }
-func (s *Service) Jobs() []integrations.Job                   { return nil }
+func (s *Service) ID() string                    { return "peers" }
+func (s *Service) Routes() []gateway.VirtualHost { return nil }
+
+// ApprovalKinds: the agent that asked goes on meanwhile, so the card holds nothing up.
+func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
+	return []integrations.ApprovalKind{{Kind: KindAsk, Decide: s.decide, Outcome: s.outcome, NoWait: true}}
+}
+
+func (s *Service) Jobs() []integrations.Job {
+	return []integrations.Job{
+		{Name: "peers-ask", Every: 30 * time.Second, Run: s.sweep},
+		{Name: "peers-prune", Every: 6 * time.Hour, Run: func(ctx context.Context) error {
+			return s.Store.PruneAsks(ctx, s.now().Add(-keepAsks))
+		}},
+	}
+}
+
 func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{
 		{Def: agentcall.ChatsTool, Handle: s.list},
 		{Def: agentcall.ChatReadTool, Handle: s.read},
+		{Def: agentcall.AskTool, Handle: s.ask},
 	}
 }
 

@@ -25,6 +25,7 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 | `teammate.soul` | a teammate's agent proposing a new soul for itself (`soul_propose`); a newer proposal of the teammate replaces the card | `internal/souls` ([teammates](teammates.md#soul-changes)) |
 | `task.schedule` | a teammate's agent proposing a schedule for one of its tasks, or taking one away (`task_create`, `task_schedule`); a newer proposal for the task replaces the card. It doesn't hold up runs (`NoWait`) | `internal/tasks` ([scheduled tasks](design/scheduled-tasks.md#schedules-agents-propose)) |
 | `teammate.budget` | a teammate's agent past its turns of the day, once a day; Allow gives 24 more, Deny is Not today. It doesn't hold up runs (`NoWait`) | `internal/budget` ([scheduled tasks](design/scheduled-tasks.md#turn-budget)) |
+| `teammate.ask` | a teammate's agent asking another teammate a question (`studio ask`), the first time for the pair, or each time when the other's network level is freer. It doesn't hold up runs (`NoWait`) | `internal/peers` ([teammates](teammates.md#questions-between-teammates)) |
 | `chat.reminder` | a reminder an agent set (`studio remind`), and what became of it, recorded as decided for Activity | nobody: Studio records it ([scheduled tasks](design/scheduled-tasks.md#reminders)) |
 | `mcp.call`, `mcp.tools` | a call to an MCP server's tool at review; tools a server added, changed or removed | `internal/mcp` ([MCP servers](mcp.md)) |
 | `chat.permission` | a permission request from an ACP agent | `internal/chat` ([chat design](design/chat-mode.md)) |
@@ -121,6 +122,7 @@ it always did, and all of them are listed and taken back in one place (`approval
 | `mcp-tool` | `mcp.call` | the tools someone allowed without review; a read-only tool pinned at allow is nobody's answer and isn't listed | puts the tool back at review |
 | `credential` | `credential.issue` | the grants for good or for a time, of a teammate or a sandbox | removes the grant |
 | `credential-run` | `credential.issue` | the answers that hold until a sandbox stops | forgets it, so the next call asks |
+| `teammate-ask` | `teammate.ask` | which teammate may ask which | the next question asks |
 
 A grant says what it covers (`what`), whether it allows or denies (`effect`), whom it covers
 (`scope`, with `teammate` or `sandbox`), how long it holds (`lifetime`: `always`, `session` or

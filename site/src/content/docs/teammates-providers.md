@@ -194,6 +194,25 @@ A teammate can propose a schedule for one of its tasks, for example when you ask
 
 Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs (for up to an hour) and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
 
+## Questions between teammates
+
+A teammate can ask another one with `studio ask`: "Ask Nova whether staging is migrated." The
+question goes into a chat of the other teammate's, called **Questions from Atlas**, and its answer
+comes back into the chat that asked. Both show who wrote them, and neither counts as your word or
+approval: whatever needs your approval still asks you.
+
+The first time, a card on Home shows you the question. **Allow** lets that teammate ask that other
+one from now on, in this direction only; **Deny** takes a note and stands for a day. Allowed pairs
+are listed under **Settings → Standing answers**, where you can revoke them.
+
+If the other teammate's [security level](../network/) is more open, each question asks you, as the
+other can reach what the asking one may not. Studio compares only the level. The asked teammate
+also works with its own MCP servers, secrets and memory, and what it knows can be in its answer, so
+think about what it has before you allow a pair.
+
+A chat can have 3 questions open, and a teammate can ask 30 a day. Questions and answers count
+toward the [turns of the day](#turns-of-the-day) of the teammate that reads them.
+
 ## Ownership and deletion
 
 Teammate rules apply only to the computers that teammate owns. A teammate with computers cannot be deleted until those computers are deleted or given another teammate on their **Details** tab. Deleting a teammate also removes its teammate-scoped network rules.

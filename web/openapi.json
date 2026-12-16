@@ -521,6 +521,10 @@
           "teammate": {
             "$ref": "#/components/schemas/ApprovalTeammate"
           },
+          "teammateAsk": {
+            "$ref": "#/components/schemas/AskPayload",
+            "description": "A teammate wants to ask another a question (studio ask)"
+          },
           "turnBudget": {
             "$ref": "#/components/schemas/TurnCard",
             "description": "A teammate used its turns of the day and asks for more, and what became of it"
@@ -794,6 +798,77 @@
         },
         "required": [
           "question"
+        ],
+        "type": "object"
+      },
+      "AskPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "askId": {
+            "type": "string"
+          },
+          "chat": {
+            "description": "Its title",
+            "type": "string"
+          },
+          "chatId": {
+            "description": "The chat that asks",
+            "type": "string"
+          },
+          "computer": {
+            "type": "string"
+          },
+          "each": {
+            "description": "Allow lets this one question through: the other teammate's network level is freer, so each asks",
+            "type": "boolean"
+          },
+          "from": {
+            "description": "The teammate that asks",
+            "type": "string"
+          },
+          "fromId": {
+            "type": "string"
+          },
+          "fromLevel": {
+            "description": "With each: the asking teammate's network level",
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on denying it",
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "remembered": {
+            "description": "The user's Allow lets the teammate ask the other from now on",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "The teammate it asks",
+            "type": "string"
+          },
+          "toId": {
+            "type": "string"
+          },
+          "toLevel": {
+            "description": "With each: the other's",
+            "type": "string"
+          },
+          "toRole": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "askId",
+          "fromId",
+          "from",
+          "toId",
+          "to",
+          "question",
+          "chatId",
+          "chat",
+          "computer"
         ],
         "type": "object"
       },
@@ -6819,6 +6894,38 @@
         ],
         "type": "object"
       },
+      "FromPeer": {
+        "additionalProperties": false,
+        "properties": {
+          "chatId": {
+            "description": "The other teammate's chat, once it has one",
+            "type": "string"
+          },
+          "event": {
+            "description": "none: there is no answer, and the message says why",
+            "enum": [
+              "question",
+              "answer",
+              "none"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "The question's",
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The other teammate's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "teammate"
+        ],
+        "type": "object"
+      },
       "FromReminder": {
         "additionalProperties": false,
         "properties": {
@@ -7550,7 +7657,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential or credential-run",
+            "description": "Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run or teammate-ask",
             "type": "string"
           },
           "teammate": {
@@ -22778,6 +22885,9 @@
               "array",
               "null"
             ]
+          },
+          "peer": {
+            "$ref": "#/components/schemas/FromPeer"
           },
           "reminder": {
             "$ref": "#/components/schemas/FromReminder"

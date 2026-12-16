@@ -61,6 +61,9 @@ type UserBody struct {
 	// Scan is set on Studio's word about connections of the computer it refused as part of a
 	// network scan, which it writes into the running chat once per scan.
 	Scan *FromScan `json:"scan,omitempty"`
+	// Peer is set on another teammate's question or answer (`studio ask`), which Studio writes
+	// into the chat.
+	Peer *FromPeer `json:"peer,omitempty"`
 	// Run is set on the message of a task's scheduled run or a teammate's check-in, which Studio
 	// writes into the task's or the check-ins' thread.
 	Run *FromRun `json:"run,omitempty"`
@@ -85,6 +88,15 @@ type FromWatch struct {
 	Server string `json:"server" doc:"The MCP server's slug"`
 	Tool   string `json:"tool"`
 	Event  string `json:"event" enum:"fired,failed" doc:"It fired, or three errors in a row ended it"`
+}
+
+// FromPeer says which question of another teammate's, or answer to the chat's own, a message is
+// (docs/teammates.md#questions-between-teammates).
+type FromPeer struct {
+	ID       string `json:"id" doc:"The question's"`
+	Event    string `json:"event" enum:"question,answer,none" doc:"none: there is no answer, and the message says why"`
+	Teammate string `json:"teammate" doc:"The other teammate's name"`
+	ChatID   string `json:"chatId,omitempty" doc:"The other teammate's chat, once it has one"`
 }
 
 // FromScan says which network scan of the computer's a message of Studio's is about

@@ -240,6 +240,9 @@ A chat sees only its own teammate's chats. Both answers say that the user's word
 another chat were for that chat. The instructions ask an agent to look before it messages someone
 or takes on an errand, and a check-in's and a reminder's message name the command too.
 
+`studio ask` asks another teammate; see
+[Questions between teammates](teammates.md#questions-between-teammates).
+
 ## Links into Studio
 
 `studio links` prints the `studio:` addresses a message can link to (`internal/agentcall/links.go`),

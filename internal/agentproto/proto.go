@@ -356,6 +356,9 @@ const (
 	// work on, and what they said (docs/agent-cli.md#other-chats).
 	MethodChatsList = "chats_list"
 	MethodChatRead  = "chat_read"
+	// MethodAskTeammate asks another teammate a question, or lists whom it may ask
+	// (internal/peers).
+	MethodAskTeammate = "ask_teammate"
 
 	// MethodSandboxInfo is the sandbox describing itself: its ports and its network policy.
 	MethodSandboxInfo = "sandbox_info"

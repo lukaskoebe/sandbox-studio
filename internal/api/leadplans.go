@@ -86,6 +86,11 @@ func (m leadMessenger) Unqueue(env, chatID, queued string) bool {
 }
 
 func (m leadMessenger) Start(ctx context.Context, env, sandboxID, title, text string, from chat.FromLead) (string, error) {
+	return m.start(ctx, env, sandboxID, title, chat.Prompt{Text: text, Lead: &from})
+}
+
+// start writes p into a new thread on a teammate's computer.
+func (m leadMessenger) start(ctx context.Context, env, sandboxID, title string, p chat.Prompt) (string, error) {
 	chats, err := m.s.chats()
 	if err != nil {
 		return "", err
@@ -95,7 +100,7 @@ func (m leadMessenger) Start(ctx context.Context, env, sandboxID, title, text st
 		return "", err
 	}
 	if sb.TeammateID == "" {
-		return "", errors.New("Lead only writes to teammates' computers")
+		return "", errors.New("Studio only writes to teammates' computers")
 	}
 	if err := m.ready(ctx, env, sandboxID); err != nil {
 		return "", err
@@ -111,7 +116,7 @@ func (m leadMessenger) Start(ctx context.Context, env, sandboxID, title, text st
 	if err != nil {
 		return "", err
 	}
-	if _, err := chats.Send(ctx, env, c.ID, launch, chat.Prompt{Text: text, Lead: &from}); err != nil {
+	if _, err := chats.Send(ctx, env, c.ID, launch, p); err != nil {
 		_ = chats.Delete(context.WithoutCancel(ctx), env, c.ID)
 		return "", err
 	}

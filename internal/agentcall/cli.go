@@ -127,6 +127,7 @@ var commandNames = map[string]struct {
 	agentproto.MethodSandboxInfo:                {"info", nil},
 	agentproto.MethodChatsList:                  {"chats", nil},
 	agentproto.MethodChatRead:                   {"chats read", []string{"chat"}},
+	agentproto.MethodAskTeammate:                {"ask", []string{"teammate", "question"}},
 	agentproto.MethodApprovalStatus:             {"wait", []string{"approval"}},
 	agentproto.MethodReportIssue:                {"report", []string{"title"}},
 	agentproto.MethodSoulPropose:                {"soul propose", nil},

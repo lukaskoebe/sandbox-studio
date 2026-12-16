@@ -21,4 +21,15 @@ var ChatReadTool = Tool{agentproto.MethodChatRead,
 		"turns": map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "How many turns, newest last; default 3"},
 	})}
 
-func init() { CLITools = append(CLITools, ChatsTool, ChatReadTool) }
+// AskTool asks another teammate.
+var AskTool = Tool{agentproto.MethodAskTeammate,
+	"Ask another teammate a question, or hand it an errand within its job. Studio writes it into a chat of that teammate's and its answer into this " +
+		"chat, as a message once it has one: end your turn or go on with other work, don't wait in a loop. The teammate sees only your question: " +
+		"give it the context it needs. The user allows each pair of teammates once, so the first question may wait for them. A follow-up from this " +
+		"chat goes to the same chat of the teammate's. Without arguments, lists the teammates you can ask and your open questions.",
+	obj(nil, map[string]any{
+		"teammate": str("The teammate's name", "maxLength", 100),
+		"question": str("The question, with the context to answer it", "maxLength", 8000),
+	})}
+
+func init() { CLITools = append(CLITools, ChatsTool, ChatReadTool, AskTool) }

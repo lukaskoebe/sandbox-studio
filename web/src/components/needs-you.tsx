@@ -42,6 +42,10 @@ import { ProposedChip } from "@/components/proposal"
 import { RepoProposalDecision } from "@/components/repo-proposal"
 import { SoulChangeDecision } from "@/components/soul-change"
 import {
+  TeammateAskActions,
+  TeammateAskDecision,
+} from "@/components/teammate-ask"
+import {
   TaskScheduleDecision,
   TurnBudgetActions,
   TurnBudgetDecision,
@@ -597,6 +601,8 @@ function RowActions({
     return <ClaudeSignInActions approval={a} />
   if (a.kind === "teammate.budget" && a.turnBudget)
     return <TurnBudgetActions approval={a} />
+  if (a.kind === "teammate.ask" && a.teammateAsk)
+    return <TeammateAskActions approval={a} />
   // A local server's own program asks for a sign-in: the card has the page and the paste.
   if (a.kind === "mcp.login" && a.mcpLogin?.broker)
     return (
@@ -1001,6 +1007,8 @@ export function ApprovalBody({
       return <RepoProposalDecision approval={approval} />
     case "teammate.budget":
       return <TurnBudgetDecision approval={approval} />
+    case "teammate.ask":
+      return <TeammateAskDecision approval={approval} />
   }
   if (approval.kind === "chat.permission" && approval.chatPermission)
     return <ChatPermissionSummary approval={approval} />

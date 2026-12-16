@@ -44,6 +44,7 @@ import {
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker"
 import { Message, MessageContent } from "@/components/ui/message"
 import type { components } from "@/lib/api/schema.gen"
+import { FromPeer } from "@/components/teammate-ask"
 import type { ChatItem, ChatTurn } from "@/lib/chats"
 import { clock } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -186,7 +187,7 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const { lead, watch, job, reminder, suggestion, scan } = item.user
+  const { lead, watch, job, reminder, suggestion, scan, peer } = item.user
   const files = sentFiles(item, ctx)
   // The user's note declining a suggestion is theirs: their bubble, with what it answers.
   if (suggestion)
@@ -196,7 +197,7 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
         <FromSuggestion title={suggestion.title} call={suggestion.call} />
       </div>
     )
-  if (!lead && !watch && !job && !reminder && !scan)
+  if (!lead && !watch && !job && !reminder && !scan && !peer)
     return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
@@ -206,6 +207,7 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
       {job && <FromJob env={ctx.env} job={job} />}
       {reminder && <FromReminder />}
       {scan && <FromScan what={scan.what} />}
+      {peer && <FromPeer env={ctx.env} peer={peer} />}
     </div>
   )
 }

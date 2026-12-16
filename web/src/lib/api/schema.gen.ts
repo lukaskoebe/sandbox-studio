@@ -5987,6 +5987,8 @@ export interface components {
             /** @description A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it */
             taskSchedule?: components["schemas"]["ScheduleProposal"];
             teammate?: components["schemas"]["ApprovalTeammate"];
+            /** @description A teammate wants to ask another a question (studio ask) */
+            teammateAsk?: components["schemas"]["AskPayload"];
             /** @description A teammate used its turns of the day and asks for more, and what became of it */
             turnBudget?: components["schemas"]["TurnCard"];
             /** Format: date-time */
@@ -6072,6 +6074,32 @@ export interface components {
         };
         AskInBody: {
             question: string;
+        };
+        AskPayload: {
+            askId: string;
+            /** @description Its title */
+            chat: string;
+            /** @description The chat that asks */
+            chatId: string;
+            computer: string;
+            /** @description Allow lets this one question through: the other teammate's network level is freer, so each asks */
+            each?: boolean;
+            /** @description The teammate that asks */
+            from: string;
+            fromId: string;
+            /** @description With each: the asking teammate's network level */
+            fromLevel?: string;
+            /** @description The user's note on denying it */
+            note?: string;
+            question: string;
+            /** @description The user's Allow lets the teammate ask the other from now on */
+            remembered?: boolean;
+            /** @description The teammate it asks */
+            to: string;
+            toId: string;
+            /** @description With each: the other's */
+            toLevel?: string;
+            toRole?: string;
         };
         AssignInBody: {
             /** @description Every agent and plain computer of the environment, present and future */
@@ -8294,6 +8322,19 @@ export interface components {
             plan: string;
             planId: string;
         };
+        FromPeer: {
+            /** @description The other teammate's chat, once it has one */
+            chatId?: string;
+            /**
+             * @description none: there is no answer, and the message says why
+             * @enum {string}
+             */
+            event: "question" | "answer" | "none";
+            /** @description The question's */
+            id: string;
+            /** @description The other teammate's name */
+            teammate: string;
+        };
         FromReminder: {
             id: string;
             /** @description All the reminders the message carries, when several came due together */
@@ -8560,7 +8601,7 @@ export interface components {
             sandboxId?: string;
             /** @enum {string} */
             scope: "sandbox" | "teammate" | "environment";
-            /** @description Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential or credential-run */
+            /** @description Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run or teammate-ask */
             source: string;
             /** @description The name of the teammate it covers */
             teammate?: string;
@@ -14065,6 +14106,7 @@ export interface components {
             job?: components["schemas"]["FromJob"];
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
+            peer?: components["schemas"]["FromPeer"];
             reminder?: components["schemas"]["FromReminder"];
             run?: components["schemas"]["FromRun"];
             scan?: components["schemas"]["FromScan"];
