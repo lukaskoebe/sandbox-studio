@@ -57,6 +57,8 @@ import {
   screenComputer,
   type TeammateSearch,
 } from "@/lib/computer"
+import { useStartNewChat } from "@/lib/new-chat"
+import { newThreadWith } from "@/lib/new-thread"
 import { openPalette } from "@/lib/palette"
 import { teammateSettings } from "@/lib/teammate-settings"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
@@ -115,7 +117,7 @@ const menuThreads = 8
  * environment page, Settings › a section, or a teammate › the open thread, followed on its desk
  * and in a thread by the computer it shows ("on ● docs-site"); each part with a caret opens its
  * neighbours. What the computer's tabs show is on the computer, not up here. On phones it holds
- * the sidebar's toggle and search too.
+ * the sidebar's toggle too, and search, or in a thread a + for the next one.
  */
 export function Breadcrumbs({ env }: { env: string }) {
   const matches = useMatches()
@@ -145,6 +147,7 @@ export function Breadcrumbs({ env }: { env: string }) {
   const params = (leaf?.params ?? {}) as Record<string, string>
   const search = (leaf?.search ?? {}) as TeammateSearch
   const threadActions = useThreadActions(search.thread)
+  const startNewChat = useStartNewChat(env)
   const onPlan = routeId === "/e/$env/lead/plans/$plan"
   const planId = onPlan ? params.plan : ""
   const plan = $api.useQuery(
@@ -318,6 +321,11 @@ export function Breadcrumbs({ env }: { env: string }) {
     run: goComputers,
   }
   let chip: Chip | undefined
+  // What starts another thread beside the open one: with the same teammate, or, for a chat
+  // without one, whoever it asks for.
+  let another: { label: string; run: () => void } | undefined
+  if (routeId === "/e/$env/chats/$chat")
+    another = { label: "New chat", run: startNewChat }
   // The open thread's state, said once, after its title.
   let threadStatus: ThreadStatus | undefined
 
@@ -492,6 +500,13 @@ export function Breadcrumbs({ env }: { env: string }) {
           ).length
         )
       const a = threadActions
+      another = {
+        label: `New thread with ${t.name}`,
+        run: () => {
+          newThreadWith(t.id)
+          goTeammate(t.id)
+        },
+      }
       return [
         { ...head, compact: true },
         {
@@ -499,6 +514,7 @@ export function Breadcrumbs({ env }: { env: string }) {
           switches: "Thread options",
           label: thread ? chatTitle(thread) : "Thread",
           menu: [
+            { label: "New thread", lead: <PlusIcon />, run: another.run },
             ...(a
               ? [
                   {
@@ -522,9 +538,9 @@ export function Breadcrumbs({ env }: { env: string }) {
                     destructive: true,
                     run: a.remove,
                   },
-                  { rule: true as const },
                 ]
               : []),
+            { rule: true as const },
             { heading: `${t.name}'s threads` },
             ...mine.slice(0, menuThreads).map((c) => ({
               label: chatTitle(c),
@@ -755,15 +771,30 @@ export function Breadcrumbs({ env }: { env: string }) {
           such as a teammate's layout switch. */}
       <ApprovalsButton />
       <TopBarSlot />
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="md:hidden"
-        aria-label="Search"
-        onClick={openPalette}
-      >
-        <MagnifyingGlassIcon />
-      </Button>
+      {/* On a phone the sidebar, with its + beside each teammate, is out of sight: in a thread
+          the row starts the next one, and Search is in the sidebar. */}
+      {another ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="md:hidden"
+          aria-label={another.label}
+          title={another.label}
+          onClick={another.run}
+        >
+          <PlusIcon />
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="md:hidden"
+          aria-label="Search"
+          onClick={openPalette}
+        >
+          <MagnifyingGlassIcon />
+        </Button>
+      )}
       {giving && (
         <CreateSandboxDialog
           env={env}

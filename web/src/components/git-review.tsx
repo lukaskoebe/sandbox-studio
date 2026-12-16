@@ -1189,35 +1189,41 @@ function Rewrite({ review: rv }: { review: NonNullable<GitDetail["review"]> }) {
   return (
     <section
       aria-label="Rewrites history"
-      className="grid gap-2 rounded-md p-2 text-xs ring-1 ring-destructive/30"
+      className="@container grid min-w-0 gap-2 rounded-md p-2 text-xs ring-1 ring-destructive/30"
     >
-      <p className="flex items-center gap-1.5 font-medium text-destructive">
-        <WarningIcon className="size-3.5" />
-        Rewrites history · drops {dropped}{" "}
-        {dropped === 1 ? "commit" : "commits"} now on the forge
+      <p className="flex items-start gap-1.5 font-medium text-destructive">
+        <WarningIcon className="mt-px size-3.5 shrink-0" />
+        <span className="min-w-0">
+          Rewrites history · drops {dropped}{" "}
+          {dropped === 1 ? "commit" : "commits"} now on the forge
+        </span>
       </p>
       <ul className="min-w-0 divide-y rounded-md ring-1 ring-foreground/10">
         {(rv.dropped ?? []).map((c) => (
+          // Narrow, the subject has the row to itself and wraps, the rest goes under it; with room
+          // it is one line, the subject the part that shortens.
           <li
             key={c.sha}
-            className="flex min-w-0 items-baseline gap-2 px-2 py-1.5"
+            className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-0.5 px-2 py-1.5 @xl:flex"
           >
             <span aria-hidden className="text-destructive">
               −
             </span>
-            <Ident copy value={c.sha} className="text-muted-foreground">
-              {short(c.sha)}
-            </Ident>
-            <span className="truncate text-muted-foreground line-through decoration-muted-foreground/40">
+            <span className="min-w-0 wrap-anywhere text-muted-foreground line-through decoration-muted-foreground/40 @xl:order-1 @xl:truncate">
               {c.subject}
             </span>
-            {c.replacedBy && (
-              <span className="shrink-0 text-muted-foreground">
-                → <Ident>{short(c.replacedBy)}</Ident>
+            <span className="col-start-2 flex min-w-0 flex-wrap items-baseline gap-x-2 text-muted-foreground @xl:contents">
+              <Ident copy value={c.sha} className="shrink-0">
+                {short(c.sha)}
+              </Ident>
+              {c.replacedBy && (
+                <span className="shrink-0 @xl:order-2">
+                  → <Ident>{short(c.replacedBy)}</Ident>
+                </span>
+              )}
+              <span className="min-w-0 wrap-anywhere @xl:order-3 @xl:ml-auto @xl:shrink-0">
+                {c.author} · {formatAge(c.when)}
               </span>
-            )}
-            <span className="ml-auto shrink-0 text-muted-foreground">
-              {c.author} · {formatAge(c.when)}
             </span>
           </li>
         ))}

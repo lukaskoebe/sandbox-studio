@@ -4,6 +4,7 @@ import {
   approvalsButton,
   expect,
   sandboxName,
+  shoot,
   test,
 } from "./fixtures"
 
@@ -205,6 +206,46 @@ test("on a phone the breadcrumb row holds the sidebar's toggle and search", asyn
       name: "Secrets",
     })
   ).toBeVisible()
+})
+
+// The sidebar's + is out of sight on a phone, so in a thread the row has one, in Search's place.
+test("on a phone a thread's row starts the next thread with the same teammate", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = `Phoner ${Math.random().toString(36).slice(2, 8)}`
+  const id = await addTeammate(api, env, name)
+  const desk = await api.createSandbox(sandboxName("phone"), id)
+  await api.guestReady(desk)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${desk}/chats`
+  ))!
+  const crumbs = page.getByRole("navigation", { name: "Where you are" })
+  const open = async () => {
+    await page.goto(`/e/${env}/teammates/${id}?thread=${chat.id}`)
+    await expect(
+      crumbs.getByRole("button", { name: /^Thread options:/ })
+    ).toBeVisible()
+  }
+  await page.setViewportSize({ width: 390, height: 800 })
+  await open()
+  await shoot(page, "phone-new-thread", async () => {
+    await expect(crumbs).toBeVisible()
+  })
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(crumbs.getByRole("button", { name: "Search" })).toHaveCount(0)
+  await crumbs.getByRole("button", { name: `New thread with ${name}` }).click()
+  await expect(page).toHaveURL(new RegExp(`/teammates/${id}$`))
+  await expect(page.getByPlaceholder(`Message ${name}…`)).toBeFocused()
+
+  // The thread's menu has it at every width.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open()
+  await crumbs.getByRole("button", { name: /^Thread options:/ }).click()
+  await page.getByRole("menuitem", { name: "New thread" }).click()
+  await expect(page).toHaveURL(new RegExp(`/teammates/${id}$`))
 })
 
 // The approvals wait in the crumb row at every width, so nothing floats over a composer's Send

@@ -6,6 +6,7 @@ import {
   layoutButton,
   openApprovals,
   sandboxName,
+  shoot,
   terminal,
   test,
   type Api,
@@ -230,8 +231,19 @@ test("a rewritten branch is reviewed with what it drops and takes a force-push",
   const rewrite = pane.getByRole("region", { name: "Rewrites history" })
   await expect(rewrite).toContainText("drops 1 commit now on the forge")
   await expect(rewrite).toContainText(
-    `${first.commit!.slice(0, 10)}Add the coupon field→ ${amended.commit!.slice(0, 10)}`
+    `Add the coupon field${first.commit!.slice(0, 10)}→ ${amended.commit!.slice(0, 10)}`
   )
+  await shoot(page, "rewrites-history", () => rewrite.scrollIntoViewIfNeeded())
+  // On a phone the subject has a row of its own, over the commit and its author.
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  const subject = await rewrite.getByText("Add the coupon field").boundingBox()
+  const sha = await rewrite
+    .getByText(first.commit!.slice(0, 10), { exact: true })
+    .boundingBox()
+  expect(subject!.width).toBeGreaterThan(200)
+  expect(sha!.y).toBeGreaterThanOrEqual(subject!.y + subject!.height)
+  await page.setViewportSize(size)
   await expect(rewrite).toContainText("differ in coupon.txt")
   await expect(pane).toContainText("field v2")
   await expect(
