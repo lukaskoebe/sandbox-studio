@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.47.0 — 2026-12-17
 
 - **microsandbox 0.8.5.** Deleted checkpoints give their disk space back, and commands that print
   without pause no longer stall. Studio installs it at its first start; a running computer gets it
