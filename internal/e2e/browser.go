@@ -29,6 +29,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 )
 
 // A teammate's browser VM runs the same fake guest as a sandbox. Its browser and
@@ -238,6 +239,21 @@ func (t *tab) cursorAt(x, y float64) any {
 		return "pointer"
 	}
 	return "default"
+}
+
+// cursorMap is cursorAt all over the viewport, as the guest's script answers.
+func (t *tab) cursorMap() browser.CursorMap {
+	const step = 12
+	m := browser.CursorMap{Step: step, Columns: (t.w + step - 1) / step, Names: []string{"default", "pointer", "text"}}
+	var cells strings.Builder
+	for y := step / 2; y < t.h; y += step {
+		for col := range m.Columns {
+			i := slices.Index(m.Names, t.cursorAt(float64(min(t.w-1, col*step+step/2)), float64(y)).(string))
+			cells.WriteByte('A' + byte(i))
+		}
+	}
+	m.Cells = cells.String()
+	return m
 }
 
 // open goes to a new page: the forward history and the old page's values are gone.
@@ -486,6 +502,8 @@ func (t *tab) answer(args []string) (any, bool, error) {
 			return nil, false, errors.New("cursor-at takes the x and y of a point")
 		}
 		return map[string]any{"result": t.cursorAt(x, y), "origin": t.url()}, false, nil
+	case agentproto.BrowserCursorMap:
+		return map[string]any{"result": t.cursorMap(), "origin": t.url()}, false, nil
 	}
 	return nil, false, fmt.Errorf("unknown command %q", args[0])
 }

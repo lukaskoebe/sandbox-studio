@@ -70,6 +70,11 @@ const BrowserElementAt = "element-at"
 // the user drives. Like BrowserElementAt it runs the guest's own fixed, read-only script.
 const BrowserCursorAt = "cursor-at"
 
+// BrowserCursorMap names the cursors all over the page's viewport at once, on a grid, so that
+// the live view needn't ask at every move: Args [BrowserCursorMap], answered as
+// browser.CursorMap. It too runs the guest's own fixed, read-only script.
+const BrowserCursorMap = "cursor-map"
+
 // BrowserDevToolsPort is the third: Args [BrowserDevToolsPort] answer {"port": n}, the port
 // the session's Chromium serves its debugging protocol and DevTools on, inside the VM, as
 // Chromium wrote it to DevToolsActivePort in the profile. The guest only reads the file; the

@@ -141,13 +141,66 @@ func (s *Service) CursorAt(ctx context.Context, envID, teammateID, session strin
 	return *reply.Result, nil
 }
 
-// pointLookup runs one of the guest's point scripts, cmd, at (x, y) of a session's page and
-// returns eval's answer with the session's credentials. It waits up to wait for another
-// command to finish, and refuses a page that shows a credential (ErrHidden).
+// CursorMap is the cursors a page shows all over its viewport, on a grid.
+type CursorMap struct {
+	Step    float64  `json:"step" doc:"The size of the grid's square cells, in CSS pixels"`
+	Columns int      `json:"columns" doc:"The cells of a row"`
+	ScrollX float64  `json:"scrollX" doc:"How far the page was scrolled, in CSS pixels"`
+	ScrollY float64  `json:"scrollY"`
+	Names   []string `json:"names" doc:"CSS cursor keywords"`
+	Cells   string   `json:"cells" doc:"The cursor at the middle of each cell, row by row from the top: A for the first of names, B for the second, . for one it doesn't know"`
+}
+
+// maxCursorCells is more cells than the guest's script answers with, which is about 6,000.
+const maxCursorCells = 12_000
+
+// CursorMap names the cursors of a session's page as CursorAt does, all over the viewport at
+// once: the live view shows them as the mouse moves, and asks CursorAt where it rests.
+func (s *Service) CursorMap(ctx context.Context, envID, teammateID, session string) (CursorMap, error) {
+	data, _, err := s.pageLookup(ctx, envID, teammateID, session, []string{agentproto.BrowserCursorMap}, cursorWait, cursorTimeout)
+	if err != nil {
+		return CursorMap{}, err
+	}
+	var reply struct {
+		Result *CursorMap `json:"result"`
+	}
+	bad := errors.New("the browser's reply was not understood")
+	if err := json.Unmarshal(data, &reply); err != nil || reply.Result == nil {
+		return CursorMap{}, bad
+	}
+	m := *reply.Result
+	if m.Step < 1 || m.Step > maxElementPoint || m.Columns < 1 || m.Columns > maxCursorCells || len(m.Cells) > maxCursorCells || len(m.Names) > 26 {
+		return CursorMap{}, bad
+	}
+	for i := range len(m.Cells) {
+		if c := m.Cells[i]; c != '.' && (c < 'A' || int(c-'A') >= len(m.Names)) {
+			return CursorMap{}, bad
+		}
+	}
+	names := make([]string, len(m.Names))
+	for i, n := range m.Names {
+		names[i] = "default"
+		if cursors[n] {
+			names[i] = n
+		}
+	}
+	m.Names = names
+	return m, nil
+}
+
+// pointLookup runs one of the guest's point scripts, cmd, at (x, y) of a session's page, as
+// pageLookup does.
 func (s *Service) pointLookup(ctx context.Context, envID, teammateID, session, cmd string, x, y float64, wait, timeout time.Duration) (json.RawMessage, []string, error) {
 	if !validPoint(x) || !validPoint(y) {
 		return nil, nil, ErrBadPoint
 	}
+	return s.pageLookup(ctx, envID, teammateID, session, []string{cmd, formatPoint(x), formatPoint(y)}, wait, timeout)
+}
+
+// pageLookup runs one of the guest's scripts in a session's page and returns eval's answer with
+// the session's credentials. It waits up to wait for another command to finish, and refuses a
+// page that shows a credential (ErrHidden).
+func (s *Service) pageLookup(ctx context.Context, envID, teammateID, session string, args []string, wait, timeout time.Duration) (json.RawMessage, []string, error) {
 	if _, err := s.Store.Teammate(ctx, envID, teammateID); err != nil {
 		return nil, nil, err
 	}
@@ -194,7 +247,7 @@ func (s *Service) pointLookup(ctx context.Context, envID, teammateID, session, c
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	data, _, err := s.exec(ctx, st, pg, agentproto.BrowserCommand{
-		Args:      []string{cmd, formatPoint(x), formatPoint(y)},
+		Args:      args,
 		TimeoutMS: int(timeout / time.Millisecond),
 	})
 	if err != nil {

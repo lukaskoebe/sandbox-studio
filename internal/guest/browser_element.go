@@ -35,8 +35,22 @@ func cursorAtArgs(req agentproto.BrowserCommand) ([]string, error) {
 	return pointScriptArgs(req, agentproto.BrowserCursorAt, cursorAtScript)
 }
 
-// pointScriptArgs runs one of the guest's scripts at the point of [name, x, y]. The script
-// goes base64 encoded, so no part of it can read as one of agent-browser's own options.
+// cursorMapArgs turns the host's [BrowserCursorMap] into the agent-browser command that runs
+// cursorMapScript.
+func cursorMapArgs(req agentproto.BrowserCommand) ([]string, error) {
+	if len(req.Args) != 1 || req.Stdin != "" || req.Fresh || req.Screenshot {
+		return nil, fmt.Errorf("%s takes nothing", agentproto.BrowserCursorMap)
+	}
+	return evalArgs(cursorMapScript), nil
+}
+
+// evalArgs runs a script of this file's. It goes base64 encoded, so no part of it can read as one
+// of agent-browser's own options.
+func evalArgs(script string) []string {
+	return []string{"eval", "-b", base64.StdEncoding.EncodeToString([]byte(script))}
+}
+
+// pointScriptArgs runs one of the guest's scripts at the point of [name, x, y].
 func pointScriptArgs(req agentproto.BrowserCommand, name, script string) ([]string, error) {
 	if len(req.Args) != 3 || req.Args[0] != name || req.Stdin != "" || req.Fresh || req.Screenshot {
 		return nil, fmt.Errorf("%s takes the x and y of a point", name)
@@ -49,41 +63,100 @@ func pointScriptArgs(req agentproto.BrowserCommand, name, script string) ([]stri
 		}
 		at[i] = strconv.FormatFloat(v, 'f', -1, 64)
 	}
-	script = strings.NewReplacer("__X__", at[0], "__Y__", at[1]).Replace(script)
-	return []string{"eval", "-b", base64.StdEncoding.EncodeToString([]byte(script))}, nil
+	return evalArgs(strings.NewReplacer("__X__", at[0], "__Y__", at[1]).Replace(script)), nil
 }
 
-// cursorAtScript names the cursor the page shows at (__X__, __Y__): the element's computed
-// cursor, its keyword where it is an image with a keyword to fall back on, and for auto what
-// Chromium picks, which is text over editable content and over selectable text, and default
-// elsewhere. It only reads the page, and nothing a form field holds.
-const cursorAtScript = `(() => {
-  const x = __X__, y = __Y__;
-  let el = document.elementFromPoint(x, y);
-  if (!el) return null;
-  for (let i = 0; i < 16 && el.shadowRoot; i++) {
-    const inner = el.shadowRoot.elementFromPoint(x, y);
-    if (!inner || inner === el) break;
-    el = inner;
-  }
-  const style = getComputedStyle(el);
-  const cursor = style.cursor.split(",").pop().trim();
-  if (cursor !== "auto") return cursor;
-  const tag = el.localName;
-  const type = tag === "input" ? (el.getAttribute("type") || "text").toLowerCase() : "";
+// cursorAtFunc is what the two scripts below share: elementAt(x, y) finds the element the page
+// shows at a point, and cursorOver(el, x, y) names the cursor it has there: the element's computed cursor, its keyword where it is an image with a keyword to
+// fall back on, and for auto what Chromium picks, which is text over editable content and over
+// selectable text, and default elsewhere. It only reads the page, and nothing a form field holds.
+const cursorAtFunc = `
   const textTypes = ["text", "search", "email", "url", "tel", "password", "number", "date", "datetime-local", "month", "time", "week"];
-  if ((tag === "input" && textTypes.includes(type)) || tag === "textarea" || el.isContentEditable) return "text";
-  if (tag === "input" || tag === "select" || tag === "button" || style.userSelect === "none") return "default";
-  // Over text the page shows: the character at the point, if the point is on it.
-  const range = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
-  const node = range && range.startContainer;
-  if (!node || node.nodeType !== Node.TEXT_NODE || !el.contains(node)) return "default";
-  const around = document.createRange();
-  around.setStart(node, Math.max(0, range.startOffset - 1));
-  around.setEnd(node, Math.min(node.length, range.startOffset + 1));
-  for (const r of around.getClientRects())
-    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return "text";
-  return "default";
+  const known = new Map();
+  // An element's own cursor, or the boxes of the lines of its text, over which it is text.
+  const cursorOf = (el) => {
+    const style = getComputedStyle(el);
+    const cursor = style.cursor.split(",").pop().trim();
+    if (cursor !== "auto") return cursor;
+    const tag = el.localName;
+    const type = tag === "input" ? (el.getAttribute("type") || "text").toLowerCase() : "";
+    if ((tag === "input" && textTypes.includes(type)) || tag === "textarea" || el.isContentEditable) return "text";
+    if (tag === "input" || tag === "select" || tag === "button" || style.userSelect === "none") return "default";
+    const lines = [], range = document.createRange();
+    for (const node of el.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) lines.push(r);
+    }
+    return lines;
+  };
+  const elementAt = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    for (let i = 0; i < 16 && el.shadowRoot; i++) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  };
+  const cursorOver = (el, x, y) => {
+    if (!el) return null;
+    let own = known.get(el);
+    if (own === undefined) known.set(el, (own = cursorOf(el)));
+    if (typeof own === "string") return own;
+    return own.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) ? "text" : "default";
+  };`
+
+// cursorAtScript names the cursor at (__X__, __Y__).
+const cursorAtScript = `(() => {` + cursorAtFunc + `
+  return cursorOver(elementAt(__X__, __Y__), __X__, __Y__);
+})()`
+
+// cursorMapScript names the cursors of the whole viewport, at the middle of each cell of a grid
+// of about 6,000: cells has a letter per cell, row by row, A for the first of names and "." for a
+// cell it doesn't know. It holds the page up for 60 ms at most, every fourth row first, so a page
+// too large for that has gaps all over rather than no lower half.
+const cursorMapScript = `(() => {` + cursorAtFunc + `
+  const began = performance.now();
+  const width = innerWidth, height = innerHeight;
+  const step = Math.max(16, Math.ceil(Math.sqrt((width * height) / 6000)));
+  const columns = Math.ceil(width / step), rows = Math.ceil(height / step);
+  const names = [];
+  // Finding the element is what takes time, so it is looked for in every fourth cell of a row
+  // first. Between two that hit the same element, the rest are its own too when nothing is in
+  // it, and only the middle one is looked at when something is.
+  const fill = (hits, a, b, y) => {
+    if (b - a < 2) return;
+    const same = hits[a] === hits[b], mid = (a + b) >> 1;
+    hits[mid] = same && hits[a] && !hits[a].firstElementChild ? hits[a] : elementAt(middle(mid), y);
+    if (same && hits[mid] === hits[a]) {
+      hits.fill(hits[a], a, b);
+      return;
+    }
+    fill(hits, a, mid, y);
+    fill(hits, mid, b, y);
+  };
+  const middle = (col) => Math.min(width - 1, (col + 0.5) * step);
+  const lines = Array(rows).fill(".".repeat(columns));
+  for (const first of [0, 2, 1, 3])
+    for (let row = first; row < rows && performance.now() - began < 60; row += 4) {
+      const y = Math.min(height - 1, (row + 0.5) * step);
+      let cells = "";
+      const hits = Array(columns);
+      for (let col = 0, last = -1; last < columns - 1; last = col, col = Math.min(columns - 1, col + 4)) {
+        hits[col] = elementAt(middle(col), y);
+        if (last >= 0) fill(hits, last, col, y);
+      }
+      for (let col = 0; col < columns; col++) {
+        const name = cursorOver(hits[col], middle(col), y);
+        let i = name ? names.indexOf(name) : -1;
+        if (name && i < 0 && names.length < 26) i = names.push(name) - 1;
+        cells += i < 0 ? "." : String.fromCharCode(65 + i);
+      }
+      lines[row] = cells;
+    }
+  return { step, columns, scrollX, scrollY, names, cells: lines.join("") };
 })()`
 
 // elementAtScript describes the element at (__X__, __Y__) in the page's viewport: its tag,

@@ -37,7 +37,11 @@ import {
 import type { HeldFrame, NoteSpot } from "@/lib/browser-notes"
 import { useFitPage, type PageSize } from "@/lib/browser-fit"
 import { PasswordCapture, type TypedPassword } from "@/lib/browser-logins"
-import { usePageCursor, type CursorLookup } from "@/lib/page-cursor"
+import {
+  usePageCursor,
+  type CursorLookup,
+  type CursorMapLoad,
+} from "@/lib/page-cursor"
 
 // Chrome accepts CDP char text one Unicode code point at a time.
 const mobileInputSentinel = "\u200b"
@@ -141,6 +145,7 @@ export function BrowserLive({
   onPassword,
   onPasswordField,
   cursorAt,
+  cursorMap,
   onFiles,
   computerFiles,
   className,
@@ -193,6 +198,8 @@ export function BrowserLive({
   onPasswordField?: (anchor: FrameAnchor) => void
   /** The cursor the page shows at a point, which the frame shows while the user drives. */
   cursorAt?: CursorLookup
+  /** Those all over the page, so that the frame shows them without asking at every move. */
+  cursorMap?: CursorMapLoad
   /**
    * Puts files of the user's into the browser's VM and returns their paths there, for the page
    * that asks for files or that they are dropped on. Without it the page gets no files.
@@ -312,14 +319,33 @@ export function BrowserLive({
     el.addEventListener("wheel", keep, { passive: false })
     return () => el.removeEventListener("wheel", keep)
   }, [canDrive])
-  // The cursor the page shows under the mouse, asked as it moves, scrolls and clicks.
-  const pageCursor = usePageCursor(cursorAt, canDrive && state === "live")
+  // The cursor the page shows under the mouse, as it moves, scrolls and clicks.
+  const pageCursor = usePageCursor(
+    cursorAt,
+    cursorMap,
+    canDrive && state === "live"
+  )
   const lastMouse = useRef<{ x: number; y: number } | undefined>(undefined)
-  const trackCursor = pageCursor.track
+  const trackPageCursor = pageCursor.track
+  const pageChanged = pageCursor.changed
+  const trackCursor = useCallback(
+    (at: { x: number; y: number }) => {
+      const frame = drawnFrame.current
+      if (!frame) return
+      const { scrollOffsetX, scrollOffsetY } = frame.metadata
+      trackPageCursor(at, {
+        scrollX: scrollOffsetX,
+        scrollY: scrollOffsetY,
+        frame,
+      })
+    },
+    [trackPageCursor]
+  )
   useEffect(() => {
     // A new page has its own cursor under a mouse that rests.
+    pageChanged(true)
     if (lastMouse.current) trackCursor(lastMouse.current)
-  }, [activePageURL, trackCursor])
+  }, [activePageURL, trackCursor, pageChanged])
   // Notes hold the frame they were made on, so the page keeps its size while there are any.
   useFitPage({
     room: fitRoom,
@@ -768,6 +794,7 @@ export function BrowserLive({
     ) {
       lastMouse.current = at
       trackCursor(at)
+      if (eventType !== "mouseMoved") pageChanged()
     }
     const msg = {
       type: "input_mouse",
@@ -861,6 +888,7 @@ export function BrowserLive({
   }
 
   const key = (eventType: string, e: React.KeyboardEvent) => {
+    if (eventType === "keyUp") pageChanged() // it may have scrolled, or opened something
     if (!canDrive) return
     const keyID = e.code || e.key
     // Ctrl+V or ⌘V pastes this computer's clipboard (paste, below), not the remote browser's:

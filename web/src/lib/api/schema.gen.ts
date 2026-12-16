@@ -4358,6 +4358,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{teammate}/browser/cursors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The mouse cursors a session's page shows all over its viewport, on a grid, for the live view to show as the mouse moves. Otherwise as the cursor at a point (docs/browser.md). */
+        get: operations["getBrowserCursors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{teammate}/browser/devtools": {
         parameters: {
             query?: never;
@@ -7256,6 +7273,29 @@ export interface components {
             entries: components["schemas"]["CuratedEntryView"][] | null;
             /** @description The version of the curated list */
             version: string;
+        };
+        CursorMap: {
+            /** @description The cursor at the middle of each cell, row by row from the top: A for the first of names, B for the second, . for one it doesn't know */
+            cells: string;
+            /**
+             * Format: int64
+             * @description The cells of a row
+             */
+            columns: number;
+            /** @description CSS cursor keywords */
+            names: string[] | null;
+            /**
+             * Format: double
+             * @description How far the page was scrolled, in CSS pixels
+             */
+            scrollX: number;
+            /** Format: double */
+            scrollY: number;
+            /**
+             * Format: double
+             * @description The size of the grid's square cells, in CSS pixels
+             */
+            step: number;
         };
         DecideBody: {
             /**
@@ -25011,6 +25051,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrowserCursor"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getBrowserCursors: {
+        parameters: {
+            query?: {
+                /** @description An ephemeral session's ID; empty for the persistent profile */
+                session?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                teammate: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CursorMap"];
                 };
             };
             /** @description Error */

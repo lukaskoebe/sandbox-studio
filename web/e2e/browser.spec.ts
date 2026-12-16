@@ -645,6 +645,53 @@ test("a drop-down list on the page opens in the live view", async ({
     .toBeFalsy()
 })
 
+test("the live view knows the page's cursors without asking at each move", async ({
+  page,
+  api,
+  env,
+}) => {
+  // Nothing answers for a point: what shows comes from the map of the whole page.
+  let asked = 0
+  await page.route(/\/browser\/cursor\?/, (route) => {
+    asked++
+    return route.fulfill({ status: 409, json: { title: "Conflict" } })
+  })
+  await browsing(page, api, env)
+  const address = page.getByLabel("Browser address")
+  await address.fill("https://example.com/login")
+  await address.press("Enter")
+  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
+  const canvas = page.getByLabel("Live view of the browser")
+  await expect(canvas).toBeVisible()
+  await page.waitForTimeout(300) // the frame of the new page
+  const box = (await canvas.boundingBox())!
+  const hover = (x: number, y: number) =>
+    page.mouse.move(
+      box.x + (x / 640) * box.width,
+      box.y + (y / 400) * box.height
+    )
+  const cursor = () => canvas.evaluate((el) => getComputedStyle(el).cursor)
+  await hover(120, 128)
+  // The map may still be on its way: the mouse moves on over the field.
+  await expect
+    .poll(async () => {
+      await hover(120 + Math.random() * 100, 128)
+      return cursor()
+    })
+    .toBe("text")
+  asked = 0
+  for (const [x, y, want] of [
+    [120, 306, "pointer"],
+    [620, 30, "default"],
+    [300, 128, "text"],
+  ] as const) {
+    await hover(x, y)
+    expect(await cursor()).toBe(want)
+  }
+  // Moving over known ground asks for a point only once the mouse rests.
+  expect(asked).toBeLessThanOrEqual(3)
+})
+
 test("the live view shows the page's cursor under the mouse while you drive", async ({
   page,
   api,

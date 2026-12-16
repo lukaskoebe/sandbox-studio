@@ -374,6 +374,25 @@ func (s *Server) registerBrowser(api huma.API) {
 		return &struct{ Body browserCursor }{browserCursor{c}}, nil
 	})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "getBrowserCursors", Method: http.MethodGet, Path: "/api/environments/{env}/teammates/{teammate}/browser/cursors", Tags: []string{"browser"},
+		Description: "The mouse cursors a session's page shows all over its viewport, on a grid, for the live view to show as the mouse moves. " +
+			"Otherwise as the cursor at a point (docs/browser.md).",
+	}, func(ctx context.Context, in *struct {
+		Env      string `path:"env" doc:"Environment ID"`
+		Teammate string `path:"teammate" doc:"Teammate ID"`
+		Session  string `query:"session" maxLength:"32" doc:"An ephemeral session's ID; empty for the persistent profile"`
+	}) (*struct{ Body browser.CursorMap }, error) {
+		if err := need(); err != nil {
+			return nil, err
+		}
+		m, err := s.Browser.CursorMap(ctx, in.Env, in.Teammate, in.Session)
+		if err != nil {
+			return nil, s.browserError(err)
+		}
+		return &struct{ Body browser.CursorMap }{m}, nil
+	})
+
 	type devToolsIn struct {
 		Env      string `path:"env" doc:"Environment ID"`
 		Teammate string `path:"teammate" doc:"Teammate ID"`

@@ -87,6 +87,16 @@ func TestCursorAtArgs(t *testing.T) {
 			t.Errorf("%+v allowed", req)
 		}
 	}
+	args, err = cursorMapArgs(agentproto.BrowserCommand{Args: []string{agentproto.BrowserCursorMap}})
+	if err != nil || len(args) != 3 || args[0] != "eval" {
+		t.Errorf("the map runs %q, %v", args, err)
+	}
+	if _, err := cursorMapArgs(agentproto.BrowserCommand{Args: []string{agentproto.BrowserCursorMap, "1"}}); err == nil {
+		t.Error("the map takes an argument")
+	}
+	if err := checkBrowserBatch(`[["cursor-map"]]`); err == nil {
+		t.Error("a batch runs the map")
+	}
 	if err := checkBrowserBatch(`[["cursor-at","1","2"]]`); err == nil {
 		t.Error("cursor-at allowed in a batch")
 	}
@@ -96,7 +106,7 @@ func TestCursorAtArgs(t *testing.T) {
 // vault: the script reads no value, checked state or selection, and no text that would
 // include a field's.
 func TestElementAtScriptReadsNoFieldValues(t *testing.T) {
-	for name, script := range map[string]string{"element-at": elementAtScript, "cursor-at": cursorAtScript} {
+	for name, script := range map[string]string{"element-at": elementAtScript, "cursor-at": cursorAtScript, "cursor-map": cursorMapScript} {
 		readsNoFieldValues(t, name, script)
 	}
 	if !strings.Contains(elementAtScript, `skip = new Set(["textarea", "select", "option"`) {

@@ -4131,6 +4131,53 @@
         ],
         "type": "object"
       },
+      "CursorMap": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "description": "The cursor at the middle of each cell, row by row from the top: A for the first of names, B for the second, . for one it doesn't know",
+            "type": "string"
+          },
+          "columns": {
+            "description": "The cells of a row",
+            "format": "int64",
+            "type": "integer"
+          },
+          "names": {
+            "description": "CSS cursor keywords",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scrollX": {
+            "description": "How far the page was scrolled, in CSS pixels",
+            "format": "double",
+            "type": "number"
+          },
+          "scrollY": {
+            "format": "double",
+            "type": "number"
+          },
+          "step": {
+            "description": "The size of the grid's square cells, in CSS pixels",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "step",
+          "columns",
+          "scrollX",
+          "scrollY",
+          "names",
+          "cells"
+        ],
+        "type": "object"
+      },
       "DecideBody": {
         "additionalProperties": false,
         "properties": {
@@ -41136,6 +41183,71 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BrowserCursor"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "browser"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/teammates/{teammate}/browser/cursors": {
+      "get": {
+        "description": "The mouse cursors a session's page shows all over its viewport, on a grid, for the live view to show as the mouse moves. Otherwise as the cursor at a point (docs/browser.md).",
+        "operationId": "getBrowserCursors",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "teammate",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An ephemeral session's ID; empty for the persistent profile",
+            "explode": false,
+            "in": "query",
+            "name": "session",
+            "schema": {
+              "description": "An ephemeral session's ID; empty for the persistent profile",
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CursorMap"
                 }
               }
             },

@@ -2,6 +2,7 @@ package browser
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -193,6 +194,45 @@ func TestElementDescribe(t *testing.T) {
 
 // The live view's cursor lookup asks the guest for the cursor at the point, keeps to the
 // cursors it knows, and waits a moment at most for another command.
+func TestCursorMap(t *testing.T) {
+	f := newFixture(t)
+	if err := f.svc.Start(f.ctx, f.env, f.ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(page any) (CursorMap, error) {
+		f.fb.mu.Lock()
+		f.fb.cursor = page
+		f.fb.mu.Unlock()
+		return f.svc.CursorMap(f.ctx, f.env, f.ada.ID, "")
+	}
+	page := func(with map[string]any) map[string]any {
+		m := map[string]any{"step": 12, "columns": 2, "scrollX": 0, "scrollY": 40.5, "names": []string{"pointer", "url(x)"}, "cells": "AB.A"}
+		maps.Copy(m, with)
+		return m
+	}
+	got, err := ask(page(nil))
+	if err != nil || got.Step != 12 || got.Columns != 2 || got.ScrollY != 40.5 || got.Cells != "AB.A" || !slices.Equal(got.Names, []string{"pointer", "default"}) {
+		t.Fatalf("map %+v, %v", got, err)
+	}
+	last := f.fb.allCommands()
+	if cmd := last[len(last)-1]; !slices.Equal(cmd.Args, []string{agentproto.BrowserCursorMap}) || cmd.TimeoutMS != 1000 {
+		t.Errorf("command = %+v", cmd)
+	}
+	for _, bad := range []any{nil, "pointer", page(map[string]any{"step": 0}), page(map[string]any{"columns": 0}), page(map[string]any{"cells": "ABC"}),
+		page(map[string]any{"cells": "a"}), page(map[string]any{"cells": strings.Repeat("A", maxCursorCells+1)})} {
+		if got, err := ask(bad); err == nil {
+			t.Errorf("%v: map %+v, want an error", bad, got)
+		}
+	}
+	st := f.state(f.ada.ID)
+	f.svc.mu.Lock()
+	st.visible = true
+	f.svc.mu.Unlock()
+	if _, err := ask(page(nil)); !errors.Is(err, ErrHidden) {
+		t.Errorf("a page showing a credential: %v", err)
+	}
+}
+
 func TestCursorAt(t *testing.T) {
 	f := newFixture(t)
 	if _, err := f.svc.CursorAt(f.ctx, f.env, f.ada.ID, "", 5, 5); !errors.Is(err, ErrNotLive) {

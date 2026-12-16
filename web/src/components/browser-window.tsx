@@ -370,6 +370,21 @@ export function BrowserWindow({
     },
     [env, teammate, sessionID]
   )
+  const cursorMap = useCallback(async () => {
+    const { data, response } = await fetchClient.GET(
+      "/api/environments/{env}/teammates/{teammate}/browser/cursors",
+      {
+        params: {
+          path: { env, teammate },
+          query: { session: sessionID || undefined },
+        },
+        signal: AbortSignal.timeout(2000),
+      }
+    )
+    if (data) return { ...data, names: data.names ?? [] }
+    if (response.status === 409) return undefined
+    throw new Error(`cursor map: ${response.status}`)
+  }, [env, teammate, sessionID])
   // The gateway logs the refusal as the page fails, after the live view reports its URL.
   const refetchStatus = status.refetch
   useEffect(() => {
@@ -1052,6 +1067,7 @@ export function BrowserWindow({
               onPassword={offerPassword}
               onPasswordField={onPasswordField}
               cursorAt={cursorAt}
+              cursorMap={cursorMap}
               onFiles={giveFiles}
               computerFiles={computerFiles}
             />

@@ -547,12 +547,23 @@ clears the local input buffer.
       the same latency on loopback.
 - **Cursor.** While you drive, the view shows the cursor the page shows under the mouse:
   pointer over a link, text over a field or selectable text, a page's own grab or resize
-  cursor. The stream carries no cursor, so the view asks `GET .../browser/cursor?x=&y=`
-  (`Service.CursorAt`, `cursor-at` in `internal/guest/browser_element.go`) as the mouse moves,
-  scrolls, releases and the page changes: one lookup at a time, at most one every 120 ms,
-  the newest point winning. The script reads the element's computed cursor at the point,
-  and for `auto` picks as Chromium does: text over editable content and over the character
-  under the point, default elsewhere. Studio passes on CSS keywords only: a page's image
+  cursor. The stream carries no cursor, and a question per move shows it late, so the view
+  asks for all of them at once: `GET .../browser/cursors` (`Service.CursorMap`, `cursor-map` in
+  `internal/guest/browser_element.go`) answers a grid of about 6,000 cells, at least 16 px wide,
+  with the cursor at the middle of each. The frame's scroll offset says where the page is by
+  now, so the map moves with it, and the cursor changes with no round trip. The view loads the
+  map as the mouse comes in, 200 ms after a click, a key, a scroll or another page, and every
+  3 s while the mouse moves over a page that has drawn since. Once the mouse rests for 80 ms, and
+  as it moves where the map says nothing, the view asks for the exact cursor, `GET
+  .../browser/cursor?x=&y=` (`Service.CursorAt`, `cursor-at`): one lookup at a time, at most one
+  every 120 ms, the newest point winning. An answer unlike the map's loads a new map.
+  Both scripts read the element's computed cursor at the point, and for `auto` pick as Chromium
+  does: text over editable content and over a line of text, default elsewhere. Finding the
+  element takes most of the time, so the map looks in every fourth cell first and fills in
+  between where nothing can be; it stops after 60 ms, leaving gaps. Measured in headless Chromium
+  (2026-12-16): a 60-row table with a sticky header took 25–49 ms, with no cell unlike the exact
+  lookup; one of 400 rows ran out of time with a third left as gaps. Studio passes on CSS
+  keywords only: a page's image
   cursor comes as its fallback keyword, and `none` as default, so a view that lags the page
   never loses the mouse. A lookup waits 250 ms at most for another command; busy, or on a
   page showing a credential (409), the view keeps the cursor it had, and after five failures
