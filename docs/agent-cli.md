@@ -80,6 +80,8 @@ command without extra work:
   network rule, and returns at once; see [Suggested changes](#suggested-changes).
 - **`studio mcp …`** runs the tools of the MCP servers Studio gives the computer as commands,
   and watches them; see [MCP servers](#mcp-servers).
+- **`studio chats`** and **`studio chats read <id>`** show a chat what its teammate's others do
+  and did; see [Other chats](#other-chats).
 - **`studio job …`** runs a dev server, a watcher or any long-running program as a job, apart
   from the agent; see [Jobs](#jobs).
 - **`studio forge sync`** is the command's own (`agentproto.MethodForgeSync`), not a tool
@@ -219,6 +221,24 @@ something slow.
   after the user closes it without an answer; after Not today it fails.
 - The user sees them above the chat's composer, on the computer's Details and in Activity, each
   with Cancel. See [scheduled-tasks](design/scheduled-tasks.md#reminders).
+
+## Other chats
+
+Each chat of a teammate is an agent of its own. It knows of the others what memory kept, which
+says little about work that still runs, so two chats could do the same errand. `internal/peers`
+serves two calls, the command's only (MCP doesn't list them):
+
+- **`studio chats`** (`chats_list`) lists the teammate's other chats, on every computer of its,
+  that had a turn in the last two days or have a job, a reminder or a watch: whether each works
+  now, its last prompt (300 bytes) and last message (600 bytes), and its jobs, reminders and
+  watches, 10 of each. At most 20 chats, the working ones first.
+- **`studio chats read <id> [--turns 3]`** (`chat_read`) shows a chat's latest turns, 20 at most:
+  the prompt, the end of the answer (6,000 bytes each) and the last 12 tool calls by title,
+  without what they returned.
+
+A chat sees only its own teammate's chats. Both answers say that the user's words and approvals in
+another chat were for that chat. The instructions ask an agent to look before it messages someone
+or takes on an errand, and a check-in's and a reminder's message name the command too.
 
 ## Links into Studio
 

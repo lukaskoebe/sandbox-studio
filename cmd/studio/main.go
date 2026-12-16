@@ -75,6 +75,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/netreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/notify"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
+	"github.com/lukaskoebe/sandbox-studio/internal/peers"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
 	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
@@ -727,6 +728,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Kinds reads integs when called, by when every integration is in it.
 	integs = append(integs, &sandboxinfo.Service{Store: st, Ports: hub.Ports, Level: engine.Level,
 		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }})
+	integs = append(integs, &peers.Service{Store: st}) // a teammate's chats see each other's work
 	// Every integration that serves MCP tools is in integs by now; the chat service serves none.
 	tsk := &tasks.Service{Store: st, Bus: bus, Log: log}
 	integs = append(integs, tsk) // serves task_schedule and settles task.schedule approvals

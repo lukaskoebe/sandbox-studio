@@ -352,6 +352,11 @@ const (
 	// (docs/design/scheduled-tasks.md#reminders).
 	MethodRemind = "remind"
 
+	// MethodChatsList and MethodChatRead show an agent its teammate's other chats: what they
+	// work on, and what they said (docs/agent-cli.md#other-chats).
+	MethodChatsList = "chats_list"
+	MethodChatRead  = "chat_read"
+
 	// MethodSandboxInfo is the sandbox describing itself: its ports and its network policy.
 	MethodSandboxInfo = "sandbox_info"
 	// MethodApprovalStatus is what became of one of the sandbox's approvals, by its ID.

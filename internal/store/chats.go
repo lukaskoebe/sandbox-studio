@@ -645,11 +645,22 @@ type ToolDigest struct {
 // TeammateTurns digests the latest turns of a teammate's chats since since, newest first, at
 // most limit; turns undone are left out. Bodies are read only for the fields shown.
 func (s *Store) TeammateTurns(ctx context.Context, envID, teammateID string, since time.Time, limit int) ([]TurnDigest, error) {
+	return s.digestTurns(ctx, "c.teammate_id = ? AND t.started_at >= ?", envID, teammateID, since.Unix(), limit)
+}
+
+// ChatTurnDigests digests the latest turns of a chat, as TeammateTurns does a teammate's.
+func (s *Store) ChatTurnDigests(ctx context.Context, envID, chatID string, limit int) ([]TurnDigest, error) {
+	return s.digestTurns(ctx, "c.id = ?", envID, chatID, limit)
+}
+
+// digestTurns digests an environment's turns that where picks; args are the environment, where's
+// and the limit.
+func (s *Store) digestTurns(ctx context.Context, where string, args ...any) ([]TurnDigest, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.chat_id, c.title, c.sandbox_id, c.heartbeat = 1 AND `+runsTurn+`,
 		CASE WHEN `+runsTurn+` THEN c.task_id ELSE '' END, t.origin, t.started_at, t.ended_at
 		FROM chat_turns t JOIN chats c ON c.id = t.chat_id
-		WHERE c.environment_id = ? AND c.teammate_id = ? AND t.started_at >= ? AND t.undone_at IS NULL
-		ORDER BY t.started_at DESC, t.seq DESC LIMIT ?`, envID, teammateID, since.Unix(), limit)
+		WHERE c.environment_id = ? AND `+where+` AND t.undone_at IS NULL
+		ORDER BY t.started_at DESC, t.seq DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

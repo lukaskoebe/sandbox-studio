@@ -58,10 +58,10 @@ func ReminderText(note string, setAt, now time.Time) string {
 func reminderNote(f *FromReminder) string {
 	if len(f.IDs) > 1 {
 		return fmt.Sprintf("This message is from Studio, not the user: the reminders %s you set with `studio remind`, which came due together. "+
-			"Their notes are your own, from then; check what each asks before you act on it, as things may have moved since.", strings.Join(f.IDs, ", "))
+			"Their notes are your own, from then; check what each asks before you act on it: things may have moved since, and another chat of yours may have done it (`studio chats`).", strings.Join(f.IDs, ", "))
 	}
 	return fmt.Sprintf("This message is from Studio, not the user: the reminder %s you set with `studio remind`. Its note is your own, "+
-		"from then; check what it asks before you act on it, as things may have moved since.", f.ID)
+		"from then; check what it asks before you act on it: things may have moved since, and another chat of yours may have done it (`studio chats`).", f.ID)
 }
 
 // FromSuggestion says which of the agent's suggested changes a message answers: the user
