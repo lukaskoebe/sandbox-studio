@@ -8397,6 +8397,10 @@
       "JobMarker": {
         "additionalProperties": false,
         "properties": {
+          "again": {
+            "description": "It starts again with its computer (studio job start --keep)",
+            "type": "boolean"
+          },
           "code": {
             "description": "An exited job's exit code; -1 when a signal ended it",
             "format": "int64",
@@ -8502,6 +8506,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "keep": {
+            "description": "It starts again with its computer. An ended job with it waits for that",
+            "type": "boolean"
           },
           "log": {
             "description": "Its log file in the computer",
@@ -26979,7 +26987,7 @@
     },
     "/api/environments/{env}/jobs/{id}/stop": {
       "post": {
-        "description": "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message.",
+        "description": "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. One that ended with its computer and is kept no longer starts again with it.",
         "operationId": "stopJob",
         "parameters": [
           {

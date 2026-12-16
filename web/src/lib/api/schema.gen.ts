@@ -987,7 +987,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. */
+        /** @description Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. One that ended with its computer and is kept no longer starts again with it. */
         post: operations["stopJob"];
         delete?: never;
         options?: never;
@@ -8829,6 +8829,8 @@ export interface components {
             to: number;
         };
         JobMarker: {
+            /** @description It starts again with its computer (studio job start --keep) */
+            again?: boolean;
             /**
              * Format: int64
              * @description An exited job's exit code; -1 when a signal ended it
@@ -8877,6 +8879,8 @@ export interface components {
              */
             exitCode: number;
             id: string;
+            /** @description It starts again with its computer. An ended job with it waits for that */
+            keep?: boolean;
             /** @description Its log file in the computer */
             log: string;
             name: string;

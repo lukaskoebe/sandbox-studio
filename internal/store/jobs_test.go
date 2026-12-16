@@ -125,6 +125,36 @@ func TestJobs(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("after pruning = %+v", list)
 	}
+	// A kept job that ended with its computer waits: it's listed and not pruned until it's let go.
+	kept := Job{ID: "kept", EnvironmentID: work.ID, SandboxID: sb.ID, Name: "kept", Command: []string{"x"}, Keep: true, StartedAt: at}
+	if err := s.CreateJob(ctx, kept); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.DropJobKeep(ctx, "kept"); ok {
+		t.Fatal("a running job let go")
+	}
+	if _, err := s.EndJob(ctx, "kept", JobEnd{State: JobEnded, EndReason: JobEndComputer, News: JobNewsNone, At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PruneJobs(ctx, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := s.WaitingJobs(ctx, sb.ID)
+	if err != nil || len(waiting) != 1 || !waiting[0].Waiting() {
+		t.Fatalf("waiting = %+v, %v", waiting, err)
+	}
+	if list, _ = s.Jobs(ctx, work.ID, JobFilter{Since: at.Add(time.Hour)}, 10); len(list) != 3 {
+		t.Fatalf("listed = %+v", list)
+	}
+	if ok, _ := s.DropJobKeep(ctx, "kept"); !ok {
+		t.Fatal("not let go")
+	}
+	if err := s.PruneJobs(ctx, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ = s.Jobs(ctx, work.ID, JobFilter{}, 10); len(list) != 2 {
+		t.Fatalf("after letting it go = %+v", list)
+	}
 	if err := s.DeleteJob(ctx, "j1"); err != nil {
 		t.Fatal(err)
 	}

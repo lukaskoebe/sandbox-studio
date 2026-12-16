@@ -223,7 +223,8 @@ func (s *Server) registerJobs(api huma.API) {
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "stopJob", Method: http.MethodPost, Path: "/api/environments/{env}/jobs/{id}/stop", Tags: tags,
-		Description: "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message.",
+		Description: "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. " +
+			"One that ended with its computer and is kept no longer starts again with it.",
 	}, func(ctx context.Context, in *jobIn) (*struct{ Body JobView }, error) {
 		svc, err := s.jobService()
 		if err != nil {

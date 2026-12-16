@@ -28,6 +28,7 @@ type fakeGuest struct {
 	nextWatch  int
 	down       bool // not connected
 	exitAtOnce map[string]int
+	refuse     map[string]string // the jobs whose start fails, and why
 }
 
 func newGuest() *fakeGuest {
@@ -58,6 +59,9 @@ func (g *fakeGuest) StartJob(_ context.Context, _ string, req agentproto.JobStar
 	}
 	if err := req.Check(); err != nil {
 		return agentproto.JobState{}, err
+	}
+	if why := g.refuse[req.Name]; why != "" {
+		return agentproto.JobState{}, errors.New(why)
 	}
 	st := &agentproto.JobState{ID: req.ID, Name: req.Name, State: agentproto.JobRunning, Started: time.Now().Unix()}
 	if code, ok := g.exitAtOnce[req.Name]; ok {
@@ -529,6 +533,143 @@ func TestComputerStopsUnexpectedly(t *testing.T) {
 	eventually(t, "the job's end", func() bool { return f.job(t, j.ID).State == store.JobEnded })
 	if row := f.job(t, j.ID); row.EndReason != store.JobEndUnexpected {
 		t.Fatalf("row %+v", row)
+	}
+}
+
+// stopComputer stops the fixture's computer, and waits for j to end with it.
+func (f *fixture) stopComputer(t *testing.T, id string) {
+	t.Helper()
+	f.setStopped(true)
+	f.s.Bus.Publish(events.Event{Topic: events.TopicSandboxes, EnvironmentID: f.sb.EnvironmentID, ID: f.sb.ID})
+	eventually(t, "the job's end", func() bool { return f.job(t, id).State == store.JobEnded })
+	f.g.restart()
+}
+
+func (f *fixture) setStopped(stopped bool) {
+	f.smu.Lock()
+	defer f.smu.Unlock()
+	f.stopped[f.sb.ID] = stopped
+}
+
+// running is the computer's running job called name, or a zero job.
+func (f *fixture) running(t *testing.T, name string) store.Job {
+	t.Helper()
+	list, err := f.s.Store.RunningJobs(context.Background(), f.sb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range list {
+		if j.Name == name {
+			return j
+		}
+	}
+	return store.Job{}
+}
+
+// A kept job starts again with its computer, as often as that does, and tells its chat nothing.
+func TestKeptJobStartsAgain(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	kept, err := f.start(t, agentproto.JobStartParams{Name: "listen", Command: []string{"listen --all"}, Port: 8080, Keep: true})
+	if err != nil || !kept.Keep {
+		t.Fatalf("started %+v, %v", kept, err)
+	}
+	plain, _ := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm run dev"}})
+	last := kept.ID
+	for range 2 {
+		f.stopComputer(t, last)
+		if j := f.job(t, last); !j.Waiting() {
+			t.Fatalf("stopped %+v", j)
+		}
+		f.setStopped(false)
+		f.s.Connected(f.sb.ID)
+		eventually(t, "the job to start again", func() bool { return f.running(t, "listen").ID != "" && !f.job(t, last).Waiting() })
+		again := f.running(t, "listen")
+		if again.ID == last || !again.Keep || again.Port != 8080 || again.ChatID != f.chat.ID || again.Command[0] != "listen --all" {
+			t.Fatalf("again %+v", again)
+		}
+		last = again.ID
+	}
+	// The guest agent alone restarts: the same.
+	f.g.restart()
+	f.s.Connected(f.sb.ID)
+	eventually(t, "the job to start after its guest agent", func() bool {
+		id := f.running(t, "listen").ID
+		return id != "" && id != last
+	})
+	if j := f.job(t, plain.ID); j.Running() || f.running(t, "dev").ID != "" {
+		t.Fatalf("a job that isn't kept started again: %+v", j)
+	}
+	if n := f.m.all(); len(n) != 0 {
+		t.Fatalf("news %+v", n)
+	}
+	// It exits by itself: that's its end, with news.
+	f.g.exit(f.running(t, "listen").ID, 3, "bye\n")
+	eventually(t, "its news", func() bool { return len(f.m.all()) == 1 })
+	f.g.restart()
+	f.s.Connected(f.sb.ID)
+	time.Sleep(50 * time.Millisecond)
+	if j := f.running(t, "listen"); j.ID != "" {
+		t.Fatalf("an exited job started again: %+v", j)
+	}
+}
+
+// Stopping a kept job ends that, also while its computer is off.
+func TestKeptJobStopped(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	ctx := context.Background()
+	a, _ := f.start(t, agentproto.JobStartParams{Name: "a", Command: []string{"a"}, Keep: true})
+	b, _ := f.start(t, agentproto.JobStartParams{Name: "b", Command: []string{"b"}, Keep: true})
+	if _, err := f.s.Stop(ctx, f.job(t, a.ID), store.JobByAgent); err != nil {
+		t.Fatal(err)
+	}
+	f.stopComputer(t, b.ID)
+	if j, err := f.s.Stop(ctx, f.job(t, b.ID), store.JobByUser); err != nil || j.Waiting() || f.job(t, b.ID).Keep {
+		t.Fatalf("stopped %+v, %v", j, err)
+	}
+	f.setStopped(false)
+	f.s.Connected(f.sb.ID)
+	time.Sleep(50 * time.Millisecond)
+	if f.running(t, "a").ID != "" || f.running(t, "b").ID != "" {
+		t.Fatal("a stopped job started again")
+	}
+}
+
+// A kept job that can't start again tells its chat why; one whose agent started it meanwhile
+// says nothing, and neither runs twice.
+func TestKeptJobCantStart(t *testing.T) {
+	old := startRetry
+	startRetry = time.Millisecond
+	t.Cleanup(func() { startRetry = old })
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	bad, _ := f.start(t, agentproto.JobStartParams{Name: "bad", Command: []string{"bad"}, Keep: true})
+	ends, _ := f.start(t, agentproto.JobStartParams{Name: "ends", Command: []string{"ends"}, Keep: true})
+	taken, _ := f.start(t, agentproto.JobStartParams{Name: "taken", Command: []string{"taken"}, Keep: true})
+	f.stopComputer(t, bad.ID)
+	eventually(t, "all to end", func() bool { return f.job(t, ends.ID).Waiting() && f.job(t, taken.ID).Waiting() })
+	mine, err := f.start(t, agentproto.JobStartParams{Name: "taken", Command: []string{"taken"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.g.mu.Lock()
+	f.g.refuse = map[string]string{"bad": "no such directory"}
+	f.g.exitAtOnce["ends"] = 127
+	f.g.mu.Unlock()
+	f.setStopped(false)
+	f.s.Connected(f.sb.ID)
+	eventually(t, "the news", func() bool { return len(f.m.all()) == 2 })
+	text := f.m.all()[0].text + f.m.all()[1].text
+	if !strings.Contains(text, "couldn't start again with it: No such directory.") || !strings.Contains(text, "exited with code 127") {
+		t.Fatalf("news %s", text)
+	}
+	eventually(t, "none to wait", func() bool {
+		list, _ := f.s.Store.WaitingJobs(context.Background(), f.sb.ID)
+		return len(list) == 0
+	})
+	if f.running(t, "taken").ID != mine.ID {
+		t.Fatal("a job runs twice")
 	}
 }
 

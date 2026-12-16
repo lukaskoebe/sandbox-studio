@@ -65,6 +65,9 @@ export function commandLine(command: string[] | null): string {
 
 const running = (j: Job) => j.state === "running"
 
+/** It ended with its computer and starts again with it (`studio job start --keep`). */
+const waiting = (j: Job) => j.state === "ended" && !!j.keep
+
 function ranFor(j: Job): string {
   if (!j.endedAt) return ""
   const s = (Date.parse(j.endedAt) - Date.parse(j.startedAt)) / 1000
@@ -88,6 +91,8 @@ export function JobStatus({ job: j }: { job: Job }) {
         : `Exit ${j.exitCode}`
   } else if (j.state === "stopped") {
     label = j.stoppedBy === "agent" ? "Stopped by the agent" : "Stopped by you"
+  } else if (waiting(j)) {
+    label = "Starts with the computer"
   } else {
     label =
       j.endReason === "computer"
@@ -122,7 +127,10 @@ export function jobWhen(j: Job): string {
   return `ended: the computer's agent no longer knew it${at}${after}`
 }
 
-/** Stops a running job: its process group gets SIGTERM, then SIGKILL. */
+/**
+ * Stops a running job: its process group gets SIGTERM, then SIGKILL. One that waits for its
+ * computer no longer starts again.
+ */
 export function StopJobButton({ env, job: j }: { env: string; job: Job }) {
   const queryClient = useQueryClient()
   const stop = $api.useMutation(
@@ -263,7 +271,7 @@ export function JobLogDialog({
               (log.data.running ? "No output yet." : "It wrote nothing.")}
           </pre>
         )}
-        {j && running(j) && (
+        {j && (running(j) || waiting(j)) && (
           <div className="flex justify-end">
             <StopJobButton env={env} job={j} />
           </div>
@@ -313,7 +321,7 @@ export function JobRow({
         </span>
       </span>
       <JobLogButton env={env} job={j} />
-      {running(j) && <StopJobButton env={env} job={j} />}
+      {(running(j) || waiting(j)) && <StopJobButton env={env} job={j} />}
     </li>
   )
 }
@@ -357,8 +365,8 @@ export function ComputerJobs({
   })
   const list = jobs.data ?? []
   if (list.length === 0) return null
-  const now = list.filter(running)
-  const ended = list.filter((j) => !running(j))
+  const now = list.filter((j) => running(j) || waiting(j))
+  const ended = list.filter((j) => !running(j) && !waiting(j))
   return children(
     <div className="grid gap-2 text-xs">
       {now.length > 0 ? (
@@ -386,7 +394,7 @@ export function ComputerJobs({
         </Collapsible>
       )}
     </div>,
-    now.length
+    now.filter(running).length
   )
 }
 

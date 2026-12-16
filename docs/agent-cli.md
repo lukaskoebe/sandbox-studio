@@ -405,13 +405,13 @@ computer can be off meanwhile.
 
 ## Jobs
 
-`studio job start [--name dev] [--port 3000] [--quiet | --steer] [--dir D] -- <command...>` runs a
-long-running program, such as a dev server or a build in watch mode, as a job of the
+`studio job start [--name dev] [--port 3000] [--quiet | --steer] [--keep] [--dir D] -- <command...>`
+runs a long-running program, such as a dev server or a build in watch mode, as a job of the
 computer's guest agent rather than of the chat's agent. It keeps running when the turn ends,
 when the harness's own background tasks end with its process, and when the chat's agent
 stops; the user sees it and can stop it. `studio job list`, `studio job logs <name> [-f]
-[--all]`, `studio job stop <name>` and `studio job restart <name>` go with it. Jobs are not a
-service manager: none starts again after it exits, nor when the computer starts.
+[--all]`, `studio job stop <name>` and `studio job restart <name>` go with it. No job starts
+again after it exits by itself, and only a `--keep` job when the computer starts.
 
 - **How it runs** (`internal/guest/jobs.go`). As the agent user, through a login shell, in a
   session and process group of its own, with stdin from `/dev/null`, in `--dir` (the CLI
@@ -429,13 +429,22 @@ service manager: none starts again after it exits, nor when the computer starts.
   what the program started goes with it. `restart` stops it if it runs and starts the same
   command, in the same directory, as a new job of the same name (the chat that restarts it
   hears of its end, else the one that started it).
+- **Kept jobs.** `--keep` (`jobs.keep`, migration 119) is for a listener or a server that should
+  always run. When a kept job ends with its computer, or its guest agent restarts, its row waits:
+  once the computer's agent has connected and has its configuration, Studio starts it as a new job
+  of the same name, command and chat (`startWaiting` in `internal/jobs/jobs.go`), in three tries
+  at most. Its chat gets no message, only the line that it ended and starts again. If it can't
+  start, or exits at once, its chat hears that as any job's end. It ends for good when it exits by
+  itself, or when the user or the agent stops it, which the user can do while the computer is off.
+  A fork of the computer doesn't take the kept jobs along, and nothing starts the computer for
+  them.
 - **Records.** Studio keeps each job in the `jobs` table (migration 091, `internal/store/jobs.go`):
   the computer, name, command, directory, port, the chat and teammate that started it (the
   calling chat, as the guest reports it, when it is a chat of this computer), and its state:
   running, exited (with its code, or the signal that ended it), stopped (by the user or the
   agent), or ended (its computer stopped, it stopped unexpectedly, or its guest agent no longer
   knew it). Ended jobs are
-  kept a week. `studio job list` shows the running ones and the ones that ended in the last day.
+  kept a week, waiting ones until they start. `studio job list` shows the running ones and the ones that ended in the last day.
 - **The news.** A job whose program exits by itself, or that its guest agent no longer knows,
   tells the chat that started it, as an MCP watch does (`internal/jobs`): a message framed as
   Studio's, not the user's, with the exit code, the command, its last 30 lines (3,000 bytes at
@@ -465,7 +474,7 @@ service manager: none starts again after it exits, nor when the computer starts.
   background tasks don't survive: Studio's restart ends the chats' agents, and the tasks with
   them.
 - **The computer stops.** Its running jobs end as "its computer stopped" (no news, a line in
-  the chat). Studio notices on the computer's change, once a minute and at start. A stop Studio
+  the chat), and kept ones start again with it. Studio notices on the computer's change, once a minute and at start. A stop Studio
   didn't make (`internal/sandboxes/stops.go`): the guest agent disconnected on its own
   (`agentchan.Hub.OnDisconnect`) while no stop of Studio's (Stop, rebase, resize, a checkpoint
   restore, moving disks: `Manager.haltVM` marks the VM, a mutation holds the sandbox) was under

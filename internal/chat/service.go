@@ -1407,13 +1407,17 @@ func (m JobMarker) Text() string {
 		}
 		return fmt.Sprintf("Job %s stopped by %s, after %s", m.Name, who, ran)
 	}
+	text := fmt.Sprintf("Job %s ended: the computer's agent no longer knew it, after %s", m.Name, ran)
 	switch m.EndReason {
 	case store.JobEndComputer:
-		return fmt.Sprintf("Job %s ended as its computer stopped, after %s", m.Name, ran)
+		text = fmt.Sprintf("Job %s ended as its computer stopped, after %s", m.Name, ran)
 	case store.JobEndUnexpected:
-		return fmt.Sprintf("Job %s ended because its computer stopped unexpectedly, after %s", m.Name, ran)
+		text = fmt.Sprintf("Job %s ended because its computer stopped unexpectedly, after %s", m.Name, ran)
 	}
-	return fmt.Sprintf("Job %s ended: the computer's agent no longer knew it, after %s", m.Name, ran)
+	if m.Again {
+		text += "; it starts again with the computer"
+	}
+	return text
 }
 
 // EndBackground shuts the chat's agent down while it runs no turn, which ends the background

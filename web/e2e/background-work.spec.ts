@@ -133,6 +133,42 @@ test("a chat's jobs show above the composer, with logs and Stop, and their end i
   await expect(card.locator('[data-job="dev"]')).toContainText("in “")
 })
 
+test("a kept job starts again with its computer, until it is stopped", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { id, chat, main } = await chatWithATurn(page, api, env)
+  await startJob(api, id, chat, {
+    name: "listen",
+    command: ["listen"],
+    keep: true,
+  })
+  await page.goto(`/e/${env}/sandboxes/${id}?tab=details`)
+  const card = page.getByRole("region", { name: "Background work" })
+  const job = card.locator('[data-job="listen"]')
+  await expect(job).toContainText("Since")
+
+  const power = (what: "stop" | "start") =>
+    api.json("POST", `/api/environments/${env}/sandboxes/${id}/${what}`)
+  await power("stop")
+  await expect(job).toContainText("Starts with the computer")
+  await power("start")
+  await expect(job.first()).toContainText("Since")
+  await expect(card).toContainText("1 ended this week")
+
+  // Stopped while the computer is off, it stays so.
+  await power("stop")
+  await expect(job.first()).toContainText("Starts with the computer")
+  await job.getByRole("button", { name: "Stop the job listen" }).click()
+  await expect(card).toContainText("No job runs now.")
+
+  await page.goto(`/e/${env}/chats/${chat}`)
+  await expect(main.getByTestId("job-ended").first()).toContainText(
+    "it starts again with the computer"
+  )
+})
+
 test("a harness's background tasks are read only, and End background work ends them", async ({
   page,
   api,

@@ -51,6 +51,7 @@ type Job struct {
 	Port          int       `json:"port,omitempty" doc:"The port it serves on, as its agent said"`
 	Quiet         bool      `json:"quiet,omitempty" doc:"Its end tells no chat"`
 	Steer         bool      `json:"steer,omitempty" doc:"The news of its end goes into the running turn, where the agent takes messages mid-turn"`
+	Keep          bool      `json:"keep,omitempty" doc:"It starts again with its computer. An ended job with it waits for that"`
 	ChatID        string    `json:"chatId,omitempty" doc:"The chat whose agent started it; empty for one started from a terminal"`
 	TeammateID    string    `json:"teammateId,omitempty"`
 	State         string    `json:"state" enum:"running,exited,stopped,ended"`
@@ -66,8 +67,11 @@ type Job struct {
 // Running reports whether the job still runs.
 func (j Job) Running() bool { return j.State == JobRunning }
 
+// Waiting reports whether the job ended with its computer and starts again with it.
+func (j Job) Waiting() bool { return j.State == JobEnded && j.Keep }
+
 const jobCols = "id, environment_id, sandbox_id, name, command, dir, port, quiet, chat_id, teammate_id, state, exit_code, signal, stopped_by, " +
-	"end_reason, news, started_at, ended_at, steer"
+	"end_reason, news, started_at, ended_at, steer, keep"
 
 func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
@@ -75,7 +79,7 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var quiet bool
 	var started, ended int64
 	err := row.Scan(&j.ID, &j.EnvironmentID, &j.SandboxID, &j.Name, &command, &j.Dir, &j.Port, &quiet, &j.ChatID, &j.TeammateID, &j.State,
-		&j.ExitCode, &j.Signal, &j.StoppedBy, &j.EndReason, &j.News, &started, &ended, &j.Steer)
+		&j.ExitCode, &j.Signal, &j.StoppedBy, &j.EndReason, &j.News, &started, &ended, &j.Steer, &j.Keep)
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, ErrNotFound
 	}
@@ -93,8 +97,8 @@ func (s *Store) CreateJob(ctx context.Context, j Job) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0, ?)`,
-		j.ID, j.EnvironmentID, j.SandboxID, j.Name, string(command), j.Dir, j.Port, j.Quiet, j.ChatID, j.TeammateID, j.StartedAt.Unix(), j.Steer)
+	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0, ?, ?)`,
+		j.ID, j.EnvironmentID, j.SandboxID, j.Name, string(command), j.Dir, j.Port, j.Quiet, j.ChatID, j.TeammateID, j.StartedAt.Unix(), j.Steer, j.Keep)
 	return err
 }
 
@@ -121,7 +125,7 @@ type JobFilter struct {
 	SandboxID string
 	ChatID    string
 	Running   bool
-	// Since leaves out the jobs that ended before it.
+	// Since leaves out the jobs that ended before it, but not those that wait for their computer.
 	Since time.Time
 }
 
@@ -141,7 +145,7 @@ func (s *Store) Jobs(ctx context.Context, envID string, f JobFilter, limit int) 
 		q += " AND state = 'running'"
 	}
 	if !f.Since.IsZero() {
-		q += " AND (state = 'running' OR ended_at >= ?)"
+		q += " AND (state = 'running' OR state = 'ended' AND keep = 1 OR ended_at >= ?)"
 		args = append(args, f.Since.Unix())
 	}
 	q += " ORDER BY state = 'running' DESC, started_at DESC, rowid DESC LIMIT ?"
@@ -154,6 +158,29 @@ func (s *Store) RunningJobs(ctx context.Context, sandboxID string) ([]Job, error
 		return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE state = 'running' ORDER BY started_at")
 	}
 	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE sandbox_id = ? AND state = 'running' ORDER BY started_at", sandboxID)
+}
+
+// WaitingJobs lists the jobs of a computer that ended with it and start again with it, oldest
+// first.
+func (s *Store) WaitingJobs(ctx context.Context, sandboxID string) ([]Job, error) {
+	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE sandbox_id = ? AND state = 'ended' AND keep = 1 ORDER BY started_at, rowid", sandboxID)
+}
+
+// DropJobKeep has an ended job no longer start again with its computer. It reports whether it
+// would have.
+func (s *Store) DropJobKeep(ctx context.Context, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE jobs SET keep = 0 WHERE id = ? AND keep = 1 AND state != 'running'", id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// RenewJobNews has the end of a job that told nobody told after all.
+func (s *Store) RenewJobNews(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE jobs SET news = '' WHERE id = ? AND state != 'running'", id)
+	return err
 }
 
 func (s *Store) queryJobs(ctx context.Context, q string, args ...any) ([]Job, error) {
@@ -213,8 +240,8 @@ func (s *Store) UnsentJobNews(ctx context.Context) ([]Job, error) {
 	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE state != 'running' AND news = '' ORDER BY ended_at")
 }
 
-// PruneJobs deletes the jobs that ended before before.
+// PruneJobs deletes the jobs that ended before before, but not those that wait for their computer.
 func (s *Store) PruneJobs(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM jobs WHERE state != 'running' AND ended_at < ?", before.Unix())
+	_, err := s.db.ExecContext(ctx, "DELETE FROM jobs WHERE state != 'running' AND NOT (state = 'ended' AND keep = 1) AND ended_at < ?", before.Unix())
 	return err
 }

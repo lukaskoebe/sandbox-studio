@@ -298,6 +298,9 @@ func (s *Service) Connected(id string) {
 			w.last = &st
 			s.mu.Unlock()
 			s.reconcile(ctx, id, st, first)
+			if first {
+				s.wg.Go(func() { s.startWaiting(ctx, id) })
+			}
 			first = false
 		})
 		s.mu.Lock()
@@ -312,6 +315,71 @@ func (s *Service) Connected(id string) {
 			s.checkComputer(base, sb.EnvironmentID, id)
 		}
 	})
+}
+
+// startWaiting starts the jobs again that ended with their computer and are kept (--keep), once
+// the computer's guest agent connected and has its configuration. Each starts as a new job; its
+// old row waits until it did, so a computer that stops meanwhile loses none. ctx ends with the
+// connection.
+func (s *Service) startWaiting(ctx context.Context, sandboxID string) {
+	list, err := s.Store.WaitingJobs(ctx, sandboxID)
+	if err != nil {
+		s.log().Warn("jobs: reading the jobs to start again", "sandbox", sandboxID, "err", err)
+		return
+	}
+	for _, j := range list {
+		var err error
+		for try := 1; ; try++ {
+			if _, err = s.start(ctx, again(j), j.Name, false); err == nil || errors.Is(err, errNameTaken) || try == startTries {
+				break
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(startRetry):
+			}
+			if ctx.Err() != nil {
+				return // the computer or Studio went: the job waits for the next start
+			}
+		}
+		if ctx.Err() != nil && err != nil {
+			return
+		}
+		waited, derr := s.Store.DropJobKeep(context.WithoutCancel(ctx), j.ID)
+		if derr != nil {
+			s.log().Warn("jobs: recording a job that started again", "job", j.ID, "err", derr)
+		}
+		switch {
+		case err == nil:
+			s.log().Info("job started again with its computer", "sandbox", sandboxID, "name", j.Name)
+		case waited && !errors.Is(err, errNameTaken): // one of its name runs: its agent started it
+			s.log().Warn("jobs: a job didn't start again with its computer", "sandbox", sandboxID, "name", j.Name, "err", err)
+			note := plainError(err)
+			if rerr := s.Store.RenewJobNews(ctx, j.ID); rerr == nil {
+				j.News, j.Keep = "", false
+				s.wg.Go(func() { s.deliver(j, note) })
+			}
+		}
+		s.publish(j)
+	}
+}
+
+// plainError is why a start failed, as its agent reads it.
+func plainError(err error) string {
+	if refused, ok := errors.AsType[refusedStart](err); ok {
+		err = guestError(refused.error)
+	}
+	return err.Error()
+}
+
+// How often startWaiting tries to start a job, and how long it waits in between; tests shorten it.
+const startTries = 3
+
+var startRetry = 5 * time.Second
+
+// again is a job that runs j's command the same way.
+func again(j store.Job) store.Job {
+	return store.Job{ID: store.NewID(), EnvironmentID: j.EnvironmentID, SandboxID: j.SandboxID, Command: j.Command, Dir: j.Dir, Port: j.Port,
+		Quiet: j.Quiet, Steer: j.Steer, Keep: j.Keep, ChatID: j.ChatID, TeammateID: j.TeammateID}
 }
 
 // unknownKind is a guest agent's refusal of a stream kind it doesn't know.
@@ -434,6 +502,9 @@ func (s *Service) ended(ctx context.Context, j store.Job, st agentproto.JobState
 
 // finish ends a running job's row, once: the chat that started it gets a line, or its news.
 func (s *Service) finish(ctx context.Context, j store.Job, e store.JobEnd) {
+	if e.State == store.JobEnded && j.Keep {
+		e.News = store.JobNewsNone // it starts again
+	}
 	ok, err := s.Store.EndJob(ctx, j.ID, e)
 	if err != nil {
 		s.log().Warn("jobs: recording a job's end", "job", j.ID, "err", err)
@@ -445,7 +516,7 @@ func (s *Service) finish(ctx context.Context, j store.Job, e store.JobEnd) {
 	j.State, j.ExitCode, j.Signal, j.StoppedBy, j.EndReason, j.News, j.EndedAt = e.State, e.ExitCode, e.Signal, e.StoppedBy, e.EndReason, e.News, e.At
 	s.publish(j)
 	if e.News == "" {
-		s.wg.Go(func() { s.deliver(j) })
+		s.wg.Go(func() { s.deliver(j, "") })
 		return
 	}
 	s.mark(ctx, j)
@@ -456,7 +527,7 @@ func (s *Service) mark(ctx context.Context, j store.Job) {
 	if j.ChatID == "" || s.Chats == nil {
 		return
 	}
-	m := chat.JobMarker{ID: j.ID, Name: j.Name, State: j.State, Code: j.ExitCode, Signal: j.Signal, StoppedBy: j.StoppedBy, EndReason: j.EndReason,
+	m := chat.JobMarker{ID: j.ID, Name: j.Name, State: j.State, Code: j.ExitCode, Signal: j.Signal, StoppedBy: j.StoppedBy, EndReason: j.EndReason, Again: j.Waiting(),
 		Seconds: int64(max(0, j.EndedAt.Sub(j.StartedAt).Seconds()))}
 	if err := s.Chats.AddJobMarker(ctx, j.EnvironmentID, j.ChatID, m); err != nil && !errors.Is(err, store.ErrNotFound) {
 		s.log().Warn("jobs: noting a job's end in its chat", "job", j.ID, "chat", j.ChatID, "err", err)
@@ -474,9 +545,30 @@ func (s *Service) publish(j store.Job) {
 // ErrNotRunning is a stop of a job that ended already.
 var ErrNotRunning = errors.New("the job doesn't run")
 
-// launch picks j's name, records it and starts it in its computer. name is the one asked for,
-// or "" for one made from the command.
+// errNameTaken is a start under the name of a job that runs.
+var errNameTaken = errors.New("the job's name is taken")
+
+// refusedStart is what a computer's guest agent answered to a start, as it came.
+type refusedStart struct{ error }
+
+func (e refusedStart) Unwrap() error { return e.error }
+
+// launch starts j for an agent or the user, who read how that went in its result. name is the
+// one asked for, or "" for one made from the command.
 func (s *Service) launch(ctx context.Context, j store.Job, name string) (store.Job, error) {
+	j, err := s.start(ctx, j, name, true)
+	if refused, ok := errors.AsType[refusedStart](err); ok {
+		return j, guestError(refused.error)
+	}
+	if errors.Is(err, errNameTaken) {
+		return j, integrations.ToolError("a job named %s runs already: `studio job restart %s` starts it again, or give another --name", name, name)
+	}
+	return j, err
+}
+
+// start picks j's name, records it and starts it in its computer. answered says that its
+// caller tells the job's agent of one that exits at once; else its chat hears of it.
+func (s *Service) start(ctx context.Context, j store.Job, name string, answered bool) (store.Job, error) {
 	if err := agentproto.CheckJobCommand(j.Command, j.Dir); err != nil {
 		return j, integrations.ToolError("%s", upperFirst(err.Error()))
 	}
@@ -505,7 +597,7 @@ func (s *Service) launch(ctx context.Context, j store.Job, name string) (store.J
 	switch {
 	case name != "" && taken[name]:
 		s.mu.Unlock()
-		return j, integrations.ToolError("a job named %s runs already: `studio job restart %s` starts it again, or give another --name", name, name)
+		return j, errNameTaken
 	case name == "":
 		base := agentproto.JobName(j.Command)
 		name = base
@@ -536,12 +628,14 @@ func (s *Service) launch(ctx context.Context, j store.Job, name string) (store.J
 		if derr := s.Store.DeleteJob(context.WithoutCancel(ctx), j.ID); derr != nil {
 			s.log().Warn("jobs: forgetting a job that didn't start", "job", j.ID, "err", derr)
 		}
-		return j, guestError(err)
+		return j, refusedStart{err}
 	}
 	s.publish(j)
 	if st.State == agentproto.JobExited {
-		// It exited at once: its agent reads that in the reply, so its chat gets a line only.
-		e := store.JobEnd{State: store.JobExited, ExitCode: st.Code, Signal: st.Signal, News: store.JobNewsNone, At: time.Now()}
+		e := store.JobEnd{State: store.JobExited, ExitCode: st.Code, Signal: st.Signal, At: time.Now()}
+		if answered || j.Quiet {
+			e.News = store.JobNewsNone // its agent reads it in the reply, so its chat gets a line only
+		}
 		s.finish(ctx, j, e)
 		j.State, j.ExitCode, j.Signal, j.News, j.EndedAt = e.State, e.ExitCode, e.Signal, e.News, e.At
 	}
@@ -560,11 +654,25 @@ func guestError(err error) error {
 }
 
 // Stop stops a running job, by whom (store.JobByUser or store.JobByAgent), and returns it as it
-// ended.
+// ended. One that ended with its computer no longer starts again with it.
 func (s *Service) Stop(ctx context.Context, j store.Job, by string) (store.Job, error) {
-	if !j.Running() {
-		return j, nil
+	if j.Running() {
+		var err error
+		if j, err = s.stop(ctx, j, by); err != nil {
+			return j, err
+		}
 	}
+	if j.Waiting() {
+		if _, err := s.Store.DropJobKeep(ctx, j.ID); err != nil {
+			return j, err
+		}
+		j.Keep = false
+		s.publish(j)
+	}
+	return j, nil
+}
+
+func (s *Service) stop(ctx context.Context, j store.Job, by string) (store.Job, error) {
 	s.mu.Lock()
 	if s.stopping == nil {
 		s.stopping = map[string]string{}
@@ -600,6 +708,7 @@ func (s *Service) Stop(ctx context.Context, j store.Job, by string) (store.Job, 
 // Restart stops a job if it runs and starts it again the same way, under its name, as a new
 // job of chatID (its own chat for "").
 func (s *Service) Restart(ctx context.Context, j store.Job, by, chatID string) (store.Job, error) {
+	next := again(j)
 	if j.Running() {
 		ended, err := s.Stop(ctx, j, by)
 		if err != nil {
@@ -609,18 +718,21 @@ func (s *Service) Restart(ctx context.Context, j store.Job, by, chatID string) (
 			return j, integrations.ToolError("the job didn't end in time; try again")
 		}
 	}
-	next := store.Job{ID: store.NewID(), EnvironmentID: j.EnvironmentID, SandboxID: j.SandboxID, Command: j.Command, Dir: j.Dir, Port: j.Port,
-		Quiet: j.Quiet, Steer: j.Steer, ChatID: j.ChatID, TeammateID: j.TeammateID}
 	if chatID != "" {
 		next.ChatID = chatID
 	}
-	return s.launch(ctx, next, j.Name)
+	next, err := s.launch(ctx, next, j.Name)
+	if err == nil && j.Waiting() {
+		_, err = s.Store.DropJobKeep(ctx, j.ID)
+	}
+	return next, err
 }
 
 // --- news -------------------------------------------------------------------------------
 
 // deliver sends the news of a job's end: into the chat that started it, or else on Home.
-func (s *Service) deliver(j store.Job) {
+// failed is why a kept job didn't start again with its computer.
+func (s *Service) deliver(j store.Job, failed string) {
 	s.mu.Lock()
 	base := s.ctx
 	s.mu.Unlock()
@@ -652,7 +764,7 @@ func (s *Service) deliver(j store.Job) {
 	reason := ""
 	if m := s.getMessenger(); j.ChatID != "" && m != nil {
 		from := chat.FromJob{ID: j.ID, Name: j.Name, Event: event(j), Code: j.ExitCode}
-		err := m.SendJobNews(ctx, j.EnvironmentID, j.ChatID, newsText(j, tail), from, j.Steer)
+		err := m.SendJobNews(ctx, j.EnvironmentID, j.ChatID, newsText(j, tail, failed), from, j.Steer)
 		if err == nil {
 			s.newsWent(ctx, j, store.JobNewsChat)
 			return
@@ -663,7 +775,7 @@ func (s *Service) deliver(j store.Job) {
 		s.log().Warn("jobs: writing a job's news into its chat", "job", j.ID, "chat", j.ChatID, "err", err)
 		reason = "Studio couldn't write into its chat: " + err.Error()
 	}
-	if err := s.homeCard(ctx, j, tail, reason); err != nil {
+	if err := s.homeCard(ctx, j, tail, reason, failed); err != nil {
 		s.log().Warn("jobs: showing a job's news on Home", "job", j.ID, "err", err)
 		return
 	}
@@ -686,7 +798,7 @@ func (s *Service) resendNews(ctx context.Context) {
 		return
 	}
 	for _, j := range list {
-		s.wg.Go(func() { s.deliver(j) })
+		s.wg.Go(func() { s.deliver(j, "") })
 	}
 }
 
@@ -720,10 +832,12 @@ func (s *Service) tail(ctx context.Context, j store.Job) string {
 }
 
 // newsText is the message a job's end is in its chat.
-func newsText(j store.Job, tail string) string {
+func newsText(j store.Job, tail, failed string) string {
 	var b strings.Builder
 	ran := agentcall.Spell(j.EndedAt.Sub(j.StartedAt))
 	switch {
+	case failed != "":
+		fmt.Fprintf(&b, "Job `%s` ended with its computer after %s and couldn't start again with it: %s.", j.Name, ran, strings.TrimRight(failed, "."))
 	case j.State == store.JobEnded:
 		fmt.Fprintf(&b, "Job `%s` ended after %s: the computer's agent no longer knew it, so it or the computer restarted.", j.Name, ran)
 	case j.Signal != "":
@@ -780,12 +894,14 @@ func ReadEnded(a store.Approval) (*JobEnded, error) {
 }
 
 // homeCard puts a job's news on its computer's card on Home.
-func (s *Service) homeCard(ctx context.Context, j store.Job, tail, reason string) error {
+func (s *Service) homeCard(ctx context.Context, j store.Job, tail, reason, failed string) error {
 	computer := j.SandboxID
 	if sb, err := s.Store.LookupSandbox(ctx, j.SandboxID); err == nil {
 		computer = sb.Name
 	}
-	if reason == "" {
+	if failed != "" {
+		reason = "It couldn't start again with its computer: " + failed
+	} else if reason == "" {
 		reason = "No chat started it."
 		if j.ChatID != "" {
 			reason = "Its chat is gone."

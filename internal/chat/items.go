@@ -187,6 +187,7 @@ type JobMarker struct {
 	Signal    string `json:"signal,omitempty"`
 	StoppedBy string `json:"stoppedBy,omitempty" enum:"user,agent"`
 	EndReason string `json:"endReason,omitempty" enum:"computer,unexpected,gone,agent" doc:"Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), its guest agent no longer knew it, or (a harness's task) its agent stopped"`
+	Again     bool   `json:"again,omitempty" doc:"It starts again with its computer (studio job start --keep)"`
 	Seconds   int64  `json:"seconds" doc:"How long it ran"`
 }
 

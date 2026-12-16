@@ -30,6 +30,7 @@ var (
 			"port":  map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The port it serves on"},
 			"quiet": map[string]any{"type": "boolean", "description": "Don't tell the chat when it exits"},
 			"steer": map[string]any{"type": "boolean", "description": "Tell the chat in the turn that runs when it exits, instead of after it"},
+			"keep":  map[string]any{"type": "boolean", "description": "Start it again each time the computer starts, until it exits or is stopped"},
 		})}
 	JobListCall = Tool{agentproto.MethodJobList,
 		"List this computer's jobs: running ones, and the ones that ended in the last day.", obj(nil, map[string]any{})}
@@ -54,7 +55,7 @@ func jobTools() []Tool {
 
 // jobHelpLines are `studio job`'s commands, for the help.
 var jobHelpLines = [][2]string{
-	{"job start [--name N] [--port P] [--steer] -- <command...>", "Run a dev server, a build or a watcher as a job, apart from you, with its output kept. --steer: hear of its exit within your turn."},
+	{"job start [--name N] [--port P] [--steer] [--keep] -- <command...>", "Run a dev server, a build or a watcher as a job, apart from you, with its output kept. --steer: hear of its exit within your turn. --keep: it starts again with the computer."},
 	{"job list", "This computer's jobs: running ones and the ones that ended today."},
 	{"job logs <name> [-f]", "A job's output; -f follows it."},
 	{"job stop <name> / job restart <name>", "Stop a job, or start it again with the same command."},
@@ -64,7 +65,7 @@ const jobHelp = `studio job: long-running programs, such as a dev server, a watc
 which Studio's guest agent runs apart from you. They keep running when your turn ends and when
 your harness stops, the chat and the computer's page list them, and the user can stop them.
 
-  studio job start [--name N] [--port P] [--quiet] -- <command...>
+  studio job start [--name N] [--port P] [--quiet | --steer] [--keep] -- <command...>
   studio job list [--json]               this computer's jobs
   studio job logs <name> [-f] [--all]    its output: the last 200 lines, -f follows, --all all Studio keeps
   studio job stop <name>                 SIGTERM to its process group, SIGKILL 5 s later
@@ -74,6 +75,8 @@ your harness stops, the chat and the computer's page list them, and the user can
               with -2, -3 for a second and third). A running job's name is its own
   --port P    the port it serves on: start waits up to 60 s for it to answer, and Studio shows it
   --quiet     don't tell the chat when it exits
+  --steer     tell the chat in the turn that runs when it exits, not after it
+  --keep      start it again each time the computer starts, until it exits or is stopped
   --dir D     where it starts (default: here)
 
 One word after -- is a shell command line (studio job start -- 'npm run dev > dev.log'), more are
@@ -83,8 +86,9 @@ shell, in a process group of its own, with stdin from /dev/null. Its output goes
 
 When a job exits by itself, Studio writes into the chat that started it, after its turn, with
 the exit code and its last lines; --quiet jobs don't. Stopping it, or the computer stopping,
-tells nobody. A job ends with its process group: what it started goes with it. Jobs don't start
-again after they exit or when the computer starts. At most 16 run at once.
+tells nobody. A job ends with its process group: what it started goes with it. No job starts
+again after it exits by itself, and only a --keep job when the computer starts. Stopping a --keep
+job ends that. At most 16 run at once.
 
 Exit codes: 0 done, 1 refused or failed (start: the job exited at once, or its port never
 answered), 2 a usage mistake.`
@@ -175,6 +179,9 @@ func jobStart(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		case "steer":
 			params["steer"] = true
 			continue
+		case "keep":
+			params["keep"] = true
+			continue
 		case "name", "port", "dir":
 		default:
 			fmt.Fprintf(env.Stderr, "studio job start: unknown flag %s; studio job --help lists them\n", a)
@@ -203,7 +210,7 @@ func jobStart(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		}
 	}
 	if len(command) == 0 {
-		fmt.Fprintln(env.Stderr, "usage: studio job start [--name N] [--port P] [--quiet] -- <command...>")
+		fmt.Fprintln(env.Stderr, "usage: studio job start [--name N] [--port P] [--quiet] [--keep] -- <command...>")
 		return ExitUsage
 	}
 	params["command"] = command
@@ -333,13 +340,17 @@ func jobEnd(j jobView) string {
 		}
 		return "was stopped"
 	}
+	end := "ended: the computer's agent no longer knew it"
 	switch j.EndReason {
 	case "computer":
-		return "ended as the computer stopped"
+		end = "ended as the computer stopped"
 	case "unexpected":
-		return "ended because the computer stopped unexpectedly"
+		end = "ended because the computer stopped unexpectedly"
 	}
-	return "ended: the computer's agent no longer knew it"
+	if j.Keep {
+		end += "; it starts again with the computer"
+	}
+	return end
 }
 
 // jobList is `studio job list`.

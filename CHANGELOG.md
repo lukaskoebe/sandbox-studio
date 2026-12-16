@@ -8,6 +8,9 @@
 - **A job's result within the turn.** `studio job start --steer` has a build or a test run tell its
   agent in the turn that runs when it exits, instead of after it. **Send now** on a message waiting
   above the composer, a job's result too, does the same by hand.
+- **Jobs that keep running.** A job started with `studio job start --keep`, such as a listener, starts
+  again each time its computer does, until it exits or is stopped. Jobs used to end for good when
+  their computer stopped or was rebased.
 - **Browser notes: now or later.** While the teammate works, **Send now** puts notes into the running
   turn and **Queue** sends them once it ends. Studio used to say "queued" for both.
 - **The same reminder isn't set twice.** Setting a reminder tells the agent which ones its other
