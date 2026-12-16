@@ -537,7 +537,6 @@ func prewarmCleanupError(name string, err error) error {
 type sdkTemplateBaseEngine struct{}
 
 func (sdkTemplateBaseEngine) createPrewarm(ctx context.Context, request prewarmRequest) (prewarmVM, error) {
-	request.Image = msbImage(ctx, request.Image)
 	progress, results := createSandboxWithProgress(ctx, request.Name, prewarmSandboxOptions(request)...)
 	_ = progress // Progress is best-effort; the result channel is authoritative on cancellation.
 	result, ok := <-results
@@ -576,7 +575,7 @@ func prewarmSandboxOptions(request prewarmRequest) []msb.SandboxOption {
 }
 
 func (sdkTemplateBaseEngine) inspectImage(ctx context.Context, reference string) (inspectedBaseImage, error) {
-	detail, err := imageInspect(ctx, msbImage(ctx, reference))
+	detail, err := imageInspect(ctx, reference)
 	if err != nil {
 		return inspectedBaseImage{}, err
 	}

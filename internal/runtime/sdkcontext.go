@@ -14,7 +14,7 @@ import (
 // life of the process.
 //
 // The SDK's package-level calls (msb.GetSandbox and the like) each resolve a context of their
-// own, and msb 0.8.3 opens its database anew for each one. Opening it takes msb's install lease
+// own, and msb 0.8.3 to 0.8.5 opens its database anew for each one (fixed after, in #2323). Opening it takes msb's install lease
 // for 30 minutes while it reconciles the catalog, and clears the lease after. A call cancelled
 // in between, such as the status of a page whose request the browser gave up on, dropped that
 // work halfway and left the lease held by Studio's own process. msb never takes a lease of a
@@ -176,12 +176,6 @@ func reindexSnapshots(ctx context.Context, dir string) (uint32, error) {
 // msb's image calls have no context to make them on: each opens the database in a context of
 // its own, under the install lease. They run uncancelled, so that no cancel strands the lease;
 // they read msb's image catalog and return at once.
-
-// cachedImage says whether msb has the image ref in its cache.
-var cachedImage = func(ctx context.Context, ref string) bool {
-	_, err := imageGet(ctx, ref)
-	return err == nil
-}
 
 func imageGet(ctx context.Context, ref string) (*msb.ImageHandle, error) {
 	return msb.Image.Get(context.WithoutCancel(ctx), ref)

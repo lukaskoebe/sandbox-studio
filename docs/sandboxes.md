@@ -6,7 +6,7 @@ A sandbox is a microsandbox microVM that persists across stop and start. Code:
 
 Every call to msb's catalog goes through one SDK context per process (`sdkContext` in
 `internal/runtime/sdkcontext.go`), which opens msb's database once and with a context no
-caller can cancel. msb 0.8.3's package-level calls, `msb.GetSandbox` and the like, open it anew
+caller can cancel. The package-level calls of msb 0.8.3 to 0.8.5 (#2323 fixes it after), `msb.GetSandbox` and the like, open it anew
 each time under an install lease of 30 minutes. A call cancelled during that opening left the
 lease held by Studio's own, live process, and msb refused every later call with "microsandbox
 install operation in progress" until it ran out. A test keeps those calls out of the code. A
@@ -173,8 +173,8 @@ See [network](network.md) for what happens at the gateway.
   that time in memory, so after a restart it counts from its first stop then, and forgets it
   once the VM is stopped, starts again or is made anew.
 - msb 0.7.16 to 0.8.3 can't run a binary from a host mount ([#2121](https://github.com/superradcompany/microsandbox/issues/2121),
-  fix in PR #2125, unreleased on 2026-11-27): exec fails with EACCES, while scripts run. So
-  Studio runs the agent from a shell script (`agentShell` in `internal/runtime/handle.go`). When
+  fixed in 0.8.5): exec fails with EACCES, while scripts run. A computer that runs on through
+  the update to 0.8.5 keeps its old msb until it restarts, so Studio still runs the agent from a shell script (`agentShell` in `internal/runtime/handle.go`). When
   `/opt/studio/bin/studio-agent` can't run, the script copies `/opt/studio/bin` to
   `/run/studio-bin` on the guest's root disk, replacing the last boot's copy, and binds it over
   `/opt/studio/bin` until the VM stops. The kernel's boot ID in `/run/studio-agent.boot` lets
@@ -488,8 +488,8 @@ either: #1888 (keep a sandbox's safe configuration in its snapshots) is a draft,
 and #1954 add DNS rebind protection and strict hostname mode to restore, not a proxy or
 resolver. So 0.7.11 alone doesn't unblock restore or copy-on-write forks.
 
-Upstream closed #1736 on 2026-12-02, but the fix needs a newer microsandbox than the 0.8.3
-Studio uses, so the gate stays closed until Studio moves to one. Until then the CLI hides
+Upstream closed #1736 on 2026-12-02 without a resolver for restore, so the gate stays closed on
+the 0.8.5 Studio uses. Until then the CLI hides
 `studio restore` from its help, and the UI says restoring comes in a later release.
 
 msb 0.8.3 (2026-11-26) restores with a proxy (`WithRestoreProxy`) but still refuses DNS
@@ -736,13 +736,8 @@ publish it to `ghcr.io/lukaskoebe/sandbox-studio-base` and pin it by digest
 (`version.BaseImage`); dev builds use `sandbox-studio-base:dev` from `make image`. Templates
 build on top of it: [template builds](template-builds.md).
 
-A release pins the digest of the image's multi-platform index, which msb 0.8.1 to 0.8.3 refuse
-to pull ("digest mismatch for layer", microsandbox#2182, fixed upstream but not released).
-Until an msb release has the fix, `msbImage` (`internal/runtime/imagepin.go`) gives msb the pin
-of the index's linux/GOARCH manifest instead: Studio fetches the index anonymously and checks
-it against its pin, and msb checks the manifest as it pulls. An image msb already has, one
-pinned by a manifest's digest, and one Studio can't fetch anonymously go to msb as they are.
-Studio's records keep the index pin; msb's catalog has the platform's.
+A release pins the digest of the image's multi-platform index. msb takes such a pin since 0.8.4 and
+keeps the platform's manifest digest as the image's identity.
 
 Studio passes no credentials for its own public images, and microsandbox then uses the first
 login it finds: its own, then Docker's config and credential helpers, with no anonymous

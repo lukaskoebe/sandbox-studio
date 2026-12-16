@@ -37,10 +37,9 @@ func msbBinDir() bool {
 // MSBVersion is the msb release the SDK was built against.
 func MSBVersion() string { return msb.SDKVersion() }
 
-// ImageCached reports whether msb has ref in its image cache, under the reference it was
-// given for ref (see msbImage).
+// ImageCached reports whether msb has ref in its image cache.
 func ImageCached(ctx context.Context, ref string) (bool, error) {
-	_, err := imageGet(ctx, msbImage(ctx, ref))
+	_, err := imageGet(ctx, ref)
 	if err != nil {
 		if msb.IsKind(err, msb.ErrImageNotFound) {
 			return false, nil

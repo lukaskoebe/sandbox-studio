@@ -40,31 +40,6 @@ func (r *Registry) Pullable(ctx context.Context, ref string) error {
 	return manifestStatus(resp)
 }
 
-// maxManifest bounds the manifest Manifest reads: an index of every platform is a few KiB.
-const maxManifest = 4 << 20
-
-// Manifest fetches the manifest or index ref names, anonymously like Pullable, and returns
-// its media type and bytes.
-func (r *Registry) Manifest(ctx context.Context, ref string) (string, []byte, error) {
-	resp, err := r.manifest(ctx, http.MethodGet, ref)
-	if err != nil {
-		return "", nil, err
-	}
-	defer resp.Body.Close()
-	if err := manifestStatus(resp); err != nil {
-		return "", nil, err
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxManifest+1))
-	if err != nil {
-		return "", nil, err
-	}
-	if len(body) > maxManifest {
-		return "", nil, errors.New("the registry sent a manifest of more than 4 MiB")
-	}
-	mediaType, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
-	return strings.TrimSpace(mediaType), body, nil
-}
-
 // manifest requests ref's manifest with method, with an anonymous token when the registry
 // asks for one. The caller closes the body.
 func (r *Registry) manifest(ctx context.Context, method, ref string) (*http.Response, error) {

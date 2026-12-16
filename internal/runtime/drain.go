@@ -10,7 +10,7 @@ import (
 )
 
 // A graceful stop has msb drain the VM: its guest agent unmounts the disks and powers off. That
-// teardown can hang and never power off (msb 0.8.3: "teardown: deadline reached, skipping
+// teardown can hang and never power off (msb 0.8.3 to 0.8.5, fixed after in #2344: "teardown: deadline reached, skipping
 // remaining mounts" and then nothing). msb then shows the VM draining for good, waits for it
 // without end, and every later stop, start or rebase of the computer fails the same way.
 //

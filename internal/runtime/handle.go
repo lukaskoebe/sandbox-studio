@@ -145,7 +145,9 @@ func (v seenVM) replaced() error {
 // agentShell runs the guest agent with the script's arguments. msb 0.7.16 through 0.8.3 answer
 // a guest's read of any xattr outside user.* on a host mount with EACCES, and the guest
 // kernel's check of a binary's security.capability passes that on to exec: no binary on a host
-// mount runs, while scripts do (upstream issue #2121, fix in PR #2125). Where the agent can't
+// mount runs, while scripts do (upstream issue #2121). msb 0.8.5 fixed it, but a VM that runs on
+// through Studio's update keeps the msb that started it: drop this once no VM from before can be
+// running. Where the agent can't
 // run from Studio's mount, the script copies /opt/studio/bin to /run/studio-bin on the guest's
 // root disk, replacing the copy of an earlier boot, and binds it over /opt/studio/bin for the
 // rest of the VM's run. That keeps AgentPath working for the base image, hooks and MCP configs

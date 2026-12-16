@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **microsandbox 0.8.5.** Deleted checkpoints give their disk space back, and commands that print
+  without pause no longer stall. Studio installs it at its first start; a running computer gets it
+  when it restarts.
 - **A job's result within the turn.** `studio job start --steer` has a build or a test run tell its
   agent in the turn that runs when it exits, instead of after it. **Send now** on a message waiting
   above the composer, a job's result too, does the same by hand.
