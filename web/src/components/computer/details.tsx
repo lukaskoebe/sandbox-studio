@@ -435,8 +435,14 @@ export function ComputerDetails({
               {saved.length ? (
                 <ul className="grid gap-1.5">
                   {saved.slice(0, 3).map((c) => (
-                    <li key={c.id} className="flex items-baseline gap-2">
-                      <span className="min-w-0 flex-1 truncate font-mono">
+                    <li
+                      key={c.id}
+                      className="flex min-w-0 items-baseline gap-2"
+                    >
+                      <span
+                        title={c.name}
+                        className="min-w-0 flex-1 truncate font-mono"
+                      >
                         {c.name}
                       </span>
                       <span className="shrink-0 text-muted-foreground">

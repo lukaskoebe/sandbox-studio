@@ -537,6 +537,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/chats/{chat}/queue/{id}/steer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends a waiting prompt into the running turn now, where the chat's agent takes messages mid-turn. 409 when the turn can't take it, and it keeps its place in the queue; 404 once it went. */
+        post: operations["steerQueuedPrompt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/chats/{chat}/return": {
         parameters: {
             query?: never;
@@ -8882,6 +8899,8 @@ export interface components {
             startedAt: string;
             /** @enum {string} */
             state: "running" | "exited" | "stopped" | "ended";
+            /** @description The news of its end goes into the running turn, where the agent takes messages mid-turn */
+            steer?: boolean;
             /** @enum {string} */
             stoppedBy?: "user" | "agent";
             teammateId?: string;
@@ -11380,6 +11399,8 @@ export interface components {
             /** @description Why it couldn't go when the turn before it ended; it waits until the next message */
             error?: string;
             id: string;
+            /** @description The job whose news it is, by name */
+            job?: string;
             /** Format: date-time */
             queuedAt: string;
             /** @description The scheduled run whose message it is */
@@ -15389,6 +15410,40 @@ export interface operations {
         };
     };
     unqueuePrompt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Chat ID */
+                chat: string;
+                /** @description Queued prompt ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    steerQueuedPrompt: {
         parameters: {
             query?: never;
             header?: never;

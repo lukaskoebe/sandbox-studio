@@ -60,7 +60,7 @@ type Guest interface {
 // Messenger writes a job's news into the chat that started it: after the turn that runs,
 // starting the computer if it is off.
 type Messenger interface {
-	SendJobNews(ctx context.Context, env, chatID, text string, from chat.FromJob) error
+	SendJobNews(ctx context.Context, env, chatID, text string, from chat.FromJob, steer bool) error
 }
 
 // Markers leave a line in a chat (chat.Service).
@@ -610,7 +610,7 @@ func (s *Service) Restart(ctx context.Context, j store.Job, by, chatID string) (
 		}
 	}
 	next := store.Job{ID: store.NewID(), EnvironmentID: j.EnvironmentID, SandboxID: j.SandboxID, Command: j.Command, Dir: j.Dir, Port: j.Port,
-		Quiet: j.Quiet, ChatID: j.ChatID, TeammateID: j.TeammateID}
+		Quiet: j.Quiet, Steer: j.Steer, ChatID: j.ChatID, TeammateID: j.TeammateID}
 	if chatID != "" {
 		next.ChatID = chatID
 	}
@@ -652,7 +652,7 @@ func (s *Service) deliver(j store.Job) {
 	reason := ""
 	if m := s.getMessenger(); j.ChatID != "" && m != nil {
 		from := chat.FromJob{ID: j.ID, Name: j.Name, Event: event(j), Code: j.ExitCode}
-		err := m.SendJobNews(ctx, j.EnvironmentID, j.ChatID, newsText(j, tail), from)
+		err := m.SendJobNews(ctx, j.EnvironmentID, j.ChatID, newsText(j, tail), from, j.Steer)
 		if err == nil {
 			s.newsWent(ctx, j, store.JobNewsChat)
 			return

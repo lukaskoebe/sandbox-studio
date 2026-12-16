@@ -28,7 +28,7 @@ func decode(params json.RawMessage, v any) error {
 
 // Info is a job as `studio job` shows it.
 func Info(j store.Job) agentproto.JobInfo {
-	i := agentproto.JobInfo{ID: j.ID, Name: j.Name, Command: j.Command, Dir: j.Dir, Port: j.Port, Quiet: j.Quiet, State: j.State,
+	i := agentproto.JobInfo{ID: j.ID, Name: j.Name, Command: j.Command, Dir: j.Dir, Port: j.Port, Quiet: j.Quiet, Steer: j.Steer, State: j.State,
 		StoppedBy: j.StoppedBy, EndReason: j.EndReason, Chat: j.ChatID, Started: j.StartedAt.Unix(), Log: agentproto.JobLogFile(j.Name)}
 	if j.State == store.JobExited {
 		code := j.ExitCode
@@ -48,7 +48,10 @@ func (s *Service) toolStart(ctx context.Context, sb store.Sandbox, params json.R
 	if p.Port < 0 || p.Port > 65535 {
 		return nil, integrations.ToolError("%d is no port", p.Port)
 	}
-	j := store.Job{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Command: p.Command, Dir: p.Dir, Port: p.Port, Quiet: p.Quiet,
+	if p.Quiet && p.Steer {
+		return nil, integrations.ToolError("a quiet job tells the chat nothing, so it can't steer: give --quiet or --steer")
+	}
+	j := store.Job{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Command: p.Command, Dir: p.Dir, Port: p.Port, Quiet: p.Quiet, Steer: p.Steer,
 		TeammateID: sb.TeammateID}
 	if id := agentproto.CallerChat(ctx); id != "" {
 		if c, err := s.Store.Chat(ctx, sb.EnvironmentID, id); err == nil && c.SandboxID == sb.ID {

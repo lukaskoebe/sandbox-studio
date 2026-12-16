@@ -274,6 +274,36 @@ func TestAChatHasSeveralReminders(t *testing.T) {
 }
 
 // A chat holds at most MaxPending reminders; beyond, a new one is refused, and nothing replaced.
+// Two chats of a teammate that remind themselves of the same errand would do it twice, so the
+// answer names the other chats' reminders; another teammate's stay out of it.
+func TestTheAnswerNamesTheOtherChatsReminders(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	add := func(teammate, title, note string) {
+		t.Helper()
+		c, err := f.s.Store.CreateChat(ctx, store.Chat{EnvironmentID: f.c.EnvironmentID, SandboxID: f.sb.ID, TeammateID: teammate, Harness: "claude", Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := f
+		other.c = c
+		other.set(t, `{"in":"2h","note":"`+note+`"}`)
+	}
+	if out := f.set(t, `{"in":"3h","note":"first"}`); len(out.Elsewhere) != 0 || strings.Contains(out.Message, "elsewhere") {
+		t.Fatalf("alone: %+v", out)
+	}
+	add(f.c.TeammateID, "Check-ins", "send the list")
+	add("someone-else", "Other", "not yours")
+	out := f.set(t, `{"in":"2h","note":"send the list"}`)
+	if len(out.Pending) != 2 || len(out.Elsewhere) != 1 || out.Elsewhere[0].Chat != "Check-ins" || out.Elsewhere[0].Note != "send the list" ||
+		!strings.Contains(out.Message, "happens twice") {
+		t.Fatalf("set: %+v", out)
+	}
+	if list, err := f.remind(t, `{}`); err != nil || len(list.Elsewhere) != 1 {
+		t.Fatalf("list: %+v, %v", list, err)
+	}
+}
+
 func TestAChatsRemindersHaveALimit(t *testing.T) {
 	f := newFixture(t)
 	var first string

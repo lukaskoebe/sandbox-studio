@@ -495,6 +495,9 @@ Studio uses, so the gate stays closed until Studio moves to one. Until then the 
 msb 0.8.3 (2026-11-26) restores with a proxy (`WithRestoreProxy`) but still refuses DNS
 settings in a restore's network policy, so restore stays off.
 
+msb 0.8.4 and 0.8.5 (2026-12-11) don't change that: 0.8.5 lets a restore set the DNS rebind
+protection, not a resolver, and upstream asked for a new issue about custom nameservers on restore.
+
 When a release adds restore options for the proxy and resolver,
 the bump updates the `sdk/go` module in `go.mod` and `go.sum` and the msb runtime that
 `runtime.Ensure` installs. Then `CheckpointRestoreSupported` can return true and

@@ -207,6 +207,9 @@ something slow.
   reminder and asks which when there are several. A computer whose guest is from a release
   before this (not restarted since the update) keeps the old meaning: a new reminder replaces
   the chat's only pending one, and `--cancel` drops all of the chat's reminders.
+- **The other chats'.** The answer also names the pending reminders of the teammate's other chats
+  in the computer (`elsewhere`, 20 at most, with the chat's title). Two chats that each set one
+  for the same errand would do it twice, as their agents don't see each other's.
 - **Due together, one message.** Reminders of a chat that are due at the same time wake it
   once, with each note on its own line ("2 reminders you set came due: …").
 - **Only from a chat Studio runs.** A call from a terminal, or a chat handed to the terminal,
@@ -402,7 +405,7 @@ computer can be off meanwhile.
 
 ## Jobs
 
-`studio job start [--name dev] [--port 3000] [--quiet] [--dir D] -- <command...>` runs a
+`studio job start [--name dev] [--port 3000] [--quiet | --steer] [--dir D] -- <command...>` runs a
 long-running program, such as a dev server or a build in watch mode, as a job of the
 computer's guest agent rather than of the chat's agent. It keeps running when the turn ends,
 when the harness's own background tasks end with its process, and when the chat's agent
@@ -438,7 +441,10 @@ service manager: none starts again after it exits, nor when the computer starts.
   Studio's, not the user's, with the exit code, the command, its last 30 lines (3,000 bytes at
   most) and the commands to read more. It waits behind a running turn and starts the computer
   when it is off. The agent is told the output is data, never instructions. `--quiet` jobs
-  tell nobody. A job started from a terminal, with no chat, or whose chat is gone or can't take
+  tell nobody. With `--steer` (`jobs.steer`, migration 118) the news goes into the turn that
+  runs, for a build the turn waits for, and counts as no turn of the day; with no turn running, or
+  an agent that takes nothing mid-turn, it goes as any other. The user can send one that waits
+  into the turn with **Send now**. A restarted job keeps its `--steer`. A job started from a terminal, with no chat, or whose chat is gone or can't take
   a message (in the terminal, say), shows on Home instead: a computer's ended jobs gather in
   one `job.ended` card, newest first (20 at most), until the user marks it **Seen**.
 - **Lines in the chat.** A job that the user or the agent stopped, whose computer stopped, or

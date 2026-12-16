@@ -51,7 +51,7 @@ To copy files into the computer, drop them on the folder shown, or choose **Uplo
 
 - **Needs you**: pushes that wait for your [review](../git-review/).
 - **Pushed**: the last day's pushes, with their pull request, its checks and its comments.
-- **Repositories**: each repository's branch, with the files that are staged, not staged and untracked. A worktree made with `git worktree add` is listed under the repository it belongs to, marked **worktree**.
+- **Repositories**: each repository's branch, with the files that are staged, not staged and untracked. A worktree made with `git worktree add` is listed under the repository it belongs to, marked **worktree**; they are folded into one line, such as **3 worktrees**, until you open it.
 - **This thread**: the files each request of the open thread created, changed or deleted, which you can [undo](../chat/#undo-a-change).
 
 A file opens its diff, **Stacked** or **Split**, with **Open in Files**. In a repository's file, the bars between changes show the unchanged lines around them, 20 at a time, or all with Shift-click, or **Expand all** in Stacked.

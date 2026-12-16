@@ -187,6 +187,7 @@ type QueuedPrompt struct {
 	QueuedAt    time.Time `json:"queuedAt"`
 	Error       string    `json:"error,omitempty" doc:"Why it couldn't go when the turn before it ended; it waits until the next message"`
 	RunID       string    `json:"runId,omitempty" doc:"The scheduled run whose message it is"`
+	Job         string    `json:"job,omitempty" doc:"The job whose news it is, by name"`
 }
 
 func (s *Service) log() *slog.Logger {
@@ -487,6 +488,12 @@ type Prompt struct {
 	chats []acp.ContentBlock
 }
 
+// body is the prompt as the chat's user message.
+func (p Prompt) body(atts []Attachment) UserBody {
+	return UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job,
+		Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Run: p.Run}
+}
+
 // Send starts a turn with p, starting the chat's agent first if it isn't running. The
 // turn runs on; its items arrive through Watch.
 func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch, p Prompt) (store.ChatTurn, error) {
@@ -526,7 +533,7 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 		var atts []Attachment
 		if blocks, atts, err = l.prompt(p); err == nil {
 			var t store.ChatTurn
-			user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job, Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Run: p.Run}
+			user := p.body(atts)
 			s.keepAttached(&user, p.Attachments)
 			if t, err = l.start(ctx, c, user, blocks, launch.ModelName); err == nil {
 				return t, nil
@@ -628,6 +635,9 @@ func (s *Service) Enqueue(ctx context.Context, envID, chatID string, launch Laun
 	if p.Run != nil {
 		view.RunID = p.Run.RunID
 	}
+	if p.Job != nil {
+		view.Job = p.Job.Name
+	}
 	for _, f := range p.Attachments {
 		view.Attachments = append(view.Attachments, f.Name)
 	}
@@ -716,10 +726,8 @@ func (l *live) steer(ctx context.Context, p Prompt) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	user := UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Scan: p.Scan, Run: p.Run}
-	if p.Scan != nil {
-		blocks = append([]acp.ContentBlock{{Type: "text", Text: scanNote(p.Scan)}}, blocks...)
-	}
+	user := p.body(atts)
+	blocks = studioNotes(&user, blocks)
 	l.mu.Lock()
 	r := l.turn
 	if r == nil || r.settled || r.cancelled {
@@ -834,6 +842,62 @@ func (s *Service) Unqueue(envID, chatID, id string) error {
 	s.mu.Unlock()
 	s.changed(envID, chatID, false)
 	return nil
+}
+
+// SteerQueued sends a waiting prompt into the running turn now, instead of after it. Where the
+// turn can't take it, it keeps its place in the queue and the error says why.
+func (s *Service) SteerQueued(ctx context.Context, envID, chatID, id string) error {
+	c, err := s.Store.Chat(ctx, envID, chatID)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	list := s.queue[chatID]
+	i := slices.IndexFunc(list, func(q queuedPrompt) bool { return q.view.ID == id && q.envID == envID })
+	if i < 0 {
+		s.mu.Unlock()
+		return store.ErrNotFound
+	}
+	q := list[i]
+	_, going := s.draining[chatID]
+	switch {
+	case going: // sendNext may be sending it: taking it too would send it twice
+		s.mu.Unlock()
+		return Conflict("the turn just ended, so the waiting messages are going now")
+	case q.p.Run != nil || isCommand(q.p.Text):
+		s.mu.Unlock()
+		return Conflict("a scheduled run or a command goes as a turn of its own")
+	}
+	// Off the queue while it goes, so the turn's end doesn't send it too.
+	s.setQueue(chatID, slices.Delete(slices.Clone(list), i, i+1))
+	s.mu.Unlock()
+
+	ok := false
+	if q.p.chats, err = s.chatMentions(ctx, c, q.p.Mentions); err == nil {
+		if l := s.get(chatID); l != nil {
+			ok, err = l.steer(ctx, q.p)
+		}
+	}
+	if ok {
+		if q.sent != nil {
+			q.sent()
+		}
+		s.changed(envID, chatID, false)
+		return nil
+	}
+	s.mu.Lock()
+	list = s.queue[chatID]
+	s.setQueue(chatID, slices.Insert(slices.Clone(list), min(i, len(list)), q))
+	s.mu.Unlock()
+	s.changed(envID, chatID, false)
+	// The turn may have ended while it was off the queue; then nothing else sends it.
+	if c, cerr := s.Store.Chat(ctx, envID, chatID); cerr == nil && c.State == store.ChatIdle {
+		go s.sendQueued(chatID)
+	}
+	if err != nil {
+		return err
+	}
+	return Conflict("the agent takes no message within this turn; it goes once the turn ends")
 }
 
 // sendQueued sends the chat's waiting prompts, one turn each, while it is idle. Only one
@@ -1807,24 +1871,7 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 		if note != "" {
 			blocks = append([]acp.ContentBlock{{Type: "text", Text: note}}, blocks...)
 		}
-		if user.Lead != nil {
-			blocks = append([]acp.ContentBlock{{Type: "text", Text: leadNote(user.Lead)}}, blocks...)
-		}
-		if user.Watch != nil {
-			blocks = append([]acp.ContentBlock{{Type: "text", Text: watchNote(user.Watch)}}, blocks...)
-		}
-		if user.Job != nil {
-			blocks = append([]acp.ContentBlock{{Type: "text", Text: jobNote(user.Job)}}, blocks...)
-		}
-		if user.Reminder != nil {
-			blocks = append([]acp.ContentBlock{{Type: "text", Text: reminderNote(user.Reminder)}}, blocks...)
-		}
-		if user.Suggestion != nil {
-			blocks = append([]acp.ContentBlock{{Type: "text", Text: suggestionNote(user.Suggestion)}}, blocks...)
-		}
-		if user.Scan != nil {
-			blocks = append([]acp.ContentBlock{{Type: "text", Text: scanNote(user.Scan)}}, blocks...)
-		}
+		blocks = studioNotes(&user, blocks)
 		sent = s
 	}
 	t, err := l.s.Store.StartChatTurnOn(ctx, c.ID, store.OriginChat, "", model)
@@ -2127,6 +2174,33 @@ func (s *Service) Cancel(ctx context.Context, envID, chatID string) error {
 		}
 	}()
 	return nil
+}
+
+// studioNotes puts before a message's blocks what tells the agent it isn't the user's words,
+// when Lead or Studio wrote it.
+func studioNotes(user *UserBody, blocks []acp.ContentBlock) []acp.ContentBlock {
+	add := func(text string) {
+		blocks = append([]acp.ContentBlock{{Type: "text", Text: text}}, blocks...)
+	}
+	if user.Lead != nil {
+		add(leadNote(user.Lead))
+	}
+	if user.Watch != nil {
+		add(watchNote(user.Watch))
+	}
+	if user.Job != nil {
+		add(jobNote(user.Job))
+	}
+	if user.Reminder != nil {
+		add(reminderNote(user.Reminder))
+	}
+	if user.Suggestion != nil {
+		add(suggestionNote(user.Suggestion))
+	}
+	if user.Scan != nil {
+		add(scanNote(user.Scan))
+	}
+	return blocks
 }
 
 // leadNote tells the agent who a message from Lead is from: another teammate that sends it

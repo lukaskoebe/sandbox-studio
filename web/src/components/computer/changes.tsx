@@ -505,6 +505,8 @@ export function ChangesView({
                 onOpen={(key) => onPick({ change: key })}
                 repoOpen={folds.repo}
                 onRepoOpenChange={folds.setRepo}
+                worktreesOpen={folds.worktrees}
+                onWorktreesOpenChange={folds.setWorktrees}
               />
             </RailSection>
             {thread && (

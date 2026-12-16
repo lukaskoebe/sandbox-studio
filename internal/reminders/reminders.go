@@ -42,6 +42,8 @@ const (
 	MaxNote  = 1000
 	// MaxPending is how many pending reminders a chat may hold.
 	MaxPending = 20
+	// maxElsewhere is how many reminders of the teammate's other chats the answer names.
+	maxElsewhere = 20
 )
 
 // The events Activity records of a reminder.
@@ -197,6 +199,9 @@ type remindOut struct {
 	Message  string `json:"message"`
 	// Pending are the chat's pending reminders after the call, soonest first.
 	Pending []pendingOut `json:"pending,omitempty"`
+	// Elsewhere are the pending reminders of the teammate's other chats in this computer, at
+	// most maxElsewhere: two chats that each remind themselves of the same errand do it twice.
+	Elsewhere []pendingOut `json:"elsewhere,omitempty"`
 }
 
 // pendingOut is one of the chat's pending reminders.
@@ -204,6 +209,7 @@ type pendingOut struct {
 	Reminder string `json:"reminder"`
 	Due      string `json:"due" doc:"Studio's local time"`
 	Note     string `json:"note"`
+	Chat     string `json:"chat,omitempty" doc:"The chat it is written into, when that is another one"`
 }
 
 // remind is the remind tool: it adds a reminder to the calling chat, replaces or cancels one
@@ -264,6 +270,9 @@ func (s *Service) remind(ctx context.Context, sb store.Sandbox, params json.RawM
 		default:
 			out.Message = fmt.Sprintf("This chat has %d reminders; Studio writes each into this chat at its time.", len(pending))
 		}
+		if out.Elsewhere, err = s.elsewhere(ctx, c, now); err != nil {
+			return nil, err
+		}
 		return out, nil
 	}
 	if c.State == store.ChatTerminal {
@@ -303,6 +312,38 @@ func (s *Service) remind(ctx context.Context, sb store.Sandbox, params json.RawM
 	}
 	if out.Pending, err = s.pendingOut(ctx, c, now); err != nil {
 		return nil, err
+	}
+	if out.Elsewhere, err = s.elsewhere(ctx, c, now); err != nil {
+		return nil, err
+	}
+	if len(out.Elsewhere) > 0 {
+		out.Message += " Your other chats have reminders too (elsewhere): if one is for the same thing, cancel this one, or it happens twice."
+	}
+	return out, nil
+}
+
+// elsewhere lists the pending reminders of the teammate's other chats in c's computer.
+func (s *Service) elsewhere(ctx context.Context, c store.Chat, now time.Time) ([]pendingOut, error) {
+	list, err := s.Store.Reminders(ctx, c.EnvironmentID, store.ReminderFilter{SandboxID: c.SandboxID, Live: true}, 200)
+	if err != nil {
+		return nil, err
+	}
+	var out []pendingOut
+	for _, r := range list {
+		if r.ChatID == c.ID {
+			continue
+		}
+		o, err := s.Store.Chat(ctx, c.EnvironmentID, r.ChatID)
+		if errors.Is(err, store.ErrNotFound) || err == nil && o.TeammateID != c.TeammateID {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, pendingOut{Reminder: r.ID, Due: Clock(r.DueAt, now), Note: r.Note, Chat: o.Title})
+		if len(out) == maxElsewhere {
+			break
+		}
 	}
 	return out, nil
 }

@@ -261,6 +261,15 @@ test("a message sent while the agent works goes into its turn, or with Alt waits
   await expect(queued).not.toContainText("And write a changelog")
   await box.fill("")
 
+  // Send now puts a waiting message into the running turn.
+  await box.fill("Also bump the version")
+  await box.press("Alt+Enter")
+  const waiting = queued
+    .getByRole("listitem")
+    .filter({ hasText: "Also bump the version" })
+  await waiting.getByRole("button", { name: "Send queued message now" }).click()
+  await expect(waiting).toHaveCount(0)
+
   // Once the turn ends, the queued message goes as the next turn.
   await main.getByRole("button", { name: "Allow once", exact: true }).click()
   await expect(main).toContainText(done)
@@ -270,6 +279,7 @@ test("a message sent while the agent works goes into its turn, or with Alt waits
   ).toHaveCount(1)
   const agents = (await api.guest(id)).acp
   expect(JSON.stringify(agents[0].steers)).toContain("Then fix the lint")
+  expect(JSON.stringify(agents[0].steers)).toContain("Also bump the version")
   expect(agents[0].prompts).toHaveLength(2)
   expect(JSON.stringify(agents[0].prompts[1])).toContain("Then update the docs")
   expect(JSON.stringify(agents[0].prompts)).not.toContain("changelog")

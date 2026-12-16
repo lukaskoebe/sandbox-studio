@@ -8548,6 +8548,10 @@
             ],
             "type": "string"
           },
+          "steer": {
+            "description": "The news of its end goes into the running turn, where the agent takes messages mid-turn",
+            "type": "boolean"
+          },
           "stoppedBy": {
             "enum": [
               "user",
@@ -15657,6 +15661,10 @@
             "type": "string"
           },
           "id": {
+            "type": "string"
+          },
+          "job": {
+            "description": "The job whose news it is, by name",
             "type": "string"
           },
           "queuedAt": {
@@ -25151,6 +25159,63 @@
       "delete": {
         "description": "Takes a waiting prompt off the chat's queue, so it never goes. 404 once it went.",
         "operationId": "unqueuePrompt",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat ID",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "Chat ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Queued prompt ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Queued prompt ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "chats"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/chats/{chat}/queue/{id}/steer": {
+      "post": {
+        "description": "Sends a waiting prompt into the running turn now, where the chat's agent takes messages mid-turn. 409 when the turn can't take it, and it keeps its place in the queue; 404 once it went.",
+        "operationId": "steerQueuedPrompt",
         "parameters": [
           {
             "description": "Environment ID",

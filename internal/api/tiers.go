@@ -57,7 +57,7 @@ var tierLists = map[remote.Tier][]string{
 	},
 	remote.Steer: {
 		// chats
-		"createChat", "sendPrompt", "queuePrompt", "unqueuePrompt", "cancelChat", "answerQuestion", "setChatModel", "returnToChat",
+		"createChat", "sendPrompt", "queuePrompt", "unqueuePrompt", "steerQueuedPrompt", "cancelChat", "answerQuestion", "setChatModel", "returnToChat",
 		"openChatInTerminal", "renameChat", "undoTurn", "deleteChat",
 		// approvals and reviews: decideApproval refuses a device what isn't steering (deviceMayDecide)
 		"decideApproval", "allowEditedMCPCall", "sendReviewFeedback",

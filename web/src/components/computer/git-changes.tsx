@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { Fragment, type ReactNode } from "react"
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -160,6 +160,8 @@ export function GitRail({
   onOpen,
   repoOpen = () => true,
   onRepoOpenChange,
+  worktreesOpen = () => false,
+  onWorktreesOpenChange,
 }: {
   status: ReturnType<typeof useGitStatus>
   /** The change shown, by its changeKey. */
@@ -171,6 +173,9 @@ export function GitRail({
   repoOpen?: (path: string, index: number) => boolean
   /** Folds or unfolds a repository; without it, repositories don't fold. */
   onRepoOpenChange?: (path: string, open: boolean) => void
+  /** Whether the worktrees of the repository at a path are listed. */
+  worktreesOpen?: (path: string) => boolean
+  onWorktreesOpenChange?: (path: string, open: boolean) => void
 }) {
   const note = (text: string) => (
     <p className="px-3 py-2 text-muted-foreground">{text}</p>
@@ -179,6 +184,10 @@ export function GitRail({
   if (status.isError)
     return note(`Can't read git's changes: ${errorMessage(status.error)}`)
   const repos = status.data.repos ?? []
+  const inRepo = (r: GitRepo) =>
+    r.worktreeOf != null && repos.some((m) => m.path === r.worktreeOf)
+  const holdsOpen = (r: GitRepo) =>
+    !idle && (r.changes ?? []).some((c) => changeKey(r.path, c) === open)
   if (repos.length === 0)
     return note("There's no git repository in /workspace.")
   return (
@@ -186,29 +195,79 @@ export function GitRail({
       {repos.map((r, i) => {
         // The repository with the change you picked stays unfolded; the first change, shown
         // only because nothing is picked, doesn't hold its repository open.
-        const holds =
-          !idle && (r.changes ?? []).some((c) => changeKey(r.path, c) === open)
+        const holds = holdsOpen(r)
+        // A worktree follows the repository it belongs to, when that is listed too.
+        const nested = inRepo(r)
+        const trees = repos.filter((t) => inRepo(t) && t.worktreeOf === r.path)
+        const listed = (path: string) =>
+          worktreesOpen(path) ||
+          repos.some((t) => inRepo(t) && t.worktreeOf === path && holdsOpen(t))
+        if (nested && !listed(r.worktreeOf ?? "")) return null
         return (
-          <Repo
-            key={r.path}
-            repo={r}
-            // A worktree follows the repository it belongs to, when that is listed too.
-            nested={
-              r.worktreeOf != null && repos.some((m) => m.path === r.worktreeOf)
-            }
-            open={open}
-            idle={idle}
-            onOpen={onOpen}
-            unfolded={holds || repoOpen(r.path, i)}
-            onUnfoldedChange={
-              onRepoOpenChange && ((o) => onRepoOpenChange(r.path, o))
-            }
-          />
+          <Fragment key={r.path}>
+            <Repo
+              repo={r}
+              nested={nested}
+              open={open}
+              idle={idle}
+              onOpen={onOpen}
+              unfolded={holds || repoOpen(r.path, i)}
+              onUnfoldedChange={
+                onRepoOpenChange && ((o) => onRepoOpenChange(r.path, o))
+              }
+            />
+            {trees.length > 0 && (
+              <WorktreesToggle
+                trees={trees}
+                open={listed(r.path)}
+                onOpenChange={(o) => onWorktreesOpenChange?.(r.path, o)}
+              />
+            )}
+          </Fragment>
         )
       })}
       {status.data.truncated &&
         note("And more repositories, too many to list here.")}
     </>
+  )
+}
+
+/**
+ * Shows or hides the worktrees listed under their repository, which agents that work in
+ * several branches leave many of: how many there are, and how many files changed in them.
+ */
+function WorktreesToggle({
+  trees,
+  open,
+  onOpenChange,
+}: {
+  trees: GitRepo[]
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const changed = trees.reduce((n, t) => n + (t.changes?.length ?? 0), 0)
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => onOpenChange(!open)}
+      className="ml-3 flex w-[calc(100%-0.75rem)] min-w-0 items-center gap-2 border-l px-3 py-1.5 text-left text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+    >
+      <CaretRightIcon
+        className={cn(
+          "size-3 shrink-0 transition-transform",
+          open && "rotate-90"
+        )}
+      />
+      <span className="min-w-0 flex-1 truncate">
+        {trees.length} {trees.length === 1 ? "worktree" : "worktrees"}
+      </span>
+      {!open && changed > 0 && (
+        <span className="shrink-0 font-mono text-meta">
+          {changed} {changed === 1 ? "file" : "files"}
+        </span>
+      )}
+    </button>
   )
 }
 

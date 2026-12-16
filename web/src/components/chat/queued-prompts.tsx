@@ -3,6 +3,7 @@ import { toast } from "sonner"
 import {
   ClockIcon,
   PaperclipIcon,
+  PaperPlaneTiltIcon,
   PencilSimpleIcon,
   XIcon,
 } from "@phosphor-icons/react"
@@ -12,7 +13,8 @@ import type { QueuedPrompt } from "@/lib/chats"
 
 /**
  * The messages written while the agent works, waiting above the composer until the turn ends;
- * then they go one turn each, in order. Edit takes one back into the composer, Remove drops it.
+ * then they go one turn each, in order. Send now puts one into the running turn, Edit takes it
+ * back into the composer, Remove drops it. A job's news waits here too, as it is Studio's.
  * One that couldn't go shows why, and the rest wait behind it until the next message.
  */
 export function QueuedPrompts({
@@ -53,6 +55,25 @@ export function QueuedPrompts({
     }
   }
 
+  const sendNow = async (q: QueuedPrompt) => {
+    setBusy(q.id)
+    try {
+      const { error } = await fetchClient.POST(
+        "/api/environments/{env}/chats/{chat}/queue/{id}/steer",
+        { params: { path: { env, chat: chatId, id: q.id } } }
+      )
+      if (error) throw error
+    } catch (err) {
+      if (errorStatus(err) === 404) toast.error("That message already went.")
+      else
+        toast.error("It still waits for the turn to end", {
+          description: errorMessage(err),
+        })
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
   return (
     <section aria-label="Queued messages" className="grid gap-1">
       <p className="flex items-center gap-1.5 px-1 text-caption text-muted-foreground">
@@ -69,6 +90,11 @@ export function QueuedPrompts({
             className="flex items-start gap-2 rounded-lg border border-dashed bg-muted/30 py-1.5 pr-1 pl-3 text-xs/relaxed"
           >
             <div className="min-w-0 flex-1 py-0.5">
+              {q.job && (
+                <p className="text-muted-foreground">
+                  The result of job <span className="font-mono">{q.job}</span>
+                </p>
+              )}
               {q.runId ? (
                 <p className="text-muted-foreground">
                   The task&apos;s next scheduled run. Removed, it is logged
@@ -93,9 +119,22 @@ export function QueuedPrompts({
                 </p>
               )}
             </div>
+            {/* A run and a command such as /compact are turns of their own. */}
+            {!stuck && !q.runId && !q.text.trimStart().startsWith("/") && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title={`Send now, into ${teammateName}'s running turn`}
+                aria-label="Send queued message now"
+                disabled={busy === q.id}
+                onClick={() => void sendNow(q)}
+              >
+                <PaperPlaneTiltIcon />
+              </Button>
+            )}
             {/* Files can't go back into the composer, so only text-only messages are edited; a
-                scheduled run is Studio's message, not the user's to edit. */}
-            {!q.attachments?.length && !q.runId && (
+                scheduled run or a job's news is Studio's message, not the user's to edit. */}
+            {!q.attachments?.length && !q.runId && !q.job && (
               <Button
                 variant="ghost"
                 size="icon-xs"

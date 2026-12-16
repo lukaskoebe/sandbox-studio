@@ -24,7 +24,7 @@ function readFolds(): Folds {
 /**
  * Which parts of a computer's Changes rail are open, kept in this browser per computer: its
  * sections, by name, and its repositories, by path. A part not yet folded or unfolded is open,
- * except a repository after the first.
+ * except a repository after the first and a repository's list of worktrees.
  */
 export function useRailFolds(sandboxId: string) {
   const [folds, setFolds] = useState(() => readFolds()[sandboxId] ?? {})
@@ -54,6 +54,9 @@ export function useRailFolds(sandboxId: string) {
     setSection,
     repo: (path: string, index: number) => folds[`repo:${path}`] ?? index === 0,
     setRepo: (path: string, open: boolean) => set(`repo:${path}`, open),
+    worktrees: (path: string) => folds[`worktrees:${path}`] ?? false,
+    setWorktrees: (path: string, open: boolean) =>
+      set(`worktrees:${path}`, open),
   }
 }
 

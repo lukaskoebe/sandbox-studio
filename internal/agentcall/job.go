@@ -29,6 +29,7 @@ var (
 			"dir":   str("The absolute directory it starts in; default the home directory", "maxLength", 4096),
 			"port":  map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The port it serves on"},
 			"quiet": map[string]any{"type": "boolean", "description": "Don't tell the chat when it exits"},
+			"steer": map[string]any{"type": "boolean", "description": "Tell the chat in the turn that runs when it exits, instead of after it"},
 		})}
 	JobListCall = Tool{agentproto.MethodJobList,
 		"List this computer's jobs: running ones, and the ones that ended in the last day.", obj(nil, map[string]any{})}
@@ -53,7 +54,7 @@ func jobTools() []Tool {
 
 // jobHelpLines are `studio job`'s commands, for the help.
 var jobHelpLines = [][2]string{
-	{"job start [--name N] [--port P] -- <command...>", "Run a dev server or a watcher as a job, apart from you, with its output kept."},
+	{"job start [--name N] [--port P] [--steer] -- <command...>", "Run a dev server, a build or a watcher as a job, apart from you, with its output kept. --steer: hear of its exit within your turn."},
 	{"job list", "This computer's jobs: running ones and the ones that ended today."},
 	{"job logs <name> [-f]", "A job's output; -f follows it."},
 	{"job stop <name> / job restart <name>", "Stop a job, or start it again with the same command."},
@@ -170,6 +171,9 @@ func jobStart(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		switch name {
 		case "quiet":
 			params["quiet"] = true
+			continue
+		case "steer":
+			params["steer"] = true
 			continue
 		case "name", "port", "dir":
 		default:

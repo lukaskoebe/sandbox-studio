@@ -50,6 +50,7 @@ type Job struct {
 	Dir           string    `json:"dir,omitempty" doc:"The directory it started in"`
 	Port          int       `json:"port,omitempty" doc:"The port it serves on, as its agent said"`
 	Quiet         bool      `json:"quiet,omitempty" doc:"Its end tells no chat"`
+	Steer         bool      `json:"steer,omitempty" doc:"The news of its end goes into the running turn, where the agent takes messages mid-turn"`
 	ChatID        string    `json:"chatId,omitempty" doc:"The chat whose agent started it; empty for one started from a terminal"`
 	TeammateID    string    `json:"teammateId,omitempty"`
 	State         string    `json:"state" enum:"running,exited,stopped,ended"`
@@ -66,7 +67,7 @@ type Job struct {
 func (j Job) Running() bool { return j.State == JobRunning }
 
 const jobCols = "id, environment_id, sandbox_id, name, command, dir, port, quiet, chat_id, teammate_id, state, exit_code, signal, stopped_by, " +
-	"end_reason, news, started_at, ended_at"
+	"end_reason, news, started_at, ended_at, steer"
 
 func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
@@ -74,7 +75,7 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var quiet bool
 	var started, ended int64
 	err := row.Scan(&j.ID, &j.EnvironmentID, &j.SandboxID, &j.Name, &command, &j.Dir, &j.Port, &quiet, &j.ChatID, &j.TeammateID, &j.State,
-		&j.ExitCode, &j.Signal, &j.StoppedBy, &j.EndReason, &j.News, &started, &ended)
+		&j.ExitCode, &j.Signal, &j.StoppedBy, &j.EndReason, &j.News, &started, &ended, &j.Steer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, ErrNotFound
 	}
@@ -92,8 +93,8 @@ func (s *Store) CreateJob(ctx context.Context, j Job) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0)`,
-		j.ID, j.EnvironmentID, j.SandboxID, j.Name, string(command), j.Dir, j.Port, j.Quiet, j.ChatID, j.TeammateID, j.StartedAt.Unix())
+	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0, ?)`,
+		j.ID, j.EnvironmentID, j.SandboxID, j.Name, string(command), j.Dir, j.Port, j.Quiet, j.ChatID, j.TeammateID, j.StartedAt.Unix(), j.Steer)
 	return err
 }
 

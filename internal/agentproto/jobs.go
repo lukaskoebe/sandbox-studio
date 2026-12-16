@@ -210,6 +210,8 @@ type JobStartParams struct {
 	// Port is the port the job serves on, which Studio shows with it.
 	Port  int  `json:"port,omitempty"`
 	Quiet bool `json:"quiet,omitempty"`
+	// Steer has the news of its end go into the chat's running turn instead of after it.
+	Steer bool `json:"steer,omitempty"`
 }
 
 // JobNameParams name a job of the computer, by name or ID, for MethodJobStop and
@@ -233,6 +235,7 @@ type JobInfo struct {
 	Dir     string   `json:"dir,omitempty"`
 	Port    int      `json:"port,omitempty"`
 	Quiet   bool     `json:"quiet,omitempty"`
+	Steer   bool     `json:"steer,omitempty"`
 	// State is running, exited, stopped or ended; Code is an exited job's exit code.
 	State string `json:"state"`
 	Code  *int   `json:"code,omitempty"`

@@ -293,6 +293,11 @@ test("Changes lists a repository's worktrees under it", async ({
   await screen.getByRole("tab", { name: /^Changes/ }).click()
 
   const repos = screen.getByRole("region", { name: /^Repository / })
+  // Folded away under its repository until asked for; one whose repository isn't listed shows.
+  await expect(repos).toHaveCount(2)
+  const trees = screen.getByRole("button", { name: /^1 worktree/ })
+  await expect(trees).toHaveAttribute("aria-expanded", "false")
+  await trees.click()
   await expect(repos).toHaveCount(3)
   const tree = screen.getByRole("region", { name: "Repository trees/review" })
   await expect(tree).toHaveAttribute("data-worktree-of", "")

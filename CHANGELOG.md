@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A job's result within the turn.** `studio job start --steer` has a build or a test run tell its
+  agent in the turn that runs when it exits, instead of after it. **Send now** on a message waiting
+  above the composer, a job's result too, does the same by hand.
+- **Browser notes: now or later.** While the teammate works, **Send now** puts notes into the running
+  turn and **Queue** sends them once it ends. Studio used to say "queued" for both.
+- **The same reminder isn't set twice.** Setting a reminder tells the agent which ones its other
+  chats have, as two chats that both remind themselves of an errand do it twice.
+- **Worktrees fold away.** **Changes** lists a repository's worktrees as one line until you open it.
+- Long checkpoint names no longer push a computer's **Details** wide.
+
 ## v0.46.1 — 2026-12-15
 
 - **Security: lookups can't go around Studio.** A computer could send DNS queries over TCP straight

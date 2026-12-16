@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp/acptest"
+	"github.com/lukaskoebe/sandbox-studio/internal/harness"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 const (
@@ -208,4 +211,75 @@ func TestSteerRunningTakesAScanNoteIntoTheTurn(t *testing.T) {
 	if n := strings.Count(strings.Join(a.Called(), ","), "session/prompt"); n != 1 {
 		t.Fatalf("%d prompts; want none for the scan", n)
 	}
+}
+
+// A waiting message goes into the running turn when asked to, once, with what says it is
+// Studio's; one the agent doesn't take keeps its place.
+func TestSteerQueuedSendsAWaitingPromptNow(t *testing.T) {
+	a := &acptest.Agent{Steering: true, Turns: []acptest.Turn{{Steps: []acptest.Step{
+		{Update: json.RawMessage(working)}, {WaitSteer: true}, {Update: json.RawMessage(noted)},
+	}}, {}}}
+	f := newFixture(t, a)
+	ctx := context.Background()
+	env := f.sb.EnvironmentID
+	first := f.send(t, "work")
+	f.until(t, "the agent wrote", func(l Log) bool { return strings.Contains(kinds(l.Items), "agent") })
+	told := 0
+	news, queued, err := f.s.Enqueue(ctx, env, f.chat.ID, f.launch(), Prompt{Text: "Job `build` exited.", Job: &FromJob{ID: "j1", Name: "build"}}, func() { told++ })
+	if err != nil || !queued || news.Job != "build" {
+		t.Fatalf("Enqueue = %+v, %v, %v", news, queued, err)
+	}
+	cmd, _, err := f.s.Enqueue(ctx, env, f.chat.ID, f.launch(), Prompt{Text: "/compact"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SteerQueued(ctx, env, f.chat.ID, cmd.ID); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a command = %v; want a conflict", err)
+	}
+	if err := f.s.SteerQueued(ctx, env, f.chat.ID, "nope"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("an unknown prompt = %v; want not found", err)
+	}
+	if err := f.s.SteerQueued(ctx, env, f.chat.ID, news.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SteerQueued(ctx, env, f.chat.ID, news.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the same one again = %v; want not found", err)
+	}
+	if told != 1 {
+		t.Fatalf("told %d times that it went", told)
+	}
+	f.wait(t, first.ID)
+	got := steeredTexts(a)
+	if !strings.Contains(got, "the news of the job build") || strings.Count(got, "exited.") != 1 {
+		t.Fatalf("steered %q", got)
+	}
+}
+
+// An agent that takes nothing mid-turn leaves a waiting message where it was in the queue.
+func TestSteerQueuedKeepsThePlaceInTheQueue(t *testing.T) {
+	a := &acptest.Agent{Turns: []acptest.Turn{{Steps: []acptest.Step{{Update: json.RawMessage(working)}, {Pause: time.Second}}}, {}, {}}}
+	f := newFixture(t, a)
+	ctx := context.Background()
+	env := f.sb.EnvironmentID
+	launch := f.launch()
+	launch.Harness = struct{ harness.Harness }{harness.OpenCode{}} // not a harness.PromptJoiner
+	if _, err := f.s.Send(ctx, env, f.chat.ID, launch, Prompt{Text: "work"}); err != nil {
+		t.Fatal(err)
+	}
+	f.until(t, "the agent wrote", func(l Log) bool { return strings.Contains(kinds(l.Items), "agent") })
+	var ids []string
+	for _, text := range []string{"one", "two"} {
+		q, _, err := f.s.Enqueue(ctx, env, f.chat.ID, launch, Prompt{Text: text}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, q.ID)
+	}
+	if err := f.s.SteerQueued(ctx, env, f.chat.ID, ids[0]); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("SteerQueued = %v; want a conflict", err)
+	}
+	if q := f.s.Queued(f.chat.ID); len(q) != 2 || q[0].ID != ids[0] || q[1].ID != ids[1] {
+		t.Fatalf("queue %+v; want one, two", q)
+	}
+	f.until(t, "both went", func(l Log) bool { return userTexts(l) == "work|one|two" })
 }

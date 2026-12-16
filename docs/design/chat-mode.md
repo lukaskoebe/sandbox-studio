@@ -263,7 +263,10 @@ visible thing, updated in place, not one row per chunk.
   Studio stops, or when the chat goes to the terminal, are dropped. The chat's stream sends
   it whole as a `queue` event whenever it changes, and `getChat` has it as `queued`;
   `unqueuePrompt` takes one off. The composer shows the waiting prompts above the box: Edit
-  takes one back into the draft, Remove drops it.
+  takes one back into the draft, Remove drops it, and **Send now** (`steerQueuedPrompt`,
+  `chat.Service.SteerQueued`) puts one into the running turn after all. Where the turn can't take
+  it, it keeps its place; a scheduled run and a command such as `/compact` always go as turns of
+  their own. A job's news waits here too, marked as the job's, and can't be edited.
 
 **Cancelling.** Stop sends `session/cancel`. Studio settles every open `chat.permission`
 approval of the chat as dismissed and answers its requests with `outcome: cancelled`. The
@@ -471,6 +474,7 @@ Paths under `/api/environments/{env}`:
 | `POST /chats/{chat}/prompt` | `sendPrompt` | Body `{text, attachments[]}` (base64, at most 10 MiB in total). 202 with the turn. 409 while running |
 | `POST /chats/{chat}/queue` | `queuePrompt` | Body as `sendPrompt`, `?after=true` to wait for the running turn. 202 `{queued, steered?, prompt?}`: sent at once, into the running turn, or waiting for it. The UI sends with this |
 | `DELETE /chats/{chat}/queue/{id}` | `unqueuePrompt` | 204, or 404 once the prompt went |
+| `POST /chats/{chat}/queue/{id}/steer` | `steerQueuedPrompt` | Into the running turn now. 204, 409 when the turn can't take it, 404 once the prompt went |
 | `POST /chats/{chat}/cancel` | `cancelChat` | |
 | `POST /chats/{chat}/turns/{turn}/undo` | `undoTurn` | 204. 409 while running, or once the turn is undone or its snapshot is gone |
 | `GET /chats/{chat}/turns/{turn}/changes` | `getTurnChanges` | `{files[], more}` with diffs. Without the snapshots, the stored list without diffs |

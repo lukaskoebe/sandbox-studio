@@ -709,7 +709,8 @@ clears the local input buffer.
     or `1. At [120, 306] — <note>` where the page couldn't say; the point is in CSS pixels
     from the top left of the visible page. The notes go in the text, not in a legend on the
     image, because the agent reads text exactly and in full, and the text alone says what
-    each is about.
+    each is about. While the chat's turn runs there are two ways to send: **Send now**, into
+    that turn where its agent takes messages mid-turn, and **Queue** (`?after=true`), once it ends.
   - An agent that can't take images refuses the screenshot (422 with the error's location
     `body.attachments`, `chat.ErrNoImages`; a queued prompt is checked against the running
     agent at once, not when its turn comes). So does a model whose provider says it reads

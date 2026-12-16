@@ -149,16 +149,21 @@ type news struct {
 type fakeMessenger struct {
 	mu   sync.Mutex
 	sent []news
-	fail error
+	// steered are the jobs whose news asked for the running turn.
+	steered []string
+	fail    error
 }
 
-func (m *fakeMessenger) SendJobNews(_ context.Context, _, chatID, text string, from chat.FromJob) error {
+func (m *fakeMessenger) SendJobNews(_ context.Context, _, chatID, text string, from chat.FromJob, steer bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
 		return m.fail
 	}
 	m.sent = append(m.sent, news{chatID, text, from})
+	if steer {
+		m.steered = append(m.steered, from.Name)
+	}
 	return nil
 }
 
@@ -350,6 +355,36 @@ func TestExitedJobTellsItsChat(t *testing.T) {
 	}
 	if row := f.job(t, quiet.ID); row.News != store.JobNewsNone {
 		t.Fatalf("quiet row %+v", row)
+	}
+}
+
+// A job started with --steer asks for the running turn, also once it was started again; a quiet
+// one can't.
+func TestSteeringJob(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	build, err := f.start(t, agentproto.JobStartParams{Name: "build", Command: []string{"make"}, Steer: true})
+	if err != nil || !build.Steer {
+		t.Fatalf("start = %+v, %v", build, err)
+	}
+	again, err := f.s.Restart(context.Background(), f.job(t, build.ID), store.JobByAgent, "")
+	if err != nil || !again.Steer {
+		t.Fatalf("restart = %+v, %v; want it to steer still", again, err)
+	}
+	plain, err := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"make dev"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.g.exit(again.ID, 0, "ok\n")
+	f.g.exit(plain.ID, 0, "ok\n")
+	eventually(t, "the news", func() bool { return len(f.m.all()) == 2 })
+	f.m.mu.Lock()
+	defer f.m.mu.Unlock()
+	if len(f.m.steered) != 1 || f.m.steered[0] != "build" {
+		t.Fatalf("steered %v; want build only", f.m.steered)
+	}
+	if _, err := f.start(t, agentproto.JobStartParams{Name: "x", Command: []string{"make"}, Steer: true, Quiet: true}); err == nil || !strings.Contains(err.Error(), "--quiet or --steer") {
+		t.Fatalf("quiet and steer = %v; want it refused", err)
 	}
 }
 

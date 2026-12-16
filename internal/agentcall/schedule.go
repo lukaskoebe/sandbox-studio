@@ -64,7 +64,7 @@ var RemindTool = Tool{agentproto.MethodRemind,
 		"check the deploy\"), after a turn that runs then, starting the computer if it is off. Use it instead of sleeping to wait for " +
 		"something slow. Give in (20m, 2h, 1h30m, 3d) or at (RFC 3339, or HH:MM for the next such time in Studio's local time): at least a " +
 		"minute ahead, at most 7 days. A chat holds up to 20 reminders, each with its own ID, time and note: a new one adds to them, and " +
-		"the answer lists the chat's pending ones; reminders due at the same time come in one message. With replace, a new one takes " +
+		"the answer lists the chat's pending ones, and under elsewhere those of your other chats, so you don't set one twice; reminders due at the same time come in one message. With replace, a new one takes " +
 		"the place of that pending one; with cancel, drops the reminder of that ID, or all; with none of these, lists them. " +
 		"The answer gives the times in Studio's local time. A chat handed to the terminal or deleted drops its reminders.",
 	obj(nil, map[string]any{

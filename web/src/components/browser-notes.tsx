@@ -7,7 +7,11 @@ import {
 } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { ChatCircleTextIcon, PaperPlaneTiltIcon } from "@phosphor-icons/react"
+import {
+  ChatCircleTextIcon,
+  ClockIcon,
+  PaperPlaneTiltIcon,
+} from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -361,7 +365,10 @@ export function NotesBar({
   const [sending, setSending] = useState(false)
   const written = writtenNotes(notes.notes)
 
-  const send = async () => {
+  // A running turn takes the notes at once, or they wait for it to end (after).
+  const running = target?.kind === "chat" && target.chat.state === "running"
+
+  const send = async (after = false) => {
     const frame = canvas.current
     if (!target || !frame || !written.length) return
     setSending(true)
@@ -373,14 +380,17 @@ export function NotesBar({
       const post = (body: PromptRequest) =>
         target.kind === "chat"
           ? fetchClient.POST("/api/environments/{env}/chats/{chat}/queue", {
-              params: { path: { env, chat: target.chat.id } },
+              params: {
+                path: { env, chat: target.chat.id },
+                query: after ? { after } : undefined,
+              },
               body,
             })
           : fetchClient.POST("/api/environments/{env}/sandboxes/{id}/chats", {
               params: { path: { env, id: target.sandbox.id } },
               body,
             })
-      let { error } = await post({
+      let { data: sentTo, error } = await post({
         text: composeNotes(sent),
         attachments: [{ name: file, mimeType: blob.type, data }],
       })
@@ -388,11 +398,13 @@ export function NotesBar({
       // element and point, so they read without the screenshot.
       const textOnly = takesNoImages(error)
       if (textOnly)
-        ({ error } = await post({ text: composeNotes(sent, false) }))
+        ({ data: sentTo, error } = await post({
+          text: composeNotes(sent, false),
+        }))
       if (error) throw error
       const where =
         target.kind === "chat"
-          ? target.chat.state === "running"
+          ? sentTo && "queued" in sentTo && sentTo.queued
             ? `Notes queued for ${name}: they go once the current turn ends`
             : `Notes sent to ${chatTitle(target.chat)}`
           : `Notes sent to a new chat in ${target.sandbox.name}`
@@ -421,7 +433,7 @@ export function NotesBar({
     targets.map((t) => [
       targetKey(t),
       t.kind === "chat"
-        ? `${chatTitle(t.chat)}${t.chat.state === "running" ? " (after its turn)" : ""}`
+        ? `${chatTitle(t.chat)}${t.chat.state === "running" ? " (working)" : ""}`
         : `A new chat in ${t.sandbox.name}`,
     ])
   )
@@ -489,10 +501,23 @@ export function NotesBar({
         size="xs"
         disabled={!target || count === 0 || sending}
         onClick={() => void send()}
+        title={running ? `Into ${name}'s running turn` : undefined}
       >
         {sending ? <Spinner /> : <PaperPlaneTiltIcon />}
-        Send to chat
+        {running ? "Send now" : "Send to chat"}
       </Button>
+      {running && (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={count === 0 || sending}
+          title={`Once ${name} finishes this turn`}
+          onClick={() => void send(true)}
+        >
+          <ClockIcon />
+          Queue
+        </Button>
+      )}
       <Button
         size="xs"
         variant="outline"

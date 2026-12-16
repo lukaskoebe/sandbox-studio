@@ -22,7 +22,7 @@ func (s *Server) JobMessenger() jobs.Messenger { return jobMessenger{leadMesseng
 
 type jobMessenger struct{ lead leadMessenger }
 
-func (m jobMessenger) SendJobNews(ctx context.Context, env, chatID, text string, from chat.FromJob) error {
+func (m jobMessenger) SendJobNews(ctx context.Context, env, chatID, text string, from chat.FromJob, steer bool) error {
 	chats, err := m.lead.s.chats()
 	if err != nil {
 		return err
@@ -33,6 +33,18 @@ func (m jobMessenger) SendJobNews(ctx context.Context, env, chatID, text string,
 	}
 	if c.State == store.ChatTerminal {
 		return errors.New("the thread runs in a terminal, so Studio can't write in it")
+	}
+	p := chat.Prompt{Text: text, Job: &from}
+	if steer {
+		// Into the turn that runs, which it neither starts nor counts as one. Where none runs
+		// that takes it, it goes as any news does.
+		ok, err := chats.SteerRunning(ctx, env, chatID, p)
+		if ok {
+			return nil
+		}
+		if err != nil {
+			m.lead.s.Log.Warn("jobs: steering a job's news into its chat", "chat", chatID, "err", err)
+		}
 	}
 	// The news starts a turn without the user: it counts toward the teammate's turns of the
 	// day, and past them goes to Home instead, as a watch's does.
@@ -46,7 +58,7 @@ func (m jobMessenger) SendJobNews(ctx context.Context, env, chatID, text string,
 	if err != nil {
 		return err
 	}
-	_, _, err = chats.Enqueue(ctx, env, chatID, launch, chat.Prompt{Text: text, Job: &from}, nil)
+	_, _, err = chats.Enqueue(ctx, env, chatID, launch, p, nil)
 	return err
 }
 

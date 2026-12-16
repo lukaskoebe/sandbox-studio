@@ -338,6 +338,18 @@ func (s *Server) registerChats(api huma.API) {
 		}
 		return nil, apiError(chats.Unqueue(in.Env, in.Chat, in.ID))
 	})
+	huma.Register(api, huma.Operation{
+		OperationID: "steerQueuedPrompt", Method: http.MethodPost, Path: "/api/environments/{env}/chats/{chat}/queue/{id}/steer", Tags: []string{"chats"},
+		DefaultStatus: http.StatusNoContent,
+		Description: "Sends a waiting prompt into the running turn now, where the chat's agent takes messages mid-turn. 409 " +
+			"when the turn can't take it, and it keeps its place in the queue; 404 once it went.",
+	}, func(ctx context.Context, in *queuedPath) (*struct{}, error) {
+		chats, err := s.chats()
+		if err != nil {
+			return nil, err
+		}
+		return nil, apiError(chats.SteerQueued(context.WithoutCancel(ctx), in.Env, in.Chat, in.ID))
+	})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "cancelChat", Method: http.MethodPost, Path: "/api/environments/{env}/chats/{chat}/cancel", Tags: []string{"chats"},
