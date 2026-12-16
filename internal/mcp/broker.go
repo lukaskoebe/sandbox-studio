@@ -168,6 +168,8 @@ func (s *Service) startInstall(m store.MCPServer) error {
 			delete(s.brokers.installs, m.ID)
 			s.mu.Unlock()
 			close(job.done)
+			// A page that looked as the status changed still found the install running.
+			s.publish(m.EnvironmentID, m.ID)
 		}()
 		if err := s.install(ctx, m); err != nil {
 			s.log().Warn("installing an MCP server", "mcp", m.Slug, "err", err)
