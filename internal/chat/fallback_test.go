@@ -122,7 +122,9 @@ func TestFallBackProvider(t *testing.T) {
 	if l == nil || l.provider != "q" || !l.fallback {
 		t.Fatalf("runs on %+v", l)
 	}
-	f.sendOn(t, f.on("p", "", false), "Again")
+	own := f.on("p", "", false)
+	own.DefaultModel = "big"
+	f.sendOn(t, own, "Again")
 	f.idle(t)
 	if back := f.s.get(f.chat.ID); back == nil || back == l || back.provider != "p" || back.fallback {
 		t.Fatalf("runs on %+v", back)

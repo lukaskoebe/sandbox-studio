@@ -127,6 +127,12 @@ func (s *Server) checkFallback(ctx context.Context, tm store.Teammate, f store.F
 			return refuse("%s", err)
 		}
 	}
+	if own, err := s.Store.Provider(ctx, tm.EnvironmentID, tm.ProviderID); err == nil {
+		if h, ok := harness.Lookup(tm.Harness); ok && harness.ChatModel(h, harness.Provider{Kind: own.Kind}, harness.DefaultModel(harness.Teammate{Model: tm.Model}, harness.Provider{Model: own.Model})) == "" {
+			// A session keeps the model it ran on last, and only a named one brings it back.
+			return refuse("choose the model of %s first, so that its chats can go back to it", tm.Name)
+		}
+	}
 	if f.ProviderID == tm.ProviderID && harness.DefaultModel(harness.Teammate{Model: tm.Model}, harness.Provider{Model: p.Model}) ==
 		harness.DefaultModel(harness.Teammate{Model: f.Model}, harness.Provider{Model: p.Model}) {
 		return refuse("that is the model %s runs on already", tm.Name)

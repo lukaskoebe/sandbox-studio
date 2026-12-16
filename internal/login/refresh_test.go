@@ -94,8 +94,9 @@ func TestRefreshRenewsADueLogin(t *testing.T) {
 	}
 	e.guest.connected[sb.ID] = true
 	// One that runs on it as its fallback now gets the file too, and one that left it doesn't.
-	other := e.provider(t, "key", teammates.KindOpenAIAPI)
-	for name, on := range map[string][2]string{"iris": {other.ID, p.ID}, "juno": {p.ID, other.ID}} {
+	// The own login's file stays beside a fallback with a key.
+	other, key := e.provider(t, "second", teammates.KindChatGPTSubscription), e.provider(t, "key", teammates.KindOpenAIAPI)
+	for name, on := range map[string][2]string{"iris": {key.ID, p.ID}, "juno": {p.ID, other.ID}, "kim": {p.ID, key.ID}} {
 		m, err := e.st.CreateTeammate(ctx, store.Teammate{EnvironmentID: e.env, Name: name, Harness: teammates.HarnessCodex, ProviderID: on[0], GitName: name, GitEmail: name + "@agents.invalid"})
 		if err != nil {
 			t.Fatal(err)
@@ -132,8 +133,8 @@ func TestRefreshRenewsADueLogin(t *testing.T) {
 	e.guest.mu.Lock()
 	written := e.guest.written
 	e.guest.mu.Unlock()
-	if len(written) != 2 || len(written[0]) != 1 {
-		t.Fatalf("the running sandboxes got %d writes; want an auth file for each of two", len(written))
+	if len(written) != 3 || len(written[0]) != 1 {
+		t.Fatalf("the running sandboxes got %d writes; want an auth file for each of three", len(written))
 	}
 	if content := written[0][0].Content; strings.Contains(content, "rt_rotated") || !strings.Contains(content, p.Placeholder) {
 		t.Fatalf("the pushed auth file is not the placeholder form of the renewed login:\n%s", content)

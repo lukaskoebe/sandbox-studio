@@ -523,7 +523,15 @@ func (s *Store) SetTeammateSettingsStorage(ctx context.Context, envID, id, stora
 // SetTeammateRepoSettings writes the settings a teammate's repository keeps (soul.md and
 // teammate.yaml, studiorepo.Settings) from p, as they landed on main.
 func (s *Store) SetTeammateRepoSettings(ctx context.Context, p Teammate) (Teammate, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE teammates SET role = ?, soul = ?, model = ?, models = ?, security_level = ?, browser_stealth = ?,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Teammate{}, err
+	}
+	defer tx.Rollback()
+	if err := endFallbackFor(ctx, tx, p); err != nil {
+		return Teammate{}, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE teammates SET role = ?, soul = ?, model = ?, models = ?, security_level = ?, browser_stealth = ?,
 		browser_share_pages = ?, browser_own_tab = ?, browser_own_localhost = ?, memory_learn = ?, memory_dream = ?, git_name = ?, git_email = ?,
 		use_host_git_identity = ?, always_approve_tasks = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
 		p.Role, p.Soul, p.Model, modelsJSON(p.Models), p.SecurityLevel, p.BrowserStealth, p.BrowserSharePages, p.BrowserOwnTab, p.BrowserOwnLocalhost,
@@ -533,6 +541,9 @@ func (s *Store) SetTeammateRepoSettings(ctx context.Context, p Teammate) (Teamma
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Teammate{}, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return Teammate{}, err
 	}
 	return s.Teammate(ctx, p.EnvironmentID, p.ID)
 }
@@ -631,9 +642,7 @@ func (s *Store) UpdateTeammate(ctx context.Context, p Teammate) (Teammate, error
 		return p, err
 	}
 	defer tx.Rollback()
-	// Its fallback stands in for the model that failed: another one is tried at once.
-	if _, err := tx.ExecContext(ctx, `UPDATE teammate_fallbacks SET until = NULL, reason = '' WHERE teammate_id = ? AND EXISTS (SELECT 1 FROM teammates
-		WHERE environment_id = ? AND id = ? AND (IFNULL(provider_id, '') <> ? OR model <> ?))`, p.ID, p.EnvironmentID, p.ID, p.ProviderID, p.Model); err != nil {
+	if err := endFallbackFor(ctx, tx, p); err != nil {
 		return p, err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE teammates SET name = ?, role = ?, avatar = ?, approval_scope = ?, soul = ?, harness = ?, provider_id = ?, model = ?, models = ?,

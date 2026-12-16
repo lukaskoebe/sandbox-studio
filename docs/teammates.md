@@ -516,7 +516,8 @@ See [scheduled-tasks](design/scheduled-tasks.md#schedules-agents-propose).
 A teammate can have one fallback (`teammate_fallbacks`, `GET`/`PUT .../teammates/{id}/fallback`):
 the model its chats go on with while its own provider is at a limit or down. It is another model
 of its provider, or one of another provider that runs the same harness, as a chat's session
-belongs to its harness (`Server.checkFallback`). Claude subscriptions can't be one.
+belongs to its harness (`Server.checkFallback`). Claude subscriptions can't be one. A Codex or
+OpenCode teammate needs a model of its own first: without a name its sessions couldn't go back.
 
 - **When.** Only when a turn fails for a rate limit, a usage limit or an outage. The gateway sees
   what the provider answers the calls that carry its key (`Gateway.Answered` → `fallback.Watch`):

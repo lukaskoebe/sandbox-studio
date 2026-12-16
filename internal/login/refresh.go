@@ -175,7 +175,8 @@ func (s *Service) refreshProvider(ctx context.Context, p store.Provider) error {
 }
 
 // pushCodexAuth writes the provider's auth file into the running sandboxes of the teammates that
-// run on it now: their own provider, or their fallback while that is in use. A
+// run on it now: their own provider, or their fallback while that is in use. A terminal doesn't
+// fall back, so the own login's file stays unless the fallback needs its place. A
 // sandbox that isn't connected gets its file when its next session starts.
 func (s *Service) pushCodexAuth(ctx context.Context, p store.Provider) {
 	files, err := s.GuestFiles(ctx, p)
@@ -187,10 +188,16 @@ func (s *Service) pushCodexAuth(ctx context.Context, p store.Provider) {
 	if err != nil {
 		return
 	}
+	kinds := map[string]string{}
+	if providers, err := s.Store.Providers(ctx, p.EnvironmentID); err == nil {
+		for _, q := range providers {
+			kinds[q.ID] = q.Kind
+		}
+	}
 	mine := map[string]bool{}
 	for _, t := range list {
 		on := t.ProviderID
-		if f, err := s.Store.TeammateFallback(ctx, p.EnvironmentID, t.ID); err == nil && f.Active(s.now()) {
+		if f, err := s.Store.TeammateFallback(ctx, p.EnvironmentID, t.ID); err == nil && f.Active(s.now()) && kinds[f.ProviderID] == p.Kind {
 			on = f.ProviderID
 		}
 		if on == p.ID {

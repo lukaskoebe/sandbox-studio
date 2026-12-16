@@ -99,6 +99,31 @@ func TestTeammateFallback(t *testing.T) {
 		t.Fatalf("a run's own model: %+v, %v", l, err)
 	}
 
+	// So is one from the teammate's settings repository.
+	if err := s.Store.UseTeammateFallback(ctx, ada.ID, time.Now().Add(time.Hour), "a limit"); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Store.Teammate(ctx, env.ID, ada.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.Model = "bigger"
+	if _, err := s.Store.SetTeammateRepoSettings(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if got := decode[FallbackView](t, do(h, "GET", url, "")); got.Until != nil {
+		t.Fatalf("after the repository changed the model: %+v", got)
+	}
+	// Without a model of its own a Codex chat couldn't go back.
+	row.Model = ""
+	if err := s.checkFallback(ctx, row, store.Fallback{ProviderID: other.ID, Model: "small"}); err == nil || !strings.Contains(err.Error(), "choose the model of Ada first") {
+		t.Fatalf("without a model: %v", err)
+	}
+	row.Model = "big"
+	if _, err := s.Store.SetTeammateRepoSettings(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+
 	if got := decode[FallbackView](t, do(h, "DELETE", url+"/use", "")); got.Until != nil || got.Model != "small" {
 		t.Fatalf("ended: %+v", got)
 	}

@@ -668,6 +668,11 @@ func (s *Service) tell(ctx context.Context, m Messenger, a store.Ask) {
 	if s.held(a.ID) || !s.telling(a.ID, true) {
 		return
 	}
+	// It may have gone between the read in step and the mark.
+	if cur, err := s.Store.Ask(ctx, a.ID); err != nil || cur.Told {
+		s.telling(a.ID, false)
+		return
+	}
 	to, err := s.Store.Teammate(ctx, a.EnvironmentID, a.ToTeammate)
 	if err != nil {
 		s.telling(a.ID, false)

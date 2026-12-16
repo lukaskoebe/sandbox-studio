@@ -57,6 +57,14 @@ func (s *Store) UseTeammateFallback(ctx context.Context, teammateID string, unti
 	return err
 }
 
+// endFallbackFor ends the use of p's fallback when p changes its provider or model: it stands in
+// for the model that failed, so another one is tried at once. It runs before p is saved.
+func endFallbackFor(ctx context.Context, tx *sql.Tx, p Teammate) error {
+	_, err := tx.ExecContext(ctx, `UPDATE teammate_fallbacks SET until = NULL, reason = '' WHERE teammate_id = ? AND EXISTS (SELECT 1 FROM teammates
+		WHERE environment_id = ? AND id = ? AND (IFNULL(provider_id, '') <> ? OR model <> ?))`, p.ID, p.EnvironmentID, p.ID, p.ProviderID, p.Model)
+	return err
+}
+
 // SetTurnModel records the model a turn went on with.
 func (s *Store) SetTurnModel(ctx context.Context, turnID, model string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE chat_turns SET model = ? WHERE id = ?", model, turnID)

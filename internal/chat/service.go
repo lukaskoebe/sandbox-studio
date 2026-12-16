@@ -593,7 +593,8 @@ func (s *Service) useModel(ctx context.Context, c store.Chat, l *live, launch La
 	if launch.Model == l.model && !back {
 		return l, nil
 	}
-	if l, err = s.switchModel(ctx, c, l, launch); err == nil && back {
+	// Without a name for the default, the mark stays for when there is one.
+	if l, err = s.switchModel(ctx, c, l, launch); err == nil && back && launch.Model+launch.DefaultModel != "" {
 		err = s.Store.SetChatOnFallback(ctx, c.ID, false)
 	}
 	return l, err
