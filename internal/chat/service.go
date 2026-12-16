@@ -2000,6 +2000,9 @@ func (l *live) run(r *run, prompt <-chan acp.PromptResult) {
 		next.run(r, answer)
 		return
 	}
+	if errors.Is(err, errStopped) {
+		result.Response, err = acp.PromptResponse{StopReason: acp.StopCancelled}, nil
+	}
 	next.end(r, result.Response, err)
 }
 

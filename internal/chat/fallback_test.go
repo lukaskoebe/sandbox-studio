@@ -170,3 +170,28 @@ func TestStalledFallsBack(t *testing.T) {
 		t.Fatalf("chat:\n%s", got)
 	}
 }
+
+// A stop while the agent changes to the fallback's provider ends the turn there.
+func TestStopWhileFallingBack(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Fail: "503"}, {Steps: []acptest.Step{says("Here.")}}}}
+	f := newFixture(t, agent)
+	hold := make(chan struct{})
+	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) {
+		f.g.mu.Lock()
+		f.g.openHold = hold
+		f.g.mu.Unlock()
+		return Switch{Launch: f.on("q", "other", true), Text: "Going on with q."}, true
+	}
+	f.sendOn(t, f.on("p", "", false), "Do it")
+	for end := time.Now().Add(5 * time.Second); f.s.get(f.chat.ID) != nil && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := f.s.Cancel(t.Context(), f.sb.EnvironmentID, f.chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(hold)
+	f.idle(t)
+	if got := f.body(t); !strings.Contains(got, `"Stopped."`) || strings.Contains(got, "Here.") || strings.Contains(got, "failed") {
+		t.Fatalf("chat:\n%s", got)
+	}
+}

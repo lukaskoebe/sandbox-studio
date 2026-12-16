@@ -20,6 +20,9 @@ type modelError string
 
 func (e modelError) Error() string { return string(e) }
 
+// errStopped ends a turn the user stopped while its agent changed.
+var errStopped = errors.New("stopped")
+
 // startAlone waits until no other agent of the sandbox starts, and returns what lets the next.
 func (s *Service) startAlone(sandboxID string) (done func()) {
 	m, _ := s.starts.LoadOrStore(sandboxID, &sync.Mutex{})
@@ -85,6 +88,14 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 		return next, nil, modelError(failureText(err) + " Going on with the fallback failed too: " + failureText(why))
 	}
 	if sw.Launch.Provider != l.provider || isClosed(l.conn) {
+		// No agent holds the turn until the next one started: a stop meanwhile is noted here,
+		// as while Send starts one.
+		s.mu.Lock()
+		if s.stops == nil {
+			s.stops = map[string]bool{}
+		}
+		s.stops[l.chatID] = false
+		s.mu.Unlock()
 		l.mu.Lock()
 		unattended := l.unattended
 		l.turn = nil
@@ -92,6 +103,7 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 		l.shutdown(ctx)
 		n, _, serr := s.startAgent(ctx, c, sw.Launch, false)
 		if serr != nil {
+			s.started(l.chatID)
 			return failed(serr)
 		}
 		next = n
@@ -99,6 +111,11 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 		next.turn, next.unattended, next.prompted = r, unattended, true
 		next.idle.Stop()
 		next.mu.Unlock()
+		if s.started(l.chatID) {
+			next.mu.Lock()
+			r.cancelled = true
+			next.mu.Unlock()
+		}
 	}
 	next.mu.Lock()
 	next.fallback = true
@@ -123,7 +140,7 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 	r.settled, r.updated = cancelled, time.Now()
 	next.mu.Unlock()
 	if cancelled { // stopped while the agent changed
-		return next, nil, acp.ErrClosed
+		return next, nil, errStopped
 	}
 	s.changed(l.envID, l.chatID, true)
 	answer, perr := next.conn.StartPrompt(context.Background(), next.session, blocks)
