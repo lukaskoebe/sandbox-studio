@@ -80,6 +80,9 @@ command without extra work:
   network rule, and returns at once; see [Suggested changes](#suggested-changes).
 - **`studio mcp …`** runs the tools of the MCP servers Studio gives the computer as commands,
   and watches them; see [MCP servers](#mcp-servers).
+- **Tools of its own**: an agent that does the same steps for the third time writes a script for
+  them, in its Studio repository's `projects/tools/` when it has one, and remembers it as a
+  verified procedure, so a later session finds it by what it does.
 - **`studio chats`** and **`studio chats read <id>`** show a chat what its teammate's others do
   and did; see [Other chats](#other-chats).
 - **`studio job …`** runs a dev server, a watcher or any long-running program as a job, apart

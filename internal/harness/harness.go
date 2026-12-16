@@ -428,6 +428,7 @@ const machineInstructions = `
 - **Other teammates:** ` + "`studio ask <teammate> \"<question>\"`" + ` asks one; the answer comes to this chat. It isn't the user's approval.
 - **Links:** ` + "`[text](studio:network/rule?host=…)`" + ` in a message points the user at a place in Studio; ` + "`studio links`" + ` lists them.
 - **Suggestions:** ` + "`studio suggest`" + ` offers the user a change to a setting of yours, such as a network rule; you don't wait for it.
+- **Your own tools:** when you run the same steps or write the same snippet for the third time, stop and make a script of it that takes what varies as arguments, with a usage line on top, and test it. Look for one before you do an errand by hand, and fix it when it falls short. ` + "`remember`" + ` each (procedure, ` + "`verified`" + `: what it does, its path, how to call it), so a later session finds it. Keys stay out of it.
 - **Reports:** when Studio or this machine misleads you or breaks these instructions, ` + "`studio report <title> --body-file -`" + ` offers the user a report for Studio's developers. Not for the user's code.
 `
 
@@ -440,7 +441,7 @@ const studioRepoInstructions = `
 
 ` + "`~/studio`" + ` is your Studio repository: a git clone of your own, in every sandbox of yours, for your own work. ` + "`/workspace`" + ` is the project's checkout: its code goes there, your notes, reports and results don't. At the start of new work, read ` + "`~/studio/README.md`" + `: it says what goes where and how pushing works.
 
-- ` + "`projects/<name>/`" + ` holds lasting work of your own, ` + "`one-time/<yyyy-mm-dd>/`" + ` a one-off report or result, ` + "`tasks/<name>/notes/<yyyy-mm-dd>.md`" + ` a task's notes, which ` + "`task_add_note`" + ` writes for you.
+- ` + "`projects/<name>/`" + ` holds lasting work of your own, ` + "`one-time/<yyyy-mm-dd>/`" + ` a one-off report or result, ` + "`tasks/<name>/notes/<yyyy-mm-dd>.md`" + ` a task's notes, which ` + "`task_add_note`" + ` writes for you. Your own tools go in ` + "`projects/tools/`" + `, so each sandbox has them after ` + "`git pull`" + `.
 - Commit and push to keep something: ` + "`git add -A && git commit -m \"…\" && git push`" + `. What a turn leaves unpushed is saved to a branch ` + "`wip/<chat>`" + `, never to main.
 - Facts to remember still go to memory (` + "`remember`" + `, ` + "`memory_page`" + `); the repository holds files.
 `
