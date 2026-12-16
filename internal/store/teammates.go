@@ -626,7 +626,17 @@ func (s *Store) UpdateTeammate(ctx context.Context, p Teammate) (Teammate, error
 	if p.ApprovalScope == "" {
 		p.ApprovalScope = "environment"
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE teammates SET name = ?, role = ?, avatar = ?, approval_scope = ?, soul = ?, harness = ?, provider_id = ?, model = ?, models = ?,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return p, err
+	}
+	defer tx.Rollback()
+	// Its fallback stands in for the model that failed: another one is tried at once.
+	if _, err := tx.ExecContext(ctx, `UPDATE teammate_fallbacks SET until = NULL, reason = '' WHERE teammate_id = ? AND EXISTS (SELECT 1 FROM teammates
+		WHERE environment_id = ? AND id = ? AND (IFNULL(provider_id, '') <> ? OR model <> ?))`, p.ID, p.EnvironmentID, p.ID, p.ProviderID, p.Model); err != nil {
+		return p, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE teammates SET name = ?, role = ?, avatar = ?, approval_scope = ?, soul = ?, harness = ?, provider_id = ?, model = ?, models = ?,
 		git_name = ?, git_email = ?, use_host_git_identity = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
 		p.Name, p.Role, p.Avatar, p.ApprovalScope, p.Soul, p.Harness, nullable(p.ProviderID), p.Model, modelsJSON(p.Models), p.GitName, p.GitEmail, p.UseHostGitIdentity, now(), p.EnvironmentID, p.ID)
 	if err := teammateExists(err, p.Name); err != nil {
@@ -634,6 +644,9 @@ func (s *Store) UpdateTeammate(ctx context.Context, p Teammate) (Teammate, error
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return p, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return p, err
 	}
 	return s.Teammate(ctx, p.EnvironmentID, p.ID)
 }

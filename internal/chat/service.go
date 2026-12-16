@@ -112,6 +112,8 @@ type Launch struct {
 	Model        string
 	DefaultModel string
 	ModelName    string
+	// Asked is the model a scheduled run or check-in asked for, when that isn't its chat's.
+	Asked string
 	// Provider is the provider's ID: a running agent of another one starts again. Fallback says
 	// that it is the teammate's fallback, which has none of its own.
 	Provider string
@@ -149,11 +151,12 @@ type Service struct {
 	// then (heartbeat.Service.TurnEnded).
 	OnTurnEnd func(c store.Chat, t store.ChatTurn, changed bool)
 	// Fallback, when set, says what a turn goes on with that the agent ended with the error
-	// failure; false when its model isn't at fault, or the teammate has no fallback.
-	Fallback func(ctx context.Context, c store.Chat, failure string) (Switch, bool)
-	// Relaunch, when set, plans a chat's agent again for a queued message: the teammate may be
-	// on its fallback since it was queued.
-	Relaunch func(ctx context.Context, envID, chatID string) (Launch, error)
+	// failure, or that Studio stopped (Stalled); false when its model isn't at fault, or the
+	// teammate has no fallback.
+	Fallback func(ctx context.Context, c store.Chat, failure string, stalled bool) (Switch, bool)
+	// Relaunch, when set, plans a chat's agent again for a queued message, with its launch's
+	// Asked: the teammate may have moved to its fallback, or back, since it was queued.
+	Relaunch func(ctx context.Context, envID, chatID, asked string) (Launch, error)
 	// OnOwnTurn, when set, is told of a turn the agent started by itself (claim), once it
 	// runs; false stops it, as Stop does: the teammate used its turns of the day
 	// (internal/budget).
@@ -203,6 +206,8 @@ type QueuedPrompt struct {
 	Error       string    `json:"error,omitempty" doc:"Why it couldn't go when the turn before it ended; it waits until the next message"`
 	RunID       string    `json:"runId,omitempty" doc:"The scheduled run whose message it is"`
 	Job         string    `json:"job,omitempty" doc:"The job whose news it is, by name"`
+	Peer        *FromPeer `json:"peer,omitempty" doc:"The teammate whose question or answer it is"`
+	Studio      bool      `json:"studio,omitempty" doc:"Studio sends it, or the user's answer to something: not a message of the user's own to edit"`
 }
 
 func (s *Service) log() *slog.Logger {
@@ -505,6 +510,11 @@ type Prompt struct {
 	chats []acp.ContentBlock
 }
 
+// studio reports whether the prompt is no message the user wrote into the chat.
+func (p Prompt) studio() bool {
+	return p.Lead != nil || p.Watch != nil || p.Job != nil || p.Reminder != nil || p.Suggestion != nil || p.Scan != nil || p.Peer != nil || p.Run != nil
+}
+
 // body is the prompt as the chat's user message.
 func (p Prompt) body(atts []Attachment) UserBody {
 	return UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job,
@@ -567,16 +577,37 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 // useModel puts the chat's session on the launch's model before a prompt, with
 // session/set_config_option. Back to a default the harness picks, which has no name to switch
 // to, the agent starts again: a new process starts on the default and resumes the session. An
-// agent that refuses the model says so, and the prompt isn't sent.
+// agent that refuses the model says so, and the prompt isn't sent. A session that was on the
+// teammate's fallback may keep that model's name, so the way back names the default too.
 func (s *Service) useModel(ctx context.Context, c store.Chat, l *live, launch Launch) (*live, error) {
-	if launch.Model == l.model {
+	was, err := s.Store.ChatOnFallback(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	if launch.Fallback && !was {
+		if err := s.Store.SetChatOnFallback(ctx, c.ID, true); err != nil {
+			return nil, err
+		}
+	}
+	back := was && !launch.Fallback
+	if launch.Model == l.model && !back {
 		return l, nil
 	}
+	if l, err = s.switchModel(ctx, c, l, launch); err == nil && back {
+		err = s.Store.SetChatOnFallback(ctx, c.ID, false)
+	}
+	return l, err
+}
+
+func (s *Service) switchModel(ctx context.Context, c store.Chat, l *live, launch Launch) (*live, error) {
 	target := launch.Model
 	if target == "" {
 		target = launch.DefaultModel
 	}
 	if target == "" {
+		if l.model == "" { // it started on the default
+			return l, nil
+		}
 		l.shutdown(ctx)
 		return s.ensure(ctx, c, launch)
 	}
@@ -649,7 +680,7 @@ func (s *Service) Enqueue(ctx context.Context, envID, chatID string, launch Laun
 			return QueuedPrompt{}, false, err
 		}
 	}
-	view := QueuedPrompt{ID: store.NewID(), Text: p.Text, QueuedAt: time.Now().UTC()}
+	view := QueuedPrompt{ID: store.NewID(), Text: p.Text, QueuedAt: time.Now().UTC(), Peer: p.Peer, Studio: p.studio()}
 	if p.Run != nil {
 		view.RunID = p.Run.RunID
 	}
@@ -776,6 +807,7 @@ func (l *live) steer(ctx context.Context, p Prompt) (bool, error) {
 		}
 		l.mu.Lock()
 		r.joined = append(r.joined, answer)
+		r.blocks = append(r.blocks, blocks...)
 		l.mu.Unlock()
 		return true, nil
 	}
@@ -794,6 +826,7 @@ func (l *live) steer(ctx context.Context, p Prompt) (bool, error) {
 		l.s.forgetKept(&user)
 	}
 	if ok {
+		r.blocks = append(r.blocks, blocks...)
 		l.add(r, &user)
 		if user.Run == nil { // someone works in the chat
 			l.unattended = false
@@ -856,8 +889,12 @@ func (s *Service) Unqueue(envID, chatID, id string) error {
 		s.mu.Unlock()
 		return store.ErrNotFound
 	}
+	q := list[i]
 	s.setQueue(chatID, slices.Delete(slices.Clone(list), i, i+1))
 	s.mu.Unlock()
+	if q.p.Peer != nil && q.sent != nil {
+		q.sent() // a teammate's answer the user took off isn't written again after a restart
+	}
 	s.changed(envID, chatID, false)
 	return nil
 }
@@ -955,7 +992,8 @@ func (s *Service) sendNext(chatID string) {
 	q := list[0]
 	s.mu.Unlock()
 	if s.Relaunch != nil {
-		if launch, err := s.Relaunch(context.Background(), q.envID, chatID); err == nil {
+		launch, err := s.Relaunch(context.Background(), q.envID, chatID, q.launch.Asked)
+		if err == nil && (launch.Fallback || q.launch.Fallback || launch.Provider != q.launch.Provider) {
 			q.launch = launch
 		}
 	}
@@ -1089,7 +1127,7 @@ type run struct {
 	settled  bool                      // takes no more messages
 	updated  time.Time                 // when the agent last sent an update
 
-	blocks []acp.ContentBlock // the prompt
+	blocks []acp.ContentBlock // the prompt, with the messages steered in
 	stall  string             // what failed, when Studio stops it to go on with the fallback
 
 	// A turn the agent started on its own, with no message (see claim), ends with the async

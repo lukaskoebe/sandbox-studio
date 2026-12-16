@@ -7,3 +7,9 @@ CREATE TABLE teammate_fallbacks (
     until       INTEGER,                  -- in use until then
     reason      TEXT NOT NULL DEFAULT ''  -- why it is in use
 );
+
+-- The chats whose session was last put on their teammate's fallback: a session keeps the name of
+-- the model it ran on, so the way back names the teammate's own.
+CREATE TABLE chat_fallbacks (
+    chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE
+);

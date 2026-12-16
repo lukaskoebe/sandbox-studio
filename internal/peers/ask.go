@@ -57,7 +57,9 @@ const (
 type Messenger interface {
 	// Ask writes a question into chatID, or a new chat called title on the computer.
 	Ask(ctx context.Context, env, sandboxID, chatID, title, text string, from chat.FromPeer) (string, error)
-	Tell(ctx context.Context, env, chatID, text string, from chat.FromPeer) error
+	// Tell writes an answer. It may wait in the chat's queue, which is gone when Studio stops:
+	// sent is called once it is in a turn, or the user took it off.
+	Tell(ctx context.Context, env, chatID, text string, from chat.FromPeer, sent func()) error
 }
 
 // AskPayload is what a teammate.ask card shows.
@@ -258,7 +260,7 @@ func (s *Service) mayAsk(ctx context.Context, from, to store.Teammate, c store.C
 		if a.State == store.AskWaiting && a.ToTeammate == to.ID {
 			return "", integrations.ToolError("the user hasn't answered yet whether you may ask %s (`studio wait %s` waits for it)", to.Name, a.ApprovalID)
 		}
-		if a.ToTeammate == to.ID && a.State == store.AskDenied && s.now().Sub(a.CreatedAt) < deniedFor {
+		if a.ToTeammate == to.ID && a.State == store.AskDenied && s.now().Sub(a.EndedAt) < deniedFor {
 			denied = true
 		}
 	}
@@ -287,9 +289,12 @@ func (s *Service) mayAsk(ctx context.Context, from, to store.Teammate, c store.C
 	if err != nil {
 		return "", err
 	}
+	if at.State != store.AskSent { // answered: the chat's turns since are its own
+		return "", nil
+	}
 	parent = at.ID
 	for n := 1; ; n++ {
-		if at.FromTeammate == to.ID {
+		if at.FromTeammate == to.ID && at.State == store.AskSent {
 			return "", integrations.ToolError("this chat answers a question that came from %s: put what you need to know in your answer, and it can ask again", to.Name)
 		}
 		if n >= maxChain {
@@ -571,6 +576,10 @@ func (s *Service) send(ctx context.Context, m Messenger, a store.Ask) (store.Ask
 	if err != nil {
 		return a, err
 	}
+	to, err := s.Store.Teammate(ctx, a.EnvironmentID, a.ToTeammate)
+	if err != nil {
+		return a, err
+	}
 	if s.held(a.ID) {
 		return a, nil
 	}
@@ -581,7 +590,7 @@ func (s *Service) send(ctx context.Context, m Messenger, a store.Ask) (store.Ask
 	if err != nil {
 		return a, err
 	}
-	// A follow-up goes where the chat's last question to this teammate went.
+	// A follow-up goes where the chat's last question to this teammate went, if that chat can go on.
 	chatID := ""
 	asked, err := s.Store.AsksFrom(ctx, a.FromTeammate, s.now().Add(-keepAsks))
 	if err != nil {
@@ -589,7 +598,8 @@ func (s *Service) send(ctx context.Context, m Messenger, a store.Ask) (store.Ask
 	}
 	for _, b := range asked {
 		if b.FromChat == a.FromChat && b.ToTeammate == a.ToTeammate && b.ToChat != "" {
-			if c, err := s.Store.Chat(ctx, a.EnvironmentID, b.ToChat); err == nil && c.State != store.ChatTerminal && c.TeammateID == a.ToTeammate {
+			if c, err := s.Store.Chat(ctx, a.EnvironmentID, b.ToChat); err == nil && c.State != store.ChatTerminal && c.State != store.ChatOrphaned &&
+				c.TeammateID == to.ID && c.Harness == to.Harness {
 				chatID = c.ID
 			}
 			break
@@ -639,6 +649,8 @@ func (s *Service) settle(ctx context.Context, a store.Ask) (store.Ask, error) {
 		return a, nil
 	case strings.TrimSpace(answer) == "":
 		return fail("Its turn ended without an answer" + stopped(turn.StopReason) + ".")
+	case stopped(turn.StopReason) != "":
+		return fail("Its turn ended before it was done" + stopped(turn.StopReason) + ". The last it wrote:\n\n" + cut(answer, maxAnswer))
 	}
 	a.State, a.Answer, a.EndedAt = store.AskAnswered, cut(answer, maxAnswer), s.now()
 	return a, nil
@@ -653,12 +665,20 @@ func stopped(reason string) string {
 
 // tell writes a question's answer, or why there is none, into the chat that asked.
 func (s *Service) tell(ctx context.Context, m Messenger, a store.Ask) {
-	if s.held(a.ID) {
+	if s.held(a.ID) || !s.telling(a.ID, true) {
 		return
 	}
 	to, err := s.Store.Teammate(ctx, a.EnvironmentID, a.ToTeammate)
 	if err != nil {
+		s.telling(a.ID, false)
 		return
+	}
+	told := func() {
+		s.written(a.ID)
+		if err := s.Store.AskTold(context.WithoutCancel(ctx), a.ID); err != nil {
+			s.log().Warn("peers: recording an answer", "ask", a.ID, "err", err)
+		}
+		s.telling(a.ID, false)
 	}
 	from := chat.FromPeer{ID: a.ID, Event: "answer", Teammate: to.Name, ChatID: a.ToChat}
 	text := a.Answer
@@ -666,16 +686,35 @@ func (s *Service) tell(ctx context.Context, m Messenger, a store.Ask) {
 		from.Event = "none"
 		text = fmt.Sprintf("No answer from %s to “%s”. %s", to.Name, cut(a.Question, 200), a.Answer)
 	}
-	err = m.Tell(ctx, a.EnvironmentID, a.FromChat, text, from)
-	if err != nil && !errors.Is(err, store.ErrNotFound) && s.now().Sub(a.EndedAt) < answerWithin {
+	err = m.Tell(ctx, a.EnvironmentID, a.FromChat, text, from, told)
+	switch {
+	case err == nil: // told once it is in a turn
+	case !errors.Is(err, store.ErrNotFound) && s.now().Sub(a.EndedAt) < answerWithin:
 		s.log().Warn("peers: writing an answer into the chat that asked", "ask", a.ID, "chat", a.FromChat, "err", err)
 		s.hold(a.ID)
-		return
+		s.telling(a.ID, false)
+	default:
+		told() // nothing can tell it
 	}
-	s.written(a.ID)
-	if err := s.Store.AskTold(context.WithoutCancel(ctx), a.ID); err != nil {
-		s.log().Warn("peers: recording an answer", "ask", a.ID, "err", err)
+}
+
+// telling marks that an answer is on its way into its chat, so that it goes once: false when it
+// is already. With on false it no longer is.
+func (s *Service) telling(id string, on bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !on {
+		delete(s.told, id)
+		return true
 	}
+	if s.told[id] {
+		return false
+	}
+	if s.told == nil {
+		s.told = map[string]bool{}
+	}
+	s.told[id] = true
+	return true
 }
 
 // hold keeps a question whose message couldn't be written from being tried at every turn.

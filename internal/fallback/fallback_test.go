@@ -30,7 +30,7 @@ func TestWhy(t *testing.T) {
 		t.Errorf("until the reset: %+v", f)
 	}
 	w.Answered("env", "sb", "h", path, 529, http.Header{"Retry-After": {"3"}})
-	if f, ok := w.Why("sb", "h", ""); !ok || f.Limit || f.For != outageFor {
+	if f, ok := w.Why("sb", "h", ""); !ok || f.Limit || f.For != OutageFor {
 		t.Errorf("an outage: %+v, %v", f, ok)
 	}
 	w.Answered("env", "sb", "h", path, 200, nil)
@@ -59,14 +59,13 @@ func TestStalled(t *testing.T) {
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	told := make(chan Failure, 10)
 	w := &Watch{Now: func() time.Time { return now }, Stalled: func(_, _, _ string, f Failure) { told <- f }}
-	start := now
 	for range 12 { // three minutes
 		w.Answered("env", "sb", "h", "/v1/responses", 429, nil)
 		now = now.Add(15 * time.Second)
 	}
 	select {
 	case f := <-told:
-		if !f.Since.Equal(start) || !f.Limit {
+		if !f.Limit {
 			t.Errorf("told %+v", f)
 		}
 	case <-time.After(5 * time.Second):

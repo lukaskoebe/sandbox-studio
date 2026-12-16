@@ -141,8 +141,8 @@ func onFallback(tm store.Teammate, f store.Fallback) store.Teammate {
 }
 
 // FallBack is chat.Service.Fallback: what a turn the agent ended with the error failure goes on
-// with. The teammate's other chats start on the fallback too, until the provider may serve again.
-func (s *Server) FallBack(ctx context.Context, c store.Chat, failure string) (chat.Switch, bool) {
+// with; stalled says that Studio stopped it, as its provider doesn't answer. The teammate's other chats start on the fallback too, until the provider may serve again.
+func (s *Server) FallBack(ctx context.Context, c store.Chat, failure string, stalled bool) (chat.Switch, bool) {
 	none := chat.Switch{}
 	if s.Answers == nil || c.TeammateID == "" {
 		return none, false
@@ -159,8 +159,10 @@ func (s *Server) FallBack(ctx context.Context, c store.Chat, failure string) (ch
 	if err != nil {
 		return none, false
 	}
-	host := answersHost(own)
-	why, ok := s.Answers.Why(c.SandboxID, host, failure)
+	why, ok := s.Answers.Why(c.SandboxID, answersHost(own), failure)
+	if stalled && !ok { // another chat heard from the same host since, such as from the fallback
+		why, ok = fallback.Failure{For: fallback.OutageFor}, true
+	}
 	if !ok {
 		return none, false
 	}
@@ -183,7 +185,6 @@ func (s *Server) FallBack(ctx context.Context, c store.Chat, failure string) (ch
 		}
 		s.teammateChanged(tm)
 	}
-	s.Answers.Forget(c.SandboxID, host)
 	other, err := s.Store.Provider(ctx, c.EnvironmentID, f.ProviderID)
 	if err != nil {
 		return none, false
@@ -229,7 +230,7 @@ func (s *Server) Stalled(envID, sandboxID, host string, why fallback.Failure) {
 	if _, err := s.fallbackLaunch(ctx, sb, tm, f); err != nil {
 		return
 	}
-	s.Chats.Stalled(sandboxID, why.Since, own.Name+" "+why.What())
+	s.Chats.Stalled(sandboxID, fallback.StalledAfter, own.Name+" "+why.What())
 }
 
 // answersHost is the host the gateway sees a provider's answers from.
@@ -258,9 +259,4 @@ func (s *Server) fallbackLaunch(ctx context.Context, sb store.Sandbox, tm store.
 	// Said outright: a session that another provider's model began keeps that model's name.
 	launch.Model = launch.DefaultModel
 	return launch, nil
-}
-
-// ChatRelaunch is chat.Service.Relaunch.
-func (s *Server) ChatRelaunch(ctx context.Context, envID, chatID string) (chat.Launch, error) {
-	return s.chatLaunchFor(ctx, envID, chatID)
 }

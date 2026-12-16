@@ -38,7 +38,7 @@ func TestTeammateFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.FallBack(ctx, c, "429 rate limit"); ok {
+	if _, ok := s.FallBack(ctx, c, "429 rate limit", false); ok {
 		t.Fatal("went on without a fallback")
 	}
 
@@ -57,14 +57,14 @@ func TestTeammateFallback(t *testing.T) {
 		t.Fatalf("set: %d %s", rec.Code, rec.Body)
 	}
 
-	if _, ok := s.FallBack(ctx, c, "unknown model"); ok {
+	if _, ok := s.FallBack(ctx, c, "unknown model", false); ok {
 		t.Fatal("went on though the provider serves")
 	}
 	if l, err := s.ChatLaunch(ctx, sb, "mid"); err != nil || l.Provider != main.ID || l.Model != "mid" || l.Fallback || !l.Alone {
 		t.Fatalf("before: %+v, %v", l, err)
 	}
 	s.Answers.Answered(env.ID, sb.ID, "api.openai.com", "/v1/responses", 429, http.Header{"Retry-After": {"7200"}})
-	sw, ok := s.FallBack(ctx, c, "stream error")
+	sw, ok := s.FallBack(ctx, c, "stream error", false)
 	if !ok || sw.Launch.Provider != other.ID || sw.Launch.Model != "small" || !sw.Launch.Fallback || sw.Launch.Env["OPENAI_API_KEY"] != other.Placeholder ||
 		!strings.HasPrefix(sw.Text, "Main reached its limit. Going on with small of Other, until ") {
 		t.Fatalf("goes on with %+v, %v", sw, ok)
@@ -75,6 +75,28 @@ func TestTeammateFallback(t *testing.T) {
 	got := decode[FallbackView](t, do(h, "GET", url, ""))
 	if got.Until == nil || got.Until.Sub(now) < 2*time.Hour-time.Minute || got.Reason != "Main reached its limit" {
 		t.Fatalf("in use: %+v", got)
+	}
+
+	// A second chat that Studio stopped goes on too, though the provider's failures are forgotten.
+	s.Answers = &fallback.Watch{}
+	if sw, ok := s.FallBack(ctx, c, "Main isn't answering", true); !ok || sw.Launch.Provider != other.ID {
+		t.Fatalf("a second chat: %+v, %v", sw, ok)
+	}
+	// Another model of the teammate's own is tried at once; its name changes nothing.
+	mate := testOrigin + "/api/environments/" + env.ID + "/teammates/" + ada.ID
+	for _, x := range []struct {
+		name, model string
+		used        bool
+	}{{"Ada L", "big", true}, {"Ada L", "bigger", false}, {"Ada", "big", false}} {
+		if rec := do(h, "PUT", mate, `{"name":"`+x.name+`","harness":"codex","providerId":"`+main.ID+`","model":"`+x.model+`","models":["mid"]}`); rec.Code != http.StatusOK {
+			t.Fatalf("change: %d %s", rec.Code, rec.Body)
+		}
+		if got := decode[FallbackView](t, do(h, "GET", url, "")); (got.Until != nil) != x.used {
+			t.Fatalf("after %+v: %+v", x, got)
+		}
+	}
+	if l, err := s.ChatRelaunch(ctx, env.ID, c.ID, "mid"); err != nil || l.Model != "mid" || l.Asked != "mid" {
+		t.Fatalf("a run's own model: %+v, %v", l, err)
 	}
 
 	if got := decode[FallbackView](t, do(h, "DELETE", url+"/use", "")); got.Until != nil || got.Model != "small" {

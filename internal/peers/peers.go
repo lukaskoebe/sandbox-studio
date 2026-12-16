@@ -55,6 +55,7 @@ type Service struct {
 	messenger Messenger
 	busy      map[string]bool  // questions being taken further, by ID
 	again     map[string]bool  // and those to look at again after
+	told      map[string]bool  // answers on their way into the chat that asked, by question
 	tries     map[string]retry // messages that couldn't be written
 	wg        sync.WaitGroup
 }

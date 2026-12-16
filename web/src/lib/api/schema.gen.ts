@@ -11545,10 +11545,14 @@ export interface components {
             id: string;
             /** @description The job whose news it is, by name */
             job?: string;
+            /** @description The teammate whose question or answer it is */
+            peer?: components["schemas"]["FromPeer"];
             /** Format: date-time */
             queuedAt: string;
             /** @description The scheduled run whose message it is */
             runId?: string;
+            /** @description Studio sends it, or the user's answer to something: not a message of the user's own to edit */
+            studio?: boolean;
             text: string;
         };
         RebaseInBody: {

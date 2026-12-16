@@ -576,7 +576,9 @@ func (s *Server) ChatLaunch(ctx context.Context, sb store.Sandbox, model string)
 	if err != nil {
 		return launch, err
 	}
-	return chatModel(launch, plan, store.Chat{Model: model}), nil
+	launch = chatModel(launch, plan, store.Chat{Model: model})
+	launch.Asked = model
+	return launch, nil
 }
 
 // chatLaunch plans a chat's agent like an agent session. The command depends on the provider:
@@ -645,6 +647,12 @@ func chatModel(launch chat.Launch, plan sessionPlan, c store.Chat) chat.Launch {
 
 // chatLaunchFor plans the agent of an existing chat.
 func (s *Server) chatLaunchFor(ctx context.Context, envID, chatID string) (chat.Launch, error) {
+	return s.ChatRelaunch(ctx, envID, chatID, "")
+}
+
+// ChatRelaunch is chat.Service.Relaunch: it plans the agent of an existing chat, on the model
+// asked when there is one, else on the chat's.
+func (s *Server) ChatRelaunch(ctx context.Context, envID, chatID, asked string) (chat.Launch, error) {
 	c, err := s.Store.Chat(ctx, envID, chatID)
 	if err != nil {
 		return chat.Launch{}, apiError(err)
@@ -657,7 +665,12 @@ func (s *Server) chatLaunchFor(ctx context.Context, envID, chatID string) (chat.
 	if err != nil {
 		return launch, err
 	}
-	return chatModel(launch, plan, c), nil
+	if asked != "" {
+		c.Model = asked
+	}
+	launch = chatModel(launch, plan, c)
+	launch.Asked = asked
+	return launch, nil
 }
 
 // FileList is a directory of a sandbox's workspace.

@@ -174,7 +174,8 @@ func (s *Service) refreshProvider(ctx context.Context, p store.Provider) error {
 	return nil
 }
 
-// pushCodexAuth writes the provider's auth file into the running sandboxes of its teammates. A
+// pushCodexAuth writes the provider's auth file into the running sandboxes of the teammates that
+// run on it now: their own provider, or their fallback while that is in use. A
 // sandbox that isn't connected gets its file when its next session starts.
 func (s *Service) pushCodexAuth(ctx context.Context, p store.Provider) {
 	files, err := s.GuestFiles(ctx, p)
@@ -188,7 +189,11 @@ func (s *Service) pushCodexAuth(ctx context.Context, p store.Provider) {
 	}
 	mine := map[string]bool{}
 	for _, t := range list {
-		if t.ProviderID == p.ID {
+		on := t.ProviderID
+		if f, err := s.Store.TeammateFallback(ctx, p.EnvironmentID, t.ID); err == nil && f.Active(s.now()) {
+			on = f.ProviderID
+		}
+		if on == p.ID {
 			mine[t.ID] = true
 		}
 	}

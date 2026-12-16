@@ -62,3 +62,20 @@ func (s *Store) SetTurnModel(ctx context.Context, turnID, model string) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE chat_turns SET model = ? WHERE id = ?", model, turnID)
 	return err
 }
+
+// ChatOnFallback reports whether a chat's session was last put on its teammate's fallback.
+func (s *Store) ChatOnFallback(ctx context.Context, chatID string) (bool, error) {
+	var on bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM chat_fallbacks WHERE chat_id = ?)", chatID).Scan(&on)
+	return on, err
+}
+
+// SetChatOnFallback records that a chat's session is on its teammate's fallback, or back.
+func (s *Store) SetChatOnFallback(ctx context.Context, chatID string, on bool) error {
+	q := "DELETE FROM chat_fallbacks WHERE chat_id = ?"
+	if on {
+		q = "INSERT INTO chat_fallbacks (chat_id) VALUES (?) ON CONFLICT DO NOTHING"
+	}
+	_, err := s.db.ExecContext(ctx, q, chatID)
+	return err
+}

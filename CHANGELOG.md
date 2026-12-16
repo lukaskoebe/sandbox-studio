@@ -23,14 +23,14 @@
   MCP server runs on, so it can attach one to a draft, say. The call's card lists the files, and you
   can open the copy the server gets before you allow it.
 - **The browser's cursor keeps up.** The live view knows where a page's links, fields and text are, so
-  the cursor changes as you move over them. A teammate's
-  browser needs a restart for it.
+  the cursor changes as you move over them. A teammate's browser needs a restart for it.
 - **Browser notes: now or later.** While the teammate works, **Send now** puts notes into the running
   turn and **Queue** sends them once it ends. Studio used to say "queued" for both.
 - **The same reminder isn't set twice.** Setting a reminder tells the agent which ones its other
   chats have, as two chats that both remind themselves of an errand do it twice.
 - **Worktrees fold away.** **Changes** lists a repository's worktrees as one line until you open it.
 - Long checkpoint names no longer push a computer's **Details** wide.
+- An MCP server's page no longer sometimes stays at "Installing…" after the install is done.
 
 ## v0.46.1 — 2026-12-15
 

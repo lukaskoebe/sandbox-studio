@@ -15,8 +15,8 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
-// sent is a message the fake messenger wrote into a chat.
-type sent struct {
+// message is one the fake messenger wrote into a chat.
+type message struct {
 	chat, text string
 	from       chat.FromPeer
 }
@@ -26,9 +26,12 @@ type fakeMessenger struct {
 	f    *fixture
 	t    *testing.T
 	mu   sync.Mutex
-	list []sent
+	list []message
 	turn map[string]store.ChatTurn // chat → its open turn
 	fail error
+	// queue keeps what Tell's caller waits for, as a busy chat does.
+	queue bool
+	waits []func()
 }
 
 func (m *fakeMessenger) Ask(ctx context.Context, env, sandboxID, chatID, title, text string, from chat.FromPeer) (string, error) {
@@ -43,14 +46,18 @@ func (m *fakeMessenger) Ask(ctx context.Context, env, sandboxID, chatID, title, 
 		}
 		chatID = c.ID
 	}
-	return chatID, m.Tell(ctx, env, chatID, text, from)
+	return chatID, m.Tell(ctx, env, chatID, text, from, func() {})
 }
 
-func (m *fakeMessenger) Tell(ctx context.Context, _, chatID, text string, from chat.FromPeer) error {
+func (m *fakeMessenger) Tell(ctx context.Context, _, chatID, text string, from chat.FromPeer, sent func()) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail != nil {
 		return m.fail
+	}
+	if m.queue && from.Event != "question" {
+		m.waits = append(m.waits, sent)
+		return nil
 	}
 	turn, err := m.f.s.Store.StartChatTurn(ctx, chatID, store.OriginChat, "")
 	if err != nil {
@@ -61,12 +68,15 @@ func (m *fakeMessenger) Tell(ctx context.Context, _, chatID, text string, from c
 		return err
 	}
 	m.turn[chatID] = turn
-	m.list = append(m.list, sent{chatID, text, from})
+	m.list = append(m.list, message{chatID, text, from})
+	sent()
 	return nil
 }
 
 // answer ends a chat's open turn with what its agent says, "" for nothing.
-func (m *fakeMessenger) answer(chatID, text string) {
+func (m *fakeMessenger) answer(chatID, text string) { m.ends(chatID, text, "end_turn") }
+
+func (m *fakeMessenger) ends(chatID, text, reason string) {
 	m.t.Helper()
 	ctx := m.t.Context()
 	m.mu.Lock()
@@ -81,7 +91,7 @@ func (m *fakeMessenger) answer(chatID, text string) {
 			m.t.Fatal(err)
 		}
 	}
-	if _, err := m.f.s.Store.EndChatTurn(ctx, chatID, turn.ID, "end_turn", nil); err != nil {
+	if _, err := m.f.s.Store.EndChatTurn(ctx, chatID, turn.ID, reason, nil); err != nil {
 		m.t.Fatal(err)
 	}
 	c, err := m.f.s.Store.Chat(ctx, m.f.ada.EnvironmentID, chatID)
@@ -91,7 +101,7 @@ func (m *fakeMessenger) answer(chatID, text string) {
 	m.f.s.TurnEnded(c)
 }
 
-func (m *fakeMessenger) wait(n int) sent {
+func (m *fakeMessenger) wait(n int) message {
 	m.t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		m.mu.Lock()
@@ -102,7 +112,7 @@ func (m *fakeMessenger) wait(n int) sent {
 		m.mu.Unlock()
 	}
 	m.t.Fatalf("no message %d", n)
-	return sent{}
+	return message{}
 }
 
 func newAsking(t *testing.T) (*fixture, *fakeMessenger) {
@@ -308,4 +318,85 @@ func TestAskLimits(t *testing.T) {
 		t.Fatalf("the list %+v, %v", list, err)
 	}
 	f.s.Wait()
+}
+
+// A turn that was stopped halfway is no answer, and a chat that answered is free to ask back.
+func TestAskCutShort(t *testing.T) {
+	f, m := newAsking(t)
+	for _, p := range [][2]string{{f.ada.ID, f.bob.ID}, {f.bob.ID, f.ada.ID}} {
+		if err := f.s.Store.AllowAskPair(t.Context(), f.ada.EnvironmentID, p[0], p[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := f.chat(t, f.api, "Release")
+	f.ask(t, f.api, c.ID, "bob", "Is it deployed?")
+	q := m.wait(1)
+	m.ends(q.chat, "Let me look at the logs first.", "cancelled")
+	if got := m.wait(2); got.from.Event != "none" || !strings.Contains(got.text, "before it was done (cancelled)") || !strings.Contains(got.text, "logs first") {
+		t.Fatalf("told %+v", got)
+	}
+	m.answer(c.ID, "Fine.")
+	f.s.Wait()
+	if out, msg := f.ask(t, f.bobs, q.chat, "ada", "When is the release?"); out.Status != "sent" {
+		t.Fatalf("asking back later: %+v, %q", out, msg)
+	}
+	m.wait(3)
+
+	// A chat that can't go on, or is of another harness, takes no follow-up.
+	if _, err := f.s.Store.SetChatState(t.Context(), f.ada.EnvironmentID, q.chat, store.ChatOrphaned, store.ChatIdle); err != nil {
+		t.Fatal(err)
+	}
+	f.ask(t, f.api, c.ID, "bob", "And now?")
+	if got := m.wait(4); got.chat == q.chat {
+		t.Fatal("the follow-up went into a chat that can't go on")
+	}
+}
+
+// An answer that waits behind a turn goes once, and again after a restart that lost it.
+func TestAnswerWaits(t *testing.T) {
+	f, m := newAsking(t)
+	ctx, env := t.Context(), f.ada.EnvironmentID
+	if err := f.s.Store.AllowAskPair(ctx, env, f.ada.ID, f.bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	c := f.chat(t, f.api, "Release")
+	f.ask(t, f.api, c.ID, "bob", "Is it deployed?")
+	q := m.wait(1)
+	f.s.Wait()
+	m.queue = true
+	m.answer(q.chat, "Yes.")
+	again := func(want int) {
+		t.Helper()
+		f.s.Wait()
+		if err := f.s.sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		f.s.Wait()
+		if len(m.waits) != want {
+			t.Fatalf("written %d times, want %d", len(m.waits), want)
+		}
+	}
+	again(1)
+	f.s.told = nil // Studio started again
+	again(2)
+	m.waits[1]()
+	again(2)
+	if a, err := f.s.Store.Ask(ctx, q.from.ID); err != nil || !a.Told || a.State != store.AskAnswered {
+		t.Fatalf("after it went: %+v, %v", a, err)
+	}
+}
+
+// The user's no stands for a day from when they gave it, not from when the question was asked.
+func TestDeniedLate(t *testing.T) {
+	f, m := newAsking(t)
+	c := f.chat(t, f.api, "Release")
+	out, _ := f.ask(t, f.api, c.ID, "bob", "May I?")
+	f.s.Wait()
+	now := time.Now().Add(60 * time.Hour)
+	f.s.Now = func() time.Time { return now }
+	f.decide(t, out.Approval, integrations.Deny, "")
+	m.wait(1)
+	if _, msg := f.ask(t, f.api, c.ID, "bob", "Please?"); !strings.Contains(msg, "said no") {
+		t.Fatalf("asked again: %q", msg)
+	}
 }

@@ -66,7 +66,7 @@ func TestFallBack(t *testing.T) {
 	}}
 	f := newFixture(t, agent)
 	var failures []string
-	f.s.Fallback = func(_ context.Context, _ store.Chat, failure string) (Switch, bool) {
+	f.s.Fallback = func(_ context.Context, _ store.Chat, failure string, _ bool) (Switch, bool) {
 		failures = append(failures, failure)
 		return Switch{Launch: f.on("p", "small", true), Text: "p reached its limit. Going on with small."}, true
 	}
@@ -110,7 +110,7 @@ func TestFallBack(t *testing.T) {
 func TestFallBackProvider(t *testing.T) {
 	agent := &acptest.Agent{Turns: []acptest.Turn{{Fail: "503"}, {Steps: []acptest.Step{says("Here.")}}, {Steps: []acptest.Step{says("Back.")}}}}
 	f := newFixture(t, agent)
-	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) {
+	f.s.Fallback = func(context.Context, store.Chat, string, bool) (Switch, bool) {
 		return Switch{Launch: f.on("q", "other", true), Text: "Going on with q."}, true
 	}
 	f.sendOn(t, f.on("p", "", false), "Do it")
@@ -127,6 +127,9 @@ func TestFallBackProvider(t *testing.T) {
 	if back := f.s.get(f.chat.ID); back == nil || back == l || back.provider != "p" || back.fallback {
 		t.Fatalf("runs on %+v", back)
 	}
+	if on, err := f.s.Store.ChatOnFallback(t.Context(), f.chat.ID); err != nil || on {
+		t.Fatalf("still marked: %v, %v", on, err)
+	}
 	if got := f.body(t); !strings.Contains(got, "Back.") {
 		t.Fatalf("chat:\n%s", got)
 	}
@@ -136,13 +139,13 @@ func TestFallBackProvider(t *testing.T) {
 func TestNoFallBack(t *testing.T) {
 	agent := &acptest.Agent{Turns: []acptest.Turn{{Fail: "429"}, {Fail: "429 again"}}, RefuseModel: []string{"refused"}}
 	f := newFixture(t, agent)
-	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) { return Switch{}, false }
+	f.s.Fallback = func(context.Context, store.Chat, string, bool) (Switch, bool) { return Switch{}, false }
 	f.sendOn(t, f.on("p", "", false), "Do it")
 	f.idle(t)
 	if got := f.body(t); !strings.Contains(got, "The request failed: 429") {
 		t.Fatalf("chat:\n%s", got)
 	}
-	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) {
+	f.s.Fallback = func(context.Context, store.Chat, string, bool) (Switch, bool) {
 		return Switch{Launch: f.on("p", "refused", true), Text: "Going on."}, true
 	}
 	f.sendOn(t, f.on("p", "", false), "Do it")
@@ -156,15 +159,15 @@ func TestNoFallBack(t *testing.T) {
 func TestStalledFallsBack(t *testing.T) {
 	agent := &acptest.Agent{Turns: []acptest.Turn{{Steps: []acptest.Step{{WaitCancel: true}}}, {Steps: []acptest.Step{says("Here.")}}}}
 	f := newFixture(t, agent)
-	f.s.Fallback = func(_ context.Context, _ store.Chat, failure string) (Switch, bool) {
+	f.s.Fallback = func(_ context.Context, _ store.Chat, failure string, _ bool) (Switch, bool) {
 		return Switch{Launch: f.on("p", "small", true), Text: failure}, true
 	}
 	f.sendOn(t, f.on("p", "", false), "Do it")
-	f.s.Stalled(f.sb.ID, time.Now().Add(-time.Minute), "p isn't answering") // it heard from its model since
+	f.s.Stalled(f.sb.ID, time.Minute, "p isn't answering") // it heard from its model since
 	if got := f.body(t); strings.Contains(got, "isn't answering") {
 		t.Fatalf("stopped too soon:\n%s", got)
 	}
-	f.s.Stalled(f.sb.ID, time.Now().Add(time.Second), "p isn't answering")
+	f.s.Stalled(f.sb.ID, 0, "p isn't answering")
 	f.idle(t)
 	if got := f.body(t); !strings.Contains(got, "p isn't answering") || !strings.Contains(got, "Here.") || strings.Contains(got, "Stopped.") {
 		t.Fatalf("chat:\n%s", got)
@@ -176,7 +179,7 @@ func TestStopWhileFallingBack(t *testing.T) {
 	agent := &acptest.Agent{Turns: []acptest.Turn{{Fail: "503"}, {Steps: []acptest.Step{says("Here.")}}}}
 	f := newFixture(t, agent)
 	hold := make(chan struct{})
-	f.s.Fallback = func(context.Context, store.Chat, string) (Switch, bool) {
+	f.s.Fallback = func(context.Context, store.Chat, string, bool) (Switch, bool) {
 		f.g.mu.Lock()
 		f.g.openHold = hold
 		f.g.mu.Unlock()
@@ -193,5 +196,77 @@ func TestStopWhileFallingBack(t *testing.T) {
 	f.idle(t)
 	if got := f.body(t); !strings.Contains(got, `"Stopped."`) || strings.Contains(got, "Here.") || strings.Contains(got, "failed") {
 		t.Fatalf("chat:\n%s", got)
+	}
+}
+
+// The session keeps the fallback's model, so the way back names the teammate's default, once.
+func TestBackFromFallback(t *testing.T) {
+	step := []acptest.Step{says("Here.")}
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Fail: "503"}, {Steps: step}, {Steps: step}, {Steps: step}}}
+	f := newFixture(t, agent)
+	f.s.Fallback = func(context.Context, store.Chat, string, bool) (Switch, bool) {
+		return Switch{Launch: f.on("q", "other", true), Text: "Going on with q."}, true
+	}
+	own := f.on("p", "", false)
+	own.DefaultModel = "big"
+	for range 3 {
+		f.sendOn(t, own, "Do it")
+		f.idle(t)
+	}
+	if m := agent.SwitchedModels(); strings.Join(m, " ") != "other big" {
+		t.Fatalf("models %v", m)
+	}
+}
+
+// What the user wrote into the turn before its model failed goes to the fallback too.
+func TestFallBackKeepsSteered(t *testing.T) {
+	agent := &acptest.Agent{Steering: true, Turns: []acptest.Turn{{Steps: []acptest.Step{{WaitCancel: true}}}, {Steps: []acptest.Step{says("Here.")}}}}
+	f := newFixture(t, agent)
+	f.s.Fallback = func(_ context.Context, _ store.Chat, failure string, stalled bool) (Switch, bool) {
+		return Switch{Launch: f.on("p", "small", true), Text: failure}, stalled
+	}
+	f.sendOn(t, f.on("p", "", false), "Refactor it")
+	if ok, err := f.s.SteerRunning(t.Context(), f.sb.EnvironmentID, f.chat.ID, Prompt{Text: "but leave the tests"}); err != nil || !ok {
+		t.Fatalf("steered %v, %v", ok, err)
+	}
+	f.s.Stalled(f.sb.ID, 0, "p isn't answering")
+	f.idle(t)
+	prompts, _, _ := agent.Snapshot()
+	if last := string(prompts[len(prompts)-1]); !strings.Contains(last, "Refactor it") || !strings.Contains(last, "leave the tests") {
+		t.Fatalf("the fallback got %s", last)
+	}
+}
+
+// A waiting message is planned again only when the fallback changed something, and a scheduled
+// run's keeps the model it asked for. Studio's and other teammates' messages say so.
+func TestQueuedRelaunch(t *testing.T) {
+	hold := []acptest.Step{{WaitCancel: true}}
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Steps: hold}, {Steps: []acptest.Step{says("Run.")}}}}
+	f := newFixture(t, agent)
+	asked := make(chan string, 5)
+	f.s.Relaunch = func(_ context.Context, _, _, model string) (Launch, error) {
+		asked <- model
+		return f.on("p", "", false), nil
+	}
+	f.sendOn(t, f.on("p", "", false), "Work")
+	run := f.on("p", "mid", false)
+	run.Asked = "mid"
+	from := FromPeer{ID: "a", Event: "question", Teammate: "Atlas"}
+	q, queued, err := f.s.Enqueue(t.Context(), f.sb.EnvironmentID, f.chat.ID, run, Prompt{Text: "Is it done?", Peer: &from}, nil)
+	if err != nil || !queued || !q.Studio || q.Peer == nil || q.Peer.Teammate != "Atlas" {
+		t.Fatalf("queued %+v, %v, %v", q, queued, err)
+	}
+	if err := f.s.Cancel(t.Context(), f.sb.EnvironmentID, f.chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(10 * time.Second); !strings.Contains(f.body(t), "Run.") && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.idle(t)
+	if got := <-asked; got != "mid" {
+		t.Fatalf("planned again for %q", got)
+	}
+	if m := agent.SwitchedModels(); strings.Join(m, " ") != "mid" {
+		t.Fatalf("models %v", m)
 	}
 }

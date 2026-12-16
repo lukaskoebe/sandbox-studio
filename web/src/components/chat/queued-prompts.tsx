@@ -14,7 +14,8 @@ import type { QueuedPrompt } from "@/lib/chats"
 /**
  * The messages written while the agent works, waiting above the composer until the turn ends;
  * then they go one turn each, in order. Send now puts one into the running turn, Edit takes it
- * back into the composer, Remove drops it. A job's news waits here too, as it is Studio's.
+ * back into the composer, Remove drops it. A job's news and other teammates' questions and
+ * answers wait here too; those aren't the user's to edit.
  * One that couldn't go shows why, and the rest wait behind it until the next message.
  */
 export function QueuedPrompts({
@@ -95,6 +96,15 @@ export function QueuedPrompts({
                   The result of job <span className="font-mono">{q.job}</span>
                 </p>
               )}
+              {q.peer && (
+                <p className="text-muted-foreground">
+                  {q.peer.event === "question"
+                    ? `${q.peer.teammate} asks`
+                    : q.peer.event === "answer"
+                      ? `${q.peer.teammate} answered`
+                      : `No answer from ${q.peer.teammate}`}
+                </p>
+              )}
               {q.runId ? (
                 <p className="text-muted-foreground">
                   The task&apos;s next scheduled run. Removed, it is logged
@@ -133,8 +143,8 @@ export function QueuedPrompts({
               </Button>
             )}
             {/* Files can't go back into the composer, so only text-only messages are edited; a
-                scheduled run or a job's news is Studio's message, not the user's to edit. */}
-            {!q.attachments?.length && !q.runId && !q.job && (
+                scheduled run, a job's news or another teammate's words aren't the user's. */}
+            {!q.attachments?.length && !q.studio && (
               <Button
                 variant="ghost"
                 size="icon-xs"

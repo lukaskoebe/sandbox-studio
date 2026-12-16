@@ -15894,6 +15894,10 @@
             "description": "The job whose news it is, by name",
             "type": "string"
           },
+          "peer": {
+            "$ref": "#/components/schemas/FromPeer",
+            "description": "The teammate whose question or answer it is"
+          },
           "queuedAt": {
             "format": "date-time",
             "type": "string"
@@ -15901,6 +15905,10 @@
           "runId": {
             "description": "The scheduled run whose message it is",
             "type": "string"
+          },
+          "studio": {
+            "description": "Studio sends it, or the user's answer to something: not a message of the user's own to edit",
+            "type": "boolean"
           },
           "text": {
             "type": "string"

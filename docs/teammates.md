@@ -535,8 +535,9 @@ belongs to its harness (`Server.checkFallback`). Claude subscriptions can't be o
 - **Until when.** Until the provider's `Retry-After` or Claude's limit reset, 10 minutes to 7 days;
   else 30 minutes for a limit and 10 for an outage. Until then all of the teammate's chats run on
   the fallback, whatever model they picked; **Use its own model** in the settings ends it
-  (`DELETE .../fallback/use`). Then the next message tries the teammate's own. A fallback has none of its
-  own: when it fails too, the turn fails.
+  (`DELETE .../fallback/use`), as does another provider or model for the teammate. Then the next message
+  tries the teammate's own, and names its model, as the session may keep the fallback's
+  (`chat_fallbacks`). A fallback has none of its own: when it fails too, the turn fails.
 - **Limits.** The terminal doesn't fall back. Going back to its own provider starts the agent again,
   which waits until the harness's background tasks ended. The other provider gets the whole
   conversation, and a smaller context window may need compacting first. The fallback isn't part of
@@ -577,10 +578,10 @@ lists the teammates, whether each may be asked, and the chat's open questions.
 
 - **The question** goes into a chat of the asked teammate's, "Questions from Atlas", on its newest
   computer, after a turn that may run and starting the computer if it is off. A follow-up from the
-  same chat goes to the same chat. The asked agent sees only the question.
+  same chat goes to the same chat, while that can go on. The asked agent sees only the question.
 - **The answer** is the last message of the turn with the question. Studio writes it into the chat
   that asked, as a turn of its own. When there is none (denied, failed, nothing said, a day
-  passed), the chat is told why.
+  passed), or the turn was stopped halfway, the chat is told why.
 - **The user allows each pair once**, in one direction, with a `teammate.ask` card that shows the
   question. The pair is then a [standing answer](approvals.md#standing-answers), revoked under
   Settings → Standing answers. A no stands for a day.

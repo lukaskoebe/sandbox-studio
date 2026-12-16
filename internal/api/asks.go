@@ -19,7 +19,7 @@ type peerMessenger struct{ lead leadMessenger }
 
 func (m peerMessenger) Ask(ctx context.Context, env, sandboxID, chatID, title, text string, from chat.FromPeer) (string, error) {
 	if chatID != "" {
-		return chatID, m.Tell(ctx, env, chatID, text, from)
+		return chatID, m.Tell(ctx, env, chatID, text, from, nil)
 	}
 	if err := m.lead.s.spend(ctx, env, sandboxID, budget.Ask); err != nil {
 		return "", err
@@ -27,7 +27,7 @@ func (m peerMessenger) Ask(ctx context.Context, env, sandboxID, chatID, title, t
 	return m.lead.start(ctx, env, sandboxID, title, chat.Prompt{Text: text, Peer: &from})
 }
 
-func (m peerMessenger) Tell(ctx context.Context, env, chatID, text string, from chat.FromPeer) error {
+func (m peerMessenger) Tell(ctx context.Context, env, chatID, text string, from chat.FromPeer, sent func()) error {
 	chats, err := m.lead.s.chats()
 	if err != nil {
 		return err
@@ -49,6 +49,6 @@ func (m peerMessenger) Tell(ctx context.Context, env, chatID, text string, from 
 	if err != nil {
 		return err
 	}
-	_, _, err = chats.Enqueue(ctx, env, chatID, launch, chat.Prompt{Text: text, Peer: &from}, nil)
+	_, _, err = chats.Enqueue(ctx, env, chatID, launch, chat.Prompt{Text: text, Peer: &from}, sent)
 	return err
 }

@@ -47,7 +47,8 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 	s := l.s
 	l.mu.Lock()
 	skip := r.cancelled || r.own || l.fallback
-	if r.stall != "" { // Studio stopped it, so however that ended, this is why
+	stalled := r.stall != ""
+	if stalled { // Studio stopped it, so however that ended, this is why
 		err = modelError(r.stall)
 		r.stall = ""
 	} else if errors.Is(err, acp.ErrClosed) || errors.Is(err, io.EOF) || isClosed(l.conn) {
@@ -63,7 +64,7 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 	if cerr != nil {
 		return l, nil, err
 	}
-	sw, ok := s.Fallback(ctx, c, failureText(err))
+	sw, ok := s.Fallback(ctx, c, failureText(err), stalled)
 	if !ok {
 		return l, nil, err
 	}
@@ -160,9 +161,9 @@ func withoutImages(blocks []acp.ContentBlock) []acp.ContentBlock {
 	return out
 }
 
-// Stalled ends the turns of a sandbox's chats whose agent got nothing from its model since
-// since, though it goes on trying: they go on with the fallback. text says what failed.
-func (s *Service) Stalled(sandboxID string, since time.Time, text string) {
+// Stalled ends the turns of a sandbox's chats whose agent said nothing for at least quiet,
+// though it goes on trying its model: they go on with the fallback. text says what failed.
+func (s *Service) Stalled(sandboxID string, quiet time.Duration, text string) {
 	s.mu.Lock()
 	var list []*live
 	for _, l := range s.live {
@@ -175,7 +176,7 @@ func (s *Service) Stalled(sandboxID string, since time.Time, text string) {
 		l.mu.Lock()
 		r := l.turn
 		waits := r != nil && !r.ended && !r.settled && !r.cancelled && !r.own && !l.fallback && r.stall == "" &&
-			!r.f.busy() && len(l.asks) == 0 && r.updated.Before(since)
+			!r.f.busy() && len(l.asks) == 0 && time.Since(r.updated) >= quiet
 		if waits {
 			r.stall = text
 		}

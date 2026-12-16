@@ -14,16 +14,16 @@ import (
 )
 
 const (
-	// Some agents try again for as long as it takes: after stalledAfter with nothing but at least
+	// Some agents try again for as long as it takes: after StalledAfter with nothing but at least
 	// stalledTries failures, the provider is taken for down.
-	stalledAfter = 2 * time.Minute
+	StalledAfter = 2 * time.Minute
 	stalledTries = 4
 	// recent is how old a provider's last answer may be to explain a failed turn.
 	recent = 5 * time.Minute
 
 	// How long the fallback is used: what the provider said, within these, or a guess.
 	limitFor  = 30 * time.Minute
-	outageFor = 10 * time.Minute
+	OutageFor = 10 * time.Minute
 	most      = 7 * 24 * time.Hour
 )
 
@@ -31,8 +31,6 @@ const (
 type Failure struct {
 	Limit bool          // a rate or usage limit, else an outage
 	For   time.Duration // how long to leave the provider alone
-	// Since is the first failure with no success after it; zero when only the agent's error tells.
-	Since time.Time
 }
 
 // What says it after the provider's name: "reached its limit".
@@ -99,19 +97,19 @@ func (w *Watch) Answered(envID, sandboxID, host, path string, status int, h http
 	}
 	s.n++
 	s.last, s.limit, s.until = now, limit, comeBack(h, now)
-	if s.n >= stalledTries && now.Sub(s.since) >= stalledAfter && now.Sub(s.told) >= stalledAfter && w.Stalled != nil {
+	if s.n >= stalledTries && now.Sub(s.since) >= StalledAfter && now.Sub(s.told) >= StalledAfter && w.Stalled != nil {
 		s.told = now
 		go w.Stalled(envID, sandboxID, host, s.failure(now))
 	}
 }
 
 func (s *streak) failure(now time.Time) Failure {
-	f := Failure{Limit: s.limit, For: outageFor, Since: s.since}
+	f := Failure{Limit: s.limit, For: OutageFor}
 	if s.limit {
 		f.For = limitFor
 	}
 	if d := s.until.Sub(now); d > 0 {
-		f.For = min(max(d, outageFor), most)
+		f.For = min(max(d, OutageFor), most)
 	}
 	return f
 }
@@ -154,14 +152,7 @@ func (w *Watch) Why(sandboxID, host, text string) (Failure, bool) {
 	case limitWords.MatchString(text):
 		return Failure{Limit: true, For: limitFor}, true
 	case outageWords.MatchString(text):
-		return Failure{For: outageFor}, true
+		return Failure{For: OutageFor}, true
 	}
 	return Failure{}, false
-}
-
-// Forget drops what is known of a sandbox, once its chats use another provider.
-func (w *Watch) Forget(sandboxID, host string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	delete(w.m, [2]string{sandboxID, host})
 }

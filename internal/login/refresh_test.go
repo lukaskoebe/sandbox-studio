@@ -93,6 +93,25 @@ func TestRefreshRenewsADueLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.guest.connected[sb.ID] = true
+	// One that runs on it as its fallback now gets the file too, and one that left it doesn't.
+	other := e.provider(t, "key", teammates.KindOpenAIAPI)
+	for name, on := range map[string][2]string{"iris": {other.ID, p.ID}, "juno": {p.ID, other.ID}} {
+		m, err := e.st.CreateTeammate(ctx, store.Teammate{EnvironmentID: e.env, Name: name, Harness: teammates.HarnessCodex, ProviderID: on[0], GitName: name, GitEmail: name + "@agents.invalid"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.st.SetTeammateFallback(ctx, m.ID, store.Fallback{ProviderID: on[1], Model: "m"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.st.UseTeammateFallback(ctx, m.ID, time.Now().Add(time.Hour), "a limit"); err != nil {
+			t.Fatal(err)
+		}
+		box, err := e.st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: e.env, Name: name, CPUs: 1, TeammateID: m.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.guest.connected[box.ID] = true
+	}
 
 	e.svc.refreshDue(ctx)
 
@@ -113,8 +132,8 @@ func TestRefreshRenewsADueLogin(t *testing.T) {
 	e.guest.mu.Lock()
 	written := e.guest.written
 	e.guest.mu.Unlock()
-	if len(written) != 1 || len(written[0]) != 1 {
-		t.Fatalf("the running sandbox got %d writes; want one auth file", len(written))
+	if len(written) != 2 || len(written[0]) != 1 {
+		t.Fatalf("the running sandboxes got %d writes; want an auth file for each of two", len(written))
 	}
 	if content := written[0][0].Content; strings.Contains(content, "rt_rotated") || !strings.Contains(content, p.Placeholder) {
 		t.Fatalf("the pushed auth file is not the placeholder form of the renewed login:\n%s", content)
