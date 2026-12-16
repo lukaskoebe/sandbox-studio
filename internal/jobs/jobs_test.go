@@ -104,7 +104,18 @@ func (g *fakeGuest) exit(id string, code int, output string) {
 func (g *fakeGuest) restart() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.jobs, g.order = map[string]*agentproto.JobState{}, nil
+	g.jobs, g.order, g.down = map[string]*agentproto.JobState{}, nil, false
+}
+
+// drop ends the connection, as a computer that stops does, until restart.
+func (g *fakeGuest) drop() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.down = true
+	for n, ch := range g.watchers {
+		close(ch)
+		delete(g.watchers, n)
+	}
 }
 
 func (g *fakeGuest) JobLog(_ context.Context, _ string, req agentproto.JobLogRequest) (agentproto.JobLog, error) {
@@ -139,7 +150,10 @@ func (g *fakeGuest) WatchJobs(ctx context.Context, _ string, each func(agentprot
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case l := <-ch:
+		case l, ok := <-ch:
+			if !ok {
+				return agentchan.ErrNotConnected
+			}
 			each(l)
 		}
 	}
@@ -540,6 +554,12 @@ func TestComputerStopsUnexpectedly(t *testing.T) {
 func (f *fixture) stopComputer(t *testing.T, id string) {
 	t.Helper()
 	f.setStopped(true)
+	f.g.drop()
+	eventually(t, "the connection's end", func() bool {
+		f.s.mu.Lock()
+		defer f.s.mu.Unlock()
+		return f.s.watches[f.sb.ID] == nil
+	})
 	f.s.Bus.Publish(events.Event{Topic: events.TopicSandboxes, EnvironmentID: f.sb.EnvironmentID, ID: f.sb.ID})
 	eventually(t, "the job's end", func() bool { return f.job(t, id).State == store.JobEnded })
 	f.g.restart()

@@ -303,12 +303,14 @@ func (s *Service) Connected(id string) {
 			}
 			first = false
 		})
+		gone := ctx.Err() != nil
+		cancel() // before its jobs end below: startWaiting leaves them for the next connection
 		s.mu.Lock()
 		if s.watches[id] == w {
 			delete(s.watches, id)
 		}
 		s.mu.Unlock()
-		if err != nil && ctx.Err() == nil && first && unknownKind(err) {
+		if err != nil && !gone && first && unknownKind(err) {
 			s.log().Debug("jobs: the computer's guest agent predates jobs", "sandbox", id)
 		}
 		if base.Err() == nil {
@@ -328,9 +330,13 @@ func (s *Service) startWaiting(ctx context.Context, sandboxID string) {
 		return
 	}
 	for _, j := range list {
+		if now, err := s.Store.Job(ctx, j.EnvironmentID, j.ID); err != nil || !now.Waiting() {
+			continue // stopped meanwhile
+		}
+		var next store.Job
 		var err error
 		for try := 1; ; try++ {
-			if _, err = s.start(ctx, again(j), j.Name, false); err == nil || errors.Is(err, errNameTaken) || try == startTries {
+			if next, err = s.start(ctx, again(j), j.Name, false); err == nil || errors.Is(err, errNameTaken) || try == startTries {
 				break
 			}
 			select {
@@ -349,6 +355,10 @@ func (s *Service) startWaiting(ctx context.Context, sandboxID string) {
 			s.log().Warn("jobs: recording a job that started again", "job", j.ID, "err", derr)
 		}
 		switch {
+		case err == nil && derr == nil && !waited: // stopped as it started
+			if _, err := s.Stop(context.WithoutCancel(ctx), next, store.JobByUser); err != nil {
+				s.log().Warn("jobs: stopping a job that started again", "job", next.ID, "err", err)
+			}
 		case err == nil:
 			s.log().Info("job started again with its computer", "sandbox", sandboxID, "name", j.Name)
 		case waited && !errors.Is(err, errNameTaken): // one of its name runs: its agent started it
