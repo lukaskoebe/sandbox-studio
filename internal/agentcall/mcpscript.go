@@ -43,14 +43,23 @@ var MCPCallCall = Tool{agentproto.MethodMCPCall,
 			"it waits for them whatever the tool's policy, and the answer says what they changed"},
 	})}
 
+// MCPPutCall copies a file to where a local server's tools can read it.
+var MCPPutCall = Tool{agentproto.MethodMCPPut,
+	"Copy a file of this computer to the machine an MCP server runs on, for a tool that takes a file's path, such as an attachment. Answers the " +
+		"path to give the tool. The copy stays as it is for 7 days; a file that changed is copied again.",
+	obj([]string{"server", "path"}, map[string]any{
+		"server": str("The server's name", "maxLength", 32),
+		"path":   str("The file's absolute path, at most 25 MiB", "maxLength", 4096),
+	})}
+
 // scriptTools are `studio mcp`'s own tools, which `studio call` takes too.
 func scriptTools() []Tool {
-	return []Tool{MCPServersCall, MCPToolsCall, MCPCallCall, MCPWatchCall, MCPWatchStatusCall, MCPWatchesCall, MCPWatchStopCall}
+	return []Tool{MCPServersCall, MCPToolsCall, MCPCallCall, MCPPutCall, MCPWatchCall, MCPWatchStatusCall, MCPWatchesCall, MCPWatchStopCall}
 }
 
 // MCPSubcommands are the words after `studio mcp` that name no server. Studio refuses them as
 // a new server's name; a server named so before can be reached with --server.
-var MCPSubcommands = []string{"request", "search", "inspect", "propose", "watch", "watches", "help"}
+var MCPSubcommands = []string{"request", "search", "inspect", "propose", "put", "watch", "watches", "help"}
 
 // ExitLimited is a call one of Studio's per-minute limits refused: it says when to try again.
 const ExitLimited = 9
@@ -61,6 +70,7 @@ var mcpHelpLines = [][2]string{
 	{"mcp <server>", "A server's tools: read or write, policy, what each does."},
 	{"mcp <server> <tool> [--flags]", "Call a tool; its flags come from its schema (--help), --args '{...}' or - gives nested arguments."},
 	{"mcp <server> <tool> --draft ...", "Draft a call for the user to fill in or change and send; you hear what they changed."},
+	{"mcp put <server> <file>...", "Copy files to a server's machine, for a tool that takes a file's path; prints the paths to give it."},
 	{"mcp watch <server> <tool> [--flags]", "Have Studio call a read tool every so often and wake you when its answer changes."},
 	{"mcp watches", "This computer's watches; `mcp watch stop <id>` stops one."},
 	{"mcp request <name>", "Ask the user for an MCP server you don't have."},
@@ -77,6 +87,9 @@ Studio, as your MCP client's do: the same limits, the same Allow/Review/Off poli
   studio mcp <server> <tool> --help       a tool's flags, made from its input schema
   studio mcp <server> <tool> [--flags]    one call: --name value per argument, or
                                           --args '{"nested": {...}}' (- reads stdin); flags win
+  studio mcp put <server> <file>...       copy files to the machine the server runs on, for a tool that
+                                          takes a file's path, such as an attachment: prints the path to
+                                          give it for each (up to 25 MiB a file, kept 7 days)
   studio mcp watch <server> <tool> ...    have Studio call a read tool every so often on the host and
                                           wake you when its answer changes (studio mcp watch --help)
   studio mcp watches                      this computer's watches; studio mcp watch stop <id>
@@ -158,6 +171,8 @@ func runMCP(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		case "request", "search", "inspect", "propose":
 			cmd, rest, _ := findCommand(commands(), append([]string{"mcp"}, args...))
 			return runCommand(ctx, c, cmd, rest, env)
+		case "put":
+			return mcpPut(ctx, c, args[1:], env)
 		case "watch":
 			return runWatchCmd(ctx, c, args[1:], env)
 		case "watches":
@@ -226,6 +241,35 @@ type mcpToolDef struct {
 	TreatedAsRead bool           `json:"treatedAsRead"`
 	Policy        string         `json:"policy"`
 	InputSchema   map[string]any `json:"inputSchema"`
+}
+
+// mcpPut is `studio mcp put <server> <file>...`.
+func mcpPut(ctx context.Context, c Caller, args []string, env CLIEnv) int {
+	help := slices.ContainsFunc(args, func(a string) bool { return a == "-h" || a == "--help" })
+	if help || len(args) < 2 {
+		w, code := env.Stderr, ExitUsage
+		if help {
+			w, code = env.Stdout, ExitOK
+		}
+		fmt.Fprintln(w, "usage: studio mcp put <server> <file>...\nCopies files to the machine the server runs on and prints the path of each there, to give its tools.")
+		return code
+	}
+	for _, file := range args[1:] {
+		raw, err := call(ctx, c, agentproto.MethodMCPPut, map[string]any{"server": args[0], "path": fromHere(env, file)})
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "studio mcp put: %v\n", err)
+			return ExitFailed
+		}
+		var out struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			fmt.Fprintf(env.Stderr, "studio mcp put: %v\n", err)
+			return ExitFailed
+		}
+		fmt.Fprintln(env.Stdout, out.Path)
+	}
+	return ExitOK
 }
 
 func mcpServers(ctx context.Context, c Caller, asJSON bool, env CLIEnv) int {

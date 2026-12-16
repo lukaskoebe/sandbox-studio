@@ -2,6 +2,7 @@ package agentchan
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,13 @@ func (h *Hub) MCPLog(ctx context.Context, id, server string) (agentproto.MCPLog,
 	var out agentproto.MCPLog
 	err := h.requestLimit(ctx, id, agentproto.Header{Kind: agentproto.KindMCPLog}, agentproto.MCPLogRequest{Server: server}, &out, 1<<20)
 	return out, err
+}
+
+// PutMCPFile writes a file for an MCP server's tools into broker VM id, in the folder dir of
+// agentproto.MCPFilesDir. A name taken there is a NameTakenError.
+func (h *Hub) PutMCPFile(ctx context.Context, id, dir, name string, data []byte) error {
+	_, err := h.upload(ctx, id, agentproto.KindMCPFile, agentproto.UploadRequest{Dir: dir, Name: name, Size: int64(len(data)), CreateDir: true}, bytes.NewReader(data))
+	return err
 }
 
 // ForgetMCP removes an MCP server's sign-in from the home of broker VM id: the files req names,

@@ -45,6 +45,10 @@ type Guest interface {
 	MCPLog(ctx context.Context, id, server string) (agentproto.MCPLog, error)
 	// ForgetMCP removes a server's sign-in from the VM's home (broker_login.go).
 	ForgetMCP(ctx context.Context, id string, req agentproto.MCPForget) error
+	// Files reads a file of a computer, or of the VM, and PutMCPFile writes one into the VM
+	// (put.go).
+	Files(ctx context.Context, id string, req agentproto.FilesRequest) (agentproto.FilesReply, error)
+	PutMCPFile(ctx context.Context, id, dir, name string, data []byte) error
 	// DialTCP connects to a port on the VM's loopback: a replay reaches the program there.
 	DialTCP(ctx context.Context, id string, port int) (net.Conn, error)
 	// SetCompanions has the VM run exactly req's companions (companions.go), and

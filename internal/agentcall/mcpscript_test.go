@@ -345,7 +345,7 @@ func TestMCPDraftAndEdit(t *testing.T) {
 
 // TestMCPSubcommandsReserved keeps the subcommands in the list Studio refuses as servers' names.
 func TestMCPSubcommandsReserved(t *testing.T) {
-	for _, w := range []string{"request", "help"} {
+	for _, w := range []string{"request", "put", "help"} {
 		found := false
 		for _, s := range MCPSubcommands {
 			found = found || s == w
@@ -353,6 +353,30 @@ func TestMCPSubcommandsReserved(t *testing.T) {
 		if !found {
 			t.Errorf("%s isn't reserved", w)
 		}
+	}
+}
+
+// studio mcp put copies each file and prints where each is for the server's tools.
+func TestMCPPut(t *testing.T) {
+	f := &fakeCaller{reply: func(method string, params json.RawMessage) (any, error) {
+		var in struct{ Server, Path string }
+		if err := json.Unmarshal(params, &in); err != nil || method != agentproto.MethodMCPPut || in.Server != "mail" {
+			t.Errorf("%s %s", method, params)
+		}
+		if strings.HasSuffix(in.Path, "gone.pdf") {
+			return nil, errors.New("gone.pdf couldn't be read")
+		}
+		return map[string]any{"path": "/copies" + in.Path}, nil
+	}}
+	r := runCLI(t, f, "", nil, "mcp", "put", "mail", "/workspace/a.pdf", "/tmp/b c.pdf")
+	if r.code != ExitOK || r.stdout != "/copies/workspace/a.pdf\n/copies/tmp/b c.pdf\n" {
+		t.Fatalf("code %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	if r := runCLI(t, f, "", nil, "mcp", "put", "mail", "/workspace/gone.pdf"); r.code != ExitFailed || !strings.Contains(r.stderr, "couldn't be read") {
+		t.Fatalf("a missing file: code %d, stderr %q", r.code, r.stderr)
+	}
+	if r := runCLI(t, f, "", nil, "mcp", "put", "mail"); r.code != ExitUsage || !strings.Contains(r.stderr, "usage: studio mcp put") {
+		t.Fatalf("no file: code %d, stderr %q", r.code, r.stderr)
 	}
 }
 

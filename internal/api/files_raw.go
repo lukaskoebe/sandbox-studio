@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"mime"
 	"net/http"
 	"path"
@@ -9,6 +10,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 // shownImages are the picture types rawFile serves inline: the ones the Files viewer and the
@@ -57,17 +60,46 @@ func (s *Server) rawFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	download, _ := strconv.ParseBool(q.Get("download"))
-	part := func(offset int64) (agentproto.FilesReply, error) {
+	s.sendGuestFile(w, id, path.Base(p), download, func(offset int64) (agentproto.FilesReply, error) {
 		return s.workspaceFiles(ctx, env, id, agentproto.FilesRequest{Op: agentproto.FilesReadRange, Path: p,
 			Root: filesRoot(q.Get("root")), Offset: offset, Limit: agentproto.MaxRangeBytes})
+	})
+}
+
+// callFile serves a file an mcp.call card names, from the machine of the server that gets it
+// (mcp.Service.CallFileReader), which it starts.
+func (s *Server) callFile(w http.ResponseWriter, r *http.Request) {
+	if s.MCP == nil {
+		http.Error(w, "MCP servers are not available", http.StatusServiceUnavailable)
+		return
 	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		http.Error(w, mcp.ErrNoCallFile.Error(), http.StatusNotFound)
+		return
+	}
+	f, part, err := s.MCP.CallFileReader(r.Context(), r.PathValue("env"), r.PathValue("id"), n)
+	switch {
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, mcp.ErrNoCallFile):
+		http.Error(w, mcp.ErrNoCallFile.Error(), http.StatusNotFound)
+		return
+	case err != nil:
+		s.writeProblem(w, "open a call's file", err)
+		return
+	}
+	s.sendGuestFile(w, r.PathValue("id"), f.Name, false, part)
+}
+
+// sendGuestFile streams a guest's file, which part reads from an offset, named name: a picture
+// inline unless download is set, anything else as an attachment.
+func (s *Server) sendGuestFile(w http.ResponseWriter, id, name string, download bool, part func(offset int64) (agentproto.FilesReply, error)) {
 	first, err := part(0)
 	switch {
 	case err != nil:
 		s.writeProblem(w, "download file", olderGuest(err, "download its files"))
 		return
 	case first.Unreadable:
-		s.writeProblem(w, "", huma.Error403Forbidden("the sandbox's agent user can't read "+p))
+		s.writeProblem(w, "", huma.Error403Forbidden("the computer's agent user can't read "+name))
 		return
 	}
 	h := w.Header()
@@ -81,7 +113,7 @@ func (s *Server) rawFile(w http.ResponseWriter, r *http.Request) {
 		disposition = "inline"
 	}
 	h.Set("Content-Type", mediaType)
-	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": path.Base(p)}))
+	h.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": name}))
 	h.Set("Content-Length", strconv.FormatInt(first.Size, 10))
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -108,7 +140,7 @@ func (s *Server) rawFile(w http.ResponseWriter, r *http.Request) {
 			break // the file shrank
 		}
 		if reply, err = part(sent); err != nil {
-			s.Log.Warn("file download failed", "sandbox", id, "err", err)
+			s.Log.Warn("file download failed", "of", id, "err", err)
 			break
 		}
 	}

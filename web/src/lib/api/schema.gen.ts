@@ -6431,6 +6431,15 @@ export interface components {
             /** @description Your DNS suffix, such as lan; empty allows .local and home.arpa only */
             suffix: string;
         };
+        CallFile: {
+            name: string;
+            /** @description The copy on the server's machine, as the arguments name it */
+            path: string;
+            /** Format: int64 */
+            size: number;
+            /** @description The file on the computer it was copied from, which may have changed since */
+            source: string;
+        };
         CallPayload: {
             /** @description The call's arguments, canonical JSON: what an Allow runs, exactly. Once the user edited them, what the call ran with */
             arguments: unknown;
@@ -6452,6 +6461,8 @@ export interface components {
             edited?: boolean;
             /** @description Why the allowed call failed */
             error?: string;
+            /** @description The files of the computer the arguments name, as copied to the server's machine (studio mcp put) */
+            files?: components["schemas"]["CallFile"][] | null;
             /** @description The user kept their note on denying the call as the tool's note */
             keptNote?: boolean;
             /** @description The server's slug */

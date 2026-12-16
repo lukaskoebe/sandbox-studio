@@ -1830,6 +1830,33 @@
         ],
         "type": "object"
       },
+      "CallFile": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "description": "The copy on the server's machine, as the arguments name it",
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "description": "The file on the computer it was copied from, which may have changed since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "source",
+          "path"
+        ],
+        "type": "object"
+      },
       "CallPayload": {
         "additionalProperties": false,
         "properties": {
@@ -1876,6 +1903,16 @@
           "error": {
             "description": "Why the allowed call failed",
             "type": "string"
+          },
+          "files": {
+            "description": "The files of the computer the arguments name, as copied to the server's machine (studio mcp put)",
+            "items": {
+              "$ref": "#/components/schemas/CallFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "keptNote": {
             "description": "The user kept their note on denying the call as the tool's note",

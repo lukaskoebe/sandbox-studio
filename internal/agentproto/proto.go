@@ -386,6 +386,8 @@ const (
 	MethodMCPServers = "mcp_servers"
 	MethodMCPTools   = "mcp_tools"
 	MethodMCPCall    = "mcp_call"
+	// MethodMCPPut copies a file of the computer to a local server's VM, for its tools.
+	MethodMCPPut = "mcp_put"
 
 	// MethodMCPWatch starts a watch, which Studio runs on the host: it calls a read tool every
 	// so often until its answer changes or a jq condition holds (docs/agent-cli.md#watches).

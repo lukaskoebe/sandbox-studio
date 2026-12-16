@@ -58,6 +58,7 @@ import {
   resultText,
   toolDescription,
 } from "@/lib/mcp"
+import { formatBytes } from "@/lib/utils"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -159,6 +160,42 @@ function useDecideCall(approval: Approval) {
     editError,
     pending: decide.isPending || allowEdited.isPending,
   }
+}
+
+/**
+ * The files of the computer a call hands its server (studio mcp put), each opening the copy
+ * that the server gets: the one on the computer may have changed since.
+ */
+function CallFiles({ approval }: { approval: Approval }) {
+  const files = approval.mcpCall?.files ?? []
+  if (files.length === 0) return null
+  const base = `/api/environments/${encodeURIComponent(approval.environmentId)}/approvals/${encodeURIComponent(approval.id)}/files`
+  return (
+    <section aria-label="Files" className="grid min-w-0 gap-1">
+      <span className="text-muted-foreground">Files</span>
+      <ul className="grid min-w-0 gap-0.5">
+        {files.map((f, i) => (
+          <li key={f.path} className="flex min-w-0 items-baseline gap-1.5">
+            <a
+              href={`${base}/${i}`}
+              target="_blank"
+              rel="noreferrer"
+              className="min-w-0 truncate font-medium underline underline-offset-2"
+              title="Open the copy the server gets"
+            >
+              {f.name}
+            </a>
+            <span className="shrink-0 text-muted-foreground">
+              {formatBytes(f.size)}
+            </span>
+            <span className="min-w-0 truncate text-muted-foreground">
+              from {f.source}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 /**
@@ -341,6 +378,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
           />
         </details>
       )}
+      <CallFiles approval={approval} />
       <section aria-label="Arguments" className="grid min-w-0 gap-1">
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground">Arguments</span>

@@ -102,6 +102,10 @@ Some programs print a code instead: the card then says "Open auth.example.com an
 
 The program keeps its sign-in in its VM; Studio holds no token, and **Reinstall** keeps it. The server's **Access** tab has a **Sign-in** section: when and how you last signed in through Studio, and a sign-in the program is waiting for, with the card's buttons. **Sign out** deletes the program's sign-in files, when the server says where they are. Otherwise **Forget the sign-in** empties the program's home folder in its VM, which removes the sign-in with everything else the program saved there; the install stays. Either way the program asks you to sign in again the next time an agent uses it.
 
+### Files
+
+A local server can't see a computer's files, so a tool that takes a file's path, such as one that attaches a file to a draft, needs a copy of it. The agent makes one with `studio mcp put <server> <file>`, and Studio tells it so when it uses the server. If the call waits for you, its card lists the **Files** and opens the copy the server gets, which can't change after you looked at it. A file is at most 25 MiB, and copies are removed after 7 days. The server's program can read every file copied to it; the hosts you allow it decide where it can send one.
+
 ### Companion programs
 
 Some local servers only work with a program of their own running beside them: a bridge that holds a login, a local database, an indexer. The server's docs then say to start that program first. Add it as a companion program, under **Advanced** in **Add server** or in the **Companion programs** section of the server's **Runtime** tab. A server can have up to 4.

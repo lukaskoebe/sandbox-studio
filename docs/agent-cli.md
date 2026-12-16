@@ -321,6 +321,7 @@ is [design/mcp-scripting.md](design/mcp-scripting.md).
     studio mcp <server>                     its tools: name, read or write, policy, description
     studio mcp <server> <tool> --help       the tool's flags, from its input schema
     studio mcp <server> <tool> [--flags]    one call
+    studio mcp put <server> <file>...       copies files to a local server's machine, prints their paths
     studio mcp watch <server> <tool> ...    a watch, below
     studio mcp watches                      the computer's watches
     studio mcp watch stop <id>              stops one

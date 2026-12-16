@@ -614,6 +614,14 @@ func (e NameTakenError) Error() string { return string(e) }
 // Upload streams body into a folder of the guest's workspace as req describes. body must hold
 // exactly req.Size bytes. The guest replies once the file is in place, under the name it returns.
 func (h *Hub) Upload(ctx context.Context, id string, req agentproto.UploadRequest, body io.Reader) (agentproto.UploadReply, error) {
+	kind := agentproto.KindUpload
+	if req.Paste {
+		kind = agentproto.KindPaste
+	}
+	return h.upload(ctx, id, kind, req, body)
+}
+
+func (h *Hub) upload(ctx context.Context, id, kind string, req agentproto.UploadRequest, body io.Reader) (agentproto.UploadReply, error) {
 	var out agentproto.UploadReply
 	if req.Size < 0 || (req.Paste && req.Size > agentproto.MaxPasteBytes) {
 		return out, fmt.Errorf("a pasted file is at most %d MiB", agentproto.MaxPasteBytes>>20)
@@ -644,10 +652,6 @@ func (h *Hub) Upload(ctx context.Context, id string, req agentproto.UploadReques
 		_ = st.Close()
 	})
 	defer stopCancel()
-	kind := agentproto.KindUpload
-	if req.Paste {
-		kind = agentproto.KindPaste
-	}
 	if err := agentproto.WriteJSONLine(st, agentproto.Header{Kind: kind}); err != nil {
 		return out, err
 	}

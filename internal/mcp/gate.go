@@ -62,6 +62,7 @@ type CallPayload struct {
 	RememberedUntil *time.Time      `json:"rememberedUntil,omitempty" doc:"With remembered: when the tool is at review again; absent when it was allowed for good"`
 	Edited          bool            `json:"edited,omitempty" doc:"The user changed the arguments before allowing the call: arguments are what it ran with, asked what the agent gave"`
 	Asked           json.RawMessage `json:"asked,omitempty" doc:"The arguments as the agent gave them, when the user edited them"`
+	Files           []CallFile      `json:"files,omitempty" doc:"The files of the computer the arguments name, as copied to the server's machine (studio mcp put)"`
 	Changes         []ArgChange     `json:"changes,omitempty" doc:"What the user changed, in order"`
 	KeptNote        bool            `json:"keptNote,omitempty" doc:"The user kept their note on denying the call as the tool's note"`
 }
@@ -99,6 +100,7 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	_ = json.Unmarshal(t.Def, &def)
 	p := CallPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, Tool: t.Name, ToolHash: t.Hash, Description: def.Description,
 		ReadOnly: readOnly(t.Def), Schema: def.InputSchema, Arguments: canon, SandboxID: sb.ID, ChatID: s.callerChat(ctx, sb), Computer: sb.Name, Draft: draft}
+	p.Files = s.callFiles(ctx, m, sb, canon)
 	if h := def.Annotations; h != nil {
 		p.Destructive = h.DestructiveHint != nil && *h.DestructiveHint
 		p.OpenWorld = h.OpenWorldHint != nil && *h.OpenWorldHint

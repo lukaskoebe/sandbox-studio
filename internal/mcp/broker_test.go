@@ -116,6 +116,30 @@ type fakeGuest struct {
 	// made is what the install makes of each companion, by name (companions_test.go).
 	made map[string]agentproto.MCPCompanionInstalled
 	comp fakeCompanions
+	// files are the computers' and the VM's files, by the computer's or VM's ID and path.
+	files map[string][]byte
+}
+
+func (g *fakeGuest) Files(_ context.Context, id string, req agentproto.FilesRequest) (agentproto.FilesReply, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	data, ok := g.files[id+":/"+req.Path]
+	if !ok {
+		return agentproto.FilesReply{}, errors.New("no such file")
+	}
+	end := min(req.Offset+min(req.Limit, 10), int64(len(data)))
+	return agentproto.FilesReply{Root: req.Root, Size: int64(len(data)), Data: data[req.Offset:end]}, nil
+}
+
+func (g *fakeGuest) PutMCPFile(_ context.Context, id, dir, name string, data []byte) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := id + ":" + agentproto.MCPFilesDir + "/" + dir + "/" + name
+	if _, ok := g.files[p]; ok {
+		return agentchan.NameTakenError("taken")
+	}
+	g.files[p] = data
+	return nil
 }
 
 func program(slug string) string { return "/opt/mcp/" + slug + "/node_modules/.bin/tracker" }

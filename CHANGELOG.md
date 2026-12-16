@@ -13,6 +13,9 @@
   their computer stopped or was rebased.
 - **A teammate's chats know of each other.** With `studio chats` a teammate sees what its other chats
   work on, what they did, and their jobs, reminders and watches, so it doesn't do an errand twice.
+- **Files for MCP tools.** `studio mcp put` copies a file from a teammate's computer to the machine an
+  MCP server runs on, so it can attach one to a draft, say. The call's card lists the files, and you
+  can open the copy the server gets before you allow it.
 - **Browser notes: now or later.** While the teammate works, **Send now** puts notes into the running
   turn and **Queue** sends them once it ends. Studio used to say "queued" for both.
 - **The same reminder isn't set twice.** Setting a reminder tells the agent which ones its other

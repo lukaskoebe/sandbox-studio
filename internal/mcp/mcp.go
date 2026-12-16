@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
@@ -166,6 +167,7 @@ func (s *Service) Tools() []integrations.Tool {
 		{Def: agentcall.MCPServersCall, Handle: s.scriptServers},
 		{Def: agentcall.MCPToolsCall, Handle: s.scriptTools},
 		{Def: agentcall.MCPCallCall, Handle: s.scriptCall},
+		{Def: agentcall.MCPPutCall, Handle: s.putFile},
 		{Def: agentcall.MCPWatchCall, Handle: s.scriptWatch},
 		{Def: agentcall.MCPWatchStatusCall, Handle: s.scriptWatchStatus},
 		{Def: agentcall.MCPWatchesCall, Handle: s.scriptWatches},
@@ -200,6 +202,9 @@ func (s *Service) prune(ctx context.Context) error {
 		return err
 	}
 	if err := s.Store.PruneMCPCallDays(ctx, s.now().Add(-keepCallsFor).Local().Format(time.DateOnly)); err != nil {
+		return err
+	}
+	if err := s.Store.PruneMCPFiles(ctx, s.now().Add(-agentproto.MCPFileDays*24*time.Hour)); err != nil {
 		return err
 	}
 	return s.Store.PruneMCPWatches(ctx, s.now().Add(-keepWatchesFor))

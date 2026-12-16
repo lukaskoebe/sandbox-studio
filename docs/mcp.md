@@ -452,6 +452,21 @@ sooner when the server's Stop when idle for is shorter. At most 8 run at once; a
 to 10 seconds while Studio stops the one used least recently. A list comes from the pinned
 tools and never starts the broker. A test does.
 
+<a id="files"></a>
+**Files.** A tool that takes a file's path, as for an attachment, looks for it on the broker, which
+has none of the computer's files. `studio mcp put <server> <file>…` (`mcp_put`, `put.go`) copies a
+file there through Studio and prints the path to give the tool:
+`/workspace/files/<hash>/<name>`, where the hash is of the content. A copy is never written over,
+so the file a card names is the file the call sends, whatever the agent does to its own
+afterwards; a file that changed gets another path. The call's card lists the files its arguments
+name, with their size and where they came from (`CallPayload.files`, from the `mcp_files` table),
+and opens the copy itself (`GET /approvals/{id}/files/{n}`). A file is at most 25 MiB. The broker
+keeps copies for 7 days and 500 MiB in all, the oldest going first. Putting a file needs no
+approval, as the server acts on it only when a tool is called, but the server's program can read
+every copy on its broker, from any computer, and the hosts it may reach are its rules'. There is
+no way back: the broker's home holds sign-ins. Agents hear of this from the server's MCP
+`instructions`. A remote server takes no files this way.
+
 **Secrets.** Each secret field has one of two modes:
 
 - Value, the default: the process's env holds the value. It stays in the broker, which no

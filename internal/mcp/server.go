@@ -58,7 +58,7 @@ func (s *Service) serve(sb store.Sandbox) http.Handler {
 // definitions pass through as the real server listed them.
 func (s *Service) agentServer(sb store.Sandbox, slug string) *sdk.Server {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "studio-" + slug, Title: slug + " through Sandbox Studio", Version: version.Version},
-		&sdk.ServerOptions{Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}}})
+		&sdk.ServerOptions{Instructions: s.agentInstructions(sb, slug), Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}}})
 	srv.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 			switch method {

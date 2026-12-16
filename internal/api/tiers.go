@@ -178,6 +178,7 @@ var plainTiers = map[string]remote.Tier{
 	"GET /api/environments/{env}/chats/{chat}/stream":                                  remote.Read,
 	"GET /api/environments/{env}/chats/{chat}/items/{item}/image":                      remote.Read,
 	"GET /api/environments/{env}/approvals/{id}/pictures/{n}":                          remote.Read,
+	"GET /api/environments/{env}/approvals/{id}/files/{n}":                             remote.Steer, // it starts the server's machine
 	"GET /api/environments/{env}/sandboxes/{id}/terminals/{name}/attach":               remote.Steer,
 	"GET /api/environments/{env}/providers/{id}/login/terminal":                        remote.StepUp,
 	"GET /api/environments/{env}/mcp/{id}/login/{attempt}/window/live":                 remote.StepUp,

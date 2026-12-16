@@ -65,6 +65,7 @@ type Agent struct {
 
 	mcpOnce sync.Once
 	mcpInst *mcpInstaller // an MCP broker's installs
+	mcpPut  sync.Mutex    // held while a file for its tools is written (mcpfiles.go)
 
 	companionOnce sync.Once
 	companionSet  *companions // an MCP broker's companion programs
@@ -258,6 +259,8 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.serveMCP(st, br)
 	case agentproto.KindMCPLog:
 		err = a.mcpLogs(st, br)
+	case agentproto.KindMCPFile:
+		err = a.mcpFile(st, br)
 	case agentproto.KindMCPForget:
 		err = a.forgetMCP(st, br)
 	case agentproto.KindMCPCompanions:

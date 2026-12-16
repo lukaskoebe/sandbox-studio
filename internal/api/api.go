@@ -229,6 +229,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	mux.HandleFunc("GET /api/environments/{env}/chats/{chat}/stream", s.streamChat)
 	mux.HandleFunc("GET /api/environments/{env}/chats/{chat}/items/{item}/image", s.chatImage)
 	mux.HandleFunc("GET /api/environments/{env}/approvals/{id}/pictures/{n}", s.approvalPicture)
+	mux.HandleFunc("GET /api/environments/{env}/approvals/{id}/files/{n}", s.callFile)
 	mux.HandleFunc("GET /api/environments/{env}/sandboxes/{id}/terminals/{name}/attach", s.attachTerminal)
 	mux.HandleFunc("GET /api/environments/{env}/providers/{id}/login/terminal", s.attachLoginTerminal)
 	mux.HandleFunc("GET /api/environments/{env}/teammates/{teammate}/browser/live", s.browserLive)
