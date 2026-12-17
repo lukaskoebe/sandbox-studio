@@ -25,9 +25,16 @@ import {
   parsePageList,
   type PageList,
 } from "@/components/browser-select"
+import {
+  PointerArrow,
+  Trackpad,
+  TouchModeSwitch,
+  useGestures,
+} from "@/components/browser-touch"
 import { cn } from "@/lib/utils"
 import {
   frameAnchor,
+  pageToFrame,
   parsePageBox,
   pointerToPage,
   type DrawnFrame,
@@ -42,12 +49,54 @@ import {
   type CursorLookup,
   type CursorMapLoad,
 } from "@/lib/page-cursor"
+import {
+  keepOver,
+  noZoom,
+  zoomView,
+  type GestureActions,
+  type Point,
+  type ViewZoom,
+} from "@/lib/touch-gestures"
+import { useTouchMode } from "@/lib/touch-mode"
 
 // Chrome accepts CDP char text one Unicode code point at a time.
 const mobileInputSentinel = "\u200b"
 
 function splitKeyboardText(text: string) {
   return Array.from(text)
+}
+
+/** A short buzz that a finger picked something up, on a phone that has one (not an iPhone). */
+const buzz = () => {
+  if ("vibrate" in navigator) navigator.vibrate(12)
+}
+
+/** A magnified view, and the frame's size on the screen before it was. */
+type Zoomed = { view: ViewZoom; size: { width: number; height: number } }
+
+/** The view moved the least that a point of the frame (u, v) shows, a thumb's width from the edge. */
+function showAt(
+  { view, size }: Zoomed,
+  u: number,
+  v: number,
+  box: { width: number; height: number }
+): ViewZoom {
+  const margin = 24
+  const into = (shift: number, at: number, room: number) =>
+    shift + at < margin
+      ? margin - at
+      : shift + at > room - margin
+        ? room - margin - at
+        : shift
+  return keepOver(
+    {
+      zoom: view.zoom,
+      x: into(view.x, u * size.width * view.zoom, box.width),
+      y: into(view.y, v * size.height * view.zoom, box.height),
+    },
+    size,
+    box
+  )
 }
 
 /** Matches a phone or a tablet, which shows the keys under the frame without the toggle. */
@@ -290,6 +339,30 @@ export function BrowserLive({
       : undefined
   )
   const canDrive = driving && inputEnabled && !frozen
+  // What a finger does in the page on a touch screen, the trackpad's pointer on the page, and
+  // the view as two fingers magnified it, with the frame's size before they did.
+  const [touchMode, setTouchMode] = useTouchMode()
+  const pointerMode = automaticKeyboardControls && touchMode === "pointer"
+  const [pointer, setPointer] = useState<Point>()
+  // As it is now: more than one move can come before the next render.
+  const pointerNow = useRef<Point>(undefined)
+  const [zoomed, setZoomed] = useState<Zoomed>()
+  const [zoomedFrame, setZoomedFrame] = useState(frameSize)
+  // A page of another size starts unmagnified.
+  if (
+    zoomedFrame?.width !== frameSize?.width ||
+    zoomedFrame?.height !== frameSize?.height
+  ) {
+    setZoomedFrame(frameSize)
+    setZoomed(undefined)
+  }
+  const arrow =
+    pointer && frameSize
+      ? { u: pointer.x / frameSize.width, v: pointer.y / frameSize.height }
+      : { u: 0.5, v: 0.5 }
+  const frameBox = useRef<HTMLDivElement>(null)
+  const glide = useRef<number>(undefined)
+  const touchHeld = useRef(false)
   // The page's request for files, files on their way to it, and files dragged over the frame.
   const [fileRequest, setFileRequest] = useState<FileRequest>()
   // The request a computer's files answer, while their dialog is open instead of its card.
@@ -327,6 +400,7 @@ export function BrowserLive({
   )
   const lastMouse = useRef<{ x: number; y: number } | undefined>(undefined)
   const trackPageCursor = pageCursor.track
+  const peekCursor = pageCursor.peek
   const pageChanged = pageCursor.changed
   const trackCursor = useCallback(
     (at: { x: number; y: number }) => {
@@ -351,7 +425,13 @@ export function BrowserLive({
     room: fitRoom,
     reserved: controlsHeight,
     frame: frameSize,
-    enabled: !!fitRoom && !!onFit && state === "live" && !frozen,
+    // A phone's keyboard takes half the room for a while: the page keeps its size.
+    enabled:
+      !!fitRoom &&
+      !!onFit &&
+      state === "live" &&
+      !frozen &&
+      !(automaticKeyboardControls && keyboardShown),
     onFit: (size) => onFit?.(size) ?? Promise.resolve(undefined),
   })
   // While frozen, frames are still acknowledged, so the screencast keeps coming, but not
@@ -767,17 +847,20 @@ export function BrowserLive({
     (e.ctrlKey ? 2 : 0) |
     (e.metaKey ? 4 : 0) |
     (e.shiftKey ? 8 : 0)
-  // The page point under a pointer, through the drawn frame; null when it is not on the page.
-  const pagePoint = (e: React.MouseEvent, clamp: boolean) => {
+  // The page point under one of the window, through the drawn frame; null when it is not on
+  // the page.
+  const clientToPage = (at: Point, clamp: boolean) => {
     const frame = drawnFrame.current
-    if (!frame) return null
+    if (!frame || !canvas.current) return null
     return pointerToPage(
-      { x: e.clientX, y: e.clientY },
-      e.currentTarget.getBoundingClientRect(),
+      at,
+      canvas.current.getBoundingClientRect(),
       frame,
       clamp
     )
   }
+  const pagePoint = (e: React.MouseEvent, clamp: boolean) =>
+    clientToPage({ x: e.clientX, y: e.clientY }, clamp)
   const buttons = ["left", "middle", "right", "back", "forward"]
   const mouse = (
     eventType: string,
@@ -818,8 +901,7 @@ export function BrowserLive({
     return mouse("mouseReleased", e, button, true)
   }
   // A press may land in a password field: what is typed next is followed until the page says.
-  const pressed = (e: React.MouseEvent) => {
-    const at = pagePoint(e, false)
+  const pressed = (at: Point | null) => {
     const look = passwordFieldRef.current
     let host: string | undefined
     try {
@@ -1205,6 +1287,261 @@ export function BrowserLive({
       consumeControl()
   }
 
+  // A finger in the page (lib/touch-gestures.ts): its own, or, in Pointer mode, a trackpad's.
+  const inputAt = (
+    eventType: "mousePressed" | "mouseReleased" | "mouseMoved" | "mouseWheel",
+    at: Point,
+    button: "none" | "left" | "right" = "none",
+    extra: { clickCount?: number; deltaX?: number; deltaY?: number } = {}
+  ) => {
+    if (!canDrive) return false
+    const msg = {
+      type: "input_mouse",
+      eventType,
+      ...at,
+      button,
+      clickCount: 0,
+      modifiers: controlLatched.current ? 2 : 0,
+      ...extra,
+    }
+    if (eventType === "mouseMoved") return queueInput("move", msg)
+    if (eventType === "mouseWheel") return queueInput("wheel", msg)
+    return send(msg)
+  }
+  const pressAt = (at: Point, button: "left" | "right", clickCount: number) => {
+    const frame = drawnFrame.current
+    if (frame) lastPress.current = pageToFrame(at, frame.metadata)
+    if (!inputAt("mousePressed", at, button, { clickCount })) return false
+    if (button === "left") pressed(at)
+    return true
+  }
+  // The phone's keyboard opens for what takes text, as far as the page's cursor there says,
+  // and goes when the tap was elsewhere. Where it isn't known yet the page is asked, and one
+  // that can't say gets the keyboard at every tap.
+  const typeInto = (at: Point) => {
+    const frame = drawnFrame.current
+    if (!frame) return
+    const { scrollOffsetX, scrollOffsetY } = frame.metadata
+    const known = peekCursor(at, {
+      scrollX: scrollOffsetX,
+      scrollY: scrollOffsetY,
+      frame,
+    })
+    const answer = (cursor?: string) => {
+      if (cursor === "text") focusMobileInput()
+      else if (cursor) mobileInput.current?.blur()
+    }
+    if (known) answer(known)
+    else if (cursorAt) cursorAt(at).then(answer, focusMobileInput)
+    else focusMobileInput()
+  }
+  const clickAt = (
+    at: Point,
+    button: "left" | "right" = "left",
+    clickCount = 1
+  ) => {
+    inputAt("mouseMoved", at)
+    if (!pressAt(at, button, clickCount)) return
+    inputAt("mouseReleased", at, button, { clickCount })
+    if (controlLatched.current) consumeControl()
+    pageChanged()
+    if (button === "left") typeInto(at)
+  }
+  /** How many of the page's pixels one of the window's is. */
+  const pagePerClient = () => {
+    const width = canvas.current?.getBoundingClientRect().width
+    const m = drawnFrame.current?.metadata
+    return width && m ? m.deviceWidth / m.pageScaleFactor / width : 1
+  }
+  const stopGliding = () => {
+    if (glide.current !== undefined) cancelAnimationFrame(glide.current)
+    glide.current = undefined
+  }
+  const scrollBy = (by: Point, at: Point) => {
+    const k = pagePerClient()
+    inputAt("mouseWheel", at, "none", {
+      deltaX: -by.x * k,
+      deltaY: -by.y * k,
+    })
+  }
+  // A flicked page goes on for a while, slowing down.
+  const glideOn = (speed: Point, at: Point) => {
+    let last = performance.now()
+    const step = (now: number) => {
+      const ms = Math.min(50, now - last)
+      last = now
+      scrollBy({ x: speed.x * ms, y: speed.y * ms }, at)
+      const slower = Math.pow(0.996, ms)
+      speed = { x: speed.x * slower, y: speed.y * slower }
+      glide.current =
+        Math.hypot(speed.x, speed.y) > 0.03
+          ? requestAnimationFrame(step)
+          : undefined
+    }
+    glide.current = requestAnimationFrame(step)
+  }
+  // Two fingers magnify and move the view, not the page: a desktop page is small on a phone.
+  const magnify = (by: Point, zoom: number, around: Point) => {
+    const box = frameBox.current
+    const c = canvas.current
+    const room = box?.closest("[data-live-room]")
+    if (!box || !c || !room) return
+    const at = box.getBoundingClientRect()
+    setZoomed((now) => {
+      const size = now?.size ?? { width: c.offsetWidth, height: c.offsetHeight }
+      const view = zoomView(
+        now?.view ?? noZoom,
+        by,
+        zoom,
+        { x: around.x - at.left, y: around.y - at.top },
+        size,
+        {
+          width: room.clientWidth,
+          height: room.clientHeight - controlsHeight,
+        }
+      )
+      return view.zoom === 1 ? undefined : { view, size }
+    })
+  }
+  const pointerAt = () => {
+    const m = drawnFrame.current?.metadata
+    return (
+      pointerNow.current ??
+      (m && {
+        x: m.deviceWidth / m.pageScaleFactor / 2,
+        y: (m.deviceHeight - m.offsetTop) / m.pageScaleFactor / 2,
+      })
+    )
+  }
+  const movePointer = (by: Point, held = false) => {
+    const from = pointerAt()
+    const m = drawnFrame.current?.metadata
+    if (!from || !m) return
+    // A quick slide goes further, so the page takes one slide rather than three.
+    const k = pagePerClient() * Math.min(2.5, 1 + Math.hypot(by.x, by.y) / 12)
+    const within = (at: number, size: number) =>
+      Math.round(Math.min(Math.max(at, 0), size - 1))
+    const to = {
+      x: within(from.x + by.x * k, m.deviceWidth / m.pageScaleFactor),
+      y: within(
+        from.y + by.y * k,
+        (m.deviceHeight - m.offsetTop) / m.pageScaleFactor
+      ),
+    }
+    pointerNow.current = to
+    setPointer(to)
+    lastMouse.current = to
+    trackCursor(to)
+    inputAt("mouseMoved", to, held ? "left" : "none")
+    const box = frameBox.current
+    const { u, v } = pageToFrame(to, m)
+    // A magnified view follows its pointer.
+    if (!box) return
+    const room = { width: box.clientWidth, height: box.clientHeight }
+    setZoomed((z) => z && { ...z, view: showAt(z, u, v, room) })
+  }
+  const asTouch: GestureActions = {
+    touch: (at) => {
+      stopGliding()
+      const p = clientToPage(at, false)
+      if (p) trackCursor(p)
+    },
+    tap: (at, count) => {
+      const p = clientToPage(at, false)
+      if (p) clickAt(p, "left", count)
+    },
+    slide: (by, from) => {
+      const p = clientToPage(from, true)
+      if (p) scrollBy(by, p)
+    },
+    slideEnd: (speed, from) => {
+      const p = clientToPage(from, true)
+      if (p && Math.hypot(speed.x, speed.y) > 0.2) glideOn(speed, p)
+      pageChanged()
+    },
+    hold: (at) => {
+      const p = clientToPage(at, false)
+      if (!p) return
+      inputAt("mouseMoved", p)
+      touchHeld.current = pressAt(p, "left", 1)
+      if (touchHeld.current) buzz()
+    },
+    drag: (_, at) => {
+      const p = clientToPage(at, true)
+      if (p && touchHeld.current) inputAt("mouseMoved", p, "left")
+    },
+    drop: (at) => {
+      const p = clientToPage(at, true)
+      if (p && touchHeld.current)
+        inputAt("mouseReleased", p, "left", { clickCount: 1 })
+      touchHeld.current = false
+      pageChanged()
+    },
+    two: magnify,
+  }
+  const asPointer: GestureActions = {
+    tap: (_, count) => {
+      const p = pointerAt()
+      if (p) clickAt(p, "left", count)
+    },
+    slide: (by) => movePointer(by),
+    hold: () => {
+      const p = pointerAt()
+      touchHeld.current = !!p && pressAt(p, "left", 1)
+      if (touchHeld.current) buzz()
+    },
+    drag: (by) => touchHeld.current && movePointer(by, true),
+    drop: () => {
+      const p = pointerAt()
+      if (p && touchHeld.current)
+        inputAt("mouseReleased", p, "left", { clickCount: 1 })
+      touchHeld.current = false
+      pageChanged()
+    },
+    two: magnify,
+  }
+  const onTrackpad: GestureActions = {
+    ...asPointer,
+    two: (by) => {
+      const p = pointerAt()
+      if (p) scrollBy({ x: by.x * 1.5, y: by.y * 1.5 }, p)
+    },
+  }
+  const fingers = useGestures(pointerMode ? asPointer : asTouch)
+  // The keyboard leaves the page half the room: a magnified view moves to keep what was
+  // tapped in sight, once the room has settled.
+  useEffect(() => {
+    if (!keyboardShown) return
+    const t = setTimeout(() => {
+      const box = frameBox.current
+      const at = lastPress.current
+      if (!box || !at) return
+      setZoomed(
+        (z) =>
+          z && {
+            ...z,
+            view: showAt(z, at.u, at.v, {
+              width: box.clientWidth,
+              height: box.clientHeight,
+            }),
+          }
+      )
+    }, 400)
+    return () => clearTimeout(t)
+  }, [keyboardShown])
+  useEffect(() => {
+    if (canDrive && state === "live") return
+    if (glide.current !== undefined) cancelAnimationFrame(glide.current)
+    glide.current = undefined
+    touchHeld.current = false
+  }, [canDrive, state])
+  useEffect(
+    () => () => {
+      if (glide.current !== undefined) cancelAnimationFrame(glide.current)
+    },
+    []
+  )
+
   useLayoutEffect(() => {
     mobileBeforeInputHandler.current = mobileBeforeInput
   })
@@ -1296,6 +1633,11 @@ export function BrowserLive({
   // the canvas takes no pointer events while the user only watches; the notes' own popups,
   // portaled but inside this tree for React's events, stop theirs.
   const note = (e: React.MouseEvent<HTMLDivElement>) => {
+    // While you drive, a finger that rests drags in the page rather than pinning a note.
+    if (canDrive && (e.nativeEvent as PointerEvent).pointerType === "touch") {
+      e.preventDefault()
+      return
+    }
     if (!onNote) {
       if (canDrive) e.preventDefault()
       return
@@ -1333,7 +1675,14 @@ export function BrowserLive({
           the controls under the frame allows, and no wider than --live-max. Until the first
           frame, the canvas has the shape of a browser VM's page. */}
       <div
-        className="relative w-fit"
+        ref={frameBox}
+        className={cn("relative w-fit", zoomed && "overflow-clip")}
+        style={
+          zoomed && {
+            width: `min(100cqw, ${zoomed.size.width * zoomed.view.zoom}px)`,
+            height: `min(${zoomed.size.height * zoomed.view.zoom}px, calc(100cqh - ${controlsHeight}px))`,
+          }
+        }
         onContextMenu={note}
         onDragEnter={dragOver}
         onDragOver={dragOver}
@@ -1343,72 +1692,92 @@ export function BrowserLive({
         }}
         onDrop={drop}
       >
-        <canvas
-          ref={(el) => {
-            canvas.current = el
-            if (canvasRef) canvasRef.current = el
-          }}
-          width={1280}
-          height={577}
-          tabIndex={canDrive ? 0 : -1}
-          data-own-keys={canDrive || undefined}
-          aria-label="Live view of the browser"
+        <div
+          className="relative w-fit origin-top-left"
           style={
-            {
-              "--controls": `${controlsHeight}px`,
-              cursor: pageCursor.cursor,
-              width:
-                "min(100cqw, var(--live-max, 100cqw), calc((100cqh - var(--controls)) * var(--aspect, 1280 / 577)))",
-            } as React.CSSProperties
+            zoomed && {
+              transform: `translate(${zoomed.view.x}px, ${zoomed.view.y}px) scale(${zoomed.view.zoom})`,
+            }
           }
-          className={cn(
-            "block h-auto touch-none outline-none",
-            canDrive ? "cursor-default" : "pointer-events-none",
-            state !== "live" && "opacity-40"
+        >
+          <canvas
+            ref={(el) => {
+              canvas.current = el
+              if (canvasRef) canvasRef.current = el
+            }}
+            width={1280}
+            height={577}
+            tabIndex={canDrive ? 0 : -1}
+            data-own-keys={canDrive || undefined}
+            aria-label="Live view of the browser"
+            style={
+              {
+                "--controls": `${controlsHeight}px`,
+                cursor: pageCursor.cursor,
+                width: zoomed
+                  ? `${zoomed.size.width}px`
+                  : "min(100cqw, var(--live-max, 100cqw), calc((100cqh - var(--controls)) * var(--aspect, 1280 / 577)))",
+              } as React.CSSProperties
+            }
+            className={cn(
+              "block h-auto touch-none outline-none",
+              canDrive ? "cursor-default" : "pointer-events-none",
+              state !== "live" && "opacity-40"
+            )}
+            data-cursor={pageCursor.cursor}
+            onPointerDown={(e) => {
+              if (e.pointerType === "touch") return fingers.down(e)
+              // The right button pins a note (the context menu, above), so the page doesn't get it.
+              if (!e.isPrimary || (onNote && e.button === 2)) return
+              // Capture keeps moves and the release coming when the pointer leaves the canvas.
+              e.currentTarget.setPointerCapture(e.pointerId)
+              if (e.pointerType === "mouse") e.currentTarget.focus()
+              else e.preventDefault()
+              const box = e.currentTarget.getBoundingClientRect()
+              lastPress.current = {
+                u: (e.clientX - box.left) / box.width,
+                v: (e.clientY - box.top) / box.height,
+              }
+              const button = buttons[e.button]
+              if (mouse("mousePressed", e, button)) {
+                heldButton.current = button
+                pressed(pagePoint(e, false))
+              }
+            }}
+            onPointerMove={(e) => {
+              if (e.pointerType === "touch") return fingers.move(e)
+              if (!e.isPrimary) return
+              const held = heldButton.current
+              mouse("mouseMoved", e, held ?? "none", held !== undefined)
+            }}
+            onPointerUp={(e) => {
+              if (e.pointerType === "touch") return fingers.up(e)
+              // A pen's tap focuses the hidden input once its release is sent: focusing earlier
+              // opens the keyboard, which shifts the layout before the release is mapped.
+              if (release(e) && e.pointerType !== "mouse") focusMobileInput()
+            }}
+            onPointerCancel={(e) => {
+              if (e.pointerType === "touch") fingers.cancel(e)
+              else release(e)
+            }}
+            onWheel={(e) =>
+              mouse("mouseWheel", e, buttons[e.button], false, {
+                deltaX: wheelPixels(e.deltaX, e.deltaMode),
+                deltaY: wheelPixels(e.deltaY, e.deltaMode),
+              })
+            }
+            onKeyDown={(e) => key("keyDown", e)}
+            onKeyUp={(e) => key("keyUp", e)}
+            onPaste={(e) => {
+              e.preventDefault()
+              paste(e.clipboardData.getData("text/plain"))
+            }}
+          />
+          {overlay}
+          {canDrive && pointerMode && (
+            <PointerArrow {...arrow} zoom={zoomed?.view.zoom ?? 1} />
           )}
-          data-cursor={pageCursor.cursor}
-          onPointerDown={(e) => {
-            // The right button pins a note (the context menu, above), so the page doesn't get it.
-            if (!e.isPrimary || (onNote && e.button === 2)) return
-            // Capture keeps moves and the release coming when the pointer leaves the canvas.
-            e.currentTarget.setPointerCapture(e.pointerId)
-            if (e.pointerType === "mouse") e.currentTarget.focus()
-            else e.preventDefault()
-            const box = e.currentTarget.getBoundingClientRect()
-            lastPress.current = {
-              u: (e.clientX - box.left) / box.width,
-              v: (e.clientY - box.top) / box.height,
-            }
-            const button = buttons[e.button]
-            if (mouse("mousePressed", e, button)) {
-              heldButton.current = button
-              pressed(e)
-            }
-          }}
-          onPointerMove={(e) => {
-            if (!e.isPrimary) return
-            const held = heldButton.current
-            mouse("mouseMoved", e, held ?? "none", held !== undefined)
-          }}
-          onPointerUp={(e) => {
-            // A touch tap focuses the hidden input once its release is sent: focusing earlier
-            // opens the keyboard, which shifts the layout before the release is mapped.
-            if (release(e) && e.pointerType !== "mouse") focusMobileInput()
-          }}
-          onPointerCancel={release}
-          onWheel={(e) =>
-            mouse("mouseWheel", e, buttons[e.button], false, {
-              deltaX: wheelPixels(e.deltaX, e.deltaMode),
-              deltaY: wheelPixels(e.deltaY, e.deltaMode),
-            })
-          }
-          onKeyDown={(e) => key("keyDown", e)}
-          onKeyUp={(e) => key("keyUp", e)}
-          onPaste={(e) => {
-            e.preventDefault()
-            paste(e.clipboardData.getData("text/plain"))
-          }}
-        />
+        </div>
         {/* Inside the frame, which fills the view: a ring around it would be clipped. */}
         {canDrive && (
           <span
@@ -1416,7 +1785,6 @@ export function BrowserLive({
             className="pointer-events-none absolute inset-0 ring-2 ring-primary/50 ring-inset"
           />
         )}
-        {overlay}
         {dragging && <DropOverlay name={name} driving={canDrive} />}
         {canDrive && (
           <FileRequestCard
@@ -1512,6 +1880,19 @@ export function BrowserLive({
             ref={measureControls}
             className="flex flex-wrap items-center gap-2 border-t bg-background p-2"
           >
+            {automaticKeyboardControls && (
+              <TouchModeSwitch mode={touchMode} onMode={setTouchMode} />
+            )}
+            {/* The keyboard takes the trackpad's room; the page itself is one too meanwhile. */}
+            {pointerMode && !keyboardShown && (
+              <Trackpad
+                actions={onTrackpad}
+                onClick={(button) => {
+                  const p = pointerAt()
+                  if (p) clickAt(p, button)
+                }}
+              />
+            )}
             <div
               aria-label="Remote browser keyboard controls"
               className="flex flex-wrap items-center gap-1"

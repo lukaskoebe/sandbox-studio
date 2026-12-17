@@ -521,7 +521,23 @@ Browsing yourself takes the wheel: typing an address and pressing Enter, or Back
 Reload, take over first and then act. **Take the wheel** on the toolbar takes over without
 navigating.
 
-During takeover, tap the remote page to focus the mobile keyboard. The controls below the page
+On a phone or a tablet a switch under the page says what your finger does while you drive
+(`lib/touch-gestures.ts`, kept in this browser as `studio.browser.touch`):
+
+- **Touch:** your finger is the page's. A tap clicks where it lands, a slide scrolls, and goes on
+  after a flick, and a finger that rests drags. Studio sends mouse events: the stream takes no
+  touches.
+- **Pointer:** the page has a pointer, for pages made for a mouse. Slide on the trackpad under the
+  page, or on the page, to move it, tap to click, rest to drag, two fingers on the trackpad to
+  scroll. **Click** and **Right-click** are buttons.
+
+In both, two fingers on the page magnify the view and move it, up to six times; the page doesn't
+notice. A tap in a text field opens the phone's keyboard, as far as the page's cursor there says
+so, and a tap elsewhere closes it; **Keyboard** does it by hand. While the keyboard is open a page
+fitted to the view keeps its size, and a magnified view moves to keep the field in sight. A
+resting finger pins a note only while you watch. Pinching hasn't been tried on a real iPhone yet.
+
+The controls below the page
 provide Ctrl, Esc, Tab, arrows, Backspace and Enter. Ctrl applies to the next key. A phone or a
 touch screen always has them; on a computer the keyboard button on the toolbar shows them, for
 keys the page can't get from the computer's keyboard, and they close when the wheel goes. Composed
@@ -683,7 +699,8 @@ clears the local input buffer.
   the height of its own UI off the window, so the page and its frames are 1280×577. Mapping
   through 720 put clicks below the pointer, by up to 143 px at the bottom of the page. Presses in the bars
   and above the page are not sent. A drag that leaves the canvas still releases at its edge. On touch, the tap is sent before the hidden input takes
-  focus, so the keyboard does not move the page under the tap. Wheel deltas are pixels, with
+  focus, so the keyboard does not move the page under the tap. A magnified view is a CSS
+  transform of the canvas, so its box maps the same way. Wheel deltas are pixels, with
   lines and pages converted.
 - **Notes.** A right-click on the live view pins a numbered note on that spot
   (`browser-notes.tsx`, `lib/browser-notes.ts`), whether the user drives or watches; the

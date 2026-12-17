@@ -51,6 +51,8 @@ When the teammate has something to show you, such as the login page it just buil
 
 The shield in the address bar shows what the teammate may do on the site: **Ask first**, **Allowed** or **Blocked** for clicks and typing, and which fields are hidden from it. **Sites** lists every site with a rule or a visit, and **Add a rule or hide a field** covers single actions and fields. **Steps** lists every step by session; click one to see the page as it was after it.
 
+On a phone or a tablet, a switch under the page says what your finger does while you drive. With **Touch** it's the page's own finger: tap to click, slide to scroll, hold to drag. With **Pointer** it moves a pointer, as on a trackpad, for pages made for a mouse, with **Click** and **Right-click** under it. Two fingers on the page magnify the view. The phone's keyboard opens when you tap a text field; **Keyboard** opens it too.
+
 The page size button beside the address bar shows the page as a phone, tablet, laptop or desktop would, or fits it to the browser window so it shows at full size:
 
 - **Fit to this view** gives the page the size of the window. Your browser remembers the choice.

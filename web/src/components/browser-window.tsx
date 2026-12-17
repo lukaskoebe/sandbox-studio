@@ -1002,6 +1002,7 @@ export function BrowserWindow({
       <div
         ref={setRoom}
         data-testid="browser-view"
+        data-live-room
         className={cn(
           // A size container: the live view fits its frame into the room it has (cqw, cqh).
           "[container-type:size] relative flex min-h-0 flex-1 flex-col bg-muted/40",

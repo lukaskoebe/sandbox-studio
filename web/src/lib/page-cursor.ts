@@ -267,5 +267,10 @@ export function usePageCursor(
       load.current()
     }, mapSettles)
   }, [])
-  return { cursor: on ? cursor : undefined, track, changed }
+  /** The cursor at a point as far as is known without asking the page. */
+  const peek = useCallback((at: PagePoint, view: PageView) => {
+    const s = state.current
+    return s.map && cursorOnMap(s.map, at, view)
+  }, [])
+  return { cursor: on ? cursor : undefined, track, changed, peek }
 }
