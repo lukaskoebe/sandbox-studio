@@ -175,7 +175,7 @@ func reindexSnapshots(ctx context.Context, dir string) (uint32, error) {
 
 // msb's image calls have no context to make them on: each opens the database in a context of
 // its own, under the install lease. They run uncancelled, so that no cancel strands the lease;
-// they read msb's image catalog and return at once.
+// they read or change msb's image catalog and return soon.
 
 func imageGet(ctx context.Context, ref string) (*msb.ImageHandle, error) {
 	return msb.Image.Get(context.WithoutCancel(ctx), ref)
@@ -183,4 +183,12 @@ func imageGet(ctx context.Context, ref string) (*msb.ImageHandle, error) {
 
 func imageInspect(ctx context.Context, ref string) (*msb.ImageDetail, error) {
 	return msb.Image.Inspect(context.WithoutCancel(ctx), ref)
+}
+
+func imageList(ctx context.Context) ([]*msb.ImageHandle, error) {
+	return msb.Image.List(context.WithoutCancel(ctx))
+}
+
+func imageRemove(ctx context.Context, ref string) error {
+	return msb.Image.Remove(context.WithoutCancel(ctx), ref, false)
 }
