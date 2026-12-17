@@ -75,7 +75,9 @@ test("CLI usage is asked for on Home, and the server's page has the switch and t
   await page.goto(`/e/${env}`)
   const card = approvals(page)
     .getByTestId("approval-card")
-    .filter({ hasText: `${name} wants to use Atlas tracker from the command line` })
+    .filter({
+      hasText: `${name} wants to use Atlas tracker from the command line`,
+    })
   // Folded, its button says what it does, as the card does; opened, the card names the numbers.
   await expect(
     card.getByRole("button", { name: "Allow CLI usage" })
