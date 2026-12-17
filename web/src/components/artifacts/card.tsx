@@ -129,8 +129,13 @@ function ArtifactCard({
   )
 }
 
-/** The width a preview's page is laid out at before it is scaled to the card. */
+/**
+ * The size a preview's page is laid out at before it is scaled to the card, which shows its top.
+ * It is a screen's shape whatever the card's: a page that fills its window (100vh) looked squashed
+ * in a window only as high as the card shows.
+ */
 const pageWidth = 1024
+const pageHeight = 768
 
 function LivePreview({
   env,
@@ -149,7 +154,7 @@ function LivePreview({
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [seen, setSeen] = useState(false)
-  const [width, setWidth] = useState(0)
+  const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const el = box.current
     if (!el) return
@@ -160,16 +165,18 @@ function LivePreview({
       { rootMargin: "200px" }
     )
     io.observe(el)
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    const measure = () =>
+      setSize({ width: el.clientWidth, height: el.clientHeight })
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    setWidth(el.clientWidth)
+    measure()
     return () => {
       io.disconnect()
       ro.disconnect()
     }
   }, [])
   const file = useArtifactFile(env, teammate, path, commit, seen)
-  const scale = width ? width / pageWidth : 0.5
+  const scale = size.width / pageWidth
   return (
     <div
       ref={box}
@@ -184,7 +191,7 @@ function LivePreview({
             alt=""
             className="h-full w-full object-contain object-top"
           />
-        ) : (
+        ) : scale === 0 ? null : (
           <SandboxFrame
             preview
             title={`Preview of ${title}`}
@@ -195,7 +202,7 @@ function LivePreview({
             className="pointer-events-none absolute top-0 left-0 origin-top-left"
             style={{
               width: pageWidth,
-              height: 176 / scale,
+              height: Math.max(pageHeight, size.height / scale),
               transform: `scale(${scale})`,
             }}
           />

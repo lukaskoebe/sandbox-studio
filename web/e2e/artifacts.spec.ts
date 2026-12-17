@@ -169,6 +169,13 @@ test("a chat's artifacts show as cards, open in the Artifacts tab, and compare",
   await expect(
     preview.contentFrame().getByText("Version 2: minutes per CI job")
   ).toBeVisible()
+  // Laid out in a window of a screen's shape, whatever the card's.
+  expect(
+    await preview.evaluate((f: HTMLIFrameElement) => [
+      f.clientWidth,
+      f.clientHeight,
+    ])
+  ).toEqual([1024, 768])
   await cards.last().scrollIntoViewIfNeeded()
   await shoot(p, "cards", async () => {
     await expect(cards.last().locator("iframe")).toBeAttached()
