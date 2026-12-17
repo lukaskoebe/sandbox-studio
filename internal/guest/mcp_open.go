@@ -33,6 +33,21 @@ func linkOpenCommands(dir, self string) error {
 	return nil
 }
 
+// linkBrowserStandIns links the open commands in dir to self for a computer's own programs, such
+// as a harness whose user clicked a link in its terminal (agentcall.RunOpenURL). One installed in
+// system keeps working.
+func linkBrowserStandIns(dir, system, self string) error {
+	for _, name := range agentproto.MCPOpenCommands {
+		if _, err := os.Lstat(filepath.Join(system, name)); err == nil {
+			continue
+		}
+		if err := linkCommand(filepath.Join(dir, name), self); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // openEnv is env with dir first on PATH and $BROWSER set to its xdg-open.
 func openEnv(env []string, dir string) []string {
 	path := "/usr/local/bin:/usr/bin:/bin"

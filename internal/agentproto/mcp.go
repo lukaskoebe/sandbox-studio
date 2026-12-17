@@ -43,6 +43,12 @@ type MCPOpenURL struct {
 	URL string `json:"url"`
 }
 
+// OpenURLOSC is the number of the terminal sequence ("ESC ] 7470 ; open ; <address> BEL") with
+// which a program in a computer's terminal asks the user to open a page
+// (docs/sandboxes.md#opening-pages-from-a-terminal). Studio's web terminal shows the address and
+// opens it only on the user's click (web/src/components/terminal.tsx).
+const OpenURLOSC = 7470
+
 // MaxOpenURL bounds the address an MCPOpenURL may hold.
 const MaxOpenURL = 8192
 

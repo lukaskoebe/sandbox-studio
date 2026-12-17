@@ -95,6 +95,9 @@ func routeCalls(st *store.Store, integs integrations.Set, brw *browser.Service, 
 		if sb, err := st.LookupSandbox(ctx, id); err == nil && sb.Kind == store.SandboxKindMCPLogin {
 			return nil, errors.New("a login window's VM makes no calls to Studio")
 		}
+		if method == agentproto.MCPOpenURLMethod {
+			return nil, errors.New("this computer has no browser of the user's to open the page in: give them the link, or show them the page with the browser_show tool")
+		}
 		if t, ok := integs.Tool(method); ok {
 			sb, err := st.LookupSandbox(ctx, id)
 			if err != nil {

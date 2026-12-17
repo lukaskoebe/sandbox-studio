@@ -614,6 +614,23 @@ part in; `GET /api/environments/{env}/merges/{merge}` gives one with its report,
 answers 409. The web shows a merge at `/e/{env}/merges/{merge}`, and a banner on each sandbox
 an open merge involves.
 
+## Opening pages from a terminal
+
+A computer has no browser of the user's. Programs open pages with `xdg-open` or a kin of it
+(`agentproto.MCPOpenCommands`), which are links to the guest agent in `/usr/local/bin` unless the
+computer has its own in `/usr/bin` (`guest.linkBrowserStandIns`, at each start):
+
+- **In a web terminal** the guest writes a terminal sequence with the address to each client of
+  the tmux session (`agentcall.RunOpenURL`, `agentproto.OpenURLOSC`). The terminal then asks
+  **Open example.com/…?**, and only the user's click opens the page in their browser: a page that
+  opened by itself would carry whatever its address holds past the network rules. A `localhost`
+  address opens the computer's port, as a click on such a link does.
+- **With nobody at the terminal**, and for agents in a chat, the command fails and says so, so a
+  program such as Claude Code prints the link instead. Agents are pointed to `browser_show`.
+- Other terminals (SSH, `studio tui`) ignore the sequence.
+
+MCP servers' VMs ask on a card instead (docs/mcp.md#signing-in-to-a-local-server).
+
 ## SSH access
 
 Any SSH client reaches a sandbox as `<name>.studio`: `ssh`, `scp`, `sftp`, VS Code

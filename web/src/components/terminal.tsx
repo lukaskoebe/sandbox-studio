@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { isMac } from "@/lib/keys"
 import { toast } from "sonner"
-import { ClipboardTextIcon, CopyIcon } from "@phosphor-icons/react"
+import { ClipboardTextIcon, CopyIcon, XIcon } from "@phosphor-icons/react"
 import { Terminal as XTerm } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { WebLinksAddon } from "@xterm/addon-web-links"
@@ -18,6 +18,7 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/api/client"
 import { clipboardImages, copyText, pastedFiles } from "@/lib/clipboard"
 import { inApp, openExternal } from "@/lib/desktop"
@@ -137,6 +138,79 @@ function applyControlKey(data: string): string | null {
 
 /** How long after the user's own input a program in the terminal may write the clipboard. */
 const clipboardWriteWindowMs = 2000
+
+/**
+ * The terminal sequence with which a program asks to have a page opened: the computer's xdg-open
+ * writes "7470;open;<address>" (agentproto.OpenURLOSC), as there is no browser in there.
+ */
+const openURLOsc = 7470
+
+/** How long a page a program just asked for can't be opened yet: a click may be for another. */
+const openDelayMs = 600
+
+/** The address of an openURLOsc sequence, if it is a web page's. */
+function askedPage(data: string): URL | undefined {
+  const address = data.startsWith("open;") ? data.slice("open;".length) : ""
+  if (!URL.canParse(address)) return undefined
+  const url = new URL(address)
+  // A name before the host makes another host look like the page's.
+  if (!/^https?:$/.test(url.protocol) || url.username) return undefined
+  return url
+}
+
+/**
+ * A page a program in the terminal wants opened, as after a click on a link of a program that
+ * takes the mouse itself. Only the user's click opens it: the sandbox could otherwise send what
+ * it knows to any address through the user's browser.
+ */
+function AskedPage({
+  url,
+  onOpen,
+  onClose,
+}: {
+  url: URL
+  onOpen: (url: string) => void
+  onClose: () => void
+}) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), openDelayMs)
+    return () => clearTimeout(t)
+  }, [])
+  return (
+    <div
+      role="group"
+      aria-label="Open a page"
+      className="absolute inset-x-3 top-3 z-10 flex items-center gap-2 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md sm:left-auto sm:max-w-md"
+    >
+      <span className="min-w-0 flex-1 truncate" title={url.href}>
+        Open <span className="font-semibold">{url.host}</span>
+        <span className="text-muted-foreground">
+          {url.href.slice(url.origin.length)}
+        </span>
+        ?
+      </span>
+      <Button
+        size="sm"
+        disabled={!ready}
+        onClick={() => {
+          onOpen(url.href)
+          onClose()
+        }}
+      >
+        Open
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label="Dismiss"
+        onClick={onClose}
+      >
+        <XIcon />
+      </Button>
+    </div>
+  )
+}
 
 /** A terminal's size in character cells. */
 export type TerminalSize = { cols: number; rows: number }
@@ -267,6 +341,13 @@ export function Terminal({
   // Option-drag on a Mac; a plain drag selects in tmux, which copies on release).
   const [menuSelection, setMenuSelection] = useState("")
   const [copied, setCopied] = useState(false)
+  // The key tells one request from the next, also for the same page.
+  const [asked, setAsked] = useState<{ url: URL; key: number }>()
+  const openLink = useCallback((uri: string) => {
+    if (onLinkRef.current?.(uri)) return
+    if (inApp) openExternal(uri)
+    else window.open(uri, "_blank", "noopener,noreferrer")
+  }, [])
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const showCopied = useCallback(() => {
     setCopied(true)
@@ -388,11 +469,14 @@ export function Terminal({
     term.loadAddon(
       new WebLinksAddon((event, uri) => {
         event.preventDefault()
-        if (onLinkRef.current?.(uri)) return
-        if (inApp) openExternal(uri)
-        else window.open(uri, "_blank", "noopener,noreferrer")
+        openLink(uri)
       })
     )
+    term.parser.registerOscHandler(openURLOsc, (data) => {
+      const page = askedPage(data)
+      if (page) setAsked((a) => ({ url: page, key: (a?.key ?? 0) + 1 }))
+      return true
+    })
     // From the page's own events, not xterm's onData, which also carries the terminal's answers
     // to a program's queries, so a program could make them to look like input.
     let lastInput = -Infinity
@@ -702,6 +786,14 @@ export function Terminal({
           </p>
         </ContextMenuContent>
       </ContextMenu>
+      {asked && (
+        <AskedPage
+          key={asked.key}
+          url={asked.url}
+          onOpen={openLink}
+          onClose={() => setAsked(undefined)}
+        />
+      )}
       {(copied || pasting) && (
         <span
           role="status"

@@ -72,3 +72,21 @@ func TestForgetHome(t *testing.T) {
 		t.Fatal("a file outside the home was removed")
 	}
 }
+
+// A computer gets the open commands it doesn't have: one it installed keeps working.
+func TestLinkBrowserStandIns(t *testing.T) {
+	dir, system := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(system, "sensible-browser"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const self = "/opt/studio/bin/studio-agent"
+	if err := linkBrowserStandIns(dir, system, self); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(filepath.Join(dir, "xdg-open")); err != nil || got != self {
+		t.Errorf("xdg-open → %q, %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "sensible-browser")); !os.IsNotExist(err) {
+		t.Errorf("shadowed the computer's own sensible-browser: %v", err)
+	}
+}

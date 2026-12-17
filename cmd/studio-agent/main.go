@@ -31,8 +31,8 @@ func main() {
 		stop()
 		os.Exit(code)
 	}
-	// Called as xdg-open or a kin of it in an MCP broker VM (agentproto.MCPOpenBin), it is
-	// open-url: Studio asks the user to open the page.
+	// Called as xdg-open or a kin of it (agentproto.MCPOpenCommands), it is open-url: the user is
+	// asked to open the page.
 	if slices.Contains(agentproto.MCPOpenCommands, filepath.Base(os.Args[0])) {
 		os.Exit(openURL(os.Args[1:]))
 	}
