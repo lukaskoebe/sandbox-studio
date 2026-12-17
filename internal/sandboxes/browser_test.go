@@ -232,3 +232,66 @@ func TestBrowserVMIsPrivate(t *testing.T) {
 		t.Errorf("browser row after remove: %v", err)
 	}
 }
+
+// A browser VM from before Studio recorded its image is made again from the image of now, with
+// its profile's disk, once: that VM can't look up names under .local, and its Chromium is old.
+func TestEnsureBrowserRenewsAnOldVM(t *testing.T) {
+	f := newCheckpointFixture(t)
+	h := newHandOverFake(f)
+	p := browserTeammate(t, f)
+	old, err := f.manager.createBrowser(f.ctx, f.env.ID, p.ID, "browser:old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.setStatus(VMName(old), runtime.StatusStopped)
+	h.setWorkspace(VMName(old), "logins")
+	if f.manager.browserOutdated(f.ctx, old, "browser:new") {
+		t.Fatal("a browser made today is outdated")
+	}
+	old.BaseImage = ""
+	if !f.manager.browserOutdated(f.ctx, old, "browser:new") {
+		t.Fatal("a browser of an unknown image isn't outdated")
+	}
+	now := f.manager.renewBrowser(f.ctx, old, "browser:new")
+	if now.Generation != old.Generation+1 || now.BaseImage != "browser:new" || now.Kind != store.SandboxKindBrowser {
+		t.Fatalf("renewed = %+v", now)
+	}
+	if h.workspace(VMName(now)) != "logins" || h.hasVM(VMName(old)) {
+		t.Fatalf("profile %q, old VM there %v", h.workspace(VMName(now)), h.hasVM(VMName(old)))
+	}
+	if f.manager.browserOutdated(f.ctx, now, "browser:newer") {
+		t.Fatal("a browser renewed today is outdated")
+	}
+	if spec := transferSpec(now, nil, runtime.Egress{}); spec.BaseImage != "browser:new" {
+		t.Fatalf("spec = %+v; want the browser's image", spec)
+	}
+}
+
+// One that can't be made again browses on in its old VM, and isn't tried again at each wake.
+func TestEnsureBrowserKeepsTheOldVMWhenItCantRenew(t *testing.T) {
+	f := newCheckpointFixture(t)
+	p := browserTeammate(t, f)
+	old, err := f.manager.createBrowser(f.ctx, f.env.ID, p.ID, "browser:old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runtime.setStatus(VMName(old), runtime.StatusStopped)
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	unlock, err := f.manager.tryMutation(old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now := f.manager.renewBrowser(ctx, old, "browser:new"); now.Generation != old.Generation {
+		t.Fatalf("renewed %+v while another change held it", now)
+	}
+	unlock()
+	old.BaseImage = ""
+	if !f.manager.browserOutdated(f.ctx, old, "browser:new") {
+		t.Fatal("a busy browser isn't tried again")
+	}
+	f.manager.browserKept.Store(old.ID, struct{}{})
+	if f.manager.browserOutdated(f.ctx, old, "browser:new") {
+		t.Fatal("a browser that failed to renew is tried again at once")
+	}
+}

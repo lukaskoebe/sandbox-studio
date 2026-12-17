@@ -50,6 +50,12 @@ Why per teammate:
 - **Stopped when idle.** A VM with no call and no live viewer for 10 minutes stops. The
   profile disk stays. The broker forgets the run only once the VM stopped: when the stop fails,
   or msb's status can't be read, the run stays and the next sweep, a minute later, tries again.
+- **Made again when outdated** (`Manager.renewBrowser`). A VM keeps the Chromium and the network
+  setup it was made with. When a stopped browser wakes and its VM can't look up names under
+  `.local` ([network](network.md)), is from before Studio recorded its image, or is older than
+  14 days while Studio has a newer browser image, it gets a new VM first, as a computer's rebase:
+  the profile's disk moves over, so logins stay. That wake takes as long as the first one. If it
+  fails, the browser goes on in its old VM until Studio restarts.
 - **A crash ends the run.** msb's status says whether the VM runs, for the browser window
   and for the broker alike. A VM that crashed, or stopped outside Studio, is started on the
   next call or Wake up even while a guest session from its old run looks open: the hub

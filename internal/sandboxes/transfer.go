@@ -167,11 +167,15 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 
 // transferSpec is the VM spec of rec, with the same network and egress as bootSandbox.
 func transferSpec(rec store.Sandbox, image *runtime.ImageSource, egress runtime.Egress) runtime.Spec {
-	return runtime.Spec{
+	spec := runtime.Spec{
 		CPUs: uint8(rec.CPUs), MemoryMiB: uint32(rec.MemoryMiB), MaxMemoryMiB: uint32(rec.MaxMemoryMiB),
 		WorkspaceMiB: uint32(rec.WorkspaceMiB), DockerMiB: uint32(rec.DockerMiB), HomeMiB: uint32(rec.HomeMiB),
 		NestedVirt: rec.NestedVirt, Image: image, Egress: egress,
 	}
+	if rec.Kind == store.SandboxKindBrowser {
+		spec.BaseImage = rec.BaseImage // not the base agents' computers get
+	}
+	return spec
 }
 
 func ownedVM(rec store.Sandbox) runtime.OwnedVM {

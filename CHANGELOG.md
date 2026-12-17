@@ -24,6 +24,9 @@
 - **Jobs report within the turn.** The end of a `studio job` reaches its agent at once, also in a
   running turn. `--after-turn` waits for the turn's end, as before.
 - **MCP Scripting is called CLI usage.** The switch reads **Allow CLI usage**; nothing else changed.
+- **The agents' browser opens `.local` names again.** Browsers made by Studio 0.38 or older couldn't
+  look them up. Studio now gives an old browser a new machine when it wakes, with a current
+  Chromium and the same logins.
 - **Artifact previews keep their shape.** A page that fills its window looked squashed in its card
   on wide screens.
 - **Rewritten history reads on a phone.** The commits a force-push drops show their whole subject.

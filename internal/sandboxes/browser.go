@@ -35,7 +35,100 @@ func (m *Manager) EnsureBrowser(ctx context.Context, envID, teammateID, image st
 	if err != nil {
 		return store.Sandbox{}, err
 	}
+	if m.browserOutdated(ctx, rec, image) {
+		rec = m.renewBrowser(ctx, rec, image)
+	}
 	return rec, m.ready(ctx, rec, browserReady)
+}
+
+// browserMaxAge is how old a browser VM gets before a newer browser image replaces it. Each
+// release of Studio brings an image, mostly with the same Chromium, so not every one is worth
+// the pull.
+const browserMaxAge = 14 * 24 * time.Hour
+
+// browserOutdated reports whether the stopped browser VM rec is to be made again from image: it
+// can't look up names under .local (runtime.Runtime.RefusesLocalNames), Studio doesn't know its
+// image, as it recorded none before v0.48, or it is old and image another. A VM that couldn't be
+// made again isn't tried again until Studio restarts.
+func (m *Manager) browserOutdated(ctx context.Context, rec store.Sandbox, image string) bool {
+	if image == "" {
+		return false
+	}
+	if _, failed := m.browserKept.Load(rec.ID); failed {
+		return false
+	}
+	status, err := m.Runtime.Status(ctx, VMName(rec))
+	if err != nil || !runEnded(status) {
+		return false
+	}
+	if rec.BaseImage == "" {
+		return true
+	}
+	if refuser, ok := m.Runtime.(localNameRefuser); ok {
+		if refuses, err := refuser.RefusesLocalNames(ctx, VMName(rec)); err == nil && refuses {
+			return true
+		}
+	}
+	if rec.BaseImage == image {
+		return false
+	}
+	made := rec.CreatedAt
+	events, err := m.Store.SandboxEvents(ctx, rec.EnvironmentID, rec.ID)
+	if err != nil {
+		return false
+	}
+	for _, ev := range events {
+		if ev.Kind == store.EventRebase && ev.CreatedAt.After(made) {
+			made = ev.CreatedAt
+		}
+	}
+	return time.Since(made) > browserMaxAge
+}
+
+// renewBrowser makes the stopped browser VM rec again from image, as a rebase: its profile's disk
+// moves into the new VM, so logins stay. It returns the browser's row, the old one's when that
+// failed: the old VM still browses.
+func (m *Manager) renewBrowser(ctx context.Context, rec store.Sandbox, image string) store.Sandbox {
+	// A call that gives up must not leave the browser between two VMs.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), transferTimeout)
+	defer cancel()
+	if err := m.renewBrowserVM(ctx, rec, image); err != nil {
+		m.Log.Warn("a teammate's browser keeps its old VM", "sandbox", rec.ID, "image", image, "err", err)
+		if !errors.Is(err, ErrBusy) {
+			m.browserKept.Store(rec.ID, struct{}{})
+		}
+	}
+	if now, err := m.Store.Sandbox(ctx, rec.EnvironmentID, rec.ID); err == nil {
+		return now
+	}
+	return rec
+}
+
+func (m *Manager) renewBrowserVM(ctx context.Context, rec store.Sandbox, image string) error {
+	rt, err := m.transfer()
+	if err != nil {
+		return err
+	}
+	unlock, err := m.tryMutation(rec.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := m.ensureSettled(ctx, rec.EnvironmentID, rec.ID, ""); err != nil {
+		return err
+	}
+	if rec, err = m.Store.Sandbox(ctx, rec.EnvironmentID, rec.ID); err != nil {
+		return err
+	}
+	if rec.BaseImage == image {
+		return nil // an interrupted one, settled now
+	}
+	m.Log.Info("making a teammate's browser VM again", "sandbox", rec.ID, "image", image)
+	return m.rebase(ctx, rt, rec, store.RebaseOperation{
+		Kind: store.RebaseTemplate, SandboxID: rec.ID, EnvironmentID: rec.EnvironmentID,
+		CPUs: rec.CPUs, MemoryMiB: rec.MemoryMiB, MaxMemoryMiB: rec.MaxMemoryMiB,
+		WorkspaceMiB: rec.WorkspaceMiB, DockerMiB: rec.DockerMiB, HomeMiB: rec.HomeMiB, BaseImage: image,
+	}, nil, false, RebaseOptions{})
 }
 
 // ready starts a VM that isn't running, and waits until its guest agent is connected and
@@ -117,7 +210,7 @@ func (m *Manager) createBrowser(ctx context.Context, envID, teammateID, image st
 	rec, err := m.Store.CreateBrowserSandbox(ctx, store.Sandbox{
 		EnvironmentID: envID, TeammateID: teammateID, Name: BrowserName(teammateID),
 		CPUs: int(r.CPUs), MemoryMiB: int(r.MemoryMiB), MaxMemoryMiB: int(r.MaxMemoryMiB),
-		WorkspaceMiB: int(r.WorkspaceMiB), DockerMiB: int(r.DockerMiB),
+		WorkspaceMiB: int(r.WorkspaceMiB), DockerMiB: int(r.DockerMiB), BaseImage: image,
 	})
 	if errors.Is(err, store.ErrExists) {
 		// Another call created it first.

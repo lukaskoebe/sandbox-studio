@@ -109,6 +109,9 @@ type Manager struct {
 	storage storageStates
 	// localNames caches which VMs can't look up the names under .local their environment lists.
 	localNames localNames
+	// browserKept has the IDs of the browser VMs that couldn't be made again since Studio
+	// started (renewBrowser).
+	browserKept sync.Map
 
 	configuring sync.Map // sandbox ID → chan struct{}, see Configure
 	claude      claudeInstalls
