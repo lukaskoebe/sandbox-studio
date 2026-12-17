@@ -29,6 +29,9 @@
 - **Thinking level.** A teammate's settings have it under **Model**, and a thread's model menu for
   that thread: low to maximum, for Claude Code, Codex and OpenCode. A model without the level takes
   the nearest lower one.
+- **Free the space of old images.** Every Studio release leaves its base image on the disk, over
+  1 GB each. **Settings → General → Storage**, and the notice when the disk fills, remove the ones
+  no computer, checkpoint or template needs.
 - **The agents' browser opens `.local` names again.** Browsers made by Studio 0.38 or older couldn't
   look them up. Studio now gives an old browser a new machine when it wakes, with a current
   Chromium and the same logins.

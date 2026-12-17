@@ -1,5 +1,6 @@
 import { HardDriveIcon } from "@phosphor-icons/react"
 import { Notice } from "@/components/notice"
+import { RemoveOldImages } from "@/components/old-images"
 import { $api } from "@/lib/api/client"
 import { formatBytes } from "@/lib/utils"
 
@@ -44,8 +45,12 @@ export function HostDiskNotice() {
           {formatBytes(disk.refuseBelow)} Studio makes no new computers.
         </>
       )}{" "}
-      Delete computers, forks and checkpoints you no longer need, or free space
-      elsewhere on the disk.
+      Delete computers, forks and checkpoints you no longer need, remove the
+      base images of earlier Studio releases, or free space elsewhere on the
+      disk.
+      <span className="mt-2 block">
+        <RemoveOldImages size="xs" />
+      </span>
     </Notice>
   )
 }

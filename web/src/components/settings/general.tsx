@@ -9,6 +9,7 @@ import {
   CaretRightIcon,
   BroadcastIcon,
   DownloadSimpleIcon,
+  HardDriveIcon,
   ListChecksIcon,
   ListDashesIcon,
   PaletteIcon,
@@ -40,6 +41,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { SettingsLink } from "@/components/settings/link"
+import { RemoveOldImages } from "@/components/old-images"
 import { SettingsPage } from "@/components/settings/page"
 import { NotifyElsewhere } from "@/components/settings/notify-elsewhere"
 import { EnvironmentRepositorySection } from "@/components/settings/environment-repository"
@@ -90,7 +92,7 @@ import {
 import { listNames } from "@/lib/secrets"
 import { describeAgent, useOnDevice } from "@/lib/remote"
 import { ago } from "@/lib/time"
-import { formatAge } from "@/lib/utils"
+import { formatAge, formatBytes } from "@/lib/utils"
 
 /** Switches for the whole of Studio on this machine, in every environment and browser. */
 export function GeneralSettings({ env }: { env: string }) {
@@ -103,6 +105,7 @@ export function GeneralSettings({ env }: { env: string }) {
         <PreviewsSection />
         <TerminalShellSection />
         <ChatStepsSection />
+        <StorageSection />
         <SetupSection env={env} />
         <TipsSection env={env} />
       </SettingsGroup>
@@ -737,6 +740,28 @@ function PreviewsSection() {
         />
       }
     />
+  )
+}
+
+/** What the base images take, and removing the old ones. */
+function StorageSection() {
+  const images = $api.useQuery("get", "/api/system/images").data
+  const old = images?.candidates ?? 0
+  return (
+    <SettingRow
+      icon={HardDriveIcon}
+      title="Storage"
+      description="Every Studio release brings a base image for computers, and the old ones stay on the disk. Removing them keeps the ones a computer, a checkpoint or a template needs."
+      control={<RemoveOldImages size="sm" />}
+    >
+      {images && (
+        <p className="text-muted-foreground">
+          {images.images} {images.images === 1 ? "image" : "images"},{" "}
+          {formatBytes(images.bytes)}
+          {old > 0 && `, ${old} of them from earlier releases`}
+        </p>
+      )}
+    </SettingRow>
   )
 }
 

@@ -5609,6 +5609,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Say how much space the base images take */
+        get: operations["getImageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/images/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the old base images
+         * @description Removes the images Studio brought that no computer, checkpoint or template needs (docs/sandboxes.md#freeing-space). Safe beside running computers, and answers once it is done.
+         */
+        post: operations["cleanImages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/move-disks": {
         parameters: {
             query?: never;
@@ -8920,6 +8957,40 @@ export interface components {
             kind?: "anthropic_api" | "openai_api";
             provider: string;
             type: string;
+        };
+        ImageUsage: {
+            /**
+             * Format: int64
+             * @description The size of every image microsandbox keeps, those of other programs included
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description How many of them Studio brought and doesn't name as needed; the ones a computer or checkpoint still uses stay when the space is freed
+             */
+            candidates: number;
+            /**
+             * Format: int64
+             * @description How many images it keeps
+             */
+            images: number;
+        };
+        ImagesCleaned: {
+            /**
+             * Format: int64
+             * @description The bytes that freed
+             */
+            freed: number;
+            /**
+             * Format: int64
+             * @description How many stayed because a computer or a checkpoint uses them
+             */
+            inUse: number;
+            /**
+             * Format: int64
+             * @description How many images went
+             */
+            removed: number;
         };
         ImportInBody: {
             /** @description A file made by export, at most 2 MiB */
@@ -28077,6 +28148,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HostOpencodeKey"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getImageUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageUsage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    cleanImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImagesCleaned"];
                 };
             };
             /** @description Error */

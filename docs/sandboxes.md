@@ -384,15 +384,32 @@ disk fail with 507 and a `LowDiskError` that says how much is free, where, and w
 is how its files get out. What else writes a lot goes ahead with a warning in the log
 (`Manager.LowDisk`, `Watch.Warn`): a rebase or resize that copies disks rather than handing them
 over, a checkpoint's restore, and a teammate's browser, a login window's or an MCP server's VM.
-`studio doctor`'s **Free disk space** check uses the same thresholds. Studio doesn't remove
-microsandbox's older base images itself: one a computer was made from still backs its disk, so
-the message names them instead.
+`studio doctor`'s **Free disk space** check uses the same thresholds.
 
 On macOS the free space `statfs` reports leaves out what the system can purge (caches, local
 snapshots), which only Foundation's "available for important usage" adds back, and that takes
 cgo. So there Studio only warns under 5 GB (`Watch.WarnOnly`, `hostdisk.Purgeable`, the state's
 `refuses` false), and the notice and the doctor say the figure leaves purgeable space out.
 The e2e build's disk has 100 GB free unless a test sets it (`PUT /api/e2e/host-disk`).
+
+### Freeing space
+
+microsandbox keeps every base image it ever pulled, over 1 GB each, and each Studio release
+brings one. **Settings → General → Storage** and the **Host disk** notice remove the ones nothing
+needs (`internal/imagecache`, `GET /api/system/images`, `POST /api/system/images/clean`), also
+while computers run. An image stays when
+
+- microsandbox refuses to remove it, as a VM, a stopped one too, or a checkpoint stands on it,
+- new computers or browsers are made from it,
+- a computer was made from it (`base_image`): repairing a lost VM makes it from that image again,
+- a template was built on it: the template's own files hold only what it added, and the base's
+  layers are in microsandbox's cache alone,
+- it was built on this machine (`:dev`), as it can't be pulled again, or
+- Studio didn't bring it: another program's images are its own.
+
+Space a computer's disks once used stays with them: a disk file grows as the computer writes and
+doesn't shrink when files in it are deleted. A copy into new disks, as a resize makes, gives it
+back.
 
 ## Checkpoints
 

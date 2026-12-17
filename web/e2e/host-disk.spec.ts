@@ -113,3 +113,22 @@ test("Creating a computer that overcommits the host's memory warns, and creates 
     await api.json("PUT", "/api/e2e/host-memory", { total: null })
   }
 })
+
+// The e2e Studio has an old base image, one a computer uses and one of another program
+// (internal/e2e/images.go); only the first goes.
+test("Settings removes the base images nothing needs", async ({
+  page,
+  env,
+}) => {
+  await page.goto(`/e/${env}/settings/general`)
+  const main = page.getByRole("main")
+  await expect(main).toContainText("3 images, 2.5 GB")
+  await shoot(page, "settings-storage", async () => {
+    await expect(main).toContainText("3 images, 2.5 GB")
+  })
+  await main.getByRole("button", { name: "Remove old images" }).click()
+  await expect(page.getByText("Freed 1.2 GB")).toBeVisible()
+  await expect(main).toContainText("2 images, 1.4 GB")
+  await main.getByRole("button", { name: "Remove old images" }).click()
+  await expect(page.getByText("No old images to remove")).toBeVisible()
+})

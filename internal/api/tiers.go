@@ -50,7 +50,7 @@ var tierLists = map[remote.Tier][]string{
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserCursors", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
 		// settings and system, as shown
-		"getDoctor", "getHostDisk", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
+		"getDoctor", "getHostDisk", "getImageUsage", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
 		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting", "getNotifyElsewhere",
 		// remote access
 		"getRemoteAccess", "getRemoteUnticked", "listRemoteDevices", "listRemoteLog",
@@ -134,7 +134,7 @@ var tierLists = map[remote.Tier][]string{
 		// the browser's sign-ins and patterns
 		"deleteBrowser", "setBrowserStealth", "setBrowserOwnLocalhost", "createBrowserPattern", "deleteBrowserPattern",
 		// updates and trackers
-		"installUpdate", "setUpdates", "setTrackers",
+		"installUpdate", "setUpdates", "cleanImages", "setTrackers",
 		// the curated list: an entry turned on again lets more through
 		"setCurated",
 	},

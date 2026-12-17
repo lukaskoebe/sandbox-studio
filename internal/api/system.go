@@ -13,6 +13,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
+	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/sshconfig"
@@ -43,6 +44,8 @@ type System struct {
 	ArchiveFiles func() []diagnostics.File
 	// HostDisk watches the free space of the host's disk; nil says ok.
 	HostDisk *hostdisk.Watch
+	// Images removes the old base images; nil answers that they are not available.
+	Images *imagecache.Cleaner
 }
 
 // The API's names for the system types, so that the generated schemas say what they are.
@@ -252,6 +255,7 @@ func (s *Server) registerSystem(api huma.API) {
 		}
 		return &struct{ Body UpdateState }{UpdateState(st)}, apiError(err)
 	})
+	s.registerImages(api)
 	s.registerPreviewSetting(api)
 	s.registerChatStepsSetting(api)
 

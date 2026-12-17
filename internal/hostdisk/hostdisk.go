@@ -54,7 +54,7 @@ type LowDiskError struct{ State State }
 func (e *LowDiskError) Error() string {
 	return fmt.Sprintf("only %s is free on the disk with %s, and Studio makes no new computers under %s; running computers keep going. "+
 		"Free some space: delete computers, forks and checkpoints you no longer need, or empty Docker's caches inside computers (docker system prune). "+
-		"Older base images microsandbox keeps take space too; Studio doesn't remove them itself.",
+		"Settings → General → Storage removes the older base images that no computer needs.",
 		GB(e.State.Free), e.State.Dir, GB(RefuseBelow))
 }
 

@@ -8241,6 +8241,60 @@
         ],
         "type": "object"
       },
+      "ImageUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "The size of every image microsandbox keeps, those of other programs included",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "candidates": {
+            "description": "How many of them Studio brought and doesn't name as needed; the ones a computer or checkpoint still uses stay when the space is freed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "images": {
+            "description": "How many images it keeps",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "images",
+          "candidates"
+        ],
+        "type": "object"
+      },
+      "ImagesCleaned": {
+        "additionalProperties": false,
+        "properties": {
+          "freed": {
+            "description": "The bytes that freed",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inUse": {
+            "description": "How many stayed because a computer or a checkpoint uses them",
+            "format": "int64",
+            "type": "integer"
+          },
+          "removed": {
+            "description": "How many images went",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed",
+          "inUse",
+          "freed"
+        ],
+        "type": "object"
+      },
       "ImportInBody": {
         "additionalProperties": false,
         "properties": {
@@ -45739,6 +45793,71 @@
           "system"
         ],
         "x-studio-tier": "local"
+      }
+    },
+    "/api/system/images": {
+      "get": {
+        "operationId": "getImageUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageUsage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say how much space the base images take",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/system/images/clean": {
+      "post": {
+        "description": "Removes the images Studio brought that no computer, checkpoint or template needs (docs/sandboxes.md#freeing-space). Safe beside running computers, and answers once it is done.",
+        "operationId": "cleanImages",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagesCleaned"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove the old base images",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/system/move-disks": {

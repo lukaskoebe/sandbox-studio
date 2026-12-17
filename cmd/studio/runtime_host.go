@@ -25,6 +25,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
+	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
@@ -79,6 +80,11 @@ func hostDiskDirs(data string) []string {
 		dirs = append(dirs, home)
 	}
 	return dirs
+}
+
+// imageCache is microsandbox's image cache and where it is.
+func imageCache(string) (imagecache.Images, string) {
+	return runtime.ImageCache{}, runtime.ImageCacheDir()
 }
 
 // hostMemoryTotal is the host's memory, which starting a computer warns about filling.

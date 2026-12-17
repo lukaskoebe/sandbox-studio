@@ -64,6 +64,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostsleep"
+	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
@@ -888,6 +889,10 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 			r := doctorCheck(ctx, p.Data, image, addr, true, agentForges, embedder, st.AllSandboxes)
 			return r.With(remoteAccess.Checks(ctx)...)
 		}}
+	// The old base images the user can remove (docs/sandboxes.md#freeing-space): never what new
+	// computers and browsers are made from.
+	images, imageDir := imageCache(p.Data)
+	system.Images = &imagecache.Cleaner{Images: images, Store: st, Dir: imageDir, Keep: []string{image, browserImage(image)}, Log: log}
 	if system.Autostart, err = autostart.Default(); err != nil {
 		log.Warn("autostart is unavailable", "err", err)
 	}

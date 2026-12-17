@@ -21,6 +21,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/e2e"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
+	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
@@ -93,6 +94,12 @@ func hostDiskFree(string) (uint64, error) {
 		return free, nil
 	}
 	return 100 << 30, nil
+}
+
+// imageCache is a cache of three images in files, one of them old (e2e.NewImages).
+func imageCache(data string) (imagecache.Images, string) {
+	dir := filepath.Join(data, "e2e-images")
+	return e2e.NewImages(dir), dir
 }
 
 // hostMemoryTotal is what the tests set (PUT /api/e2e/host-memory), else plenty: the e2e
