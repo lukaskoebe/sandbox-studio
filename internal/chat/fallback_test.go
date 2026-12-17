@@ -228,6 +228,7 @@ func TestFallBackKeepsSteered(t *testing.T) {
 		return Switch{Launch: f.on("p", "small", true), Text: failure}, stalled
 	}
 	f.sendOn(t, f.on("p", "", false), "Refactor it")
+	f.until(t, "the agent has the prompt", func(Log) bool { p, _, _ := agent.Snapshot(); return len(p) == 1 })
 	if ok, err := f.s.SteerRunning(t.Context(), f.sb.EnvironmentID, f.chat.ID, Prompt{Text: "but leave the tests"}); err != nil || !ok {
 		t.Fatalf("steered %v, %v", ok, err)
 	}
