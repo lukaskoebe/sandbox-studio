@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -34,7 +33,7 @@ func (s *Server) registerMemoryRemovals(api huma.API) {
 		Env      string `path:"env" doc:"Environment ID"`
 		Teammate string `path:"teammate" doc:"Teammate ID"`
 		Body     struct {
-			Action string  `json:"action" enum:"restore,keep" doc:"restore brings them back, a page as its file was with its facts; keep leaves them removed"`
+			Action string  `json:"action" enum:"restore,keep" doc:"restore brings them back as they were, a page with its facts and timeline; keep leaves them removed"`
 			IDs    []int64 `json:"ids" minItems:"1" maxItems:"10000" doc:"The removals this answers, as listed"`
 		}
 	}
@@ -50,16 +49,7 @@ func (s *Server) registerMemoryRemovals(api huma.API) {
 		if in.Body.Action == "keep" {
 			return nil, memoryError(s.Memory.SettleRemovals(ctx, in.Env, tm.ID, in.Body.IDs))
 		}
-		w, err := s.Memory.RemovalWarning(ctx, in.Env, tm.ID)
-		if err != nil {
-			return nil, memoryError(err)
-		}
-		repo := s.MemRepo
-		if repo == nil {
-			repo = &memrepo.Service{Store: s.Store, Mem: s.Memory}
-		}
-		return nil, memoryError(repo.Restore(ctx, tm, slices.DeleteFunc(w.Removed, func(r memory.Removal) bool {
-			return !slices.Contains(in.Body.IDs, r.ID)
-		})))
+		ctx = memrepo.WithCommitter(ctx, memrepo.Committer{By: memrepo.ByUser, Message: "Bring back removed memories"})
+		return nil, memoryError(s.Memory.RestoreRemovals(ctx, in.Env, tm.ID, in.Body.IDs))
 	})
 }

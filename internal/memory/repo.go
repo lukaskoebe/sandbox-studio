@@ -341,8 +341,9 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 	}
 	var chunks []int64
 	var withdrawn, added []string
-	var lost []Removal
-	byTeammate := opt.Author != "" && !opt.Trusted
+	var lost, lostPages []Removal
+	// A rebuild reads many commits as one, so it can't tell who removed what.
+	byTeammate := opt.Author != "" && !opt.Trusted && !opt.Full
 	for i, p := range parsed {
 		if match[i] < 0 && pend.shadows[memfile.Normalize(p.f.Text)] {
 			continue // a line of a fact Studio changed or let go since: its commit rewrites it
@@ -407,9 +408,7 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			return st, err
 		}
 		withdrawn = append(withdrawn, a...)
-		if byTeammate && !reworded(c.Text, added) {
-			lost = append(lost, Removal{Kind: RemovedFact, Item: c.ID, Title: c.Text, Commit: opt.Commit})
-		}
+		lost = append(lost, Removal{Kind: RemovedFact, Item: c.ID, Title: c.Text, path: c.RepoPath, commit: opt.Commit})
 		st.Removed++
 	}
 
@@ -429,9 +428,7 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			}
 			if ok {
 				st.Pages++
-				if byTeammate {
-					lost = append(lost, r)
-				}
+				lostPages = append(lostPages, r)
 			}
 			continue
 		}
@@ -463,18 +460,16 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 		}
 		rows.Close()
 		for _, slug := range gone {
-			r, _, err := dropPage(ctx, tx, envID, scope, slug, opt.Commit)
-			if err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug); err != nil {
 				return st, err
-			}
-			if byTeammate {
-				lost = append(lost, r)
 			}
 			st.Pages++
 		}
 	}
-	if err := s.recordRemovals(ctx, tx, envID, opt.Author, lost); err != nil {
-		return st, err
+	if byTeammate {
+		if err := s.recordRemovals(ctx, tx, envID, opt.Author, append(notReworded(lost, added), notMoved(lostPages, files)...)); err != nil {
+			return st, err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_repo_indexing WHERE scope = ?", scope); err != nil {
 		return st, err
@@ -823,7 +818,11 @@ func (s *Service) PlaceFact(ctx context.Context, envID, id, path string) error {
 
 // Timeline is a page's timeline, oldest first.
 func (s *Service) Timeline(ctx context.Context, envID, pageID string) ([]TimelineEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, page_id, at, text, IFNULL(fact_id, ''), IFNULL(source_id, ''), author_teammate, created_at
+	return timeline(ctx, s.db, envID, pageID)
+}
+
+func timeline(ctx context.Context, tx execer, envID, pageID string) ([]TimelineEntry, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, page_id, at, text, IFNULL(fact_id, ''), IFNULL(source_id, ''), author_teammate, created_at
 		FROM memory_timeline WHERE environment_id = ? AND page_id = ? ORDER BY at, created_at, rowid`, envID, pageID)
 	if err != nil {
 		return nil, err

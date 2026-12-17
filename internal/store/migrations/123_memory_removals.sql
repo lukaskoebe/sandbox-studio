@@ -8,7 +8,9 @@ CREATE TABLE memory_removals (
     kind           TEXT NOT NULL CHECK (kind IN ('fact', 'page')),
     item           TEXT NOT NULL,              -- the fact's id, the page's slug
     title          TEXT NOT NULL,              -- the fact's text, the page's title
+    path           TEXT NOT NULL DEFAULT '',   -- the repository file it was in, if any
     commit_hash    TEXT NOT NULL DEFAULT '',   -- the push's commit; '' for a forgotten fact
+    kept           TEXT NOT NULL DEFAULT '',   -- JSON: the page with its timeline (memory.Page)
     warned         INTEGER NOT NULL DEFAULT 0, -- 1 once the user is told
     settled        INTEGER NOT NULL DEFAULT 0  -- 1 once the user answered
 );

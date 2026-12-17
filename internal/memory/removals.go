@@ -3,7 +3,10 @@ package memory
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,8 +37,10 @@ type Removal struct {
 	Item  string    `json:"item" doc:"The fact's ID or the page's slug"`
 	Title string    `json:"title" doc:"The fact's text or the page's title"`
 	At    time.Time `json:"at"`
-	// Commit is the push's commit that removed it; "" for a fact it forgot.
-	Commit string `json:"commit,omitempty" doc:"The commit of its repository that removed it; empty for a fact it forgot"`
+
+	path   string // the file of its repository it was in, if any
+	commit string // the push's commit that removed it; "" for a fact it forgot
+	kept   string // a page as it was, as JSON
 }
 
 // RemovalWarning is what a teammate removed that the user should look at.
@@ -46,17 +51,18 @@ type RemovalWarning struct {
 }
 
 // stillGone holds for a removal r whose fact or page isn't in the teammate's memory again, also
-// as another row with the same words.
+// as another row with the same words. What a move of the memory set aside is in no scope of the
+// teammate's, so nothing is said of it until it is back.
 const stillGone = `CASE r.kind
 	WHEN 'page' THEN NOT EXISTS (SELECT 1 FROM memory_pages p
 		WHERE p.environment_id = r.environment_id AND p.scope = 'teammate:' || r.teammate_id AND p.slug = r.item)
-	ELSE EXISTS (SELECT 1 FROM memory_facts f WHERE f.id = r.item AND f.status = 'retracted' AND NOT EXISTS (SELECT 1 FROM memory_facts o
+	ELSE EXISTS (SELECT 1 FROM memory_facts f WHERE f.id = r.item AND f.status = 'retracted' AND f.scope = 'teammate:' || r.teammate_id AND NOT EXISTS (SELECT 1 FROM memory_facts o
 		WHERE o.environment_id = f.environment_id AND o.scope = f.scope AND o.status IN ('active', 'disputed') AND o.text = f.text))
 	END`
 
 // Forgot records that teammateID retracted its fact f itself.
 func (s *Service) Forgot(ctx context.Context, envID, teammateID string, f Fact) error {
-	return s.recordRemovals(ctx, s.db, envID, teammateID, []Removal{{Kind: RemovedFact, Item: f.ID, Title: f.Text}})
+	return s.recordRemovals(ctx, s.db, envID, teammateID, []Removal{{Kind: RemovedFact, Item: f.ID, Title: f.Text, path: f.RepoPath}})
 }
 
 // recordRemovals keeps what a teammate removed, and marks what the user is warned of once it is
@@ -70,8 +76,8 @@ func (s *Service) recordRemovals(ctx context.Context, tx execer, envID, teammate
 		return err
 	}
 	for _, r := range list {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO memory_removals (environment_id, teammate_id, at, kind, item, title, commit_hash)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, envID, teammateID, now.Unix(), r.Kind, r.Item, r.Title, r.Commit); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO memory_removals (environment_id, teammate_id, at, kind, item, title, path, commit_hash, kept)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, envID, teammateID, now.Unix(), r.Kind, r.Item, r.Title, r.path, r.commit, r.kept); err != nil {
 			return err
 		}
 	}
@@ -106,7 +112,7 @@ func memories(ctx context.Context, tx execer, envID, teammateID string) (int, er
 // RemovalWarnings lists the teammates that removed a lot of their memory since the user last
 // answered about them, with what is still gone.
 func (s *Service) RemovalWarnings(ctx context.Context, envID string) ([]RemovalWarning, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.teammate_id, r.id, r.kind, r.item, r.title, r.commit_hash, r.at FROM memory_removals r
+	rows, err := s.db.QueryContext(ctx, `SELECT r.teammate_id, r.id, r.kind, r.item, r.title, r.at FROM memory_removals r
 		WHERE r.environment_id = ? AND r.warned = 1 AND r.settled = 0 AND `+stillGone+` ORDER BY r.teammate_id, r.id DESC`, envID)
 	if err != nil {
 		return nil, err
@@ -117,7 +123,7 @@ func (s *Service) RemovalWarnings(ctx context.Context, envID string) ([]RemovalW
 		var teammate string
 		var r Removal
 		var at int64
-		if err := rows.Scan(&teammate, &r.ID, &r.Kind, &r.Item, &r.Title, &r.Commit, &at); err != nil {
+		if err := rows.Scan(&teammate, &r.ID, &r.Kind, &r.Item, &r.Title, &at); err != nil {
 			return nil, err
 		}
 		r.At = time.Unix(at, 0).UTC()
@@ -168,37 +174,206 @@ func (s *Service) SettleRemovals(ctx context.Context, envID, teammateID string, 
 	return err
 }
 
-// dropPage deletes a page whose file commit removed, and says what it was; false when there
+// RestoreRemovals brings back what a teammate removed, for the user: the rows as they were, a
+// page with its timeline and the facts that left with it, so who said what, when and how often
+// stays. Whatever of the teammate's warning is back with them counts as answered too.
+func (s *Service) RestoreRemovals(ctx context.Context, envID, teammateID string, ids []int64) error {
+	scope := TeammateScope(teammateID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	gone, err := removals(ctx, tx, "r.environment_id = ? AND r.teammate_id = ? AND r.settled = 0 AND "+stillGone+" ORDER BY r.id DESC", envID, teammateID)
+	if err != nil {
+		return err
+	}
+	var chunks []int64
+	pages := map[string]bool{}
+	back := map[[2]string]bool{} // the files of pages brought back, with the commit they left by
+	for _, r := range gone {
+		if r.Kind != RemovedPage || pages[r.Item] || !slices.Contains(ids, r.ID) {
+			continue // one removed twice comes back as it was last
+		}
+		cs, err := s.restorePage(ctx, tx, envID, scope, r)
+		if err != nil {
+			return err
+		}
+		// Its facts that came back before it, into the inbox, go home with it.
+		if _, err := tx.ExecContext(ctx, `UPDATE memory_facts SET repo_path = ? WHERE scope = ? AND status IN ('active', 'disputed') AND id IN (
+			SELECT item FROM memory_removals WHERE environment_id = ? AND teammate_id = ? AND kind = 'fact' AND path = ? AND commit_hash = ?)`,
+			r.path, scope, envID, teammateID, r.path, r.commit); err != nil {
+			return err
+		}
+		chunks, pages[r.Item] = append(chunks, cs...), true
+		back[[2]string{r.path, r.commit}] = true
+	}
+	live := map[string]bool{}
+	for _, r := range gone {
+		if r.Kind != RemovedFact || (!slices.Contains(ids, r.ID) && (r.commit == "" || !back[[2]string{r.path, r.commit}])) {
+			continue
+		}
+		if live[r.Title] {
+			continue // removed twice: one of them says it
+		}
+		live[r.Title] = true
+		path := sql.NullString{}
+		if slug, ok := memfile.SlugOf(r.path); ok {
+			// Its page, if there still is one; else it goes where a new fact does.
+			if err := tx.QueryRowContext(ctx, "SELECT 1 FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug).Scan(new(int)); err == nil {
+				path = sql.NullString{String: r.path, Valid: true}
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE memory_facts SET status = ?, repo_path = ?, updated_at = ? WHERE id = ?", StatusActive, path, s.unix(), r.Item); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.enqueue(chunks...)
+	// Answered once the files have them too: a commit the checks refuse takes the rows back.
+	if err := s.touched(ctx, envID, scope); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE memory_removals AS r SET settled = 1 WHERE r.environment_id = ? AND r.teammate_id = ? AND r.warned = 1 AND r.settled = 0 AND NOT "+stillGone,
+		envID, teammateID)
+	return err
+}
+
+// restorePage writes the page r kept, with its timeline.
+func (s *Service) restorePage(ctx context.Context, tx execer, envID, scope string, r Removal) ([]int64, error) {
+	var p Page
+	if err := json.Unmarshal([]byte(r.kept), &p); err != nil {
+		return nil, fmt.Errorf("reading the kept page %s: %w", r.Item, err)
+	}
+	if p.AlwaysLoad {
+		// Without the room it had among the core pages, it comes back as any other.
+		if err := checkCoreBudget(ctx, tx, envID, scope, p.ID, p.Compiled); errors.Is(err, ErrCoreBudget) {
+			p.AlwaysLoad = false
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_pages (id, environment_id, scope, slug, title, kind, compiled, always_load, tier, author_teammate, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, envID, scope, p.Slug, p.Title, p.Kind, p.Compiled, p.AlwaysLoad, p.Tier, p.AuthorTeammate, p.CreatedAt.Unix(), s.unix()); err != nil {
+		return nil, err
+	}
+	for _, e := range p.Timeline {
+		// Its fact and source may have gone for good meanwhile.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO memory_timeline (id, environment_id, page_id, at, text, fact_id, source_id, author_teammate, created_at)
+			VALUES (?, ?, ?, ?, ?, (SELECT id FROM memory_facts WHERE id = ?), (SELECT id FROM memory_sources WHERE id = ?), ?, ?)`,
+			e.ID, envID, p.ID, e.At.Unix(), e.Text, e.FactID, e.SourceID, e.AuthorTeammate, e.CreatedAt.Unix()); err != nil {
+			return nil, err
+		}
+	}
+	return s.chunkPage(ctx, tx, envID, p.ID, scope, p.Title, p.Compiled)
+}
+
+// removals reads the removals that match where, with all that was kept of them.
+func removals(ctx context.Context, tx execer, where string, args ...any) ([]Removal, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT r.id, r.kind, r.item, r.title, r.path, r.commit_hash, r.kept FROM memory_removals r WHERE "+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Removal
+	for rows.Next() {
+		var r Removal
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Item, &r.Title, &r.path, &r.commit, &r.kept); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// dropPage deletes a page whose file commit removed, and keeps it as it was; false when there
 // was none.
 func dropPage(ctx context.Context, tx execer, envID, scope, slug, commit string) (Removal, bool, error) {
-	r := Removal{Kind: RemovedPage, Item: slug, Commit: commit}
-	err := tx.QueryRowContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ? RETURNING title", envID, scope, slug).Scan(&r.Title)
-	if errors.Is(err, sql.ErrNoRows) {
+	r := Removal{Kind: RemovedPage, Item: slug, path: memfile.PagePath(slug), commit: commit}
+	p, err := scanPage(tx.QueryRowContext(ctx, "SELECT "+pageCols+" FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug))
+	if errors.Is(err, ErrNotFound) {
 		return r, false, nil
 	}
+	if err != nil {
+		return r, false, err
+	}
+	if p.Timeline, err = timeline(ctx, tx, envID, p.ID); err != nil {
+		return r, false, err
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return r, false, err
+	}
+	r.Title, r.kept = p.Title, string(b)
+	_, err = tx.ExecContext(ctx, "DELETE FROM memory_pages WHERE id = ?", p.ID)
 	return r, err == nil, err
 }
 
-// reworded says whether one of the texts a commit added carries on what old said: the same
-// words for the most part, or nearly all of old's among others, as when two facts become one.
-func reworded(old string, added []string) bool {
-	a := wordSet(old)
-	if len(a) == 0 {
-		return false
+// notMoved leaves out of the pages a commit dropped those it has under another name: a new file
+// with the same title or the same text.
+func notMoved(lost []Removal, files []IndexFile) []Removal {
+	return slices.DeleteFunc(lost, func(r Removal) bool {
+		var p Page
+		if err := json.Unmarshal([]byte(r.kept), &p); err != nil {
+			return false
+		}
+		return slices.ContainsFunc(files, func(f IndexFile) bool {
+			if f.Doc == nil || f.Prev != nil || f.Doc.Slug == "" {
+				return false
+			}
+			return (f.Doc.Page != nil && strings.EqualFold(f.Doc.Page.Title, p.Title)) ||
+				(p.Compiled != "" && memfile.Normalize(f.Doc.Compiled) == memfile.Normalize(p.Compiled))
+		})
+	})
+}
+
+// notReworded leaves out of the facts a commit dropped those it says in other words: a fact it
+// added has nearly all of the old one's words, its numbers among them, as when two become one; or
+// the two share most of theirs, where each added fact stands for one that went.
+func notReworded(lost []Removal, added []string) []Removal {
+	words := make([]map[string]bool, len(added))
+	for i, t := range added {
+		words[i] = wordSet(t)
 	}
-	for _, t := range added {
-		b := wordSet(t)
-		shared := 0
-		for w := range a {
-			if b[w] {
-				shared++
+	lost = slices.DeleteFunc(lost, func(r Removal) bool {
+		old := wordSet(r.Title)
+		return slices.ContainsFunc(words, func(w map[string]bool) bool {
+			for t := range old {
+				if !w[t] && strings.ContainsAny(t, "0123456789") {
+					return false
+				}
+			}
+			return len(old) > 0 && 5*shared(old, w) >= 4*len(old)
+		})
+	})
+	used := make([]bool, len(added))
+	return slices.DeleteFunc(lost, func(r Removal) bool {
+		old := wordSet(r.Title)
+		best, most := -1, 0
+		for i, w := range words {
+			if n := shared(old, w); !used[i] && n > most && 2*n >= len(old)+len(w)-n {
+				best, most = i, n
 			}
 		}
-		if 2*shared >= len(a)+len(b)-shared || 5*shared >= 4*len(a) {
-			return true
+		if best >= 0 {
+			used[best] = true
+		}
+		return best >= 0
+	})
+}
+
+func shared(a, b map[string]bool) int {
+	n := 0
+	for w := range a {
+		if b[w] {
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 func wordSet(text string) map[string]bool {

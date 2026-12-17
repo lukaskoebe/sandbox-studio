@@ -94,17 +94,26 @@ func TestRemovalWarnings(t *testing.T) {
 	}
 }
 
-func TestReworded(t *testing.T) {
-	added := []string{"The staging server listens on port 8080, behind nginx", "Pat prefers dark mode"}
-	for old, want := range map[string]bool{
+func TestNotReworded(t *testing.T) {
+	added := []string{"The staging server listens on port 8080, behind nginx", "Pat prefers dark mode", "The backups run at 4"}
+	for old, reworded := range map[string]bool{
 		"The staging server listens on 8080":  true,
 		"Staging server behind nginx":         true,
+		"The backups run at 3":                true, // changed, not gone
 		"Pat prefers tabs":                    false,
 		"Deploys go out on Tuesday mornings":  false,
 		"The staging server has 2 GB of swap": false,
 	} {
-		if got := reworded(old, added); got != want {
+		if got := len(notReworded([]Removal{{Title: old}}, added)) == 0; got != reworded {
 			t.Errorf("%q: %v", old, got)
 		}
+	}
+	// One added fact of the same pattern stands for one that went, not for all of them.
+	var lost []Removal
+	for i := range 30 {
+		lost = append(lost, Removal{Title: fmt.Sprintf("Door %d opens with key number %d%d", i, i, i)})
+	}
+	if got := notReworded(lost, []string{"Door 99 opens with key number 9999"}); len(got) != 29 {
+		t.Errorf("%d of 30 doors are gone, want 29", len(got))
 	}
 }

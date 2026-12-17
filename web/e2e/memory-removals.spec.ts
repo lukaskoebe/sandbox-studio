@@ -49,6 +49,14 @@ test("Home warns when a teammate removes many memories and brings them back", as
     dialog.getByRole("list", { name: "Removed memories" }).getByRole("listitem")
   ).toHaveCount(6)
   await shoot(page, "memory-removals-list", () => expect(dialog).toBeVisible())
+  // With more than fits, the list scrolls and the answers stay in the dialog.
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 360 })
+  const all = dialog.getByRole("button", { name: "Bring all back" })
+  await expect(all).toBeInViewport({ ratio: 1 })
+  const [outer, inner] = [await dialog.boundingBox(), await all.boundingBox()]
+  expect(inner!.y + inner!.height).toBeLessThanOrEqual(outer!.y + outer!.height)
+  await page.setViewportSize(size)
 
   await dialog.getByRole("button", { name: `Bring back ${texts[0]}` }).click()
   await expect(dialog.getByRole("listitem")).toHaveCount(5)

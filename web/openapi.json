@@ -284,7 +284,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "restore brings them back, a page as its file was with its facts; keep leaves them removed",
+            "description": "restore brings them back as they were, a page with its facts and timeline; keep leaves them removed",
             "enum": [
               "restore",
               "keep"
@@ -16323,10 +16323,6 @@
         "properties": {
           "at": {
             "format": "date-time",
-            "type": "string"
-          },
-          "commit": {
-            "description": "The commit of its repository that removed it; empty for a fact it forgot",
             "type": "string"
           },
           "id": {

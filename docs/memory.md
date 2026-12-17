@@ -344,14 +344,18 @@ and pages went and how many are left. **Review** lists them, with **Bring back**
 It takes 10 or more within 24 hours, or 5 or more when that is a quarter or more of the
 teammate's memory (`internal/memory/removals.go`). What doesn't count:
 
-- a fact said in other words, or two made one, in the commit that drops the old line;
+- a fact said in other words, or two made one, in the commit that drops the old line, and a page
+  moved to another name;
 - a fact that is back, also as another with the same words;
 - what the [dream](#consolidation) tidies, and what you remove yourself.
 
-A fact forgotten is retracted, never deleted, so bringing it back makes its row active again. A
-page comes back as its file was before the commit that removed it, with its facts and timeline;
-the facts no page brings back go to their page or the inbox, in a commit by you. Removals are
-kept for 90 days (`memory_removals`).
+A removed fact is retracted, never deleted, so bringing it back makes its row active again, with
+its age, support and tier. Of a removed page Studio keeps the row and its timeline, and a page
+comes back with the facts that left with it. Nothing is read from the repository's history, where
+a teammate could have written that something was your word. With memory in the repository, what
+comes back is a commit by you; a fact whose page is gone goes to the inbox. Removals are kept for
+90 days (`memory_removals`). After a move of the memory into the repository or back, the warning
+covers only what was removed where the memory lives now.
 
 ## Export and import
 

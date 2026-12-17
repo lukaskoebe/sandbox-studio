@@ -5951,7 +5951,7 @@ export interface components {
         };
         AnswerInBody: {
             /**
-             * @description restore brings them back, a page as its file was with its facts; keep leaves them removed
+             * @description restore brings them back as they were, a page with its facts and timeline; keep leaves them removed
              * @enum {string}
              */
             action: "restore" | "keep";
@@ -11744,8 +11744,6 @@ export interface components {
         Removal: {
             /** Format: date-time */
             at: string;
-            /** @description The commit of its repository that removed it; empty for a fact it forgot */
-            commit?: string;
             /** Format: int64 */
             id: number;
             /** @description The fact's ID or the page's slug */

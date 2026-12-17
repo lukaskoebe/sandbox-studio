@@ -136,7 +136,10 @@ function Removed({
         {w.left === 0 ? "Nothing is" : count(w.left, "is", "are")} left.
       </span>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="grid max-h-[min(40rem,90vh)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg">
+        <DialogContent
+          bare
+          className="flex max-h-[min(40rem,90dvh)] flex-col gap-4 p-4 sm:max-w-lg"
+        >
           <DialogHeader>
             <DialogTitle>What {name} removed</DialogTitle>
             <DialogDescription>
@@ -146,7 +149,7 @@ function Removed({
           </DialogHeader>
           <ul
             aria-label="Removed memories"
-            className="min-h-0 divide-y overflow-y-auto rounded-md border text-xs"
+            className="min-h-0 flex-1 divide-y overflow-y-auto rounded-md border text-xs"
           >
             {removed.map((r) => (
               <li key={r.id} className="flex items-start gap-2 px-2.5 py-1.5">

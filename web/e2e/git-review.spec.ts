@@ -240,6 +240,7 @@ test("a rewritten branch is reviewed with what it drops and takes a force-push",
   const subject = await rewrite.getByText("Add the coupon field").boundingBox()
   const sha = await rewrite
     .getByText(first.commit!.slice(0, 10), { exact: true })
+    .first()
     .boundingBox()
   expect(subject!.width).toBeGreaterThan(200)
   expect(sha!.y).toBeGreaterThanOrEqual(subject!.y + subject!.height)

@@ -358,13 +358,16 @@ func (s *Service) toolForget(ctx context.Context, c caller, params json.RawMessa
 		return nil, err
 	}
 	f, err := s.Memory.SetFactStatus(ctx, c.env, old.ID, memory.StatusRetracted)
+	if old.Status == memory.StatusActive || old.Status == memory.StatusDisputed {
+		// Also when only writing its file failed: the next commit takes the line out.
+		if cur, rerr := s.Memory.Fact(ctx, c.env, old.ID); rerr == nil && cur.Status == memory.StatusRetracted {
+			if ferr := s.Memory.Forgot(ctx, c.env, c.teammate.ID, old); ferr != nil {
+				s.Log.Warn("memory: keeping what a teammate forgot", "teammate", c.teammate.ID, "err", ferr)
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
-	}
-	if old.Status == memory.StatusActive || old.Status == memory.StatusDisputed {
-		if err := s.Memory.Forgot(ctx, c.env, c.teammate.ID, f); err != nil {
-			s.Log.Warn("memory: keeping what a teammate forgot", "teammate", c.teammate.ID, "err", err)
-		}
 	}
 	se, _ := s.latestSession(ctx, c)
 	s.log(ctx, c, se.id, entry{kind: LogWrite, itemType: "fact", itemID: f.ID, summary: "retracted: " + f.Text})
