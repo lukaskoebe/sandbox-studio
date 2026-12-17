@@ -452,6 +452,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/chats/{chat}/effort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets how long the chat's agent thinks from its next message. A level the chat's model lacks becomes the nearest lower one it has; a model without levels ignores it. */
+        put: operations["setChatEffort"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/chats/{chat}/items/{item}/answer": {
         parameters: {
             query?: never;
@@ -3948,6 +3965,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{id}/effort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets how long the teammate's agents think before they answer: chats without a level of their own from their next message, check-ins and scheduled runs too, and the terminals of Claude Code and Codex when they start. */
+        put: operations["setTeammateEffort"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{id}/fallback": {
         parameters: {
             query?: never;
@@ -6652,6 +6686,11 @@ export interface components {
             background?: number;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description How long the chat's agent thinks from its next message; absent for the teammate's level
+             * @enum {string}
+             */
+            effort?: "low" | "medium" | "high" | "xhigh" | "max";
             environmentId: string;
             harness: string;
             heartbeat: boolean;
@@ -7773,6 +7812,13 @@ export interface components {
             /** @description The commit on main, empty when nothing changed */
             commit: string;
         };
+        EffortInBody: {
+            /**
+             * @description The thinking level; empty for the teammate's
+             * @enum {string}
+             */
+            effort: "" | "low" | "medium" | "high" | "xhigh" | "max";
+        };
         Element: {
             /** @description Its border box in CSS pixels of the viewport */
             box: components["schemas"]["ElementBox"];
@@ -8217,6 +8263,11 @@ export interface components {
             /** @enum {string} */
             approvalScope?: "sandbox" | "teammate" | "environment";
             avatar?: string;
+            /**
+             * @description How long its agents think; left out for the model's own default
+             * @enum {string}
+             */
+            effort?: "low" | "medium" | "high" | "xhigh" | "max";
             gitEmail?: string;
             gitName?: string;
             /** @enum {string} */
@@ -10534,6 +10585,11 @@ export interface components {
         NewChatRequest: {
             /** @description At most 10 MiB in total */
             attachments?: components["schemas"]["PromptFile"][] | null;
+            /**
+             * @description How long the agent thinks; omitted for the teammate's level
+             * @enum {string}
+             */
+            effort?: "low" | "medium" | "high" | "xhigh" | "max";
             /** @description The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again */
             feedbackFor?: string;
             /** @description Files of the workspace the text names as @path, and other chats of the environment it names as @"title" (at most 5); the agent gets a link to each file and each chat's conversation, condensed */
@@ -13603,6 +13659,11 @@ export interface components {
             browserStealth: boolean;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description How long its agents think before they answer; empty is the model's own default. A model without the level takes the nearest lower one it has
+             * @enum {string}
+             */
+            effort: "" | "low" | "medium" | "high" | "xhigh" | "max";
             environmentId: string;
             gitEmail: string;
             gitName: string;
@@ -13645,6 +13706,13 @@ export interface components {
             updatedAt: string;
             /** @description Sessions commit with the git identity of the user Studio runs as; gitName and gitEmail are used when the host has none */
             useHostGitIdentity: boolean;
+        };
+        TeammateEffortInBody: {
+            /**
+             * @description The thinking level; empty for the model's own default
+             * @enum {string}
+             */
+            effort: "" | "low" | "medium" | "high" | "xhigh" | "max";
         };
         TeammateEvent: {
             /** Format: date-time */
@@ -15482,6 +15550,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setChatEffort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Chat ID */
+                chat: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Chat"];
+                };
             };
             /** @description Error */
             default: {
@@ -24164,6 +24270,44 @@ export interface operations {
         responses: {
             /** @description Created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateEffort: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeammateEffortInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

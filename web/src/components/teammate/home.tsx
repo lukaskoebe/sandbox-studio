@@ -34,6 +34,7 @@ import { ComposerDock } from "@/components/chat/chat-thread"
 import { Composer, type Prompt } from "@/components/chat/composer"
 import { handFirstMessage } from "@/lib/first-message"
 import { ModelPicker } from "@/components/chat/model-picker"
+import type { Effort } from "@/lib/effort"
 import {
   activityDetail,
   presenceLabels,
@@ -1119,6 +1120,7 @@ function NewThread({
   const [fix, setFix] = useState<string>()
   // The model a new thread starts on: "" for the teammate's default.
   const [model, setModel] = useState("")
+  const [effort, setEffort] = useState<Effort | "">("")
 
   const refresh = () => {
     for (const path of [
@@ -1141,7 +1143,10 @@ function NewThread({
       "/api/environments/{env}/sandboxes/{id}/chats",
       {
         params: { path: { env, id: computer.id } },
-        body: { model: teammate.models?.includes(model) ? model : undefined },
+        body: {
+          model: teammate.models?.includes(model) ? model : undefined,
+          effort: effort || undefined,
+        },
       }
     )
     if (error) throw error
@@ -1323,6 +1328,8 @@ function NewThread({
                 teammate={teammate}
                 value={model}
                 onChange={setModel}
+                effort={effort}
+                onEffort={setEffort}
               />
             )}
             {/* A narrow composer, as on the desk, says just "on" before the computer. */}

@@ -171,10 +171,18 @@ func tomlString(s string) string {
 // hooks.json on every start and the VM is the sandbox. The TUI of 0.162.1 accepts the flag and
 // then runs without its shared background server.
 func (Codex) TUICommand(opts SessionOpts) []string {
+	cmd := []string{"codex"}
 	if opts.Resume != "" {
-		return []string{"codex", "resume", opts.Resume, "--dangerously-bypass-hook-trust"}
+		cmd = append(cmd, "resume", opts.Resume)
 	}
-	return []string{"codex", "--dangerously-bypass-hook-trust"}
+	cmd = append(cmd, "--dangerously-bypass-hook-trust")
+	if effort := opts.Effort; effort != "" {
+		if effort == "max" {
+			effort = "xhigh" // only some models have max, and the TUI doesn't lower it
+		}
+		cmd = append(cmd, "-c", "model_reasoning_effort="+tomlString(effort))
+	}
+	return cmd
 }
 
 // ParseHook reads Codex's hook stdin, which uses Claude Code's field names (recorded from

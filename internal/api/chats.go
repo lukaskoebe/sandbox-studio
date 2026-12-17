@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,7 +46,8 @@ type PromptRequest struct {
 // NewChatRequest is a new chat's first prompt, and the model it starts on.
 type NewChatRequest struct {
 	PromptRequest
-	Model string `json:"model,omitempty" maxLength:"128" doc:"One of the models the sandbox's teammate offers; omitted for its default"`
+	Model  string `json:"model,omitempty" maxLength:"128" doc:"One of the models the sandbox's teammate offers; omitted for its default"`
+	Effort string `json:"effort,omitempty" enum:"low,medium,high,xhigh,max" doc:"How long the agent thinks; omitted for the teammate's level"`
 }
 
 // offeredModel checks that p offers m, as a chat's model: "" for its default.
@@ -146,8 +148,11 @@ func (s *Server) registerChats(api huma.API) {
 		c, err := chats.Create(ctx, sb, launch.Harness.Name())
 		if err == nil && model != "" {
 			c, err = chats.SetModel(ctx, in.Env, c.ID, model)
-			launch = chatModel(launch, plan, c)
 		}
+		if err == nil && in.Body != nil && in.Body.Effort != "" {
+			c, err = chats.SetEffort(ctx, in.Env, c.ID, in.Body.Effort)
+		}
+		launch = chatModel(launch, plan, c)
 		if err != nil || in.Body == nil || (in.Body.Text == "" && len(in.Body.Attachments) == 0) {
 			return &struct{ Body store.Chat }{c}, apiError(err)
 		}
@@ -239,6 +244,26 @@ func (s *Server) registerChats(api huma.API) {
 			return nil, err
 		}
 		c, err = chats.SetModel(ctx, in.Env, in.Chat, m)
+		return &struct{ Body store.Chat }{c}, apiError(err)
+	})
+
+	type effortIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Chat string `path:"chat" doc:"Chat ID"`
+		Body struct {
+			Effort string `json:"effort" enum:",low,medium,high,xhigh,max" doc:"The thinking level; empty for the teammate's"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setChatEffort", Method: http.MethodPut, Path: "/api/environments/{env}/chats/{chat}/effort", Tags: []string{"chats"},
+		Description: "Sets how long the chat's agent thinks from its next message. A level the chat's model lacks becomes the " +
+			"nearest lower one it has; a model without levels ignores it.",
+	}, func(ctx context.Context, in *effortIn) (*struct{ Body store.Chat }, error) {
+		chats, err := s.chats()
+		if err != nil {
+			return nil, err
+		}
+		c, err := chats.SetEffort(ctx, in.Env, in.Chat, in.Body.Effort)
 		return &struct{ Body store.Chat }{c}, apiError(err)
 	})
 
@@ -626,7 +651,7 @@ func launchOf(plan sessionPlan) chat.Launch {
 	def := harness.DefaultModel(harness.Teammate{Model: plan.teammate.Model}, plan.provider)
 	return chat.Launch{Harness: plan.harness, Files: plan.files, Command: plan.harness.ACPCommand(plan.provider),
 		Env: harness.ACPEnvironment(plan.harness, plan.provider), TUIEnv: plan.env, NoImages: !plan.provider.Images,
-		DefaultModel: harness.ChatModel(plan.harness, plan.provider, def), ModelName: def}
+		DefaultModel: harness.ChatModel(plan.harness, plan.provider, def), ModelName: def, Effort: plan.teammate.Effort}
 }
 
 // terminalOnlyMessage refuses a turn Studio would start for a terminal-only teammate.
@@ -639,9 +664,10 @@ func terminalOnlyDetail() error {
 	return &huma.ErrorDetail{Location: "terminalOnly", Value: true}
 }
 
-// chatModel puts launch on the chat's model. A model the teammate no longer offers falls back
+// chatModel puts launch on the chat's thinking level and model. A model the teammate no longer offers falls back
 // to its default. On the teammate's fallback every chat runs on that.
 func chatModel(launch chat.Launch, plan sessionPlan, c store.Chat) chat.Launch {
+	launch.Effort = cmp.Or(c.Effort, launch.Effort)
 	if !launch.Fallback && c.Model != "" && c.Model != launch.ModelName && plan.teammate.Offers(c.Model) {
 		launch.Model = harness.ChatModel(plan.harness, plan.provider, c.Model)
 		launch.ModelName = c.Model

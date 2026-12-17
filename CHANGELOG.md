@@ -26,6 +26,9 @@
 - **MCP Scripting is called CLI usage.** The switch reads **Allow CLI usage**; nothing else changed.
 - **Codex and OpenCode update on their own.** A computer's **Details → Tools** has **Update…** for
   each agent, not only for Claude Code.
+- **Thinking level.** A teammate's settings have it under **Model**, and a thread's model menu for
+  that thread: low to maximum, for Claude Code, Codex and OpenCode. A model without the level takes
+  the nearest lower one.
 - **The agents' browser opens `.local` names again.** Browsers made by Studio 0.38 or older couldn't
   look them up. Studio now gives an old browser a new machine when it wakes, with a current
   Chromium and the same logins.

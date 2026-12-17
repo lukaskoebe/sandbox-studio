@@ -635,7 +635,12 @@ func (c *Conn) Steer(ctx context.Context, id string, prompt []ContentBlock) (Ste
 
 // SetModel switches the session to model from its next prompt, as the agent names it.
 func (c *Conn) SetModel(ctx context.Context, id, model string) error {
-	return c.Call(ctx, MethodSetConfigOption, SetConfigOptionRequest{SessionID: id, ConfigID: ConfigModel, Value: model}, nil)
+	return c.SetOption(ctx, id, ConfigModel, model)
+}
+
+// SetOption sets a config option of the session from its next prompt.
+func (c *Conn) SetOption(ctx context.Context, id, option, value string) error {
+	return c.Call(ctx, MethodSetConfigOption, SetConfigOptionRequest{SessionID: id, ConfigID: option, Value: value}, nil)
 }
 
 // Cancel asks the agent to end the running turn.

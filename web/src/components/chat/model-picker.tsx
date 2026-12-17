@@ -14,13 +14,15 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { components } from "@/lib/api/schema.gen"
+import { effortLabels, type Effort } from "@/lib/effort"
 
 type Teammate = components["schemas"]["Teammate"]
 
-/** The models a teammate offers in chats besides its default; the picker shows only with some. */
+/** Whether a teammate offers models in chats besides its default. */
 export function offersModels(t: Teammate | undefined): boolean {
   return (t?.models?.length ?? 0) > 0
 }
@@ -31,31 +33,40 @@ export function modelLabel(t: Teammate, model: string): string {
 }
 
 /**
- * Picks a thread's model among the teammate's default and the ones it also offers. value is ""
- * for the default; a switch applies from the next message.
+ * Picks a thread's model among the teammate's default and the ones it also offers, and how long
+ * it thinks. "" is the teammate's choice for both; a switch applies from the next message.
  */
 export function ModelPicker({
   teammate,
   value,
   onChange,
+  effort,
+  onEffort,
   disabled,
 }: {
   teammate: Teammate
   value: string
   onChange: (model: string) => void
+  effort: Effort | ""
+  onEffort: (effort: Effort | "") => void
   disabled?: boolean
 }) {
-  if (!offersModels(teammate)) return null
   const current = value && teammate.models?.includes(value) ? value : ""
   const label = modelLabel(teammate, current)
+  const thinking = effort || teammate.effort
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
-        aria-label={`Model: ${label}`}
+        aria-label={`Model: ${label}${thinking ? `, thinking ${effortLabels[thinking].toLowerCase()}` : ""}`}
         disabled={disabled}
         className="inline-flex h-6 max-w-48 min-w-0 shrink items-center gap-1 rounded-md px-1.5 text-foreground hover:bg-muted disabled:opacity-50 data-popup-open:bg-muted"
       >
         <span className="truncate font-mono text-caption">{label}</span>
+        {thinking && (
+          <span className="shrink-0 text-caption text-muted-foreground">
+            {effortLabels[thinking]}
+          </span>
+        )}
         <CaretDownIcon className="size-2.5 shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-64">
@@ -81,6 +92,32 @@ export function ModelPicker({
                 )}
               </DropdownMenuRadioItem>
             ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Thinking in this thread</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={effort}
+            onValueChange={(v: Effort | "") => onEffort(v)}
+          >
+            <DropdownMenuRadioItem value="" closeOnClick>
+              <span className="min-w-0 flex-1 truncate">
+                {teammate.effort
+                  ? effortLabels[teammate.effort]
+                  : "The model's own"}
+              </span>
+              <span className="text-caption text-muted-foreground">
+                default
+              </span>
+            </DropdownMenuRadioItem>
+            {(Object.keys(effortLabels) as Effort[])
+              .filter((e) => e !== teammate.effort || e === effort)
+              .map((e) => (
+                <DropdownMenuRadioItem key={e} value={e} closeOnClick>
+                  {effortLabels[e]}
+                </DropdownMenuRadioItem>
+              ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
       </DropdownMenuContent>

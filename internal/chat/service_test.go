@@ -1235,6 +1235,52 @@ func TestModelSwitchGoesWithTheNextPrompt(t *testing.T) {
 	}
 }
 
+// The chat's thinking level goes to the agent before the prompt, once: one the model lacks becomes
+// the next lower one, a new model gets it again, and one without levels answers all the same.
+func TestEffortGoesWithTheNextPrompt(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: make([]acptest.Turn, 6), RefuseEffort: []string{"max", "xhigh"}})
+	send := func(effort, model string) {
+		t.Helper()
+		l := f.launch()
+		l.Effort, l.Model, l.ModelName, l.DefaultModel = effort, model, model, "studio/big"
+		turn, err := f.s.Send(context.Background(), f.sb.EnvironmentID, f.chat.ID, l, Prompt{Text: "go"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.wait(t, turn.ID)
+	}
+	set := func(want ...string) {
+		t.Helper()
+		if got := f.agent.SetEfforts(); strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("set %q; want %q", got, want)
+		}
+	}
+	send("", "")
+	set()
+	send("max", "")
+	set("high")
+	send("max", "")
+	set("high")
+	send("max", "studio/small")
+	set("high", "high")
+	f.g.mu.Lock()
+	opens := len(f.g.opens)
+	f.g.mu.Unlock()
+	send("", "studio/small")
+	id, def := harness.EffortOption(f.launch().Harness)
+	if id == "" {
+		t.Fatal("no option")
+	}
+	f.g.mu.Lock()
+	again := len(f.g.opens) - opens
+	f.g.mu.Unlock()
+	if def != "" {
+		set("high", "high", def)
+	} else if again != 1 {
+		t.Fatalf("%d agent starts going back to the model's own level; want 1", again)
+	}
+}
+
 // An agent that runs something in the background, such as a server, isn't retired: its
 // process would take the server with it. Once the task ends, it rests again.
 func TestAgentWithBackgroundTasksIsNotRetired(t *testing.T) {

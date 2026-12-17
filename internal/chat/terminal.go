@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,7 +80,7 @@ func (s *Service) startTUI(ctx context.Context, c store.Chat, launch Launch) err
 	err := s.Guest.StartSession(ctx, c.SandboxID, agentproto.StartSession{
 		Name:    TerminalSession(c.ID),
 		Harness: h.Name(),
-		Command: h.TUICommand(harness.SessionOpts{Workdir: Workdir, Resume: c.ACPSessionID}),
+		Command: h.TUICommand(harness.SessionOpts{Workdir: Workdir, Resume: c.ACPSessionID, Effort: cmp.Or(c.Effort, launch.Effort)}),
 		Env:     launch.TUIEnv,
 		Chat:    c.ID,
 	})

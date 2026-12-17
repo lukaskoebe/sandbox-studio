@@ -130,6 +130,7 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 		n.mu.Unlock()
 		next = n
 	}
+	s.useEffort(ctx, next, sw.Launch)
 	if next.textOnly {
 		blocks = withoutImages(blocks)
 	}

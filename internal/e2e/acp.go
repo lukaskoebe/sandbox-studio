@@ -137,6 +137,7 @@ type ACPAgent struct {
 	Answers  []json.RawMessage `json:"answers" doc:"The answers to its questions (elicitation/create), in order"`
 	Steers   []json.RawMessage `json:"steers" doc:"Messages steered or joined into a running turn"`
 	Models   []string          `json:"models" doc:"The models session/set_config_option switched to, in order"`
+	Efforts  []string          `json:"efforts" doc:"The thinking levels session/set_config_option set, in order"`
 }
 
 // acpInitWithoutImages is acptest.DefaultInit for an adapter that takes no images.
@@ -197,7 +198,7 @@ func (g *Guest) acpState() []ACPAgent {
 	out := []ACPAgent{}
 	for _, p := range procs {
 		prompts, outcomes, answers := p.agent.Snapshot()
-		out = append(out, ACPAgent{Chat: p.start.Chat, Harness: p.start.Harness, Prompts: orEmpty(prompts), Outcomes: orEmpty(outcomes), Answers: orEmpty(answers), Steers: orEmpty(p.agent.Steered()), Models: append([]string{}, p.agent.SwitchedModels()...)})
+		out = append(out, ACPAgent{Chat: p.start.Chat, Harness: p.start.Harness, Prompts: orEmpty(prompts), Outcomes: orEmpty(outcomes), Answers: orEmpty(answers), Steers: orEmpty(p.agent.Steered()), Models: append([]string{}, p.agent.SwitchedModels()...), Efforts: append([]string{}, p.agent.SetEfforts()...)})
 	}
 	return out
 }

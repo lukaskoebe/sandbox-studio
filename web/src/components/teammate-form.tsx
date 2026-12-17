@@ -39,6 +39,7 @@ import { ModelsInput } from "@/components/models-input"
 import { ModelSuggestions, ProviderDialog } from "@/components/provider-dialog"
 import { TerminalOnlyModel } from "@/components/terminal-only"
 import { TeammateAvatar } from "@/components/teammate-avatar"
+import { TeammateEffort } from "@/components/effort-select"
 import { spriteFor, spriteLabel, spriteNames } from "@/lib/sprites"
 import {
   $api,
@@ -577,6 +578,7 @@ export function TeammateForm({
               terminal, check-ins and scheduled tasks use the default.
             </FieldDescription>
           </Field>
+          {teammate && <TeammateEffort env={env} teammate={teammate} />}
         </FormSection>
         <FormSection
           id="git"

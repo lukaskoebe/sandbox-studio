@@ -57,7 +57,7 @@ var tierLists = map[remote.Tier][]string{
 	},
 	remote.Steer: {
 		// chats
-		"createChat", "sendPrompt", "queuePrompt", "unqueuePrompt", "steerQueuedPrompt", "cancelChat", "answerQuestion", "setChatModel", "returnToChat",
+		"createChat", "sendPrompt", "queuePrompt", "unqueuePrompt", "steerQueuedPrompt", "cancelChat", "answerQuestion", "setChatModel", "setChatEffort", "returnToChat",
 		"openChatInTerminal", "renameChat", "undoTurn", "deleteChat",
 		// approvals and reviews: decideApproval refuses a device what isn't steering (deviceMayDecide)
 		"decideApproval", "allowEditedMCPCall", "sendReviewFeedback",
@@ -110,7 +110,7 @@ var tierLists = map[remote.Tier][]string{
 		"createRule", "updateRule", "deleteRule", "revokeGrant", "editEnvironmentRepositoryFile", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setTeammateSettingsStorage", "setLeadSettings",
-		"setTeammateTurns", "setTeammateFallback", "setTeammateAlwaysApproveTasks",
+		"setTeammateTurns", "setTeammateFallback", "setTeammateEffort", "setTeammateAlwaysApproveTasks",
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "switchProviderToTerminal", "setStudioModel", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",
 		"sendProviderLoginCode", "pasteProviderLoginToken",

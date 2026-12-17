@@ -83,6 +83,9 @@ type SessionOpts struct {
 	// Resume is the harness's session ID to continue, for a chat opened in the terminal
 	// (docs/design/chat-mode.md section 4); empty starts a new session.
 	Resume string
+	// Effort is the thinking level (Efforts) Claude Code and Codex start on; empty for the
+	// model's own. OpenCode has none for its TUI.
+	Effort string
 }
 
 // Harness is an adapter for one agent harness (docs/harnesses.md).

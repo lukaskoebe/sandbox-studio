@@ -106,7 +106,7 @@ func fakeClaude() {
 			} `json:"request"`
 		}
 		if json.Unmarshal(line, &control) == nil && control.Type == "control_request" {
-			if control.Request.Subtype == "set_model" && (control.Request.Model == nil || !strings.Contains(*control.Request.Model, "refused")) {
+			if control.Request.Subtype == "apply_flag_settings" || control.Request.Subtype == "set_model" && (control.Request.Model == nil || !strings.Contains(*control.Request.Model, "refused")) {
 				fmt.Printf(`{"type":"control_response","response":{"subtype":"success","request_id":%q}}`+"\n", control.RequestID)
 			} else {
 				fmt.Printf(`{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":"not here"}}`+"\n", control.RequestID)
@@ -1038,6 +1038,43 @@ func TestSetModelSwitchesTheRunningClaude(t *testing.T) {
 	var ae *acp.Error
 	if err := s.conn.SetModel(ctx, id, "--evil"); !errors.As(err, &ae) {
 		t.Fatalf("a flag as the model: %v", err)
+	}
+}
+
+// The thinking level goes to the running Claude Code as a setting, and to a new one as --effort,
+// which only starting again takes back.
+func TestSetEffortReachesTheRunningClaude(t *testing.T) {
+	setHome(t)
+	s := startShim(t)
+	id := s.open(t)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+	defer cancel()
+	set := func(level string) {
+		t.Helper()
+		if err := s.conn.SetOption(ctx, id, "effort", level); err != nil {
+			t.Fatal(err)
+		}
+		if resp := s.prompt(t, id, "say hi"); resp.StopReason != acp.StopEndTurn {
+			t.Fatalf("on %s: %+v", level, resp)
+		}
+	}
+	set("high") // before the first start
+	set("max")
+	argv := s.argvs(t)
+	if len(argv) != 1 || flagOf(argv[0], "--effort") != "high" {
+		t.Fatalf("starts: %q", argv)
+	}
+	if in := s.stdin(t); !strings.Contains(in, `{"settings":{"effortLevel":"max"},"subtype":"apply_flag_settings"}`) {
+		t.Fatalf("stdin: %s", in)
+	}
+	set("default")
+	argv = s.argvs(t)
+	if last := argv[len(argv)-1]; len(argv) != 2 || flagOf(last, "--resume") != id || flagOf(last, "--effort") != "" {
+		t.Fatalf("restart: %q", argv)
+	}
+	var ae *acp.Error
+	if err := s.conn.SetOption(ctx, id, "effort", "--evil"); !errors.As(err, &ae) {
+		t.Fatalf("an unknown level: %v", err)
 	}
 }
 

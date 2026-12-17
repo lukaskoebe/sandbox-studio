@@ -338,9 +338,11 @@ type Teammate struct {
 	ProviderID      string `json:"providerId" doc:"Empty while a copied teammate has no provider of its kind in this environment"`
 	Model           string `json:"model" doc:"The default model: new chats, the terminal, check-ins and scheduled runs use it. Empty lets the harness pick"`
 	// Models are offered in chats besides Model, which a chat switches to.
-	Models   []string `json:"models" doc:"The models also offered in chats, besides the default"`
-	GitName  string   `json:"gitName"`
-	GitEmail string   `json:"gitEmail"`
+	Models []string `json:"models" doc:"The models also offered in chats, besides the default"`
+	// Effort is how long its agents think (harness.Efforts); empty is the model's own default.
+	Effort   string `json:"effort" enum:",low,medium,high,xhigh,max" doc:"How long its agents think before they answer; empty is the model's own default. A model without the level takes the nearest lower one it has"`
+	GitName  string `json:"gitName"`
+	GitEmail string `json:"gitEmail"`
 	// UseHostGitIdentity commits as the user Studio runs as: their git config --global
 	// identity, read when a session starts. GitName and GitEmail stay as the fallback.
 	UseHostGitIdentity bool      `json:"useHostGitIdentity" doc:"Sessions commit with the git identity of the user Studio runs as; gitName and gitEmail are used when the host has none"`
@@ -389,7 +391,7 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage, always_approve_tasks"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage, always_approve_tasks, effort"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
@@ -397,7 +399,7 @@ func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var every, from, to int
 	var models, beatModel, beatThread string
 	var beatQuiet bool
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage, &p.AlwaysApproveTasks)
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage, &p.AlwaysApproveTasks, &p.Effort)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
@@ -437,8 +439,8 @@ func (s *Store) CreateTeammate(ctx context.Context, p Teammate) (Teammate, error
 // insertTeammate writes a teammate row, with a NULL provider when it has none.
 func insertTeammate(ctx context.Context, q execer, p Teammate, t int64) error {
 	_, err := q.ExecContext(ctx, `INSERT INTO teammates (id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness,
-		provider_id, model, models, git_name, git_email, use_host_git_identity, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, p.EnvironmentID, p.Name, p.Role, p.Avatar, p.ApprovalScope, p.ApprovalPattern, p.Soul, p.Harness, nullable(p.ProviderID), p.Model, modelsJSON(p.Models), p.GitName, p.GitEmail, p.UseHostGitIdentity, t, t)
+		provider_id, model, models, effort, git_name, git_email, use_host_git_identity, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, p.EnvironmentID, p.Name, p.Role, p.Avatar, p.ApprovalScope, p.ApprovalPattern, p.Soul, p.Harness, nullable(p.ProviderID), p.Model, modelsJSON(p.Models), p.Effort, p.GitName, p.GitEmail, p.UseHostGitIdentity, t, t)
 	return err
 }
 
@@ -533,9 +535,9 @@ func (s *Store) SetTeammateRepoSettings(ctx context.Context, p Teammate) (Teamma
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE teammates SET role = ?, soul = ?, model = ?, models = ?, security_level = ?, browser_stealth = ?,
 		browser_share_pages = ?, browser_own_tab = ?, browser_own_localhost = ?, memory_learn = ?, memory_dream = ?, git_name = ?, git_email = ?,
-		use_host_git_identity = ?, always_approve_tasks = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
+		use_host_git_identity = ?, always_approve_tasks = ?, effort = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
 		p.Role, p.Soul, p.Model, modelsJSON(p.Models), p.SecurityLevel, p.BrowserStealth, p.BrowserSharePages, p.BrowserOwnTab, p.BrowserOwnLocalhost,
-		p.MemoryLearn, p.MemoryDream, p.GitName, p.GitEmail, p.UseHostGitIdentity, p.AlwaysApproveTasks, now(), p.EnvironmentID, p.ID)
+		p.MemoryLearn, p.MemoryDream, p.GitName, p.GitEmail, p.UseHostGitIdentity, p.AlwaysApproveTasks, p.Effort, now(), p.EnvironmentID, p.ID)
 	if err != nil {
 		return Teammate{}, err
 	}
@@ -591,6 +593,18 @@ func (s *Store) SetTeammateBrowserOwnTab(ctx context.Context, envID, id string, 
 // the user's tasks land without a proposal.
 func (s *Store) SetTeammateAlwaysApproveTasks(ctx context.Context, envID, id string, on bool) (Teammate, error) {
 	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET always_approve_tasks = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Teammate{}, ErrNotFound
+	}
+	return s.Teammate(ctx, envID, id)
+}
+
+// SetTeammateEffort sets how long the teammate's agents think; "" leaves it to the model.
+func (s *Store) SetTeammateEffort(ctx context.Context, envID, id, effort string) (Teammate, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET effort = ?, updated_at = ? WHERE environment_id = ? AND id = ?", effort, now(), envID, id)
 	if err != nil {
 		return Teammate{}, err
 	}

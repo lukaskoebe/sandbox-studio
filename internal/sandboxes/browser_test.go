@@ -270,12 +270,13 @@ func TestEnsureBrowserRenewsAnOldVM(t *testing.T) {
 // One that can't be made again browses on in its old VM, and isn't tried again at each wake.
 func TestEnsureBrowserKeepsTheOldVMWhenItCantRenew(t *testing.T) {
 	f := newCheckpointFixture(t)
+	h := newHandOverFake(f)
 	p := browserTeammate(t, f)
 	old, err := f.manager.createBrowser(f.ctx, f.env.ID, p.ID, "browser:old")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.runtime.setStatus(VMName(old), runtime.StatusStopped)
+	h.setStatus(VMName(old), runtime.StatusStopped)
 	ctx, cancel := context.WithCancel(f.ctx)
 	cancel()
 	unlock, err := f.manager.tryMutation(old.ID)

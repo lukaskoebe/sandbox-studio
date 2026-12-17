@@ -502,6 +502,23 @@ to a default without a name, a subscription teammate with no model set on a harn
 Claude, restarts the agent, which resumes the session on its own default. A message queued
 before a switch goes on the model of when it was queued.
 
+### Setting the thinking level
+
+A chat's thinking level ([teammates](teammates.md#thinking-level)) goes to the agent the same
+way, before a prompt: once, and again after the model changed, as each model has its own levels.
+Studio tries the level and then each lower one until the agent takes one, and sends the prompt
+even when it takes none. From the adapters' sources, 2026-12-17; not yet checked live:
+
+| Harness | `configId` | Back to the model's own |
+|---|---|---|
+| Claude (`claude-agent-acp` 0.107.3) | `effort` | `default` |
+| Claude subscription (`studio-agent claude-acp`) | `effort`; an `apply_flag_settings` control request with `effortLevel` to the running `claude -p`, `--effort` for a new one | `default`; one started with `--effort` is started again |
+| Codex (`codex-acp` 2.1.1) | `reasoning_effort` | no value: the agent starts again |
+| OpenCode | `effort`, the model's variant | `default` |
+
+Terminals get the teammate's level as `claude --effort` and `codex -c model_reasoning_effort=…`
+(max as xhigh, as only some models have it). OpenCode's terminal has no such option.
+
 ### Claude subscription chats
 
 A chat for a Claude subscription runs `studio-agent claude-acp`, the guest's copy of Studio's

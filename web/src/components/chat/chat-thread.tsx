@@ -23,6 +23,7 @@ import { BackgroundWork } from "@/components/chat/background-work"
 import { Composer, type Prompt } from "@/components/chat/composer"
 import { OpenWorkspaceFile, PreviewSandbox } from "@/components/chat/markdown"
 import { ModelPicker } from "@/components/chat/model-picker"
+import type { Effort } from "@/lib/effort"
 import {
   ContextMeter,
   latestContext,
@@ -760,6 +761,19 @@ function ChatComposer({
     }
   }
 
+  const [effort, setEffort] = useState<Effort | "">()
+  const pickEffort = async (e: Effort | "") => {
+    setEffort(e)
+    const res = await fetchClient.PUT(
+      "/api/environments/{env}/chats/{chat}/effort",
+      { params: { path }, body: { effort: e } }
+    )
+    if (res.error) {
+      setEffort(undefined)
+      toast.error(errorMessage(res.error))
+    }
+  }
+
   // While a turn runs, a message goes into it where the agent takes one mid-turn, and
   // otherwise, or asked to (after), waits for it to end after the ones already waiting.
   const send = async (
@@ -879,6 +893,8 @@ function ChatComposer({
                   teammate={teammate}
                   value={model ?? chat.model ?? ""}
                   onChange={(m) => void pickModel(m)}
+                  effort={effort ?? chat.effort ?? ""}
+                  onEffort={(e) => void pickEffort(e)}
                 />
               )}
               {context && (

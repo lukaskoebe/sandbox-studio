@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -194,14 +195,18 @@ func (a *agent) handle(m rpcMessage) (any, *rpcError) {
 		if err := json.Unmarshal(m.Params, &req); err != nil {
 			return nil, invalid(err)
 		}
-		if req.ConfigID != acp.ConfigModel {
+		if req.ConfigID != acp.ConfigModel && req.ConfigID != configEffort {
 			return nil, &rpcError{Code: acp.CodeInvalidParams, Message: "unknown config option: " + req.ConfigID}
 		}
 		s := a.session(req.SessionID)
 		if s == nil {
 			return nil, &rpcError{Code: acp.CodeInvalidParams, Message: "unknown session"}
 		}
-		if err := s.setModel(req.Value); err != nil {
+		set := s.setModel
+		if req.ConfigID == configEffort {
+			set = s.setEffort
+		}
+		if err := set(req.Value); err != nil {
 			return nil, &rpcError{Code: acp.CodeInvalidParams, Message: err.Error()}
 		}
 		return map[string]any{"configOptions": []any{}}, nil
@@ -410,6 +415,8 @@ type session struct {
 	turn  *turn      // the prompt being answered, if any
 	cycle *cycle     // the model cycle Claude Code runs on its own, if any
 	model string     // what --model Claude Code runs with; empty for the settings' model
+	// effort is what --effort Claude Code runs with; empty for the settings' or the model's own.
+	effort string
 	// asking counts the permission requests waiting on Studio: a message steered in meanwhile
 	// waits for the answer rather than interrupting the tool call that asked.
 	asking int
@@ -644,6 +651,48 @@ func (s *session) setModel(model string) error {
 		return nil
 	}
 	fmt.Fprintf(s.a.opts.Log, "claude-acp: set_model: %v; restarting Claude Code on it\n", err)
+	s.restartIdle(p)
+	return nil
+}
+
+// configEffort is the config option of the thinking level, as claude-agent-acp names it.
+const configEffort = "effort"
+
+// setEffort runs the session's next turns with the thinking level effort, "default" being the
+// settings' or the model's own. A running Claude Code takes it as a setting of the session, which
+// lowers a level its model lacks to one it has; one that refuses, or that was started with
+// another level to go back from, starts again once it waits for a prompt, as with setModel.
+func (s *session) setEffort(effort string) error {
+	if effort == "default" {
+		effort = ""
+	} else if !slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, effort) {
+		return errors.New("unknown effort level")
+	}
+	s.mu.Lock()
+	changed := s.effort != effort
+	s.effort = effort
+	p := s.proc
+	s.mu.Unlock()
+	if !changed || p == nil {
+		return nil
+	}
+	var to any // null: the settings' level
+	if effort != "" {
+		to = effort
+	}
+	if effort != "" || !slices.Contains(p.cmd.Args, "--effort") {
+		err := s.control(p, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": to}})
+		if err == nil {
+			return nil
+		}
+		fmt.Fprintf(s.a.opts.Log, "claude-acp: apply_flag_settings: %v; restarting Claude Code on it\n", err)
+	}
+	s.restartIdle(p)
+	return nil
+}
+
+// restartIdle stops p unless a turn runs: the next prompt resumes the session in a new process.
+func (s *session) restartIdle(p *process) {
 	s.mu.Lock()
 	idle := s.turn == nil
 	s.mu.Unlock()
@@ -652,7 +701,6 @@ func (s *session) setModel(model string) error {
 		p.terminate()
 		<-p.exited
 	}
-	return nil
 }
 
 // controlTimeout is how long a control request waits for Claude Code's answer.
@@ -757,6 +805,9 @@ func (s *session) start() (*process, error) {
 	}
 	if s.model != "" {
 		args = append(args, "--model", s.model)
+	}
+	if s.effort != "" {
+		args = append(args, "--effort", s.effort)
 	}
 	if len(s.allowed) > 0 {
 		// Last, since this flag takes a list of values.

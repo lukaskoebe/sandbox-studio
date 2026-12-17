@@ -146,3 +146,66 @@ test("a new thread from the teammate's home starts on the model picked there", a
     .poll(async () => (await api.guest(id)).acp.at(0)?.models)
     .toEqual(["claude-opus-5-5"])
 })
+
+test("a thread thinks as long as its teammate says, until it has a level of its own", async ({
+  page,
+  api,
+  env,
+}, testInfo) => {
+  await api.dismissApprovals()
+  const teammate = await addTeammate(api, env, sandboxName("Thinker"))
+  const id = await api.createSandbox(sandboxName("thinks"), teammate)
+  await api.guestReady(id)
+
+  await page.goto(`/e/${env}/teammates/${teammate}?profile=settings&open=agent`)
+  const level = page.getByLabel("Thinking level")
+  await expect(level).toContainText("The model's own")
+  await level.click()
+  await page.getByRole("option", { name: "Medium" }).click()
+  await expect(level).toContainText("Medium")
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.json<{ effort: string }>(
+            "GET",
+            `/api/environments/${env}/teammates/${teammate}`
+          )
+        )?.effort
+    )
+    .toBe("medium")
+
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  const picker = main.getByRole("button", { name: /^Model: / })
+  await expect(picker).toHaveAccessibleName(/thinking medium$/)
+  await picker.click()
+  const menu = page.getByRole("menu")
+  await expect(
+    menu.getByRole("menuitemradio", { name: /Medium\s*default/ })
+  ).toBeChecked()
+  await page.screenshot({ path: testInfo.outputPath("thinking-level.png") })
+  await menu.getByRole("menuitemradio", { name: "Extra high" }).click()
+  await expect(picker).toHaveAccessibleName(/thinking extra high$/)
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.json<{ chat: { effort?: string } }>(
+            "GET",
+            `/api/environments/${env}/chats/${chat.id}`
+          )
+        )?.chat.effort
+    )
+    .toBe("xhigh")
+  const box = main.getByRole("textbox", { name: "Message" })
+  await box.fill("Please run the tests")
+  await box.press("Enter")
+  await expect
+    .poll(async () => (await api.guest(id)).acp.at(0)?.efforts)
+    .toEqual(["xhigh"])
+})

@@ -386,6 +386,33 @@ func (s *Server) registerTeammates(api huma.API) {
 		return &struct{ Body store.Teammate }{t}, nil
 	})
 
+	type teammateEffortIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"Teammate ID"`
+		Body struct {
+			Effort string `json:"effort" enum:",low,medium,high,xhigh,max" doc:"The thinking level; empty for the model's own default"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setTeammateEffort", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/effort", Tags: []string{"teammates"},
+		Description: "Sets how long the teammate's agents think before they answer: chats without a level of their own from their next " +
+			"message, check-ins and scheduled runs too, and the terminals of Claude Code and Codex when they start.",
+	}, func(ctx context.Context, in *teammateEffortIn) (*struct{ Body store.Teammate }, error) {
+		if err := s.checkEnvironment(ctx, in.Env); err != nil {
+			return nil, err
+		}
+		var t store.Teammate
+		if err := s.settingsEdit(ctx, in.Env, []string{in.ID}, func(ctx context.Context) error {
+			var err error
+			t, err = s.Store.SetTeammateEffort(ctx, in.Env, in.ID, in.Body.Effort)
+			return err
+		}); err != nil {
+			return nil, apiError(err)
+		}
+		s.publishTeammates(in.Env)
+		return &struct{ Body store.Teammate }{t}, nil
+	})
+
 	type updateTeammateIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		ID   string `path:"id" doc:"Teammate ID"`
@@ -526,7 +553,7 @@ func (s *Server) registerTeammates(api huma.API) {
 		}
 		p := store.Teammate{
 			ID: store.NewID(), EnvironmentID: target, Role: src.Role, Avatar: src.Avatar, ApprovalScope: src.ApprovalScope,
-			Soul: src.Soul, Harness: src.Harness, Model: src.Model, Models: src.Models, GitName: src.GitName, GitEmail: src.GitEmail,
+			Soul: src.Soul, Harness: src.Harness, Model: src.Model, Models: src.Models, Effort: src.Effort, GitName: src.GitName, GitEmail: src.GitEmail,
 			UseHostGitIdentity: src.UseHostGitIdentity,
 		}
 		if p.ProviderID, err = s.matchingProvider(ctx, in.Env, target, src.ProviderID); err != nil {

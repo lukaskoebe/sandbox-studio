@@ -275,7 +275,7 @@ func (s *Server) startSession(ctx context.Context, envID, id string) (agentproto
 	req := agentproto.StartSession{
 		Name:    name,
 		Harness: plan.harness.Name(),
-		Command: plan.harness.TUICommand(harness.SessionOpts{Workdir: "/workspace"}),
+		Command: plan.harness.TUICommand(harness.SessionOpts{Workdir: "/workspace", Effort: plan.teammate.Effort}),
 		Env:     plan.env,
 	}
 	if err := s.guest().StartSession(ctx, id, req); err != nil {

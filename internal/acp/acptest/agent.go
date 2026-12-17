@@ -77,6 +77,9 @@ type Agent struct {
 	// Joins takes a session/prompt that comes while a turn runs into that turn, as OpenCode 1.x
 	// does: it is answered when the turn is.
 	Joins bool
+	// RefuseEffort refuses session/set_config_option for these thinking levels, as an agent does
+	// for one its model lacks.
+	RefuseEffort []string
 	// RefuseModel refuses session/set_config_option for these models, as Codex does for a
 	// model it doesn't list.
 	RefuseModel []string
@@ -89,6 +92,7 @@ type Agent struct {
 	Outcomes     []json.RawMessage // permission answers
 	Answers      []json.RawMessage // elicitation answers
 	Steers       []json.RawMessage // prompt arrays steered or joined into a running turn
+	Efforts      []string          // the thinking levels session/set_config_option set, in order
 	Models       []string          // the models session/set_config_option switched to, in order
 	callsChanged chan struct{}
 
@@ -229,6 +233,13 @@ func (a *Agent) Steered() []json.RawMessage {
 	return append([]json.RawMessage(nil), a.Steers...)
 }
 
+// SetEfforts returns the thinking levels session/set_config_option set, in order.
+func (a *Agent) SetEfforts() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.Efforts)
+}
+
 // SwitchedModels returns the models session/set_config_option switched to, in order.
 func (a *Agent) SwitchedModels() []string {
 	a.mu.Lock()
@@ -310,6 +321,17 @@ func (a *Agent) call(id json.RawMessage, method string, params json.RawMessage) 
 			Value    string `json:"value"`
 		}
 		_ = json.Unmarshal(params, &o)
+		if o.ConfigID == "effort" || o.ConfigID == "reasoning_effort" {
+			if slices.Contains(a.RefuseEffort, o.Value) {
+				a.reply(id, nil, &rpcError{Code: -32602, Message: "Invalid params"})
+				return
+			}
+			a.mu.Lock()
+			a.Efforts = append(a.Efforts, o.Value)
+			a.mu.Unlock()
+			a.reply(id, map[string]any{"configOptions": []any{}}, nil)
+			return
+		}
 		if o.ConfigID != "model" || slices.Contains(a.RefuseModel, o.Value) {
 			a.reply(id, nil, &rpcError{Code: -32602, Message: "Invalid params"})
 			return

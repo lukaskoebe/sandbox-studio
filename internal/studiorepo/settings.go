@@ -2,6 +2,7 @@ package studiorepo
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
@@ -28,6 +30,7 @@ type Settings struct {
 	Role     string   `yaml:"role,omitempty"`
 	Model    string   `yaml:"model,omitempty"`
 	Models   []string `yaml:"models,flow,omitempty"`
+	Effort   string   `yaml:"effort,omitempty"`
 	Security string   `yaml:"security,omitempty"`
 	Browser  struct {
 		Stealth      bool `yaml:"stealth"`
@@ -55,6 +58,7 @@ type Settings struct {
 func SettingsOf(tm store.Teammate) Settings {
 	var s Settings
 	s.Role, s.Model, s.Models, s.Security = tm.Role, tm.Model, slices.Clone(tm.Models), tm.SecurityLevel
+	s.Effort = tm.Effort
 	s.Browser.Stealth, s.Browser.SharePages, s.Browser.OwnTab, s.Browser.OwnLocalhost = tm.BrowserStealth, tm.BrowserSharePages, tm.BrowserOwnTab, tm.BrowserOwnLocalhost
 	s.Memory.Learn, s.Memory.Dream = tm.MemoryLearn, tm.MemoryDream
 	s.Git.Name, s.Git.Email, s.Git.HostIdentity = tm.GitName, tm.GitEmail, tm.UseHostGitIdentity
@@ -67,7 +71,7 @@ func (s Settings) Equal(o Settings) bool { return bytes.Equal(FormatSettings(s),
 
 // Apply writes s into tm's fields.
 func (s Settings) Apply(tm *store.Teammate) {
-	tm.Role, tm.Model, tm.SecurityLevel = s.Role, s.Model, s.Security
+	tm.Role, tm.Model, tm.Effort, tm.SecurityLevel = s.Role, s.Model, s.Effort, s.Security
 	tm.Models = []string{}
 	for _, m := range s.Models {
 		if m != s.Model && !slices.Contains(tm.Models, m) {
@@ -83,7 +87,8 @@ func (s Settings) Apply(tm *store.Teammate) {
 // settingsHeader opens teammate.yaml.
 const settingsHeader = "# Your settings in Studio. A change reaches main through a proposal the user approves:\n" +
 	"# push it to a branch propose/<name>. security is locked, guarded, assisted or open; left out, the\n" +
-	"# environment's. models are offered in chats besides model, the default.\n"
+	"# environment's. models are offered in chats besides model, the default. effort is how long you\n" +
+	"# think: low, medium, high, xhigh or max; left out, the model's own default.\n"
 
 // FormatSettings writes teammate.yaml.
 func FormatSettings(s Settings) []byte {
@@ -110,6 +115,9 @@ func ParseSettings(b []byte) (Settings, []Diagnostic) {
 	}
 	if s.Security != "" && !slices.Contains(store.Levels, s.Security) {
 		bad("security", "%q is not a security level: locked, guarded, assisted or open, or leave it out for the environment's", s.Security)
+	}
+	if s.Effort != "" && !slices.Contains(harness.Efforts, s.Effort) {
+		bad("effort", "%q is not a thinking level: low, medium, high, xhigh or max, or leave it out for the model's own", s.Effort)
 	}
 	for key, err := range map[string]error{"role": teammates.CheckRole(s.Role), "name": checkIfSet(s.Git.Name, teammates.CheckGitName),
 		"email": checkIfSet(s.Git.Email, teammates.CheckGitEmail), "model": checkIfSet(s.Model, teammates.CheckModel)} {
@@ -210,6 +218,7 @@ func renderSettings(r RenderInput) *approvals.ProposedFile {
 		}
 		return "off"
 	}
+	effortName := func(e string) string { return cmp.Or(e, "the model's own") }
 	level := func(l string) string {
 		if l == "" {
 			return "the environment's"
@@ -219,6 +228,7 @@ func renderSettings(r RenderInput) *approvals.ProposedFile {
 	add("role", "Role", before.Role, after.Role)
 	add("model", "Default model", before.Model, after.Model)
 	add("models", "Other models", strings.Join(before.Models, ", "), strings.Join(after.Models, ", "))
+	add("effort", "Thinking level", effortName(before.Effort), effortName(after.Effort))
 	add("security", "Security level", level(before.Security), level(after.Security))
 	add("browser.stealth", "Browser stealth mode", onOff(before.Browser.Stealth), onOff(after.Browser.Stealth))
 	add("browser.share-pages", "Share the pages you visited", onOff(before.Browser.SharePages), onOff(after.Browser.SharePages))

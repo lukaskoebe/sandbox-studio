@@ -40,6 +40,8 @@ export type GuestState = {
     steers: unknown[]
     /** The models the chat's agent was switched to, in order. */
     models: string[]
+    /** The thinking levels the chat's agent was set to, in order. */
+    efforts: string[]
   }[]
   /** The folders repositories were cloned to (POST …/sandboxes/{id}/clone). */
   clones: string[]

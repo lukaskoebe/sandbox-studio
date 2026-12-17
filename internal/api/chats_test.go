@@ -726,6 +726,41 @@ func TestChatModel(t *testing.T) {
 	}
 }
 
+// A chat thinks as long as its teammate says, until it has a level of its own.
+func TestChatEffort(t *testing.T) {
+	agent := &acptest.Agent{SessionID: "ses_1", Turns: make([]acptest.Turn, 3)}
+	h, s, _, env := newChatServer(t, agent)
+	prov := createProvider(t, h, env, `{"name":"Anthropic","kind":"anthropic_api","apiKey":"`+providerKey+`"}`)
+	sb := newChatSandbox(t, h, s, env, prov.ID, "claude")
+	envBase := testOrigin + "/api/environments/" + env.ID
+	if rec := do(h, "PUT", envBase+"/teammates/"+sb.TeammateID+"/effort", `{"effort":"endless"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("an unknown level: %d %s", rec.Code, rec.Body)
+	}
+	rec := do(h, "PUT", envBase+"/teammates/"+sb.TeammateID+"/effort", `{"effort":"medium"}`)
+	if tm := decode[store.Teammate](t, rec); rec.Code != http.StatusOK || tm.Effort != "medium" {
+		t.Fatalf("teammate: %d %s", rec.Code, rec.Body)
+	}
+	c := decode[store.Chat](t, do(h, "POST", envBase+"/sandboxes/"+sb.ID+"/chats", `{"text":"Hi"}`))
+	base := envBase + "/chats/" + c.ID
+	waitIdle(t, h, base)
+	if rec := do(h, "PUT", base+"/effort", `{"effort":"max"}`); rec.Code != http.StatusOK || decode[store.Chat](t, rec).Effort != "max" {
+		t.Fatalf("chat: %d %s", rec.Code, rec.Body)
+	}
+	do(h, "POST", base+"/prompt", `{"text":"Again"}`)
+	waitIdle(t, h, base)
+	if rec := do(h, "PUT", base+"/effort", `{"effort":""}`); rec.Code != http.StatusOK || decode[store.Chat](t, rec).Effort != "" {
+		t.Fatalf("back to the teammate's: %d %s", rec.Code, rec.Body)
+	}
+	do(h, "POST", base+"/prompt", `{"text":"Once more"}`)
+	waitIdle(t, h, base)
+	if got := agent.SetEfforts(); strings.Join(got, ",") != "medium,max,medium" {
+		t.Fatalf("set %q", got)
+	}
+	if rec := do(h, "PUT", envBase+"/chats/nope/effort", `{"effort":"low"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing chat: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // A chat the user renamed keeps its title when the agent names the chat again.
 func TestRenameChat(t *testing.T) {
 	agent := &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{{}, {Steps: []acptest.Step{

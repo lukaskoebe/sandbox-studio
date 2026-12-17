@@ -185,6 +185,22 @@ func TestTOMLString(t *testing.T) {
 	}
 }
 
+func TestEffortCommand(t *testing.T) {
+	for name, want := range map[string]string{
+		"claude":   "claude --effort max --mcp-config " + Home + "/" + claudeMCPConfig,
+		"codex":    `codex --dangerously-bypass-hook-trust -c model_reasoning_effort="xhigh"`,
+		"opencode": "opencode",
+	} {
+		h, _ := Lookup(name)
+		if got := strings.Join(h.TUICommand(SessionOpts{Effort: "max"}), " "); got != want {
+			t.Errorf("%s: %s; want %s", name, got, want)
+		}
+	}
+	if got := strings.Join(EffortsFrom("high"), ","); got != "high,medium,low" {
+		t.Errorf("from high: %s", got)
+	}
+}
+
 func TestResumeCommand(t *testing.T) {
 	want := map[string]string{
 		teammates.HarnessOpenCode: "opencode --session ses_1",

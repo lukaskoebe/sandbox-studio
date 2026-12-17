@@ -45,6 +45,8 @@ type Chat struct {
 	// Model is the model the chat runs on, one its teammate offers; empty is the teammate's
 	// default.
 	Model string `json:"model,omitempty" doc:"The model the chat runs on from its next message; empty is the teammate's default"`
+	// Effort is how long the chat's agent thinks (harness.Efforts); empty is the teammate's.
+	Effort string `json:"effort,omitempty" enum:"low,medium,high,xhigh,max" doc:"How long the chat's agent thinks from its next message; absent for the teammate's level"`
 	// TitleSet marks a title the user gave the chat, or Studio gave a routine's thread (a task's
 	// or a teammate's check-ins'), which the agent's titles don't replace.
 	TitleSet bool `json:"titleSet,omitempty" doc:"The user named the chat, or it is a routine's thread, a task's or a teammate's check-ins'; the agent's titles no longer replace it"`
@@ -91,12 +93,12 @@ type ChatItem struct {
 	Rev        int64           `json:"rev"`
 }
 
-const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, quiet, news_rev"
+const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, quiet, news_rev, effort"
 
 func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
 	var c Chat
 	var created, updated int64
-	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet, &c.Quiet, &c.NewsRev)
+	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet, &c.Quiet, &c.NewsRev, &c.Effort)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -339,6 +341,14 @@ func (s *Store) RenameChat(ctx context.Context, envID, chatID, title string) (Ch
 func (s *Store) SetChatModel(ctx context.Context, chatID, model string) error {
 	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, _ int64) error {
 		_, err := tx.ExecContext(ctx, "UPDATE chats SET model = ? WHERE id = ?", model, chatID)
+		return err
+	})
+}
+
+// SetChatEffort sets how long a chat's agent thinks from its next message; "" is the teammate's.
+func (s *Store) SetChatEffort(ctx context.Context, chatID, effort string) error {
+	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, _ int64) error {
+		_, err := tx.ExecContext(ctx, "UPDATE chats SET effort = ? WHERE id = ?", effort, chatID)
 		return err
 	})
 }

@@ -248,6 +248,22 @@ soul" and names the command ([harnesses](harnesses.md#files)).
 - The terminal always uses the default. A chat opened in the terminal runs the TUI on the
   default too.
 
+### Thinking level
+
+How long agents think before they answer: low, medium, high, xhigh or max, or empty for the
+model's own default.
+
+- A teammate's is in its settings under **Model** (`teammates.effort`, migration 124,
+  `PUT /api/environments/{env}/teammates/{id}/effort`). It counts for its chats, check-ins and
+  scheduled runs, and for Claude Code and Codex in a terminal when they start. With its settings
+  in its Studio repository, `teammate.yaml` has it as `effort`.
+- A chat can have its own, in the same menu as its model (`chats.effort`,
+  `PUT /api/environments/{env}/chats/{chat}/effort`), empty for the teammate's. It applies from
+  the next message.
+- A model that lacks the level takes the next lower one it has; one without levels thinks as it
+  does. Neither fails the message. How the agents take it is in
+  [harnesses](harnesses.md#setting-the-thinking-level).
+
 A chat is named after its first prompt, then by the agent's `session_info_update` titles. The
 user can rename it from its **⋯** menu or by right-clicking it in the sidebar or on the home:
 `PUT /api/environments/{env}/chats/{chat}/title` with `{title}` (spaces collapsed, at most 200

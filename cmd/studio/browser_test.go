@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
@@ -101,7 +102,8 @@ func TestCallerChatIsTheSandboxs(t *testing.T) {
 }
 
 // An MCP broker VM's only call is open-url, which goes to the MCP service with the process the
-// guest agent named; every other call of it is refused, and nobody else's open-url gets there.
+// guest agent named; every other call of it is refused, and nobody else's open-url gets there:
+// a computer's is refused with what to do instead.
 func TestRouteCallsFromABroker(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(ctx, ":memory:")
@@ -143,13 +145,13 @@ func TestRouteCallsFromABroker(t *testing.T) {
 	if _, err := route(call, broker.ID, "remember", json.RawMessage(`{}`)); err == nil {
 		t.Fatal("a broker VM's memory call went through")
 	}
-	if _, err := route(call, plain.ID, agentproto.MCPOpenURLMethod, json.RawMessage(`{}`)); err != nil {
-		t.Fatal(err)
+	if _, err := route(call, plain.ID, agentproto.MCPOpenURLMethod, json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "browser_show") {
+		t.Fatalf("a computer's open-url: %v; want a hint to show the page instead", err)
 	}
 	if len(opened) != 1 || opened[0] != broker.ID+" jira/abc" {
 		t.Fatalf("open-url got %q", opened)
 	}
-	if len(next) != 1 || next[0] != plain.ID+" "+agentproto.MCPOpenURLMethod {
+	if len(next) != 0 {
 		t.Fatalf("next got %q", next)
 	}
 	// A login window's VM makes no call at all.
@@ -162,7 +164,7 @@ func TestRouteCallsFromABroker(t *testing.T) {
 			t.Errorf("a login window's %s call went through", method)
 		}
 	}
-	if len(opened) != 1 || len(next) != 1 {
+	if len(opened) != 1 || len(next) != 0 {
 		t.Fatalf("a login window's call got somewhere: %q %q", opened, next)
 	}
 }

@@ -173,7 +173,7 @@ func TestScheduleRoundTrip(t *testing.T) {
 }
 
 func TestSettingsRoundTrip(t *testing.T) {
-	tm := store.Teammate{Role: "Reviewer", Model: "deep", Models: []string{"fast"}, SecurityLevel: "guarded", BrowserOwnTab: true,
+	tm := store.Teammate{Role: "Reviewer", Model: "deep", Models: []string{"fast"}, SecurityLevel: "guarded", Effort: "high", BrowserOwnTab: true,
 		MemoryLearn: true, GitName: "Iris", GitEmail: "iris@example.com"}
 	file := FormatSettings(SettingsOf(tm))
 	s, ds := ParseSettings(file)
@@ -182,7 +182,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	var back store.Teammate
 	s.Apply(&back)
-	if back.Role != tm.Role || back.Model != tm.Model || strings.Join(back.Models, ",") != "fast" || back.SecurityLevel != "guarded" ||
+	if back.Role != tm.Role || back.Model != tm.Model || strings.Join(back.Models, ",") != "fast" || back.SecurityLevel != "guarded" || back.Effort != "high" ||
 		!back.BrowserOwnTab || back.BrowserStealth || !back.MemoryLearn || back.GitEmail != tm.GitEmail {
 		t.Errorf("wrote:\n%s\nread %+v", file, back)
 	}

@@ -110,10 +110,14 @@ func claudeState(provider Provider) map[string]any {
 // TUICommand loads Studio's MCP server from its own file. Servers passed with --mcp-config
 // connect without an approval prompt (2.1.287, S7), unlike a project's .mcp.json.
 func (Claude) TUICommand(opts SessionOpts) []string {
+	cmd := []string{"claude"}
 	if opts.Resume != "" {
-		return []string{"claude", "--resume", opts.Resume, "--mcp-config", Home + "/" + claudeMCPConfig}
+		cmd = append(cmd, "--resume", opts.Resume)
 	}
-	return []string{"claude", "--mcp-config", Home + "/" + claudeMCPConfig}
+	if opts.Effort != "" {
+		cmd = append(cmd, "--effort", opts.Effort)
+	}
+	return append(cmd, "--mcp-config", Home+"/"+claudeMCPConfig)
 }
 
 // ParseHook reads Claude Code's hook stdin. The field names, and SessionStart firing with

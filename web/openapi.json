@@ -2162,6 +2162,17 @@
             "format": "date-time",
             "type": "string"
           },
+          "effort": {
+            "description": "How long the chat's agent thinks from its next message; absent for the teammate's level",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "type": "string"
+          },
           "environmentId": {
             "type": "string"
           },
@@ -5120,6 +5131,27 @@
         ],
         "type": "object"
       },
+      "EffortInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "effort": {
+            "description": "The thinking level; empty for the teammate's",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "effort"
+        ],
+        "type": "object"
+      },
       "Element": {
         "additionalProperties": false,
         "properties": {
@@ -6398,6 +6430,17 @@
           },
           "avatar": {
             "maxLength": 64,
+            "type": "string"
+          },
+          "effort": {
+            "description": "How long its agents think; left out for the model's own default",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
             "type": "string"
           },
           "gitEmail": {
@@ -12873,6 +12916,17 @@
               "array",
               "null"
             ]
+          },
+          "effort": {
+            "description": "How long the agent thinks; omitted for the teammate's level",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "type": "string"
           },
           "feedbackFor": {
             "description": "The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again",
@@ -21260,6 +21314,18 @@
             "format": "date-time",
             "type": "string"
           },
+          "effort": {
+            "description": "How long its agents think before they answer; empty is the model's own default. A model without the level takes the nearest lower one it has",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "type": "string"
+          },
           "environmentId": {
             "type": "string"
           },
@@ -21371,6 +21437,7 @@
           "providerId",
           "model",
           "models",
+          "effort",
           "gitName",
           "gitEmail",
           "useHostGitIdentity",
@@ -21387,6 +21454,27 @@
           "memoryStorage",
           "settingsStorage",
           "alwaysApproveTasks"
+        ],
+        "type": "object"
+      },
+      "TeammateEffortInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "effort": {
+            "description": "The thinking level; empty for the model's own default",
+            "enum": [
+              "",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "effort"
         ],
         "type": "object"
       },
@@ -25265,6 +25353,70 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "chats"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/chats/{chat}/effort": {
+      "put": {
+        "description": "Sets how long the chat's agent thinks from its next message. A level the chat's model lacks becomes the nearest lower one it has; a model without levels ignores it.",
+        "operationId": "setChatEffort",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat ID",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "Chat ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffortInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Chat"
+                }
+              }
+            },
+            "description": "OK"
           },
           "default": {
             "content": {
@@ -39597,6 +39749,70 @@
               }
             },
             "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/effort": {
+      "put": {
+        "description": "Sets how long the teammate's agents think before they answer: chats without a level of their own from their next message, check-ins and scheduled runs too, and the terminals of Claude Code and Codex when they start.",
+        "operationId": "setTeammateEffort",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeammateEffortInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
           },
           "default": {
             "content": {

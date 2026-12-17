@@ -112,6 +112,8 @@ type Launch struct {
 	Model        string
 	DefaultModel string
 	ModelName    string
+	// Effort is how long the agent thinks (harness.Efforts); "" for the model's own default.
+	Effort string
 	// Asked is the model a scheduled run or check-in asked for, when that isn't its chat's.
 	Asked string
 	// Provider is the provider's ID: a running agent of another one starts again. Fallback says
@@ -548,7 +550,13 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 	launch = s.onProvider(ctx, c, launch)
 	l, err := s.ensure(ctx, c, launch)
 	if err == nil {
+		l, err = s.plainEffort(ctx, c, l, launch)
+	}
+	if err == nil {
 		l, err = s.useModel(ctx, c, l, launch)
+	}
+	if err == nil {
+		s.useEffort(ctx, l, launch)
 	}
 	if err != nil && !errors.Is(err, store.ErrConflict) {
 		if full := s.diskFull(ctx, c.SandboxID); full != "" {
@@ -630,6 +638,46 @@ func (s *Service) switchModel(ctx context.Context, c store.Chat, l *live, launch
 	return l, nil
 }
 
+// plainEffort starts the agent again when its thinking level goes back to the model's own and the
+// agent has no name for that.
+func (s *Service) plainEffort(ctx context.Context, c store.Chat, l *live, launch Launch) (*live, error) {
+	if launch.Effort != "" || l.effort == "" {
+		return l, nil
+	}
+	if _, def := harness.EffortOption(launch.Harness); def != "" {
+		return l, nil
+	}
+	l.shutdown(ctx)
+	return s.ensure(ctx, c, launch)
+}
+
+// useEffort puts the chat's session on the launch's thinking level before a prompt, again after a
+// switch of the model, whose levels may differ. A level the model lacks becomes the next lower one
+// it has. An agent that takes none thinks as it does, and the prompt goes either way.
+func (s *Service) useEffort(ctx context.Context, l *live, launch Launch) {
+	if l.effort == launch.Effort && (l.effort == "" || l.effortOn == l.model) {
+		return
+	}
+	option, def := harness.EffortOption(launch.Harness)
+	levels := []string{def}
+	if launch.Effort != "" {
+		levels = harness.EffortsFrom(launch.Effort)
+	}
+	l.effort, l.effortOn = launch.Effort, l.model
+	for _, level := range levels {
+		err := l.conn.SetOption(ctx, l.session, option, level)
+		if err == nil {
+			return
+		}
+		var ae *acp.Error
+		if !errors.As(err, &ae) {
+			s.log().Warn("chat: setting the thinking level", "chat", l.chatID, "err", err)
+			return
+		}
+	}
+	s.log().Info("chat: the agent's model takes no thinking level", "chat", l.chatID, "model", launch.ModelName, "level", launch.Effort)
+}
+
 // Rename gives the chat the user's title, which the agent's titles no longer replace.
 func (s *Service) Rename(ctx context.Context, envID, chatID, title string) (store.Chat, error) {
 	title = strings.Join(strings.Fields(title), " ")
@@ -654,6 +702,20 @@ func (s *Service) SetModel(ctx context.Context, envID, chatID, model string) (st
 		return c, err
 	}
 	if err := s.Store.SetChatModel(ctx, c.ID, model); err != nil {
+		return c, err
+	}
+	s.changed(envID, chatID, true)
+	return s.Store.Chat(ctx, envID, chatID)
+}
+
+// SetEffort sets how long the chat's agent thinks from its next message; "" is the teammate's
+// level.
+func (s *Service) SetEffort(ctx context.Context, envID, chatID, effort string) (store.Chat, error) {
+	c, err := s.Store.Chat(ctx, envID, chatID)
+	if err != nil {
+		return c, err
+	}
+	if err := s.Store.SetChatEffort(ctx, c.ID, effort); err != nil {
 		return c, err
 	}
 	s.changed(envID, chatID, true)
@@ -1086,6 +1148,8 @@ type live struct {
 	late      bool       // the agent may not know an existing session at first (harness.LateSessions)
 	session   string
 	model     string // the model the session was switched to (Launch.Model); "" while it runs on the default
+	effort    string // the thinking level asked for (Launch.Effort) when effortOn was the model
+	effortOn  string
 	harness   string // the harness's name, which a background task's end names
 	provider  string // Launch.Provider
 	fallback  bool   // it runs on the teammate's fallback
