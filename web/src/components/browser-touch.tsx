@@ -76,6 +76,9 @@ export function Trackpad({
   onClick: (button: "left" | "right") => void
 }) {
   const g = useGestures(actions)
+  // Chrome sends no click for a tap right after a slide, so a finger's counts as it lifts, and
+  // the click that may follow doesn't.
+  const lifted = useRef(-Infinity)
   return (
     <div className="grid w-full gap-1">
       <div
@@ -98,7 +101,20 @@ export function Trackpad({
             variant="outline"
             className="min-h-10"
             onPointerDown={(e) => e.preventDefault()}
-            onClick={() => onClick(b)}
+            onPointerUp={(e) => {
+              if (e.pointerType === "mouse") return
+              const r = e.currentTarget.getBoundingClientRect()
+              const inside =
+                e.clientX >= r.left &&
+                e.clientX <= r.right &&
+                e.clientY >= r.top &&
+                e.clientY <= r.bottom
+              lifted.current = e.timeStamp
+              if (inside) onClick(b)
+            }}
+            onClick={(e) => {
+              if (e.timeStamp - lifted.current > 700) onClick(b)
+            }}
           >
             {b === "left" ? "Click" : "Right-click"}
           </Button>

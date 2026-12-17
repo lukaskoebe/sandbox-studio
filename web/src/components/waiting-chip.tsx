@@ -87,7 +87,7 @@ export function WaitingChip({
           </PopoverTrigger>
           <PopoverContent
             data-testid="waiting-popover"
-            className="grid w-[26rem] max-w-[calc(100vw-1rem)] gap-2 text-xs"
+            className="grid w-[26rem] gap-2 text-xs"
           >
             <div className="grid gap-0.5">
               <strong className="text-sm font-medium">

@@ -156,7 +156,7 @@ export function ComputerScreen({
       aria-label={`${sb.name}'s screen`}
       className={cn(
         "flex min-h-0 min-w-0 flex-col",
-        solo ? "flex-1 p-3 md:p-4" : "flex-[1.25] py-2.5 pr-3 pl-0.5"
+        solo ? "flex-1 p-3 md:p-4" : "flex-[1.25] px-2 py-2.5 lg:pr-3 lg:pl-0.5"
       )}
     >
       <div className="@container flex min-h-0 flex-1 flex-col rounded-3xl border bg-sidebar px-1.5 pb-1.5 dark:bg-[#0b0f11]">
