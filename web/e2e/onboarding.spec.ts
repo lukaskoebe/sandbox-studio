@@ -7,7 +7,7 @@ test.afterEach(async ({ api, env }) => {
     seen: [],
     dismissed: true,
     tipsOff: true,
-    notes: ["browser-password"],
+    notes: ["browser-password", "studio-repository"],
   })
 })
 
@@ -149,4 +149,38 @@ test("a feature's tip shows the first time it happens, once, and Settings shows 
   await page.getByRole("button", { name: "Show tips again" }).click()
   await page.goto(`/e/${env}/secrets`)
   await expect(tip).toHaveAttribute("data-feature", "secret")
+})
+
+test("Home suggests a Studio repository once its teammates have worked a little", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.json("PUT", `/api/onboarding?env=${env}`, {
+    seen: [],
+    dismissed: true,
+    tipsOff: true,
+    notes: ["browser-password"],
+  })
+  // The server suggests it after a few chats, which a worker's other specs may have had.
+  await page.route("**/api/onboarding?*", async (route) => {
+    const res = await route.fetch()
+    const body = await res.json()
+    if (!body.notes.includes("studio-repository"))
+      body.suggest = "studio-repository"
+    await route.fulfill({ response: res, json: body })
+  })
+  await addTeammate(api, env, `Repo ${Math.random().toString(36).slice(2, 6)}`)
+  await api.dismissApprovals()
+  await page.goto(`/e/${env}`)
+  const suggestion = page.getByRole("region", { name: "Suggestion" })
+  await expect(suggestion).toContainText("a Studio repository")
+  await page.screenshot({ path: "test-results/suggest-repository.png" })
+  await suggestion.getByRole("button", { name: "Dismiss" }).click()
+  await expect(suggestion).toBeHidden()
+  await page.reload()
+  await expect(
+    page.getByText(/need(s)? you|Nothing needs you/)
+  ).not.toHaveCount(0)
+  await expect(suggestion).toBeHidden()
 })

@@ -494,6 +494,19 @@ browser ([browser](browser.md#passwords-the-user-types)). `useOnboarding().readN
 one; stopping the tips leaves them alone, and **Show tips again** clears them. The e2e login
 marks them read too; `e2e/browser-passwords.spec.ts` brings the note back.
 
+### Suggestions
+
+While nothing needs the user, Home may suggest one thing (`components/suggestion-notice.tsx`),
+which the server picks (`suggest` in `internal/api/onboarding.go`, read with the onboarding):
+
+- `studio-repository`: a [Studio repository](teammates.md) for the first teammate, once three
+  chats were had and no teammate has one. The setup's Teammate step offers it too.
+- `github-star`: a star on GitHub, once the user approved five pushes or pull requests, the first
+  at least a week ago. Opening GitHub says nothing to Studio or GitHub but the visit itself.
+
+Both are notes: any answer ends one for good, and **Show tips again** brings back the repository's
+but not the star's. The Studio menu has **Star on GitHub** at any time.
+
 ## Development
 
 - `pnpm dev` serves on port 3000 and proxies `/api` (with WebSockets) to Studio on 7878,

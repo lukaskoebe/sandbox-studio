@@ -13230,14 +13230,24 @@
             "type": "array"
           },
           "notes": {
-            "description": "The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser. Stopping the tips doesn't stop them",
+            "description": "The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser; the others are Home's suggestions, answered. Stopping the tips doesn't stop them",
             "items": {
               "enum": [
-                "browser-password"
+                "browser-password",
+                "studio-repository",
+                "github-star"
               ],
               "type": "string"
             },
             "type": "array"
+          },
+          "suggest": {
+            "description": "The suggestion Home makes now: a Studio repository for a teammate, or a star on GitHub",
+            "enum": [
+              "studio-repository",
+              "github-star"
+            ],
+            "type": "string"
           },
           "tipsOff": {
             "description": "The user stopped the tips",
@@ -13291,7 +13301,9 @@
             "description": "The one-time notes the user has read; left out, none",
             "items": {
               "enum": [
-                "browser-password"
+                "browser-password",
+                "studio-repository",
+                "github-star"
               ],
               "type": "string"
             },

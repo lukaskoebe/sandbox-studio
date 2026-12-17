@@ -11,6 +11,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { PlusIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Field,
   FieldDescription,
@@ -348,11 +349,31 @@ function IrisOffer({ env, providers }: { env: string; providers: Provider[] }) {
     providers.find((p) => p.id === pick?.providerId)?.kind
   )
   const [allowClaude, setAllowClaude] = useState(true)
+  const [repository, setRepository] = useState(false)
+  const keep = $api.useMutation(
+    "put",
+    "/api/environments/{env}/teammates/{id}/repository",
+    {
+      onSuccess: () =>
+        queryClient.invalidateQueries({
+          queryKey: ["get", "/api/environments/{env}/teammates"],
+        }),
+      onError: (err) =>
+        toast.error("Could not turn on its Studio repository", {
+          description: errorMessage(err),
+        }),
+    }
+  )
   const add = $api.useMutation(
     "post",
     "/api/environments/{env}/teammates/default",
     {
-      onSuccess: () => {
+      onSuccess: (iris) => {
+        if (repository)
+          keep.mutate({
+            params: { path: { env, id: iris.id } },
+            body: { on: true },
+          })
         queryClient.invalidateQueries({
           queryKey: ["get", "/api/environments/{env}/teammates"],
         })
@@ -420,6 +441,20 @@ function IrisOffer({ env, providers }: { env: string; providers: Provider[] }) {
       {terminal && (
         <AllowClaudeHosts checked={allowClaude} onChange={setAllowClaude} />
       )}
+      <label className="flex items-start gap-2 text-xs/relaxed">
+        <Checkbox
+          className="mt-0.5"
+          checked={repository}
+          onCheckedChange={(on) => setRepository(on === true)}
+        />
+        <span>
+          Keep a Studio repository (recommended)
+          <span className="block text-muted-foreground">
+            A git repository on this machine for the notes, reports and pages
+            Iris makes. You see them in Studio, and they outlive its computers.
+          </span>
+        </span>
+      </label>
       <Hint>
         Studio adds Iris now. Rename it or pick another face later, in its
         settings.

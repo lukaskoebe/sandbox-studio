@@ -8,6 +8,7 @@ import {
   CaretUpIcon,
   PowerIcon,
   SparkleIcon,
+  StarIcon,
 } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import {
@@ -31,6 +32,7 @@ import { Ident } from "@/components/ident"
 import { cn } from "@/lib/utils"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import { hostOnlyShort, useOnDevice } from "@/lib/remote"
+import { repositoryURL } from "@/lib/studio"
 import {
   askPower,
   closePower,
@@ -39,7 +41,7 @@ import {
   type PowerAction,
 } from "@/lib/power"
 
-const releases = "https://github.com/lukaskoebe/sandbox-studio/releases"
+const releases = `${repositoryURL}/releases`
 
 /** The release notes of version, or the list of releases for a build that isn't one. */
 function releaseNotes(version?: string) {
@@ -174,6 +176,12 @@ export function StudioMenu({ version }: { version?: string }) {
           >
             <SparkleIcon />
             What's new
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={<a href={repositoryURL} target="_blank" rel="noreferrer" />}
+          >
+            <StarIcon />
+            Star on GitHub
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={device}

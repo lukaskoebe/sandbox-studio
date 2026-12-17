@@ -10760,8 +10760,13 @@ export interface components {
              */
             doneAt?: string;
             features: components["schemas"]["OnboardingFeature"][];
-            /** @description The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser. Stopping the tips doesn't stop them */
-            notes: "browser-password"[];
+            /** @description The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser; the others are Home's suggestions, answered. Stopping the tips doesn't stop them */
+            notes: ("browser-password" | "studio-repository" | "github-star")[];
+            /**
+             * @description The suggestion Home makes now: a Studio repository for a teammate, or a star on GitHub
+             * @enum {string}
+             */
+            suggest?: "studio-repository" | "github-star";
             /** @description The user stopped the tips */
             tipsOff: boolean;
         };
@@ -10776,7 +10781,7 @@ export interface components {
         OnboardingUpdateBody: {
             dismissed: boolean;
             /** @description The one-time notes the user has read; left out, none */
-            notes?: "browser-password"[] | null;
+            notes?: ("browser-password" | "studio-repository" | "github-star")[] | null;
             /** @description The features whose tips the user closed */
             seen: ("network" | "push" | "browser" | "preview" | "secret")[] | null;
             tipsOff: boolean;

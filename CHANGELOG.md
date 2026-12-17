@@ -36,6 +36,9 @@
   percentage of the weekly allowance, under **Turns of the day**. Past it, it starts no more turns
   without you until you allow more or the week ends. Its part is estimated from what the provider
   says of the whole.
+- **Suggestions on Home.** Once your teammates have worked a little, Home suggests turning on a
+  Studio repository, and setup offers it with the first teammate. After a week of use Home asks
+  once for a star on GitHub; the Studio menu has the link too.
 - **The agents' browser opens `.local` names again.** Browsers made by Studio 0.38 or older couldn't
   look them up. Studio now gives an old browser a new machine when it wakes, with a current
   Chromium and the same logins.

@@ -18,6 +18,7 @@ import { RemoteIdleNotice } from "@/components/remote-idle"
 import { McpFailingNotice } from "@/components/mcp-failing"
 import { MemoryRemovals } from "@/components/memory-removals"
 import { SkippedRunsNotice } from "@/components/routines"
+import { SuggestionNotice } from "@/components/suggestion-notice"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
 import { NeedsYouList } from "@/components/needs-you"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
@@ -101,6 +102,9 @@ function Home() {
       <McpFailingNotice env={env} />
       <MemoryRemovals env={env} />
       <SkippedRunsNotice env={env} />
+      {waiting.length === 0 && (
+        <SuggestionNotice env={env} teammates={teammates.data ?? []} />
+      )}
       {empty ? (
         <GetStarted env={env} />
       ) : (

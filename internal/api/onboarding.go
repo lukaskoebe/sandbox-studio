@@ -21,8 +21,28 @@ var onboardingFeatures = []string{"network", "push", "browser", "preview", "secr
 
 // onboardingNotes are the notes the page shows once, where something happens for the first
 // time: browser-password where the user first types into a password field of a teammate's
-// browser. They are not features of the card, so they never tick it off.
-var onboardingNotes = []string{"browser-password"}
+// browser, and the suggestions Home makes. They are not features of the card, so they never tick
+// it off.
+var onboardingNotes = []string{"browser-password", noteRepository, noteStar}
+
+// Home's suggestions (docs/frontend.md#suggestions).
+const (
+	noteRepository = "studio-repository"
+	noteStar       = "github-star"
+)
+
+// suggest is the one suggestion Home makes now, or none: a Studio repository once the user's
+// teammates have worked a little and none has one, and a star on GitHub once Studio proved
+// useful over a week. Each is made until it is answered, whatever the answer.
+func suggest(facts store.OnboardingFacts, read []string, now time.Time) string {
+	switch {
+	case !facts.Repository && facts.Chats >= 3 && !slices.Contains(read, noteRepository):
+		return noteRepository
+	case facts.Shipped >= 5 && now.Sub(time.Unix(facts.ShippedSince, 0)) >= 7*24*time.Hour && !slices.Contains(read, noteStar):
+		return noteStar
+	}
+	return ""
+}
 
 // OnboardingFeature is one feature of the onboarding: whether it happened, and whether the
 // user closed its tip. Home's card ticks it off on either.
@@ -38,7 +58,8 @@ type Onboarding struct {
 	Dismissed bool                `json:"dismissed" doc:"The user put the card away with Not now"`
 	TipsOff   bool                `json:"tipsOff" doc:"The user stopped the tips"`
 	DoneAt    *time.Time          `json:"doneAt,omitempty" doc:"When every feature had happened or been seen"`
-	Notes     []string            `json:"notes" nullable:"false" enum:"browser-password" doc:"The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser. Stopping the tips doesn't stop them"`
+	Notes     []string            `json:"notes" nullable:"false" enum:"browser-password,studio-repository,github-star" doc:"The one-time notes the user has read: browser-password says what a teammate can see of what the user types into its browser; the others are Home's suggestions, answered. Stopping the tips doesn't stop them"`
+	Suggest   string              `json:"suggest,omitempty" enum:"studio-repository,github-star" doc:"The suggestion Home makes now: a Studio repository for a teammate, or a star on GitHub"`
 }
 
 // onboardingStored is what the setting keeps; happened is read from the environment.
@@ -69,7 +90,7 @@ func (s *Server) registerOnboarding(api huma.API) {
 			Seen      []string `json:"seen" enum:"network,push,browser,preview,secret" doc:"The features whose tips the user closed"`
 			Dismissed bool     `json:"dismissed"`
 			TipsOff   bool     `json:"tipsOff"`
-			Notes     []string `json:"notes,omitempty" enum:"browser-password" doc:"The one-time notes the user has read; left out, none"`
+			Notes     []string `json:"notes,omitempty" enum:"browser-password,studio-repository,github-star" doc:"The one-time notes the user has read; left out, none"`
 		}
 	}
 	huma.Register(api, huma.Operation{
@@ -163,5 +184,6 @@ func (s *Server) onboardingState(ctx context.Context, envID string, update *onbo
 			out.Notes = append(out.Notes, k)
 		}
 	}
+	out.Suggest = suggest(facts, out.Notes, time.Now())
 	return out, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -134,5 +135,29 @@ func TestOnboardingNotes(t *testing.T) {
 	}
 	if rec := do(h, "PUT", testOrigin+"/api/onboarding?env="+env.ID, `{"seen":[],"dismissed":false,"tipsOff":false,"notes":["paste"]}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("an unknown note: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Home suggests one thing at a time, once each, and a star only after a week of use.
+func TestSuggest(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	week := now.Add(-8 * 24 * time.Hour).Unix()
+	for name, c := range map[string]struct {
+		facts store.OnboardingFacts
+		read  []string
+		want  string
+	}{
+		"new":                    {store.OnboardingFacts{}, nil, ""},
+		"a little work":          {store.OnboardingFacts{Chats: 3}, nil, noteRepository},
+		"answered":               {store.OnboardingFacts{Chats: 3}, []string{noteRepository}, ""},
+		"has one":                {store.OnboardingFacts{Chats: 30, Repository: true}, nil, ""},
+		"useful for a week":      {store.OnboardingFacts{Chats: 30, Repository: true, Shipped: 5, ShippedSince: week}, nil, noteStar},
+		"useful for a day":       {store.OnboardingFacts{Repository: true, Shipped: 50, ShippedSince: now.Add(-24 * time.Hour).Unix()}, nil, ""},
+		"the repository first":   {store.OnboardingFacts{Chats: 30, Shipped: 5, ShippedSince: week}, nil, noteRepository},
+		"both answered for good": {store.OnboardingFacts{Chats: 30, Shipped: 5, ShippedSince: week}, []string{noteRepository, noteStar}, ""},
+	} {
+		if got := suggest(c.facts, c.read, now); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }

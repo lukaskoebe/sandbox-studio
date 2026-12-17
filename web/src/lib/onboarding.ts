@@ -100,9 +100,14 @@ export function useOnboarding(env: string | undefined) {
       if (!update.isPending && o && !o.notes.includes(key))
         save({ notes: [...o.notes, key] })
     },
-    /** Shows every tip and note again, and the card for what is left. */
+    /** Shows every tip and note again, and the card for what is left; a star is asked for once. */
     restart: () =>
-      save({ seen: [], dismissed: false, tipsOff: false, notes: [] }),
+      save({
+        seen: [],
+        dismissed: false,
+        tipsOff: false,
+        notes: (o?.notes ?? []).filter((n) => n === "github-star"),
+      }),
   }
 }
 

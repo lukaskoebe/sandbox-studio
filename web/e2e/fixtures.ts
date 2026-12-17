@@ -318,7 +318,7 @@ type StorageState = Awaited<ReturnType<APIRequestContext["storageState"]>>
  */
 async function logIn(studio: Studio): Promise<StorageState> {
   const ctx = await request.newContext({ baseURL: studio.url })
-  await logInTo(studio, ctx, ["browser-password"])
+  await logInTo(studio, ctx, ["browser-password", "studio-repository"])
   const state = await ctx.storageState()
   await ctx.dispose()
   return state
