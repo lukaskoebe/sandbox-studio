@@ -28,6 +28,10 @@ const (
 	sameWeek = 12 * time.Hour
 	// saveEvery is how often an unchanged week is written, for when it was seen.
 	saveEvery = 5 * time.Minute
+	// fellAfter is how long every answer must say less than the week kept before it counts: the
+	// plan changed, or the provider gave usage back. An answer overtaken by a later one says less
+	// too, but only for a moment.
+	fellAfter = 2 * time.Minute
 )
 
 // Watch keeps the subscriptions' weeks.
@@ -38,6 +42,7 @@ type Watch struct {
 
 	mu   sync.Mutex
 	seen map[string]time.Time // each provider's last answer since Studio started
+	less map[string]time.Time // since when each provider's answers say less than what is kept
 }
 
 // Answered is told what host answered a sandbox's call. It returns at once; the gateway's
@@ -86,9 +91,29 @@ func (w *Watch) count(ctx context.Context, sb store.Sandbox, host string, used f
 		return err
 	}
 	part := 0.0
+	same := resets.Sub(before.ResetsAt).Abs() < sameWeek
+	fell := false
+	if err == nil && (same && used < before.Used || !same && resets.Before(before.ResetsAt)) {
+		since, ok := w.less[p.ID]
+		if !ok {
+			if w.less == nil {
+				w.less = map[string]time.Time{}
+			}
+			since = now
+			w.less[p.ID] = now
+		}
+		fell = now.Sub(since) >= fellAfter
+	}
+	if fell || err != nil || same && used >= before.Used || !same && resets.After(before.ResetsAt) {
+		delete(w.less, p.ID)
+	}
 	switch {
 	case err != nil:
-	case resets.Sub(before.ResetsAt).Abs() < sameWeek:
+	case fell: // counted on from here; the same week keeps its end, and so the teammates' parts
+		if same {
+			week.ResetsAt = before.ResetsAt
+		}
+	case same:
 		week.ResetsAt = before.ResetsAt
 		if used <= before.Used { // unchanged, or an answer overtaken by a later one
 			if now.Sub(before.SeenAt) < saveEvery {

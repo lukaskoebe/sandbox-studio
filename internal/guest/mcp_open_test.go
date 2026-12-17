@@ -89,4 +89,14 @@ func TestLinkBrowserStandIns(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, "sensible-browser")); !os.IsNotExist(err) {
 		t.Errorf("shadowed the computer's own sensible-browser: %v", err)
 	}
+	// xdg-utils installed since.
+	if err := os.WriteFile(filepath.Join(system, "xdg-open"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkBrowserStandIns(dir, system, self); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "xdg-open")); !os.IsNotExist(err) {
+		t.Errorf("still shadows the installed xdg-open: %v", err)
+	}
 }

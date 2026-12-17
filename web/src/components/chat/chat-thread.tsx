@@ -685,14 +685,16 @@ type Sending = {
 /**
  * The user's own messages in the turns the page has, oldest first, for the composer's Up: each
  * turn's messages, the ones sent into it while it ran too, or its prompt when its items aren't
- * loaded. What Studio or Lead wrote for the user isn't theirs to send again.
+ * loaded. What Studio, Lead or another teammate wrote isn't theirs to send again.
  */
 function sentBefore(items: ChatItem[], turns: ChatTurn[]) {
   const out: string[] = []
   for (const t of turns) {
     if (t.origin === "terminal") continue
-    const own = items
-      .filter((i) => i.turnId === t.id && i.kind === "user" && i.user)
+    const all = items.filter(
+      (i) => i.turnId === t.id && i.kind === "user" && i.user
+    )
+    const own = all
       .filter(
         ({ user: u }) =>
           !u?.lead &&
@@ -701,10 +703,11 @@ function sentBefore(items: ChatItem[], turns: ChatTurn[]) {
           !u?.reminder &&
           !u?.scan &&
           !u?.review &&
-          !u?.run
+          !u?.run &&
+          !u?.peer
       )
       .map((i) => i.user?.text ?? "")
-    for (const text of own.length > 0 ? own : [t.prompt ?? ""])
+    for (const text of all.length > 0 ? own : [t.prompt ?? ""])
       if (text.trim()) out.push(text)
   }
   return out

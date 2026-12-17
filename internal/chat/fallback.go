@@ -3,8 +3,8 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
-	"sync"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
@@ -24,10 +24,15 @@ func (e modelError) Error() string { return string(e) }
 var errStopped = errors.New("stopped")
 
 // startAlone waits until no other agent of the sandbox starts, and returns what lets the next.
-func (s *Service) startAlone(sandboxID string) (done func()) {
-	m, _ := s.starts.LoadOrStore(sandboxID, &sync.Mutex{})
-	m.(*sync.Mutex).Lock()
-	return m.(*sync.Mutex).Unlock
+func (s *Service) startAlone(ctx context.Context, sandboxID string) (done func(), err error) {
+	v, _ := s.starts.LoadOrStore(sandboxID, make(chan struct{}, 1))
+	line := v.(chan struct{})
+	select {
+	case line <- struct{}{}:
+		return func() { <-line }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("waiting for the computer's other agents to start: %w", ctx.Err())
+	}
 }
 
 // Switch is what a failed turn goes on with.
@@ -58,7 +63,7 @@ func (l *live) fallBack(r *run, err error) (*live, <-chan acp.PromptResult, erro
 	if err == nil || skip || s.Fallback == nil {
 		return l, nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*startTimeout) // others may start before it
 	defer cancel()
 	c, cerr := s.Store.Chat(ctx, l.envID, l.chatID)
 	if cerr != nil {

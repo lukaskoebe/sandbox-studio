@@ -1232,12 +1232,16 @@ func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, r
 	if launch.Harness == nil || launch.Harness.Name() != c.Harness {
 		return nil, nil, Conflict(fmt.Sprintf("the teammate no longer runs %s; start a new chat", c.Harness))
 	}
+	if launch.Alone { // its time to start begins after the wait
+		done, err := s.startAlone(ctx, c.SandboxID)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer done()
+	}
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	h := launch.Harness
-	if launch.Alone {
-		defer s.startAlone(c.SandboxID)()
-	}
 	if err := s.Guest.WriteHomeFiles(ctx, c.SandboxID, launch.Files); err != nil {
 		return nil, nil, fmt.Errorf("writing the harness config: %w", err)
 	}

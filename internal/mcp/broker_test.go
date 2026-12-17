@@ -134,11 +134,7 @@ func (g *fakeGuest) Files(_ context.Context, id string, req agentproto.FilesRequ
 func (g *fakeGuest) PutMCPFile(_ context.Context, id, dir, name string, data []byte) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	p := id + ":" + agentproto.MCPFilesDir + "/" + dir + "/" + name
-	if _, ok := g.files[p]; ok {
-		return agentchan.NameTakenError("taken")
-	}
-	g.files[p] = data
+	g.files[id+":"+agentproto.MCPFilesDir+"/"+dir+"/"+name] = data
 	return nil
 }
 

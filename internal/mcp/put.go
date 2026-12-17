@@ -13,7 +13,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -82,8 +81,7 @@ func (s *Service) putFile(ctx context.Context, sb store.Sandbox, params json.Raw
 	if err != nil {
 		return nil, integrations.ToolError("the machine %s runs on didn't start: %v", m.Slug, err)
 	}
-	var taken agentchan.NameTakenError
-	if err := s.Guest.PutMCPFile(ctx, broker.ID, dir, name, data); err != nil && !errors.As(err, &taken) { // taken: it's there already
+	if err := s.Guest.PutMCPFile(ctx, broker.ID, dir, name, data); err != nil {
 		if strings.Contains(err.Error(), "unknown stream kind") {
 			return nil, integrations.ToolError("the machine %s runs on is of an earlier Studio: ask the user to choose Stop now on the server's page, and try again", m.Slug)
 		}

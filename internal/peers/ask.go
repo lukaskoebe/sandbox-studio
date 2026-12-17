@@ -537,7 +537,18 @@ func (s *Service) step(ctx context.Context, id string) {
 		if next.State == a.State {
 			return
 		}
-		if ok, err := s.Store.MoveAsk(ctx, a.State, next); err != nil || !ok {
+		// What was done is kept even when the time to do it just ran out.
+		keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		ok, err := s.Store.MoveAsk(keep, a.State, next)
+		cancel()
+		if err != nil {
+			s.log().Warn("peers: keeping where a question is", "ask", a.ID, "state", next.State, "err", err)
+			return
+		}
+		s.mu.Lock()
+		delete(s.wrote, id)
+		s.mu.Unlock()
+		if !ok {
 			return
 		}
 	}
@@ -583,6 +594,19 @@ func (s *Service) send(ctx context.Context, m Messenger, a store.Ask) (store.Ask
 	if s.held(a.ID) {
 		return a, nil
 	}
+	// It may have been written already, and only that it was isn't kept yet.
+	s.mu.Lock()
+	chatID := s.wrote[a.ID]
+	s.mu.Unlock()
+	if chatID == "" {
+		if chatID, err = s.Store.AskedChat(ctx, a); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return a, err
+		}
+	}
+	if chatID != "" {
+		a.State, a.ToChat, a.SentAt = store.AskSent, chatID, s.now()
+		return a, nil
+	}
 	sb, err := s.Store.TeammateSandbox(ctx, a.EnvironmentID, a.ToTeammate)
 	if errors.Is(err, store.ErrNotFound) {
 		return fail("It has no computer to work on.")
@@ -591,7 +615,6 @@ func (s *Service) send(ctx context.Context, m Messenger, a store.Ask) (store.Ask
 		return a, err
 	}
 	// A follow-up goes where the chat's last question to this teammate went, if that chat can go on.
-	chatID := ""
 	asked, err := s.Store.AsksFrom(ctx, a.FromTeammate, s.now().Add(-keepAsks))
 	if err != nil {
 		return a, err
@@ -615,6 +638,12 @@ func (s *Service) send(ctx context.Context, m Messenger, a store.Ask) (store.Ask
 		return a, err
 	}
 	s.written(a.ID)
+	s.mu.Lock()
+	if s.wrote == nil {
+		s.wrote = map[string]string{}
+	}
+	s.wrote[a.ID] = chatID
+	s.mu.Unlock()
 	a.State, a.ToChat, a.SentAt = store.AskSent, chatID, s.now()
 	return a, nil
 }

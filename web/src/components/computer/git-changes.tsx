@@ -228,7 +228,11 @@ export function GitRail({
         const repoKey = `repo:${g.key}`
         const dirty = g.branches.some(changed)
         const isOpen =
-          g.branches.some(holds) || unfolded(repoKey, dirty && i === 0)
+          g.branches.some(holds) ||
+          unfolded(
+            repoKey,
+            (dirty && i === 0) || g.branches.some((r) => r.error)
+          )
         return (
           <section
             key={g.key}
@@ -285,6 +289,7 @@ function RepoHeader({
   const files = fileCount(g.branches)
   const ahead = g.branches.reduce((n, r) => n + r.ahead, 0)
   const n = g.branches.length
+  const unread = g.branches.some((r) => r.error)
   return (
     <button
       type="button"
@@ -315,7 +320,9 @@ function RepoHeader({
         )}
         <span>
           {files === 0
-            ? "no changes"
+            ? unread
+              ? "can't be read"
+              : "no changes"
             : `${files} ${files === 1 ? "file" : "files"}`}
         </span>
       </span>

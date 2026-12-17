@@ -1316,8 +1316,8 @@ export function BrowserLive({
     return true
   }
   // The phone's keyboard opens for what takes text, as far as the page's cursor there says,
-  // and goes when the tap was elsewhere. Where it isn't known yet the page is asked, and one
-  // that can't say gets the keyboard at every tap.
+  // and goes when the tap was elsewhere. Where it isn't known yet it opens, since
+  // iOS allows that only during the tap, and goes again if the page says otherwise.
   const typeInto = (at: Point) => {
     const frame = drawnFrame.current
     if (!frame) return
@@ -1331,9 +1331,14 @@ export function BrowserLive({
       if (cursor === "text") focusMobileInput()
       else if (cursor) mobileInput.current?.blur()
     }
-    if (known) answer(known)
-    else if (cursorAt) cursorAt(at).then(answer, focusMobileInput)
-    else focusMobileInput()
+    if (known) return answer(known)
+    focusMobileInput()
+    void cursorAt?.(at).then(
+      (cursor) => {
+        if (cursor && cursor !== "text") mobileInput.current?.blur()
+      },
+      () => {}
+    )
   }
   const clickAt = (
     at: Point,

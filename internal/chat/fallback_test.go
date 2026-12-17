@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -272,4 +273,28 @@ func TestQueuedRelaunch(t *testing.T) {
 	if m := agent.SwitchedModels(); strings.Join(m, " ") != "mid" {
 		t.Fatalf("models %v", m)
 	}
+}
+
+// The agents of one computer start in line, for as long as the caller's context lets one wait.
+func TestStartAlone(t *testing.T) {
+	s := &Service{}
+	done, err := s.startAlone(t.Context(), "sb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.startAlone(t.Context(), "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.startAlone(ctx, "sb"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("in line with a context that ended: %v", err)
+	}
+	done()
+	if done, err = s.startAlone(t.Context(), "sb"); err != nil {
+		t.Fatal(err)
+	}
+	done()
 }

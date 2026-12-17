@@ -96,7 +96,7 @@ func (w *Watch) Answered(envID, sandboxID, host, path string, status int, h http
 		w.m[key] = s
 	}
 	s.n++
-	s.last, s.limit, s.until = now, limit, comeBack(h, now)
+	s.last, s.limit, s.until = now, limit, comeBack(h, now, limit)
 	if s.n >= stalledTries && now.Sub(s.since) >= StalledAfter && now.Sub(s.told) >= StalledAfter && w.Stalled != nil {
 		s.told = now
 		go w.Stalled(envID, sandboxID, host, s.failure(now))
@@ -114,9 +114,10 @@ func (s *streak) failure(now time.Time) Failure {
 	return f
 }
 
-// comeBack reads when a provider says to try again; zero when it doesn't.
-func comeBack(h http.Header, now time.Time) time.Time {
-	if n, err := strconv.ParseInt(h.Get("anthropic-ratelimit-unified-reset"), 10, 64); err == nil && n > 0 {
+// comeBack reads when a provider says to try again; zero when it doesn't. A subscription names the
+// end of its usage window in every answer: only at a limit is that when it comes back.
+func comeBack(h http.Header, now time.Time, limit bool) time.Time {
+	if n, err := strconv.ParseInt(h.Get("anthropic-ratelimit-unified-reset"), 10, 64); limit && err == nil && n > 0 {
 		return time.Unix(n, 0)
 	}
 	v := h.Get("Retry-After")

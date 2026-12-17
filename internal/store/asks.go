@@ -157,6 +157,18 @@ func (s *Store) AskTurn(ctx context.Context, chatID, askID string) (turn ChatTur
 	return turn, answer, err
 }
 
+// AskedChat finds the chat a's question was written into, of the teammate it is for.
+func (s *Store) AskedChat(ctx context.Context, a Ask) (chatID string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT i.chat_id FROM chats c JOIN chat_items i ON i.chat_id = c.id
+		WHERE c.environment_id = ? AND c.teammate_id = ? AND i.kind = 'user' AND i.updated_at >= ?
+			AND json_extract(CAST(i.body AS TEXT), '$.peer.id') = ? AND json_extract(CAST(i.body AS TEXT), '$.peer.event') = 'question' LIMIT 1`,
+		a.EnvironmentID, a.ToTeammate, a.CreatedAt.Unix(), a.ID).Scan(&chatID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return chatID, err
+}
+
 // AskPair is a teammate that may ask another without the user's answer to each question.
 type AskPair struct {
 	FromTeammate string

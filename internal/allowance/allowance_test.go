@@ -107,6 +107,19 @@ func TestTheRiseIsTheCallers(t *testing.T) {
 	want(0, 1, 1)
 	answer(sbs[0], host, 31, week) // an answer of the week before
 	want(0, 1, 1)
+	next := week.Add(7 * 24 * time.Hour)
+	answer(sbs[0], host, 81, next)
+	want(80, 1, 81)
+	// A larger plan: the same week, less of it used. One low answer is an overtaken one.
+	answer(sbs[0], host, 16, next)
+	answer(sbs[0], host, 81, next)
+	answer(sbs[0], host, 16, next)
+	answer(sbs[0], host, 17, next)
+	want(80, 1, 81)
+	answer(sbs[0], host, 18, next)
+	want(80, 1, 18)
+	answer(sbs[1], host, 20, next)
+	want(80, 3, 20)
 	now = now.Add(20 * 24 * time.Hour)
 	want(0, 0, 0)
 }

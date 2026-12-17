@@ -35,10 +35,16 @@ func linkOpenCommands(dir, self string) error {
 
 // linkBrowserStandIns links the open commands in dir to self for a computer's own programs, such
 // as a harness whose user clicked a link in its terminal (agentcall.RunOpenURL). One installed in
-// system keeps working.
+// system keeps working: a link made before it was is removed.
 func linkBrowserStandIns(dir, system, self string) error {
 	for _, name := range agentproto.MCPOpenCommands {
 		if _, err := os.Lstat(filepath.Join(system, name)); err == nil {
+			link := filepath.Join(dir, name)
+			if target, err := os.Readlink(link); err == nil && filepath.Base(target) == "studio-agent" {
+				if err := os.Remove(link); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if err := linkCommand(filepath.Join(dir, name), self); err != nil {

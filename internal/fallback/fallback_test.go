@@ -29,7 +29,7 @@ func TestWhy(t *testing.T) {
 	if f, _ := w.Why("sb", "h", ""); f.For != 5*time.Hour {
 		t.Errorf("until the reset: %+v", f)
 	}
-	w.Answered("env", "sb", "h", path, 529, http.Header{"Retry-After": {"3"}})
+	w.Answered("env", "sb", "h", path, 529, http.Header{"Retry-After": {"3"}, "Anthropic-Ratelimit-Unified-Reset": {strconv.FormatInt(now.Add(4*time.Hour).Unix(), 10)}})
 	if f, ok := w.Why("sb", "h", ""); !ok || f.Limit || f.For != OutageFor {
 		t.Errorf("an outage: %+v, %v", f, ok)
 	}

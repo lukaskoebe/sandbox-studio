@@ -352,6 +352,40 @@ func TestAskCutShort(t *testing.T) {
 	}
 }
 
+// A question that was written before its state was kept isn't written again.
+func TestAskWrittenOnce(t *testing.T) {
+	f, m := newAsking(t)
+	ctx, env := t.Context(), f.ada.EnvironmentID
+	if err := f.s.Store.AllowAskPair(ctx, env, f.ada.ID, f.bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	c := f.chat(t, f.api, "Release")
+	f.ask(t, f.api, c.ID, "bob", "Is it deployed?")
+	q := m.wait(1)
+	f.s.Wait()
+	a, err := f.s.Store.Ask(ctx, q.from.ID)
+	if err != nil || a.State != store.AskSent {
+		t.Fatalf("sent %+v, %v", a, err)
+	}
+	lost := a
+	lost.State, lost.ToChat, lost.SentAt = store.AskQueued, "", time.Time{}
+	if ok, err := f.s.Store.MoveAsk(ctx, a.State, lost); err != nil || !ok {
+		t.Fatalf("moved %v, %v", ok, err)
+	}
+	if err := f.s.sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Wait()
+	if a, err = f.s.Store.Ask(ctx, a.ID); err != nil || a.State != store.AskSent || a.ToChat != q.chat {
+		t.Fatalf("after the sweep %+v, %v", a, err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.list) != 1 {
+		t.Fatalf("written %d times", len(m.list))
+	}
+}
+
 // An answer that waits behind a turn goes once, and again after a restart that lost it.
 func TestAnswerWaits(t *testing.T) {
 	f, m := newAsking(t)

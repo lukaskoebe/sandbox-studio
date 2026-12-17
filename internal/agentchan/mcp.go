@@ -29,9 +29,9 @@ func (h *Hub) MCPLog(ctx context.Context, id, server string) (agentproto.MCPLog,
 }
 
 // PutMCPFile writes a file for an MCP server's tools into broker VM id, in the folder dir of
-// agentproto.MCPFilesDir. A name taken there is a NameTakenError.
+// agentproto.MCPFilesDir. One of that name there is written again, which renews the folder's age.
 func (h *Hub) PutMCPFile(ctx context.Context, id, dir, name string, data []byte) error {
-	_, err := h.upload(ctx, id, agentproto.KindMCPFile, agentproto.UploadRequest{Dir: dir, Name: name, Size: int64(len(data)), CreateDir: true}, bytes.NewReader(data))
+	_, err := h.upload(ctx, id, agentproto.KindMCPFile, agentproto.UploadRequest{Dir: dir, Name: name, Size: int64(len(data)), CreateDir: true, Conflict: agentproto.ConflictReplace}, bytes.NewReader(data))
 	return err
 }
 
