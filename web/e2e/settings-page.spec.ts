@@ -496,4 +496,12 @@ test("Check for updates asks now and says what it found", async ({
   const updates = page.getByRole("group", { name: "Updates" })
   await expect(updates.getByText("Update available")).toBeVisible()
   await expect(updates.getByText("v99.0.0")).toBeVisible()
+
+  // The sidebar's word opens the update itself, not only its settings.
+  await page.getByRole("button", { name: /^Update available/ }).click()
+  const dialog = page.getByRole("dialog", { name: "Studio v99.0.0 is out" })
+  await expect(
+    dialog.getByRole("button", { name: "Update settings" })
+  ).toBeVisible()
+  await shoot(page, "update-dialog", () => expect(dialog).toBeVisible())
 })

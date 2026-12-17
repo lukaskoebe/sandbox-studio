@@ -6,7 +6,7 @@ The setting is under **Settings → Updates** (`PUT /api/system/updates`):
 | Mode | What Studio does |
 |---|---|
 | `off` | nothing |
-| `tell` (the default) | asks GitHub's API for the latest release at most once a day and shows a newer one in Settings and the sidebar |
+| `tell` (the default) | asks GitHub's API for the latest release at most once a day and shows a newer one in Settings and the sidebar, where **Update available** opens what it is and installs it (`components/studio-update.tsx`) |
 | `install` | also installs it, as below |
 
 A row saved before the modes keeps its choice: `{"enabled":false}` is off, `{"enabled":true}`

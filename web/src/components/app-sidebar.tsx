@@ -54,6 +54,7 @@ import { modKey } from "@/lib/keys"
 import { Kbd } from "@/components/ui/kbd"
 import { appWindow } from "@/lib/desktop"
 import { cn, formatAge } from "@/lib/utils"
+import { UpdateItem } from "@/components/studio-update"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { StudioMenu, StudioPower } from "@/components/studio-menu"
 import {
@@ -147,9 +148,6 @@ export function AppSidebar({
     { refetchInterval: 3000 }
   )
   const health = $api.useQuery("get", "/api/health")
-  const updates = $api.useQuery("get", "/api/system/updates", undefined, {
-    refetchInterval: 60 * 60 * 1000,
-  })
   const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
     params: { path: { env } },
   })
@@ -414,6 +412,7 @@ export function AppSidebar({
         </SidebarContent>
         <SidebarFooter className="gap-1 border-t border-sidebar-border p-2">
           <SidebarMenu>
+            <UpdateItem />
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="sm"
@@ -423,11 +422,6 @@ export function AppSidebar({
               >
                 <GearIcon />
                 <span>Settings</span>
-                {updates.data?.available && (
-                  <span className="ml-auto text-meta text-primary">
-                    Update available
-                  </span>
-                )}
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

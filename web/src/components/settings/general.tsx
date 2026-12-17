@@ -48,6 +48,11 @@ import { Spinner } from "@/components/ui/spinner"
 import { Ident } from "@/components/ident"
 import { inApp } from "@/lib/desktop"
 import { useSSHAccess } from "@/components/ssh-dialog"
+import {
+  InstallLine,
+  installing,
+  useStudioUpdate,
+} from "@/components/studio-update"
 import { SettingRow, SettingsGroup } from "@/components/setting-row"
 import { Alpha } from "@/components/studio-menu"
 import {
@@ -80,9 +85,7 @@ import {
   errorMessage,
   fetchClient,
   type ImportedEnvironment,
-  type InstallProgress,
   type UpdateMode,
-  type UpdateState,
 } from "@/lib/api/client"
 import { listNames } from "@/lib/secrets"
 import { describeAgent, useOnDevice } from "@/lib/remote"
@@ -1019,23 +1022,12 @@ const updateModes: Record<UpdateMode, string> = {
 
 function UpdatesSection() {
   const queryClient = useQueryClient()
-  const state = $api.useQuery("get", "/api/system/updates", undefined, {
-    // An install under way moves through its phases; poll while it does.
-    refetchInterval: (q) => (installing(q.state.data) ? 3000 : false),
-  })
+  const { state, install } = useStudioUpdate()
   const set = $api.useMutation("put", "/api/system/updates", {
     onSuccess: (data) =>
       queryClient.setQueryData(["get", "/api/system/updates"], data),
     onError: (err) =>
       toast.error("Could not change updates", {
-        description: errorMessage(err),
-      }),
-  })
-  const install = $api.useMutation("post", "/api/system/updates/install", {
-    onSuccess: (data) =>
-      queryClient.setQueryData(["get", "/api/system/updates"], data),
-    onError: (err) =>
-      toast.error("Could not update Studio", {
         description: errorMessage(err),
       }),
   })
@@ -1150,73 +1142,6 @@ function UpdatesSection() {
       )}
     </SettingRow>
   )
-}
-
-function installing(st: UpdateState | undefined) {
-  const phase = st?.install?.phase
-  return (
-    phase === "downloading" || phase === "waiting" || phase === "restarting"
-  )
-}
-
-/**
- * The install under way, or how the last one ended. One that waits for running chats can
- * restart right away instead.
- */
-function InstallLine({
-  install,
-  onRestart,
-  restarting,
-}: {
-  install: InstallProgress
-  onRestart: () => void
-  restarting: boolean
-}) {
-  const v = <span className="font-mono">{install.version}</span>
-  switch (install.phase) {
-    case "downloading":
-      return (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          <Spinner /> Downloading and verifying {v}…
-        </p>
-      )
-    case "waiting":
-      return (
-        <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
-          <Spinner /> {v} is ready. It installs once Studio is idle
-          {install.detail ? `; now ${install.detail}` : ""}.
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={restarting}
-            title="Restart into the update now; running chats, template builds and sign-ins are cut off"
-            onClick={onRestart}
-          >
-            Restart now
-          </Button>
-        </p>
-      )
-    case "restarting":
-      return (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          <Spinner /> Restarting into {v}…
-        </p>
-      )
-    case "installed":
-      return (
-        <p className="text-muted-foreground">
-          Updated to {v}
-          {install.from && <> from {install.from}</>} {formatAge(install.at)}.
-        </p>
-      )
-    case "failed":
-      return (
-        <p className="text-destructive">
-          Installing {v} failed: {install.error}.
-          {install.from && <> Studio went back to {install.from}.</>}
-        </p>
-      )
-  }
 }
 
 /** The way back to the guided setup once Home's card for it is gone (dismissed or complete). */
