@@ -39,6 +39,12 @@
 - **Suggestions on Home.** Once your teammates have worked a little, Home suggests turning on a
   Studio repository, and setup offers it with the first teammate. After a week of use Home asks
   once for a star on GitHub; the Studio menu has the link too.
+- **Studio at your thumb on a phone.** A bar at the bottom has Home, Threads, a new thread from
+  anywhere, Computers, and More for the rest. In a thread it switches between the chat and the
+  computer's changes, browser, terminal and files.
+- **A teammate's browser by touch.** Your finger taps, scrolls and drags in the page, and two
+  fingers magnify it. **Pointer** turns it into a trackpad with a pointer, for pages made for a
+  mouse. The phone's keyboard opens only for what takes text.
 - **The agents' browser opens `.local` names again.** Browsers made by Studio 0.38 or older couldn't
   look them up. Studio now gives an old browser a new machine when it wakes, with a current
   Chromium and the same logins.

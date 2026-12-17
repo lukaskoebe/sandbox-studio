@@ -1,0 +1,279 @@
+import type { Page, TestInfo } from "@playwright/test"
+import {
+  addTeammate,
+  expect,
+  openApprovals,
+  sandboxName,
+  test,
+  type Api,
+} from "./fixtures"
+
+// Studio on a phone (docs/frontend.md#on-a-phone): the bar at the bottom, a thread's own bar
+// with the computer's tabs, and a finger in a teammate's browser.
+test.use({
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+  deviceScaleFactor: 2,
+})
+
+/** What the fake browser got from its live views: its last 50 messages. */
+type FakeBrowser = {
+  browser?: {
+    inputs: { eventType?: string; button?: string; deltaY?: number }[]
+  }
+}
+
+const picture = (page: Page, info: TestInfo, name: string) =>
+  page.screenshot({ path: info.outputPath(`${name}.png`) })
+
+const bar = (page: Page) => page.getByRole("navigation", { name: "Main" })
+const dock = (page: Page) =>
+  page.getByRole("navigation", { name: "This thread" })
+
+async function worker(api: Api, env: string, what: string) {
+  const name = `${what} ${Math.random().toString(36).slice(2, 8)}`
+  const tm = await addTeammate(api, env, name)
+  const computer = sandboxName(what.toLowerCase())
+  const sb = await api.createSandbox(computer, tm)
+  await api.guestReady(sb)
+  return { name, tm, sb, computer }
+}
+
+test("the bar goes to Home, the threads, the computers and everything else", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  const { name, sb, computer } = await worker(api, env, "Bar")
+  await addTeammate(
+    api,
+    env,
+    `Second ${Math.random().toString(36).slice(2, 8)}`
+  )
+  await api.json("POST", `/api/environments/${env}/sandboxes/${sb}/chats`)
+
+  await page.goto(`/e/${env}`)
+  await expect(bar(page)).toBeVisible()
+  await expect(bar(page).getByRole("link", { name: /^Home/ })).toHaveAttribute(
+    "aria-current",
+    "page"
+  )
+  await picture(page, info, "home")
+
+  // Threads are rows that name the teammate and the computer, within the phone's width.
+  await bar(page).getByRole("link", { name: "Threads" }).tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/chats`))
+  const row = page
+    .getByRole("main")
+    .getByRole("listitem")
+    .filter({ hasText: name })
+  await expect(row).toContainText(computer)
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    )
+  ).toBeLessThanOrEqual(0)
+  await picture(page, info, "threads")
+
+  await bar(page).getByRole("link", { name: "Computers" }).tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/computers`))
+
+  // More is the sidebar, which closes once something in it was opened.
+  await bar(page).getByRole("button", { name: "More" }).tap()
+  const sidebar = page.locator('[data-sidebar="sidebar"]')
+  await picture(page, info, "more")
+  await sidebar.getByRole("link", { name: "Secrets" }).tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/(settings/)?secrets`))
+  await expect(sidebar).toHaveCount(0)
+
+  // The plus asks who should do it, and that teammate's composer takes the words.
+  await bar(page).getByRole("button", { name: "New thread" }).tap()
+  await expect(
+    page.getByRole("dialog", { name: "Who should do it?" })
+  ).toBeVisible()
+  await picture(page, info, "new-thread")
+})
+
+test("a thread's bar switches between the chat and the computer", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  await api.dismissApprovals()
+  const { tm, sb, computer } = await worker(api, env, "Dock")
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!
+  await page.goto(`/e/${env}/teammates/${tm}?thread=${chat.id}`)
+  const message = page
+    .getByRole("main")
+    .getByRole("textbox", { name: "Message" })
+  await expect(message).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  const tab = (name: string | RegExp) =>
+    dock(page).getByRole("button", { name })
+  await expect(tab("Chat")).toHaveAttribute("aria-pressed", "true")
+  await picture(page, info, "thread")
+
+  const screen = page.getByRole("region", { name: `${computer}'s screen` })
+  await tab("Terminal").tap()
+  await expect(screen).toBeVisible()
+  await expect(screen.getByRole("heading", { name: "Terminal" })).toBeVisible()
+  await expect(tab("Terminal")).toHaveAttribute("aria-pressed", "true")
+  await picture(page, info, "terminal")
+
+  await tab(/^Changes/).tap()
+  await expect(screen.getByRole("heading", { name: "Changes" })).toBeVisible()
+  await picture(page, info, "changes")
+
+  // Details has no button of its own.
+  await tab("More").tap()
+  await page.getByRole("menuitem", { name: "Details" }).tap()
+  await expect(tab("Details")).toBeVisible()
+  await expect(screen.getByRole("heading", { name: "Details" })).toBeVisible()
+
+  // Chat, and the phone's Back after a tab, show the chat again.
+  await tab("Chat").tap()
+  await expect(screen).toHaveCount(0)
+  await expect(message).toBeVisible()
+  await tab("Files").tap()
+  await expect(screen).toBeVisible()
+  await page.goBack()
+  await expect(screen).toHaveCount(0)
+  await expect(tab("Chat")).toHaveAttribute("aria-pressed", "true")
+
+  // A request the open computer hides is still a tap away.
+  await tab("Terminal").tap()
+  const host = `dock-${Math.random().toString(36).slice(2, 8)}.example.org`
+  await api.connect(sb, host)
+  await expect(
+    (await openApprovals(page))
+      .getByTestId("approval-card")
+      .filter({ hasText: host })
+  ).toBeVisible()
+  await api.dismissApprovals()
+})
+
+test("a finger taps and scrolls the teammate's browser, and moves a pointer", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  const { name, tm } = await worker(api, env, "Finger")
+  const base = `/api/environments/${env}/teammates/${tm}/browser`
+  await api.startBrowser(base)
+  await page.goto(`/e/${env}/teammates/${tm}?tab=browser`)
+  const address = page.getByLabel("Browser address")
+  await address.fill("https://example.com/login")
+  await address.press("Enter")
+  await expect(page.getByTitle(/^You're driving/)).toBeVisible()
+  const canvas = page.getByLabel("Live view of the browser")
+  const modes = page.getByRole("group", { name: "What your finger does" })
+  await expect(modes.getByRole("button", { name: "Touch" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  )
+  await address.blur()
+  await page.waitForTimeout(400)
+
+  const cdp = await page.context().newCDPSession(page)
+  type Finger = { x: number; y: number }
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: Finger[]) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: at.map((p, id) => ({ ...p, id })),
+    })
+  const inputs = async () =>
+    (await api.json<FakeBrowser>("GET", `/api/e2e/teammates/${tm}/browser`))!
+      .browser!.inputs
+  const middle = async (of = canvas) => {
+    const b = (await of.boundingBox())!
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+  }
+  const slide = async (from: Finger, by: Finger) => {
+    await touch("touchStart", [from])
+    for (let i = 1; i <= 5; i++)
+      await touch("touchMove", [
+        { x: from.x + (by.x * i) / 5, y: from.y + (by.y * i) / 5 },
+      ])
+    await touch("touchEnd", [])
+  }
+
+  // A tap is one click where it lands.
+  const presses = async () =>
+    (await inputs()).filter((i) => i.eventType === "mousePressed")
+  let at = await middle()
+  await touch("touchStart", [at])
+  expect(await presses()).toHaveLength(0)
+  await touch("touchEnd", [])
+  await expect.poll(async () => (await presses()).length).toBe(1)
+
+  // A slide turns the page's wheel against the finger, and presses nothing.
+  at = await middle()
+  await slide(at, { x: 0, y: -60 })
+  await expect
+    .poll(async () =>
+      (await inputs()).some(
+        (i) => i.eventType === "mouseWheel" && (i.deltaY ?? 0) > 10
+      )
+    )
+    .toBe(true)
+  expect((await presses()).length).toBeLessThanOrEqual(1)
+  await picture(page, info, "touch")
+
+  // Two fingers apart magnify the view, over the same room.
+  const width = (await canvas.boundingBox())!.width
+  at = await middle()
+  await touch("touchStart", [
+    { x: at.x - 20, y: at.y },
+    { x: at.x + 20, y: at.y },
+  ])
+  for (const d of [30, 40, 60])
+    await touch("touchMove", [
+      { x: at.x - d, y: at.y },
+      { x: at.x + d, y: at.y },
+    ])
+  await touch("touchEnd", [])
+  await expect
+    .poll(async () => (await canvas.boundingBox())!.width)
+    .toBeGreaterThan(width * 2)
+  const view = page.getByTestId("browser-view")
+  expect(
+    await view.evaluate((el) => [
+      el.scrollWidth - el.clientWidth,
+      el.scrollHeight - el.clientHeight,
+    ])
+  ).toEqual([0, 0])
+  await picture(page, info, "magnified")
+  at = await middle(view)
+  await touch("touchStart", [
+    { x: 60, y: at.y - 100 },
+    { x: 330, y: at.y - 100 },
+  ])
+  await touch("touchMove", [
+    { x: 180, y: at.y - 100 },
+    { x: 210, y: at.y - 100 },
+  ])
+  await touch("touchEnd", [])
+  await expect
+    .poll(async () => Math.round((await canvas.boundingBox())!.width))
+    .toBe(Math.round(width))
+
+  // Pointer mode: sliding on the trackpad moves the pointer, and its button clicks there.
+  await modes.getByRole("button", { name: "Pointer" }).tap()
+  const pad = page.getByLabel("Trackpad")
+  const arrow = page.getByTestId("page-pointer")
+  await expect(arrow).toBeVisible()
+  const before = (await arrow.boundingBox())!
+  await slide(await middle(pad), { x: 40, y: 0 })
+  await expect
+    .poll(async () => (await arrow.boundingBox())!.x)
+    .toBeGreaterThan(before.x + 30)
+  await page.getByRole("button", { name: "Right-click" }).tap()
+  await expect.poll(async () => (await presses()).at(-1)?.button).toBe("right")
+  await picture(page, info, "pointer")
+  await modes.getByRole("button", { name: "Touch" }).tap()
+  await page.getByRole("button", { name: `Hand back to ${name}` }).tap()
+})

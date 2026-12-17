@@ -11,6 +11,7 @@ import {
 } from "@/components/resize-handle"
 import { useWideScreen } from "@/components/side-panel"
 import { InTopBar } from "@/components/top-bar-slot"
+import { ThreadDock } from "@/components/teammate/thread-dock"
 import {
   TeammateHome,
   Waiting,
@@ -64,7 +65,8 @@ export type SearchChange = Partial<Record<keyof TeammateSearch, unknown>>
  * beside the open computer, with no thread and no chat; and a thread, whose chat takes the
  * home's place while the computer side stays as it was. Either side folds to a rail, and the
  * line between them drags all the way: to the screen's rail, to any split, to the screen taking
- * the page. On phones the home has no rail: its computer cards open the screen. Its settings
+ * the page. On phones there is no rail: the home's computer cards open the screen, and a thread
+ * has a bar under it with the chat and the computer's tabs (thread-dock.tsx). Its settings
  * are a page of their own, with its memory and tasks as sheets over them. Esc closes what is
  * on top, then the thread.
  */
@@ -140,7 +142,8 @@ export function TeammatePage({
   const [shownTab, setShownTab] = useState(search.tab)
   if (shownTab !== search.tab) {
     setShownTab(search.tab)
-    if (!wide && search.tab) setOverlay(true)
+    // Back from a tab shows what it covered.
+    if (!wide) setOverlay(!!search.tab)
   }
   // A link to another thread that names no tab, such as review feedback put in its message box,
   // shows the thread.
@@ -407,168 +410,192 @@ export function TeammatePage({
       />
     )
 
+  // A thread on a narrow screen has its tabs in a bar under it, for the thumb.
+  const docked = !wide && !!search.thread && !!computer
   return (
-    <div ref={box} className="relative flex min-h-0 flex-1">
-      {computer && (
-        <InTopBar>
-          <LayoutSwitch
-            value={layout}
-            onChange={setLayout}
-            conversation={search.thread ? "Chat" : "Desk"}
-            narrow={!wide}
-          />
-        </InTopBar>
-      )}
-      {/* Kept while the screen takes the page, so a draft and the scroll stay; meanwhile its
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div ref={box} className="relative flex min-h-0 flex-1">
+        {computer && !docked && (
+          <InTopBar>
+            <LayoutSwitch
+              value={layout}
+              onChange={setLayout}
+              conversation={search.thread ? "Chat" : "Desk"}
+              narrow={!wide}
+            />
+          </InTopBar>
+        )}
+        {/* Kept while the screen takes the page, so a draft and the scroll stay; meanwhile its
           approvals are in the top bar's list, as nothing here shows them. */}
-      <ClaimsHidden value={full || (!wide && !folded && !!computer)}>
-        <div
-          className={cn(
-            "relative flex min-h-0 min-w-0 flex-col",
-            !computer
-              ? search.thread
-                ? "flex-[1.25]"
-                : "flex-1"
-              : folded
-                ? "flex-1"
-                : "flex-1 lg:min-w-[25rem]",
-            full && "hidden",
-            split && "flex-none"
-          )}
-          style={split ? { width: conversationWidth } : undefined}
-        >
-          {search.thread ? (
-            <TeammateThread
-              key={search.thread}
+        <ClaimsHidden value={full || (!wide && !folded && !!computer)}>
+          <div
+            className={cn(
+              "relative flex min-h-0 min-w-0 flex-col",
+              !computer
+                ? search.thread
+                  ? "flex-[1.25]"
+                  : "flex-1"
+                : folded
+                  ? "flex-1"
+                  : "flex-1 lg:min-w-[25rem]",
+              full && "hidden",
+              split && "flex-none"
+            )}
+            style={split ? { width: conversationWidth } : undefined}
+          >
+            {search.thread ? (
+              <TeammateThread
+                key={search.thread}
+                env={env}
+                teammate={teammate}
+                log={log}
+                onBack={leaveThread}
+                onShowChanges={(turn, file) => {
+                  setTurnId(turn)
+                  setChangeFile(
+                    file ? { path: file, at: Date.now() } : undefined
+                  )
+                  screen({
+                    tab: "changes",
+                    change: "thread",
+                    review: undefined,
+                    computer: thread?.sandboxId,
+                  })
+                }}
+                onTerminal={(term) =>
+                  screen({ tab: "terminal", term, computer: thread?.sandboxId })
+                }
+                onOpenFile={(file) =>
+                  screen({
+                    tab: "files",
+                    file,
+                    files: undefined,
+                    computer: thread?.sandboxId,
+                    push: true,
+                  })
+                }
+                onOpenArtifact={(artifact, version) =>
+                  screen({
+                    tab: "artifacts",
+                    artifact,
+                    version,
+                    compare: undefined,
+                    computer: thread?.sandboxId,
+                    push: true,
+                  })
+                }
+              />
+            ) : (
+              <TeammateHome
+                env={env}
+                teammate={teammate}
+                chats={mine}
+                computers={owned}
+                computer={computer}
+                waiting={waiting}
+                suggested={suggested}
+                watching={!folded && search.tab === "browser"}
+                compact={desk}
+                loaded={!!sandboxes.data}
+                onThread={openThread}
+                onProfile={(view) => profile(view)}
+                onWatch={() => screen({ tab: "browser" })}
+                onReview={(a) =>
+                  screen({
+                    tab: "changes",
+                    review: a.id,
+                    computer: a.sandboxId,
+                    ...(opensEnlarged(a) ? { full: true } : {}),
+                  })
+                }
+                onOpenComputer={(c, tab) => screen({ computer: c.id, tab })}
+                onExpand={() => screen({ fold: true })}
+              />
+            )}
+          </div>
+        </ClaimsHidden>
+        {wide && computer && boxWidth > 0 && (
+          <ResizeHandle
+            label={search.thread ? "the conversation" : "the desk"}
+            side="left"
+            size={conversationWidth}
+            min={sizes.min}
+            max={maxConversation}
+            defaultSize={Math.round(sizes.share * boxWidth)}
+            onResize={(px) => setShare(px / boxWidth)}
+            folded={full}
+            foldedSize={0}
+            onFold={(fold) => screen({ full: fold })}
+            expanded={folded}
+            expandedSize={boxWidth - railWidth}
+            onExpand={(fold) => screen({ fold })}
+            className="-mx-1"
+          />
+        )}
+        {computer && !wide && folded ? null : computer ? (
+          <div
+            className={cn(
+              "flex min-h-0",
+              folded
+                ? "shrink-0"
+                : full || split
+                  ? "min-w-0 flex-1"
+                  : "flex-[1.25]",
+              !wide &&
+                !folded &&
+                "absolute inset-0 z-20 bg-background shadow-lg"
+            )}
+          >
+            <ComputerScreen
+              key={computer.id}
               env={env}
-              teammate={teammate}
-              log={log}
-              onBack={leaveThread}
-              onShowChanges={(turn, file) => {
-                setTurnId(turn)
-                setChangeFile(file ? { path: file, at: Date.now() } : undefined)
-                screen({
-                  tab: "changes",
-                  change: "thread",
-                  review: undefined,
-                  computer: thread?.sandboxId,
-                })
-              }}
-              onTerminal={(term) =>
-                screen({ tab: "terminal", term, computer: thread?.sandboxId })
-              }
-              onOpenFile={(file) =>
-                screen({
-                  tab: "files",
-                  file,
-                  files: undefined,
-                  computer: thread?.sandboxId,
-                  push: true,
-                })
-              }
-              onOpenArtifact={(artifact, version) =>
-                screen({
-                  tab: "artifacts",
-                  artifact,
-                  version,
-                  compare: undefined,
-                  computer: thread?.sandboxId,
-                  push: true,
-                })
+              sandbox={computer}
+              owner={teammate}
+              search={{ ...search, fold: folded, full }}
+              onChange={screen}
+              chatComputer={offScreen}
+              docked={docked}
+              thread={
+                thread && log.chat && thread.sandboxId === computer.id
+                  ? {
+                      chat: log.chat,
+                      turns: log.turns,
+                      items: log.items,
+                      turnId,
+                      file: changeFile,
+                      onTurn: (t) => {
+                        setTurnId(t)
+                        setChangeFile(undefined)
+                      },
+                    }
+                  : undefined
               }
             />
-          ) : (
-            <TeammateHome
-              env={env}
-              teammate={teammate}
-              chats={mine}
-              computers={owned}
-              computer={computer}
-              waiting={waiting}
-              suggested={suggested}
-              watching={!folded && search.tab === "browser"}
-              compact={desk}
-              loaded={!!sandboxes.data}
-              onThread={openThread}
-              onProfile={(view) => profile(view)}
-              onWatch={() => screen({ tab: "browser" })}
-              onReview={(a) =>
-                screen({
-                  tab: "changes",
-                  review: a.id,
-                  computer: a.sandboxId,
-                  ...(opensEnlarged(a) ? { full: true } : {}),
-                })
-              }
-              onOpenComputer={(c, tab) => screen({ computer: c.id, tab })}
-              onExpand={() => screen({ fold: true })}
-            />
-          )}
-        </div>
-      </ClaimsHidden>
-      {wide && computer && boxWidth > 0 && (
-        <ResizeHandle
-          label={search.thread ? "the conversation" : "the desk"}
-          side="left"
-          size={conversationWidth}
-          min={sizes.min}
-          max={maxConversation}
-          defaultSize={Math.round(sizes.share * boxWidth)}
-          onResize={(px) => setShare(px / boxWidth)}
-          folded={full}
-          foldedSize={0}
-          onFold={(fold) => screen({ full: fold })}
-          expanded={folded}
-          expandedSize={boxWidth - railWidth}
-          onExpand={(fold) => screen({ fold })}
-          className="-mx-1"
+          </div>
+        ) : (
+          // The home says so itself, with a card to give it one.
+          sandboxes.data &&
+          search.thread && (
+            <NoComputer env={env} teammate={teammate} hidden={!wide} />
+          )
+        )}
+        {sheet}
+      </div>
+      {docked && !search.profile && (
+        <ThreadDock
+          env={env}
+          teammate={teammate}
+          computer={computer}
+          tab={search.tab}
+          open={!folded}
+          onChat={() => {
+            setOverlay(false)
+            onSearch({ tab: undefined })
+          }}
+          // Opened over the chat it is a step in the history, so Back shows the chat again.
+          onTab={(tab) => screen({ tab, push: folded })}
         />
       )}
-      {computer && !wide && folded && !search.thread ? null : computer ? (
-        <div
-          className={cn(
-            "flex min-h-0",
-            folded
-              ? "shrink-0"
-              : full || split
-                ? "min-w-0 flex-1"
-                : "flex-[1.25]",
-            !wide && !folded && "absolute inset-0 z-20 bg-background shadow-lg"
-          )}
-        >
-          <ComputerScreen
-            key={computer.id}
-            env={env}
-            sandbox={computer}
-            owner={teammate}
-            search={{ ...search, fold: folded, full }}
-            onChange={screen}
-            chatComputer={offScreen}
-            thread={
-              thread && log.chat && thread.sandboxId === computer.id
-                ? {
-                    chat: log.chat,
-                    turns: log.turns,
-                    items: log.items,
-                    turnId,
-                    file: changeFile,
-                    onTurn: (t) => {
-                      setTurnId(t)
-                      setChangeFile(undefined)
-                    },
-                  }
-                : undefined
-            }
-          />
-        </div>
-      ) : (
-        // The home says so itself, with a card to give it one.
-        sandboxes.data &&
-        search.thread && (
-          <NoComputer env={env} teammate={teammate} hidden={!wide} />
-        )
-      )}
-      {sheet}
     </div>
   )
 }

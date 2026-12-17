@@ -460,6 +460,25 @@ Links from when a sandbox had a dashboard or a workspace (`/e/$env/sandboxes/$id
 with `?terminal=`, `?session=`, `?chat=` or `?panel=`) land on the screen with the matching
 tab, on the teammate's page for a teammate's computer.
 
+## On a phone
+
+Under 768 px the sidebar is a sheet, and a bar at the bottom (`components/phone-bar.tsx`) holds
+**Home** with what waits, **Threads** (every chat, as rows), **+** for a new thread from anywhere
+("Who should do it?", or straight to the only teammate), **Computers**, and **More**, which opens
+the sidebar. The sidebar closes once something in it was opened.
+
+The bar makes way at work: in a thread, at a computer, and while the keyboard is open. A thread
+on a window under 1024 px has a bar of its own (`components/teammate/thread-dock.tsx`): **Chat**,
+**Changes**, **Browser**, **Terminal** and **Files**, and the other tabs under **More**. It stands
+in for the rail beside the chat, the bezel's tabs and the top bar's layout switch, so the open
+computer names its tab in a heading. Its counts and dots are the tabs' (`useScreenTabs` in
+`components/computer/use-screen-tabs.ts`). A tab opened over the chat is a step in the history, so
+the phone's Back shows the chat again.
+
+The page reaches under a phone's rounded corners (`viewport-fit=cover`): the body pads its sides,
+and a strip under the bars keeps them off the home indicator. `e2e/phone.spec.ts` walks through
+it with touches. A finger in a teammate's browser is under [browser](browser.md).
+
 ## Onboarding
 
 Once the setup is over, Home shows **Get to know Studio** under the setup card

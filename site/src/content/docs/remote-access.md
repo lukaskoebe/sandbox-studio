@@ -70,6 +70,8 @@ The code works for five minutes, and five wrong tries close it. One pairing is o
 
 ### Passkeys
 
+On the phone, the bar at the bottom has **Home** with what waits for you, **Threads**, **+** for a new thread, **Computers**, and **More** for everything else. In a thread the bar switches between the chat and the computer's changes, browser, terminal and files.
+
 A passkey lets a paired phone do more, and keeps it paired:
 
 - **Bigger changes:** pushes and pull requests, rules and security levels, providers, teammates and MCP servers, writing secrets, and deletes. The first time, the phone asks for its passkey: Face ID, Touch ID, a fingerprint or the screen lock. One check lasts 10 minutes.

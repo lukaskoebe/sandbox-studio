@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router"
 import { AppSidebar, sidebarWidth } from "@/components/app-sidebar"
 import { Breadcrumbs } from "@/components/breadcrumbs"
+import { PhoneBar } from "@/components/phone-bar"
 import { useStoredFlag, useStoredSize } from "@/components/resize-handle"
 import { oldSettingsSection, settingsPaths } from "@/components/settings/link"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
@@ -87,6 +88,7 @@ function EnvironmentLayout() {
         <div className="relative flex min-h-0 w-full flex-1 flex-col">
           <Outlet />
         </div>
+        <PhoneBar env={env} />
       </SidebarInset>
     </SidebarProvider>
   )

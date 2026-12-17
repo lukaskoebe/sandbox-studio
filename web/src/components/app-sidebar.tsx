@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   Link,
   useMatchRoute,
   useNavigate,
+  useRouterState,
   useSearch,
 } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
@@ -135,7 +136,10 @@ export function AppSidebar({
   width: number
   onWidth: (px: number) => void
 }) {
-  const { state, setOpen } = useSidebar()
+  const { state, setOpen, setOpenMobile } = useSidebar()
+  // On a phone the sidebar covers the page, so it closes once something in it was opened.
+  const href = useRouterState({ select: (s) => s.location.href })
+  useEffect(() => setOpenMobile(false), [href, setOpenMobile])
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
   const [addingTeammate, setAddingTeammate] = useState(false)

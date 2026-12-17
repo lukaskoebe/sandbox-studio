@@ -10,6 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { $api } from "@/lib/api/client"
 import type { Chat } from "@/lib/chats"
 import { chatTitle } from "@/lib/chats"
@@ -26,6 +27,7 @@ export function ChatTable({
   showTeammate?: boolean
 }) {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
     params: { path: { env } },
   })
@@ -38,6 +40,40 @@ export function ChatTable({
     teammates.data?.find((t) => t.id === id)?.avatar
   const sandbox = (id: string) =>
     sandboxes.data?.find((s) => s.id === id)?.name ?? "removed computer"
+
+  // A phone has no room for columns: each chat is a row to tap.
+  if (isMobile)
+    return (
+      <ul className="-mx-4 divide-y border-y">
+        {chats.map((c) => (
+          <li key={c.id}>
+            <Link
+              to="/e/$env/chats/$chat"
+              params={{ env, chat: c.id }}
+              className="flex min-h-16 items-center gap-3 px-4 py-2.5 outline-none focus-visible:bg-muted active:bg-muted"
+            >
+              {showTeammate && (
+                <TeammateAvatar
+                  name={teammate(c.teammateId)}
+                  avatar={avatar(c.teammateId)}
+                  className="size-9 shrink-0"
+                />
+              )}
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="truncate text-sm font-medium">
+                  {chatTitle(c)}
+                </span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {showTeammate && `${teammate(c.teammateId)} · `}
+                  {sandbox(c.sandboxId)} · {formatAge(c.updatedAt)}
+                </span>
+              </span>
+              <ChatStatusChip chat={c} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    )
 
   return (
     <Table>

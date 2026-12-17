@@ -372,6 +372,8 @@
     @apply border-border outline-ring/50;
   }
   body {
+    /* A phone on its side: the page keeps clear of the camera. */
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     @apply bg-background text-foreground;
     /* Text without a size of its own is body text, not the browser's 16px. */
     font-size: var(--text-xs);

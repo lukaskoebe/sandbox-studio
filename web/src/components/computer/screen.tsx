@@ -1,4 +1,5 @@
 import {
+  createElement,
   useEffect,
   useRef,
   useState,
@@ -10,13 +11,12 @@ import { BrowserRail, type RailTab } from "@/components/browser-rail"
 import { tabMeta } from "@/components/computer/tab-meta"
 import { BrowserWindow, type BrowserReplay } from "@/components/browser-window"
 import { ChangesView, FilesView } from "@/components/computer/changes"
-import { gitChangeCount, useGitStatus } from "@/components/computer/git-changes"
 import { ComputerMenu } from "@/components/computer/computer-menu"
 import { ComputerDetails } from "@/components/computer/details"
+import { useScreenTabs } from "@/components/computer/use-screen-tabs"
 import { Terminals } from "@/components/computer/terminals"
 import { PreviewPanel, PreviewsOff } from "@/components/chat/preview-panel"
 import { ArtifactsPanel } from "@/components/artifacts/panel"
-import { isGitApproval } from "@/components/git-review"
 import { MergeBanner } from "@/components/merge-fork"
 import {
   lostVM,
@@ -36,12 +36,9 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { WaitingChip } from "@/components/waiting-chip"
 import { McpRestartChip } from "@/components/mcp/restart-chip"
-import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import { $api, type Sandbox, type Teammate } from "@/lib/api/client"
-import { isBrowserAsk } from "@/lib/approval-kinds"
 import type { Chat, ChatTurn, ChatItem } from "@/lib/chats"
-import type { ScreenSearch, ScreenTab } from "@/lib/computer"
-import { usePreviewSetting } from "@/lib/preview-setting"
+import type { ScreenSearch } from "@/lib/computer"
 import { useTerminalTheme } from "@/lib/theme"
 import { cn, formatAge } from "@/lib/utils"
 import { ErrorBoundary } from "@/components/error-boundary"
@@ -72,6 +69,7 @@ export function ComputerScreen({
   search,
   onChange,
   solo,
+  docked,
   lead,
   thread,
   chatComputer,
@@ -84,6 +82,8 @@ export function ComputerScreen({
   onChange: (change: ScreenChange) => void
   /** The screen fills the page: a plain computer, with nothing beside it to fold for. */
   solo?: boolean
+  /** A bar under the page has the tabs (a thread on a phone), so the bezel names the open one. */
+  docked?: boolean
   /** Shown first on the bezel, such as the sidebar's toggle on a phone. */
   lead?: ReactNode
   /** The open thread, whose changes Changes shows. */
@@ -105,69 +105,10 @@ export function ComputerScreen({
   terminalTop?: ReactNode
 }) {
   const p = phase(sb)
-  const previewSetting = usePreviewSetting()
-  const previews = previewSetting.enabled
-  // A link to the Preview tab, such as a preview on Home, shows it while previews are off too,
-  // to say so (PreviewsOff).
-  const previewTab = previews || search.tab === "preview"
-  const pending = usePendingApprovals()
   const previewTabRef = useRef<HTMLButtonElement>(null)
-  const reviews = (pending.data ?? []).filter(
-    (a) => a.sandboxId === sb.id && isGitApproval(a)
-  )
-  const browserAsks = owner
-    ? (pending.data ?? []).filter(
-        (a) => a.environmentId === env && isBrowserAsk(a, owner.id)
-      ).length
-    : 0
-  // A teammate's artifacts: the pages and reports it writes in its Studio repository.
-  const artifacts = !!owner?.studioRepo
-  const tabs: ScreenTab[] = [
-    "terminal",
-    ...(owner ? (["browser"] as const) : []),
-    ...(previewTab ? (["preview"] as const) : []),
-    "files",
-    "changes",
-    ...(artifacts ? (["artifacts"] as const) : []),
-    "details",
-  ]
-  const on = p === "ready"
-  // Details works while the computer is off, the teammate's browser runs in a VM of its own, and
-  // its artifacts are in its Studio repository on the host.
-  const shown: ScreenTab[] = on
-    ? tabs
-    : owner && sb.status !== "creating" && sb.status !== "failed"
-      ? [
-          "terminal",
-          "browser",
-          ...(artifacts ? (["artifacts"] as const) : []),
-          "details",
-        ]
-      : sb.status !== "creating"
-        ? ["terminal", "details"]
-        : []
-  const tab = shown.find((t) => t === search.tab) ?? "terminal"
-  // The Terminals tab's own query: the Terminal tab counts its sessions.
-  const terminals = $api.useQuery(
-    "get",
-    "/api/environments/{env}/sandboxes/{id}/terminals",
-    { params: { path: { env, id: sb.id } } },
-    { refetchInterval: 5000, enabled: on }
-  )
-  // git's view of the computer: Changes counts its changed files, and Files marks them.
-  const git = useGitStatus(env, sb.id, {
-    enabled: on,
-    shown: tab === "changes" || tab === "files",
-  })
-  const counts: Partial<Record<ScreenTab, number>> = {
-    terminal: on ? (terminals.data?.length ?? 0) : 0,
-    changes: on ? gitChangeCount(git.data?.repos) : 0,
-  }
-  const dots: Partial<Record<ScreenTab, boolean>> = {
-    changes: reviews.length > 0,
-    browser: browserAsks > 0,
-    details: !!sb.baseOutdated,
-  }
+  const { on, shown, tab, counts, dots, reviews, git, previewSetting } =
+    useScreenTabs(env, sb, owner, search.tab)
+  const previews = previewSetting.enabled
   // A browser replay and its activity stay while the tab is switched away and back.
   const [replay, setReplay] = useState<BrowserReplay | null>(null)
   const [rail, setRail] = useState<RailTab>()
@@ -225,7 +166,14 @@ export function ComputerScreen({
           {lead}
           <WaitingChip env={env} sandbox={sb} />
           <McpRestartChip env={env} sandbox={sb} />
-          {shown.length ? (
+          {docked ? (
+            <h2 className="mr-auto flex min-w-0 items-center gap-1.5 px-2 text-xs font-medium">
+              {createElement(tabMeta[tab].icon, {
+                className: "size-3.5 shrink-0 text-muted-foreground",
+              })}
+              <span className="truncate">{tabMeta[tab].label}</span>
+            </h2>
+          ) : shown.length ? (
             <div
               role="tablist"
               aria-label={`${sb.name}'s screen`}
