@@ -85,11 +85,7 @@ export function ModelPicker({
                 <span className="min-w-0 flex-1 truncate font-mono">
                   {modelLabel(teammate, m)}
                 </span>
-                {m === "" && (
-                  <span className="text-caption text-muted-foreground">
-                    default
-                  </span>
-                )}
+                {m === "" && <DefaultMark />}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -98,31 +94,39 @@ export function ModelPicker({
         <DropdownMenuGroup>
           <DropdownMenuLabel>Thinking in this thread</DropdownMenuLabel>
           <DropdownMenuRadioGroup
-            value={effort}
+            value={effort === teammate.effort ? "" : effort}
             onValueChange={(v: Effort | "") => onEffort(v)}
           >
-            <DropdownMenuRadioItem value="" closeOnClick>
-              <span className="min-w-0 flex-1 truncate">
-                {teammate.effort
-                  ? effortLabels[teammate.effort]
-                  : "The model's own"}
-              </span>
-              <span className="text-caption text-muted-foreground">
-                default
-              </span>
-            </DropdownMenuRadioItem>
-            {(Object.keys(effortLabels) as Effort[])
-              .filter((e) => e !== teammate.effort || e === effort)
-              .map((e) => (
-                <DropdownMenuRadioItem key={e} value={e} closeOnClick>
+            {!teammate.effort && (
+              <DropdownMenuRadioItem value="" closeOnClick>
+                <span className="min-w-0 flex-1 truncate">
+                  The model&apos;s own
+                </span>
+                <DefaultMark />
+              </DropdownMenuRadioItem>
+            )}
+            {/* In the levels' order, the teammate's own marked among them. */}
+            {(Object.keys(effortLabels) as Effort[]).map((e) => (
+              <DropdownMenuRadioItem
+                key={e}
+                value={e === teammate.effort ? "" : e}
+                closeOnClick
+              >
+                <span className="min-w-0 flex-1 truncate">
                   {effortLabels[e]}
-                </DropdownMenuRadioItem>
-              ))}
+                </span>
+                {e === teammate.effort && <DefaultMark />}
+              </DropdownMenuRadioItem>
+            ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+function DefaultMark() {
+  return <span className="text-caption text-muted-foreground">default</span>
 }
 
 /** RunModelField's value for the teammate's default, which the API sends as "". */
