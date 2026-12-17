@@ -96,12 +96,14 @@ func TestHarnessVersions(t *testing.T) {
 	}
 }
 
-func TestHarnessSpecTakesAnExactVersionOfClaude(t *testing.T) {
+func TestHarnessSpecTakesAnExactVersion(t *testing.T) {
 	if spec, err := harnessSpec(agentproto.HarnessUpdate{Harness: "claude", Version: "2.1.340"}); err != nil || spec != "@anthropic-ai/claude-code@2.1.340" {
 		t.Fatalf("got %q, %v", spec, err)
 	}
+	if spec, err := harnessSpec(agentproto.HarnessUpdate{Harness: "codex", Version: "0.170.0"}); err != nil || spec != "@openai/codex@0.170.0" {
+		t.Fatalf("got %q, %v", spec, err)
+	}
 	for _, req := range []agentproto.HarnessUpdate{
-		{Harness: "codex", Version: "0.170.0"}, // its adapter is pinned to it
 		{Harness: "left-pad", Version: "1.0.0"},
 		{Harness: "claude", Version: "latest"},
 		{Harness: "claude", Version: "^2.1.0"},

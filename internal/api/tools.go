@@ -12,9 +12,9 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 )
 
-// HarnessReleases finds a harness package's newest stable release (npmrelease.Finder).
+// HarnessReleases finds a harness's newest stable release (npmrelease.Finder).
 type HarnessReleases interface {
-	Stable(ctx context.Context, pkg string) (string, error)
+	Harness(ctx context.Context, harness string) (string, error)
 }
 
 // SandboxTools is what a computer has installed.
@@ -105,8 +105,8 @@ func (s *Server) registerTools(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "updateSandboxHarness", Method: http.MethodPost, Path: "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update", Tags: []string{"sandboxes"},
 		Summary: "Install another version of a harness's CLI in a running computer",
-		Description: "npm installs it in the computer over the base image's, downloading through the environment's network rules, so it may wait on the user to allow registry.npmjs.org. " +
-			"It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version, and a rebase or disk resize brings back the base image's. Only Claude Code updates.",
+		Description: "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. " +
+			"It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
 	}, func(ctx context.Context, in *harnessUpdateIn) (*struct{ Body SandboxTools }, error) {
 		t, err := s.Sandboxes.UpdateHarness(ctx, in.Env, in.ID, in.Harness, in.Body.Version)
 		if err != nil {
@@ -118,12 +118,12 @@ func (s *Server) registerTools(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "getHarnessRelease", Method: http.MethodGet, Path: "/api/harnesses/{harness}/release", Tags: []string{"sandboxes"},
 		Summary:     "A harness's newest stable release",
-		Description: "Studio asks npm, and remembers the answer for ten minutes. 502 when npm can't be reached.",
+		Description: "Studio asks npm, or GitHub for OpenCode, and remembers the answer for ten minutes. 502 when that can't be reached.",
 	}, func(ctx context.Context, in *harnessPath) (*struct{ Body HarnessRelease }, error) {
 		if s.HarnessReleases == nil {
 			return nil, huma.Error501NotImplemented("this Studio doesn't look up releases")
 		}
-		v, err := s.HarnessReleases.Stable(ctx, agentproto.HarnessPackages[in.Harness])
+		v, err := s.HarnessReleases.Harness(ctx, in.Harness)
 		if err != nil {
 			return nil, huma.Error502BadGateway(err.Error())
 		}

@@ -357,25 +357,31 @@ deletes the held sign-in and its utility VM and turns the provider into `claude_
 (`POST …/providers/{id}/switch-to-terminal`). New ones are refused (422 pointing at
 `claude_terminal`), by the API and in an imported environment file; it goes before 1.0.
 
-### Updating Claude Code in a computer
+### Updating a harness in a computer
 
 A computer's **Details** tab lists the harnesses' versions under **Tools**, and **Update…** next
-to Claude Code installs its newest stable release in that computer without a new base image.
-Studio asks npm for the package's `stable` dist-tag (`latest` for a package without one) at
-`GET /api/harnesses/claude/release`, remembering it for ten minutes; `internal/npmrelease` sends
-no identifying header beyond `User-Agent: sandbox-studio`. The update is
-`POST /api/environments/{env}/sandboxes/{id}/harnesses/claude/update` with `{"version": …}`, an
-exact version (`agentproto.HarnessVersionPattern`), which the guest agent installs with
-Anthropic's installer as on the first start ([installing Claude Code](#installing-claude-code)).
-The download goes through the computer's network rules.
+to each installs its newest stable release in that computer without a new base image and without
+touching the others. Studio looks the release up at `GET /api/harnesses/{harness}/release`,
+remembering it for ten minutes: npm's `stable` dist-tag, `latest` for a package without one
+(Codex), and GitHub's newest release for OpenCode (`internal/npmrelease`, which sends no
+identifying header beyond `User-Agent: sandbox-studio`). The update is
+`POST /api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update` with `{"version": …}`, an
+exact version (`agentproto.HarnessVersionPattern`). The guest agent installs it as the base image
+or the first start does, downloading through the computer's network rules:
 
-Terminals and chats start `/usr/local/bin/claude` (chats through `CLAUDE_CODE_EXECUTABLE`), so
-new ones run the new version; running ones keep theirs until they start again.
-`claude-agent-acp` and its Agent SDK keep the base image's versions, which were checked
-together with 2.1.325. The install is in the home, so it stays through a rebase or disk resize.
-Codex and OpenCode are listed but don't update here. A computer
-started before the Studio that has this needs a restart, as its guest agent doesn't know the
-request; the tab says so.
+| Harness | From | Where, and after a rebase |
+|---|---|---|
+| Claude Code | `downloads.claude.ai`, checked against the release's manifests ([installing Claude Code](#installing-claude-code)) | the home; stays |
+| Codex | `registry.npmjs.org`, with npm | `/usr/local`; the base image's comes back |
+| OpenCode | its GitHub release, checked against the release's `SHA256SUMS` | `/usr/local`; the base image's comes back |
+
+Terminals and chats start the binaries in `/usr/local/bin` (chats through
+`CLAUDE_CODE_EXECUTABLE` and `CODEX_PATH`), so new ones run the new version; running ones keep
+theirs until they start again. The chat adapters `claude-agent-acp` and `codex-acp` keep their
+versions, which were checked together with the pinned harnesses: a much newer Codex or OpenCode may
+confuse chats, and a rebase is the way back. A computer on a base image with OpenCode 1 needs a
+rebase to get OpenCode 2. A computer started before the Studio that has this needs a restart, as
+its guest agent doesn't know the request; the tab says so.
 
 ## Chats (ACP)
 

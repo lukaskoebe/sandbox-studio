@@ -25,6 +25,13 @@ import {
 import { harnessLabels } from "@/lib/teammates"
 import { cn } from "@/lib/utils"
 
+/** Where a computer downloads a harness from, which the network rules have to allow. */
+const sources: Record<SandboxHarness["harness"], string[]> = {
+  claude: ["downloads.claude.ai"],
+  codex: ["registry.npmjs.org"],
+  opencode: ["github.com", "release-assets.githubusercontent.com"],
+}
+
 /** How many mise tools show before "Show all". */
 const folded = 8
 
@@ -71,7 +78,7 @@ export function compareVersions(a: string, b: string) {
 }
 
 /**
- * The Details tab's Tools: the harnesses' CLIs, with Claude Code's update, and what mise has,
+ * The Details tab's Tools: the harnesses' CLIs, each with its update, and what mise has,
  * each version with where it came from. The computer's guest agent says, so it has to run.
  */
 export function ComputerTools({
@@ -105,7 +112,7 @@ export function ComputerTools({
     setAsking(undefined)
     const label = harnessLabels[h.harness]
     const id = toast.loading(`Updating ${label} on ${sb.name}…`, {
-      description: "If Studio asks, allow registry.npmjs.org.",
+      description: `If Studio asks, allow ${sources[h.harness].join(" and ")}.`,
     })
     update.mutate(
       {
@@ -272,8 +279,8 @@ function ToolRow({ tool: m }: { tool: SandboxTool }) {
 }
 
 /**
- * Asks before updating a harness in a computer, with npm's newest stable release; the update
- * itself runs once the dialog is gone, so Needs you stays in reach for npm's download.
+ * Asks before updating a harness in a computer, with its newest stable release; the update
+ * itself runs once the dialog is gone, so Needs you stays in reach for the download.
  */
 function UpdateHarnessDialog({
   harness: h,
@@ -309,10 +316,10 @@ function UpdateHarnessDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {release.isPending ? (
-              "Asking npm for the newest release…"
+              "Looking up the newest release…"
             ) : release.error ? (
               <>
-                npm didn&apos;t say what its newest release is:{" "}
+                Studio couldn&apos;t look up its newest release:{" "}
                 {errorMessage(release.error)}
               </>
             ) : cmp > 0 ? (
@@ -338,16 +345,24 @@ function UpdateHarnessDialog({
         <ul className="grid list-disc gap-1 pl-5 text-sm text-muted-foreground">
           <li>
             The computer downloads it from{" "}
-            <span className="font-mono">registry.npmjs.org</span>: if Studio
-            asks, allow it.
+            <span className="font-mono">
+              {sources[h.harness].join(" and ")}
+            </span>
+            : if Studio asks, allow it.
           </li>
           <li>
             Terminals and chats already running {label} keep their version until
             they start again.
           </li>
-          <li>
-            A rebase or a disk resize brings back the base image&apos;s version.
-          </li>
+          {h.harness === "claude" ? (
+            <li>It is kept through a rebase or a disk resize.</li>
+          ) : (
+            <li>
+              Studio&apos;s chats were tested with the base image&apos;s {label}
+              . A rebase brings that version back, should chats have trouble
+              with a newer one.
+            </li>
+          )}
         </ul>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

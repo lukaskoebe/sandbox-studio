@@ -28,6 +28,8 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/storer"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	"github.com/go-git/go-git/v5/plumbing/transport/server"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
 
 // Upstream stands in for the forges: every HTTPS request Studio's git remote makes to a forge
@@ -209,7 +211,16 @@ func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// npm's newest releases, for a harness update.
 	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/-/package/") && strings.HasSuffix(r.URL.Path, "/dist-tags") {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"latest":"2.1.345","stable":"2.1.340"}`)
+		tags := `{"latest":"2.1.345","stable":"2.1.340"}`
+		if strings.Contains(r.URL.Path, "codex") {
+			tags = `{"latest":"0.170.0"}`
+		}
+		_, _ = io.WriteString(w, tags)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/repos/"+agentproto.OpenCodeRepo+"/releases/latest" {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"tag_name":"v2.5.0"}`)
 		return
 	}
 	if u.pulls.serve(w, r) || u.serveMCP(w, r) || u.serveOAuth(w, r) || u.serveRegistry(w, r) || u.serveIndex(w, r) {

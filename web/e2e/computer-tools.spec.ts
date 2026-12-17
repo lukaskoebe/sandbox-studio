@@ -4,7 +4,7 @@ import { expect, sandboxName, test } from "./fixtures"
 // (internal/e2e defaultTools), and the fake upstream stands in for npm: Claude Code's newest
 // stable release is 2.1.340. Its computers have no template, so the global config's tools were
 // added in them (internal/sandboxes TestToolOrigins has a template's).
-test("Details lists a computer's tools, where each came from, and updates Claude Code", async ({
+test("Details lists a computer's tools, where each came from, and updates any of them", async ({
   page,
   api,
   env,
@@ -22,8 +22,7 @@ test("Details lists a computer's tools, where each came from, and updates Claude
   })
   await expect(harnesses).toContainText("Codex0.162.1")
   await expect(harnesses).toContainText("OpenCode2.4.5")
-  // Only Claude Code updates.
-  await expect(card.getByRole("button", { name: /^Update/ })).toHaveCount(1)
+  await expect(card.getByRole("button", { name: /^Update/ })).toHaveCount(3)
 
   const mise = card.getByRole("list", { name: "Tools from mise" })
   const rows = mise.getByRole("listitem")
@@ -59,17 +58,29 @@ test("Details lists a computer's tools, where each came from, and updates Claude
   await expect(dialog.getByRole("button", { name: "Update" })).toBeDisabled()
   await dialog.getByRole("button", { name: "Cancel" }).click()
 
+  // Codex and OpenCode update on their own, OpenCode from GitHub.
+  for (const [label, from, to, host] of [
+    ["Codex", "0.162.1", "0.170.0", "registry.npmjs.org"],
+    ["OpenCode", "2.4.5", "2.5.0", "github.com"],
+  ]) {
+    await card.getByRole("button", { name: `Update ${label}…` }).click()
+    const ask = page.getByRole("alertdialog", {
+      name: `Update ${label} on ${name}?`,
+    })
+    await expect(ask).toContainText(
+      `Installs ${label} ${to}, the newest stable release, in place of ${from}.`
+    )
+    await expect(ask).toContainText(host)
+    await ask.getByRole("button", { name: "Update" }).click()
+    await expect(harnesses).toContainText(`${label}${to}`)
+  }
+
   // npm's failure is the answer's; a version that isn't one never reaches the guest.
   const update = `/api/environments/${env}/sandboxes/${id}/harnesses/claude/update`
   let res = await api.request.post(update, { data: { version: "9.9.9" } })
   expect(res.status()).toBe(502)
   expect(await res.text()).toContain("ECONNRESET")
   res = await api.request.post(update, { data: { version: "latest" } })
-  expect(res.status()).toBe(422)
-  res = await api.request.post(
-    `/api/environments/${env}/sandboxes/${id}/harnesses/codex/update`,
-    { data: { version: "0.170.0" } }
-  )
   expect(res.status()).toBe(422)
 })
 

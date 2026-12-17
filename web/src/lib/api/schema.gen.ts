@@ -3035,7 +3035,7 @@ export interface paths {
         put?: never;
         /**
          * Install another version of a harness's CLI in a running computer
-         * @description npm installs it in the computer over the base image's, downloading through the environment's network rules, so it may wait on the user to allow registry.npmjs.org. It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version, and a rebase or disk resize brings back the base image's. Only Claude Code updates.
+         * @description The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.
          */
         post: operations["updateSandboxHarness"];
         delete?: never;
@@ -4948,7 +4948,7 @@ export interface paths {
         };
         /**
          * A harness's newest stable release
-         * @description Studio asks npm, and remembers the answer for ten minutes. 502 when npm can't be reached.
+         * @description Studio asks npm, or GitHub for OpenCode, and remembers the answer for ten minutes. 502 when that can't be reached.
          */
         get: operations["getHarnessRelease"];
         put?: never;

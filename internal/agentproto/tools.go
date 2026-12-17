@@ -7,8 +7,9 @@ import "regexp"
 const KindTools = "tools"
 
 // KindHarnessUpdate (host → guest): the host writes a HarnessUpdate line; the guest installs
-// that version of the harness's CLI from npm, as root, over the one in /usr/local, and replies
-// with the Tools it then has, or an Error. Only the harnesses in HarnessPackages update.
+// that version of the harness's CLI, Codex from npm and OpenCode from its GitHub release as root
+// over the one in /usr/local, Claude Code in the home, and replies with the Tools it then has, or
+// an Error. A guest older than v0.48.0 updates only Claude Code.
 const KindHarnessUpdate = "harness-update"
 
 // Limits of a tools reply.
@@ -59,9 +60,12 @@ const (
 	ClaudeACPBefore  = "2026-11-17T00:00:00Z"
 )
 
-// UpdatableHarnesses are the harnesses KindHarnessUpdate installs. Codex and OpenCode stay as
-// the base image has them: their chat adapters are pinned to them (docs/harnesses.md).
-var UpdatableHarnesses = []string{"claude"}
+// UpdatableHarnesses are the harnesses KindHarnessUpdate installs. Chats were tested with the
+// base image's versions, which a rebase brings back for Codex and OpenCode (docs/harnesses.md).
+var UpdatableHarnesses = []string{"claude", "codex", "opencode"}
+
+// OpenCodeRepo is the GitHub repository whose releases OpenCode 2 comes from.
+const OpenCodeRepo = "anomalyco/opencode"
 
 // HarnessVersionPattern is a version KindHarnessUpdate installs: an exact npm version, not a
 // range or a tag.

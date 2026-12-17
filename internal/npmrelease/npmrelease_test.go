@@ -62,3 +62,24 @@ func TestStableRefusesWhatIsNotAVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestHarnessAsksGitHubForOpenCode(t *testing.T) {
+	var path string
+	tag := "v2.5.0"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_, _ = io.WriteString(w, `{"tag_name":"`+tag+`"}`)
+	}))
+	defer srv.Close()
+	v, err := (&Finder{GitHub: srv.URL}).Harness(context.Background(), "opencode")
+	if err != nil || v != "2.5.0" || path != "/repos/anomalyco/opencode/releases/latest" {
+		t.Fatalf("got %q, %v from %s", v, err, path)
+	}
+	tag = "nightly"
+	if v, err := (&Finder{GitHub: srv.URL}).Harness(context.Background(), "opencode"); err == nil {
+		t.Fatalf("a tag that is no version gave %q", v)
+	}
+	if _, err := (&Finder{GitHub: srv.URL}).Harness(context.Background(), "left-pad"); err == nil {
+		t.Fatal("looked up something that isn't a harness")
+	}
+}

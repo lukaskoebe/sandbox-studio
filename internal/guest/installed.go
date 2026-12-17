@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -192,8 +193,8 @@ func tail(s string, n int) string {
 	return s
 }
 
-// updateHarness answers KindHarnessUpdate: npm installs the version over the base image's,
-// in /usr/local as root, and the reply lists the tools as they are then. Sessions already
+// updateHarness answers KindHarnessUpdate: it installs the version over the base image's, in
+// /usr/local as root (Claude Code in the home), and the reply lists the tools as they are then. Sessions already
 // running keep the version they started with.
 func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	var req agentproto.HarnessUpdate
@@ -220,12 +221,16 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 		defer tcancel()
 		return agentproto.WriteJSONLine(st, a.installedTools(tctx))
 	}
-	if err := npmInstall(ctx, spec); err != nil {
-		return replyError(st, err)
+	if req.Harness == "opencode" {
+		err = installOpenCode(ctx, req.Version)
+	} else if err = npmInstall(ctx, spec); err == nil {
+		pkg := agentproto.HarnessPackages[req.Harness]
+		if got := packageVersion(harnessModules, pkg); got != req.Version {
+			err = fmt.Errorf("npm left %s at %q, not %s", pkg, got, req.Version)
+		}
 	}
-	pkg := agentproto.HarnessPackages[req.Harness]
-	if got := packageVersion(harnessModules, pkg); got != req.Version {
-		return replyError(st, fmt.Errorf("npm left %s at %q, not %s", pkg, got, req.Version))
+	if err != nil {
+		return replyError(st, err)
 	}
 	tctx, tcancel := context.WithTimeout(context.Background(), toolsTimeout)
 	defer tcancel()
@@ -241,6 +246,59 @@ func harnessSpec(req agentproto.HarnessUpdate) (string, error) {
 		return "", fmt.Errorf("%q is not an exact version", req.Version)
 	}
 	return agentproto.HarnessPackages[req.Harness] + "@" + req.Version, nil
+}
+
+// openCodeScript installs OpenCode $1 for platform $2 from its GitHub release as the base image
+// does, checked against the release's SHA256SUMS. The new binary replaces the old in one step,
+// and only once it runs and says its version: an OpenCode that runs goes on.
+const openCodeScript = `set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+cd "$d"
+f="opencode-linux-$2.tar.gz"
+base="https://github.com/` + agentproto.OpenCodeRepo + `/releases/download/v$1"
+curl -fsSL --retry 2 -o "$f" "$base/$f"
+curl -fsSL --retry 2 -o SHA256SUMS "$base/SHA256SUMS"
+awk -v f="$f" '$2 == f || $2 == "*" f' SHA256SUMS > sum
+[ -s sum ] || { echo "the release has no checksum for $f" >&2; exit 1; }
+sha256sum -c --quiet sum
+tar -xzf "$f" --no-same-owner opencode
+chmod 755 opencode
+got=$(HOME="$d" ./opencode --version)
+[ "${got#opencode }" = "v$1" ] || [ "$got" = "$1" ] || { echo "the build says it is $got" >&2; exit 1; }
+install -m 755 opencode /usr/local/bin/.opencode-new
+mv -f /usr/local/bin/.opencode-new /usr/local/bin/opencode
+mkdir -p /usr/local/lib/opencode
+echo "$1" > /usr/local/lib/opencode/version`
+
+// installOpenCode installs an OpenCode 2 release over the base image's. Its downloads go through
+// the environment's network rules.
+func installOpenCode(ctx context.Context, version string) error {
+	if packageVersion(harnessModules, agentproto.HarnessPackages["opencode"]) != "" {
+		return errors.New("this computer has OpenCode 1 from an older base image: rebase it to get OpenCode 2")
+	}
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[goruntime.GOARCH]
+	if arch == "" {
+		return fmt.Errorf("OpenCode has no build for %s", goruntime.GOARCH)
+	}
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", openCodeScript, "studio-opencode-install", version, arch)
+	cmd.Env = append([]string{
+		"HOME=/root", "LANG=C.UTF-8", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+	}, readEnvironmentFile("/etc/environment")...)
+	cmd.Dir = "/"
+	cmd.WaitDelay = 5 * time.Second
+	var out tailBuffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("installing OpenCode %s took longer than %s", version, updateTimeout)
+		}
+		return fmt.Errorf("installing OpenCode %s: %v: %s", version, err, tail(out.String(), agentproto.MaxUpdateOutput))
+	}
+	if got := fileVersion(harnessVersionFiles["opencode"]); got != version {
+		return fmt.Errorf("the install left OpenCode at %q, not %s", got, version)
+	}
+	return nil
 }
 
 // npmInstall installs spec globally, as the base image does, with a cache of its own that it
