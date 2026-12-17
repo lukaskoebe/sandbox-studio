@@ -12,8 +12,8 @@ import {
   ChatCircleIcon,
   CheckCircleIcon,
   CircleDashedIcon,
-  GitBranchIcon,
   GitPullRequestIcon,
+  UploadSimpleIcon,
   XCircleIcon,
 } from "@phosphor-icons/react"
 import { ChangesPanel } from "@/components/chat/changes-panel"
@@ -132,6 +132,7 @@ function waitingRow(a: Approval) {
       label: `Review the comment on ${pr}`,
       what: "Comment on",
       mono: pr,
+      icon: ChatCircleIcon,
     }
   }
   const r = a.forgeResolve
@@ -141,18 +142,34 @@ function waitingRow(a: Approval) {
       label: `Review the threads to resolve on ${pr}`,
       what: "Threads of",
       mono: pr,
+      icon: ChatCircleIcon,
     }
   }
   const d = a.forgeReview?.draft
   if (d) {
     const pr = pullRequestName(d)
-    return { label: `Review the review of ${pr}`, what: "Review of", mono: pr }
+    return {
+      label: `Review the review of ${pr}`,
+      what: "Review of",
+      mono: pr,
+      icon: GitPullRequestIcon,
+    }
   }
-  const branch = a.git?.review?.branch ?? a.git?.pullRequest?.head ?? "push"
+  if (a.kind === "git.pr") {
+    const head = a.git?.pullRequest?.head ?? "a branch"
+    return {
+      label: `Review the pull request from ${head}`,
+      what: "Pull request from",
+      mono: head,
+      icon: GitPullRequestIcon,
+    }
+  }
+  const branch = a.git?.review?.branch ?? "push"
   return {
     label: `Review the push to ${branch}`,
     what: "Push to",
     mono: branch,
+    icon: UploadSimpleIcon,
   }
 }
 
@@ -163,13 +180,15 @@ function pushedLine(a: Approval) {
   const pr = push?.prUrl?.match(/(\d+)\/?$/)?.[1]
   if (a.kind === "git.pr")
     return {
-      what: `Pull request from ${a.git?.pullRequest?.head ?? branch}`,
+      what: "Pull request from",
+      mono: a.git?.pullRequest?.head ?? branch,
       state: pr ? `#${pr}` : "opened",
       failed: false,
     }
   const failed = push?.state === "failed"
   return {
-    what: `Push to ${branch}`,
+    what: "Push to",
+    mono: branch,
     state: failed ? "failed" : pr ? `#${pr}` : "pushed",
     failed,
   }
@@ -228,11 +247,17 @@ function PushedRow({
       : undefined
   return (
     <RailRow current={current} onClick={onClick}>
-      <GitPullRequestIcon className="size-3.5 shrink-0 text-(--acc-git)" />
-      <span className="min-w-0 flex-1 truncate">{line.what}</span>
+      {a.kind === "git.pr" ? (
+        <GitPullRequestIcon className="size-3.5 shrink-0 text-(--acc-git)" />
+      ) : (
+        <UploadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate">
+        {line.what} <span className="font-mono">{line.mono}</span>
+      </span>
       {pr?.found ? (
         <span className="flex shrink-0 items-center gap-1.5 font-mono text-meta text-muted-foreground">
-          <span>#{pr.number}</span>
+          <span title={`Pull request #${pr.number}`}>#{pr.number}</span>
           {state && <span className={state.className}>{state.label}</span>}
           {checks && (
             <span
@@ -411,11 +436,12 @@ export function ChangesView({
   const railRef = useRef<HTMLDivElement>(null)
   useSectionKeys(railRef)
   const repos = git.data?.repos ?? []
+  const repoTotal = new Set(repos.map((r) => r.worktreeOf ?? r.path)).size
   const changed = repos.reduce((n, r) => n + (r.changes?.length ?? 0), 0)
   const repoCount =
     repos.length === 0
       ? undefined
-      : `${repos.length} · ${changed} ${changed === 1 ? "file" : "files"}`
+      : `${repoTotal} · ${changed} ${changed === 1 ? "file" : "files"}`
 
   const [box, boxWidth] = useElementWidth<HTMLDivElement>()
   const [rail, setRail] = useStoredSize(railSplit.key, railSplit.default)
@@ -451,7 +477,7 @@ export function ChangesView({
               >
                 <ul className="min-w-0">
                   {reviews.map((a) => {
-                    const { label, what, mono } = waitingRow(a)
+                    const { label, what, mono, icon: Icon } = waitingRow(a)
                     return (
                       <li key={a.id} className="min-w-0">
                         <RailRow
@@ -459,7 +485,7 @@ export function ChangesView({
                           aria-label={label}
                           onClick={() => onPick({ review: a.id })}
                         >
-                          <GitBranchIcon className="size-3.5 shrink-0 text-(--acc-git)" />
+                          <Icon className="size-3.5 shrink-0 text-(--acc-git)" />
                           <span className="min-w-0 flex-1 truncate">
                             {what} <span className="font-mono">{mono}</span>
                           </span>
@@ -503,10 +529,8 @@ export function ChangesView({
                 open={shown}
                 idle={!picked}
                 onOpen={(key) => onPick({ change: key })}
-                repoOpen={folds.repo}
-                onRepoOpenChange={folds.setRepo}
-                worktreesOpen={folds.worktrees}
-                onWorktreesOpenChange={folds.setWorktrees}
+                unfolded={folds.part}
+                onUnfoldedChange={folds.setPart}
               />
             </RailSection>
             {thread && (

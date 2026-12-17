@@ -1,4 +1,4 @@
-import { expect, sandboxName, test } from "./fixtures"
+import { expect, sandboxName, shoot, test } from "./fixtures"
 
 // Every e2e computer's /workspace is a repository with the same changes (internal/e2e/files.go).
 test("Changes shows git's view of the computer, and a change opens its diff and its file", async ({
@@ -17,9 +17,8 @@ test("Changes shows git's view of the computer, and a change opens its diff and 
   await tab.click()
 
   const repo = screen.getByRole("region", { name: "Repository workspace" })
-  await expect(repo.getByRole("heading", { level: 4 })).toContainText(
-    "fix-coupon"
-  )
+  const branch = repo.getByRole("region", { name: "Branch fix-coupon" })
+  await expect(branch).toBeVisible()
   await expect(
     repo.getByTitle(/^2 commits origin\/main doesn't have/)
   ).toHaveText("2")
@@ -277,9 +276,9 @@ test("A part of Studio that fails to load says so in its place, and the rest sta
   )
 })
 
-// A linked worktree is a repository of its own to git status: Changes lists it under the
-// repository it belongs to, and says where that is when it is outside /workspace.
-test("Changes lists a repository's worktrees under it", async ({
+// A worktree is a checkout of its repository like the main folder: each is a branch of it, and a
+// repository whose branches have no changes is one line.
+test("Changes lists a repository's branches alike, and one without changes folded", async ({
   page,
   api,
   env,
@@ -293,21 +292,24 @@ test("Changes lists a repository's worktrees under it", async ({
   await screen.getByRole("tab", { name: /^Changes/ }).click()
 
   const repos = screen.getByRole("region", { name: /^Repository / })
-  // Folded away under its repository until asked for; one whose repository isn't listed shows.
   await expect(repos).toHaveCount(2)
-  const trees = screen.getByRole("button", { name: /^1 worktree/ })
-  await expect(trees).toHaveAttribute("aria-expanded", "false")
-  await trees.click()
-  await expect(repos).toHaveCount(3)
-  const tree = screen.getByRole("region", { name: "Repository trees/review" })
-  await expect(tree).toHaveAttribute("data-worktree-of", "")
-  await expect(tree.getByRole("heading", { level: 4 })).toContainText(
-    /trees\/review\s*worktree\s*review-coupon/
+  const main = screen.getByRole("region", { name: "Repository workspace" })
+  await expect(main.getByRole("button", { name: /^workspace/ })).toContainText(
+    "2 branches"
   )
-  // Its repository isn't in /workspace: the row says where it is.
-  await expect(
-    screen
-      .getByRole("region", { name: "Repository tools-port" })
-      .getByRole("heading", { level: 4 })
-  ).toContainText("worktree of /home/agent/tools")
+  const branches = main.getByRole("region", { name: /^Branch / })
+  await expect(branches).toHaveCount(2)
+  await expect(branches.first()).toHaveAccessibleName("Branch fix-coupon")
+  await expect(branches.last()).toHaveAccessibleName("Branch review-coupon")
+  await expect(branches.last().getByTitle(/trees\/review/)).toBeVisible()
+  await shoot(page, "changes-branches", () => expect(main).toBeVisible())
+
+  // Its repository isn't in /workspace, and it has no changes: one line until unfolded.
+  const tools = screen.getByRole("region", { name: "Repository tools" })
+  const line = tools.getByRole("button", { name: /^tools/ })
+  await expect(line).toHaveAttribute("aria-expanded", "false")
+  await expect(line).toContainText("no changes")
+  await expect(tools.getByRole("region")).toHaveCount(0)
+  await line.click()
+  await expect(tools.getByTitle(/tools-port/)).toBeVisible()
 })

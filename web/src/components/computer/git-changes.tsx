@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -87,11 +87,12 @@ export function findChange(repos: GitRepo[] | null | undefined, key: string) {
 
 /** The first change git reports, which the tab shows while nothing is picked. */
 export function firstChange(repos: GitRepo[] | null | undefined) {
-  for (const r of repos ?? [])
-    for (const { area } of areas) {
-      const c = (r.changes ?? []).find((x) => x.area === area)
-      if (c) return changeKey(r.path, c)
-    }
+  for (const { branches } of repoGroups(repos ?? []))
+    for (const r of branches)
+      for (const { area } of areas) {
+        const c = (r.changes ?? []).find((x) => x.area === area)
+        if (c) return changeKey(r.path, c)
+      }
   return undefined
 }
 
@@ -138,30 +139,65 @@ export function RailLabel({
   count?: number
 }) {
   return (
-    <h5 className="flex items-center gap-2 px-3 pt-2 pb-1 pl-8 text-caption font-medium text-muted-foreground">
+    <h6 className="flex items-center gap-2 px-3 pt-1.5 pb-0.5 pl-11 text-caption font-medium text-muted-foreground">
       {children}
       {count !== undefined && (
         <span className="ml-auto font-mono text-meta">{count}</span>
       )}
-    </h5>
+    </h6>
   )
 }
 
+/** A repository of /workspace: its own checkout and its worktrees, each on a branch of its own. */
+type RepoGroup = { key: string; name: string; branches: GitRepo[] }
+
+const changed = (r: GitRepo) => !!r.error || (r.changes ?? []).length > 0
+const fileCount = (repos: GitRepo[]) =>
+  repos.reduce((n, r) => n + (r.changes?.length ?? 0), 0)
+
+/** The checkouts git reports, by repository; a worktree joins its repository, listed or not. */
+function repoGroups(repos: GitRepo[]): RepoGroup[] {
+  const groups = new Map<string, RepoGroup>()
+  for (const r of repos) {
+    const key = r.worktreeOf ?? r.path
+    const group = groups.get(key) ?? {
+      key,
+      name: key.startsWith("/")
+        ? key.slice(key.lastIndexOf("/") + 1)
+        : key || "workspace",
+      branches: [],
+    }
+    group.branches.push(r)
+    groups.set(key, group)
+  }
+  // What there is to look at comes first, in each repository and among them.
+  const order = (list: GitRepo[]) => [
+    ...list.filter(changed),
+    ...list.filter((r) => !changed(r)),
+  ]
+  const all = [...groups.values()].map((g) => ({
+    ...g,
+    branches: order(g.branches),
+  }))
+  return [
+    ...all.filter((g) => g.branches.some(changed)),
+    ...all.filter((g) => !g.branches.some(changed)),
+  ]
+}
+
 /**
- * The repositories of /workspace as git sees them, read-only, as the rail lists them: each
- * one's branch and how far it is ahead of what it tracks, then its staged, unstaged and
- * untracked files, each showing its diff beside the rail. Committing stays the agent's, and
- * pushing goes through review.
+ * The repositories of /workspace as git sees them, read-only, as the rail lists them: each with
+ * its branches, the main checkout's like a worktree's, and under a branch its staged, unstaged
+ * and untracked files, each showing its diff beside the rail. A repository without changes is
+ * one line until unfolded. Committing stays the agent's, and pushing goes through review.
  */
 export function GitRail({
   status,
   open,
   idle,
   onOpen,
-  repoOpen = () => true,
-  onRepoOpenChange,
-  worktreesOpen = () => false,
-  onWorktreesOpenChange,
+  unfolded,
+  onUnfoldedChange,
 }: {
   status: ReturnType<typeof useGitStatus>
   /** The change shown, by its changeKey. */
@@ -169,13 +205,9 @@ export function GitRail({
   /** The change shown is only the first, as nothing is picked. */
   idle?: boolean
   onOpen: (key: string) => void
-  /** Whether a repository, by its path and place in the list, is unfolded. */
-  repoOpen?: (path: string, index: number) => boolean
-  /** Folds or unfolds a repository; without it, repositories don't fold. */
-  onRepoOpenChange?: (path: string, open: boolean) => void
-  /** Whether the worktrees of the repository at a path are listed. */
-  worktreesOpen?: (path: string) => boolean
-  onWorktreesOpenChange?: (path: string, open: boolean) => void
+  /** Whether a repository or a branch, by its key, is unfolded; byDefault while nobody said. */
+  unfolded: (key: string, byDefault: boolean) => boolean
+  onUnfoldedChange: (key: string, open: boolean) => void
 }) {
   const note = (text: string) => (
     <p className="px-3 py-2 text-muted-foreground">{text}</p>
@@ -183,47 +215,52 @@ export function GitRail({
   if (status.isPending) return <Spinner className="mx-3 my-3" />
   if (status.isError)
     return note(`Can't read git's changes: ${errorMessage(status.error)}`)
-  const repos = status.data.repos ?? []
-  const inRepo = (r: GitRepo) =>
-    r.worktreeOf != null && repos.some((m) => m.path === r.worktreeOf)
-  const holdsOpen = (r: GitRepo) =>
+  const groups = repoGroups(status.data.repos ?? [])
+  // What holds the change you picked stays unfolded; the first change, shown only because
+  // nothing is picked, holds nothing open.
+  const holds = (r: GitRepo) =>
     !idle && (r.changes ?? []).some((c) => changeKey(r.path, c) === open)
-  if (repos.length === 0)
+  if (groups.length === 0)
     return note("There's no git repository in /workspace.")
   return (
     <>
-      {repos.map((r, i) => {
-        // The repository with the change you picked stays unfolded; the first change, shown
-        // only because nothing is picked, doesn't hold its repository open.
-        const holds = holdsOpen(r)
-        // A worktree follows the repository it belongs to, when that is listed too.
-        const nested = inRepo(r)
-        const trees = repos.filter((t) => inRepo(t) && t.worktreeOf === r.path)
-        const listed = (path: string) =>
-          worktreesOpen(path) ||
-          repos.some((t) => inRepo(t) && t.worktreeOf === path && holdsOpen(t))
-        if (nested && !listed(r.worktreeOf ?? "")) return null
+      {groups.map((g, i) => {
+        const repoKey = `repo:${g.key}`
+        const dirty = g.branches.some(changed)
+        const isOpen =
+          g.branches.some(holds) || unfolded(repoKey, dirty && i === 0)
         return (
-          <Fragment key={r.path}>
-            <Repo
-              repo={r}
-              nested={nested}
-              open={open}
-              idle={idle}
-              onOpen={onOpen}
-              unfolded={holds || repoOpen(r.path, i)}
-              onUnfoldedChange={
-                onRepoOpenChange && ((o) => onRepoOpenChange(r.path, o))
-              }
-            />
-            {trees.length > 0 && (
-              <WorktreesToggle
-                trees={trees}
-                open={listed(r.path)}
-                onOpenChange={(o) => onWorktreesOpenChange?.(r.path, o)}
+          <section
+            key={g.key}
+            aria-label={`Repository ${g.name}`}
+            className="min-w-0"
+          >
+            <h4>
+              <RepoHeader
+                group={g}
+                open={isOpen}
+                onOpenChange={(o) => onUnfoldedChange(repoKey, o)}
               />
+            </h4>
+            {isOpen && (
+              <div className="min-w-0 pb-1.5">
+                {g.branches.map((r, j) => {
+                  const key = `branch:${r.path}`
+                  return (
+                    <Branch
+                      key={r.path}
+                      repo={r}
+                      open={open}
+                      idle={idle}
+                      onOpen={onOpen}
+                      unfolded={holds(r) || unfolded(key, j === 0)}
+                      onUnfoldedChange={(o) => onUnfoldedChange(key, o)}
+                    />
+                  )
+                })}
+              </div>
             )}
-          </Fragment>
+          </section>
         )
       })}
       {status.data.truncated &&
@@ -232,151 +269,158 @@ export function GitRail({
   )
 }
 
-/**
- * Shows or hides the worktrees listed under their repository, which agents that work in
- * several branches leave many of: how many there are, and how many files changed in them.
- */
-function WorktreesToggle({
-  trees,
+const rowButton =
+  "flex min-h-7 w-full min-w-0 items-center gap-2 py-0.5 pr-3 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+
+/** A repository's line: its name, how many branches it has checked out, and what changed. */
+function RepoHeader({
+  group: g,
   open,
   onOpenChange,
 }: {
-  trees: GitRepo[]
+  group: RepoGroup
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const changed = trees.reduce((n, t) => n + (t.changes?.length ?? 0), 0)
+  const files = fileCount(g.branches)
+  const ahead = g.branches.reduce((n, r) => n + r.ahead, 0)
+  const n = g.branches.length
   return (
     <button
       type="button"
       aria-expanded={open}
       onClick={() => onOpenChange(!open)}
-      className="ml-3 flex w-[calc(100%-0.75rem)] min-w-0 items-center gap-2 border-l px-3 py-1.5 text-left text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+      className={cn(rowButton, "pl-3")}
     >
-      <CaretRightIcon
+      <FoldCaret open={open} />
+      <span
         className={cn(
-          "size-3 shrink-0 transition-transform",
-          open && "rotate-90"
+          "min-w-0 truncate font-mono font-medium",
+          files === 0 && "text-muted-foreground"
         )}
-      />
-      <span className="min-w-0 flex-1 truncate">
-        {trees.length} {trees.length === 1 ? "worktree" : "worktrees"}
+        title={g.key.startsWith("/") ? g.key : undefined}
+      >
+        {g.name}
       </span>
-      {!open && changed > 0 && (
-        <span className="shrink-0 font-mono text-meta">
-          {changed} {changed === 1 ? "file" : "files"}
+      <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-meta text-muted-foreground">
+        {n > 1 && <span>{n} branches</span>}
+        {!open && ahead > 0 && (
+          <span
+            className="inline-flex items-center"
+            title={`${ahead} ${ahead === 1 ? "commit" : "commits"} not pushed`}
+          >
+            <ArrowUpIcon className="size-3" />
+            {ahead}
+          </span>
+        )}
+        <span>
+          {files === 0
+            ? "no changes"
+            : `${files} ${files === 1 ? "file" : "files"}`}
         </span>
-      )}
+      </span>
     </button>
   )
 }
 
-function Repo({
+function FoldCaret({ open }: { open: boolean }) {
+  return (
+    <CaretRightIcon
+      className={cn(
+        "size-3 shrink-0 text-muted-foreground transition-transform",
+        open && "rotate-90"
+      )}
+    />
+  )
+}
+
+/** A branch checked out in a repository, in its main folder or in a worktree, with its files. */
+function Branch({
   repo: r,
   open,
   idle,
   onOpen,
   unfolded,
   onUnfoldedChange,
-  nested = false,
 }: {
   repo: GitRepo
-  /** A worktree listed under its repository: set in from it, on a rule. */
-  nested?: boolean
   open?: string
   idle?: boolean
   onOpen: (key: string) => void
   unfolded: boolean
-  onUnfoldedChange?: (unfolded: boolean) => void
+  onUnfoldedChange: (unfolded: boolean) => void
 }) {
   const changes = r.changes ?? []
-  const name = r.path || "workspace"
-  // A repository with nothing to commit has nothing to fold away.
-  const folds = !!onUnfoldedChange && changes.length > 0 && !r.error
-  const listed = !folds || unfolded
+  const name =
+    r.branch || (r.head ? `detached at ${r.head.slice(0, 7)}` : "no branch")
+  const folds = changes.length > 0 && !r.error
+  const listed = folds && unfolded
+  const where = r.path ? `/workspace/${r.path}` : "/workspace"
   const head = (
     <>
-      {folds && (
-        <CaretRightIcon
-          className={cn(
-            "size-3 shrink-0 text-muted-foreground transition-transform",
-            unfolded && "rotate-90"
-          )}
-        />
+      {folds ? (
+        <FoldCaret open={unfolded} />
+      ) : (
+        <span className="w-3 shrink-0" />
       )}
-      <span className="font-mono font-medium">{name}</span>
-      {r.worktreeOf != null && (
-        <span
-          className="rounded-sm border px-1 text-meta text-muted-foreground"
-          title={`A worktree of the repository in ${r.worktreeOf || "workspace"}: its own branch and files, the same history`}
-        >
-          {nested ? "worktree" : `worktree of ${r.worktreeOf || "workspace"}`}
-        </span>
-      )}
-      <span className="inline-flex min-w-0 items-center gap-1 text-(--acc-git)">
+      <span
+        className={cn(
+          "inline-flex min-w-0 items-center gap-1.5",
+          changed(r) ? "text-(--acc-git)" : "text-muted-foreground"
+        )}
+        title={`Checked out in ${where}`}
+      >
         <GitBranchIcon className="size-3.5 shrink-0" />
-        <span className="truncate font-mono">
-          {r.branch || (r.head ? `detached at ${r.head.slice(0, 7)}` : "—")}
-        </span>
+        <span className="truncate font-mono">{name}</span>
       </span>
-      {r.ahead > 0 && (
-        <span
-          className="inline-flex items-center font-mono text-meta text-muted-foreground"
-          title={`${r.ahead} ${r.ahead === 1 ? "commit" : "commits"} ${r.upstream ?? "its upstream"} doesn't have`}
-        >
-          <ArrowUpIcon className="size-3" />
-          {r.ahead}
-        </span>
-      )}
-      {r.behind > 0 && (
-        <span
-          className="inline-flex items-center font-mono text-meta text-muted-foreground"
-          title={`${r.behind} ${r.behind === 1 ? "commit" : "commits"} behind ${r.upstream ?? "its upstream"}`}
-        >
-          <ArrowDownIcon className="size-3" />
-          {r.behind}
-        </span>
-      )}
-      {folds && !unfolded && (
-        <span className="ml-auto font-mono text-meta text-muted-foreground">
-          {changes.length} {changes.length === 1 ? "file" : "files"}
-        </span>
-      )}
+      <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-meta text-muted-foreground">
+        {r.ahead > 0 && (
+          <span
+            className="inline-flex items-center"
+            title={`${r.ahead} ${r.ahead === 1 ? "commit" : "commits"} ${r.upstream ?? "its upstream"} doesn't have`}
+          >
+            <ArrowUpIcon className="size-3" />
+            {r.ahead}
+          </span>
+        )}
+        {r.behind > 0 && (
+          <span
+            className="inline-flex items-center"
+            title={`${r.behind} ${r.behind === 1 ? "commit" : "commits"} behind ${r.upstream ?? "its upstream"}`}
+          >
+            <ArrowDownIcon className="size-3" />
+            {r.behind}
+          </span>
+        )}
+        {folds && !unfolded && (
+          <span>
+            {changes.length} {changes.length === 1 ? "file" : "files"}
+          </span>
+        )}
+      </span>
     </>
   )
-  const headClass =
-    "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5"
   return (
-    <section
-      aria-label={`Repository ${name}`}
-      data-worktree-of={r.worktreeOf ?? undefined}
-      className={cn("min-w-0 pb-1", nested && "ml-3 border-l")}
-    >
-      <h4>
+    <section aria-label={`Branch ${name}`} className="min-w-0">
+      <h5>
         {folds ? (
           <button
             type="button"
             aria-expanded={unfolded}
             onClick={() => onUnfoldedChange(!unfolded)}
-            className={cn(
-              headClass,
-              "w-full text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
-            )}
+            className={cn(rowButton, "pl-6")}
           >
             {head}
           </button>
         ) : (
-          <span className={headClass}>{head}</span>
+          <span className="flex min-h-7 min-w-0 items-center gap-2 py-0.5 pr-3 pl-6">
+            {head}
+          </span>
         )}
-      </h4>
+      </h5>
       {r.error && (
-        <p className="px-3 py-2 text-muted-foreground">
+        <p className="py-1 pr-3 pl-11 text-muted-foreground">
           Can't read it: {r.error}
-        </p>
-      )}
-      {!r.error && changes.length === 0 && (
-        <p className="px-3 pb-1.5 pl-8 text-muted-foreground">
-          Nothing to commit
         </p>
       )}
       {listed &&
@@ -395,7 +439,7 @@ function Repo({
                         current={open === key}
                         idle={idle}
                         onClick={() => onOpen(key)}
-                        className="pl-8"
+                        className="pl-11"
                       >
                         <ChangeLine change={c} />
                       </RailRow>
@@ -407,7 +451,7 @@ function Repo({
           )
         })}
       {listed && r.truncated && (
-        <p className="px-3 py-1 text-muted-foreground">
+        <p className="py-1 pr-3 pl-11 text-muted-foreground">
           And more changes, too many to list here.
         </p>
       )}
