@@ -351,7 +351,8 @@ teammate's memory (`internal/memory/removals.go`). What doesn't count:
 
 A removed fact is retracted, never deleted, so bringing it back makes its row active again, with
 its age, support and tier. Of a removed page Studio keeps the row and its timeline, and a page
-comes back with the facts that left with it. Nothing is read from the repository's history, where
+comes back with the facts that left with it, each where it stood; one that lives on elsewhere or
+in other words doesn't. Nothing is read from the repository's history, where
 a teammate could have written that something was your word. With memory in the repository, what
 comes back is a commit by you; a fact whose page is gone goes to the inbox. Removals are kept for
 90 days (`memory_removals`). After a move of the memory into the repository or back, the warning

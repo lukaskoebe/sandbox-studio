@@ -261,3 +261,11 @@ func TestReconcileInbox(t *testing.T) {
 		t.Fatalf("appended: %+v", d.Facts)
 	}
 }
+
+func TestRefold(t *testing.T) {
+	in := "Intro.\n\n## Suppliers\n\n- Tea comes\n  from Kent\n- Milk comes from the farm\n\nScones sell out\nby ten\n\n## Hours\n\nOpen at nine.\n\n```\n- Milk comes from the farm\n```"
+	want := "Intro.\n\n## Suppliers\n\n- Tea comes from Kent\n\n- Scones sell out by ten\n\n## Hours\n\nOpen at nine.\n\n```\n- Milk comes from the farm\n```"
+	if got := Refold(in, []string{"Tea comes from Kent", "Scones sell out by ten"}, []string{"Milk comes from the farm", "Tea comes from Kent"}); got != want {
+		t.Errorf("got:\n%s", got)
+	}
+}

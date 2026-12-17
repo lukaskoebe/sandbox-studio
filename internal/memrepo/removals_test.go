@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/memfile"
@@ -125,5 +128,150 @@ func TestRemovalsWarnAndRestore(t *testing.T) {
 	f.push(studiorepo.User, "Edit memory", map[string]string{"memory/project/shop.md": "<deleted>", "memory/topic/claim.md": "<deleted>", memfile.Inbox: "# Inbox\n"})
 	if w := warning(); len(w.Removed) != 0 {
 		t.Errorf("the user's removal warned: %+v", w)
+	}
+}
+
+// commits puts commits on main that the index reads together afterwards.
+func (f *fixture) commits(each ...func() (object.Signature, map[string]string)) {
+	f.t.Helper()
+	f.repo(func(r *git.Repository) {
+		for _, e := range each {
+			sig, files := e()
+			tip, err := mainTip(r)
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			content := map[string][]byte{}
+			for p, c := range files {
+				if content[p] = []byte(c); c == "<deleted>" {
+					content[p] = nil
+				}
+			}
+			sig.When = time.Now()
+			h, err := studiorepo.CommitFiles(r.Storer, tip.Hash, content, sig, "Change")
+			if err != nil {
+				f.t.Fatal(err)
+			}
+			if err := r.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName(studiorepo.Branch), h)); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+		f.svc.Landed(f.ctx, f.teammate(), r)
+	})
+}
+
+func (f *fixture) warning() memory.RemovalWarning {
+	f.t.Helper()
+	w, err := f.mem.RemovalWarning(f.ctx, f.env, "iris")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return w
+}
+
+func (f *fixture) restoreAll() {
+	f.t.Helper()
+	var ids []int64
+	for _, r := range f.warning().Removed {
+		ids = append(ids, r.ID)
+	}
+	if err := f.mem.RestoreRemovals(WithCommitter(f.ctx, Committer{By: ByUser, Message: "Bring back removed memories"}), f.env, "iris", ids); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+const shopPage = `---
+title: Shop
+kind: topic
+---
+
+## Suppliers
+
+- Tea comes from Kent
+  in wooden boxes <!-- kind=fact observed=2026-03-01 -->
+- Milk comes from the farm <!-- kind=fact -->
+- The till opens at 3 <!-- kind=fact -->
+- Cups are on the left shelf <!-- kind=fact -->
+- Spoons are in the drawer <!-- kind=fact -->
+
+## Opening hours
+
+Nine to five.
+
+## Timeline
+
+- 2026-12-01: Opened the warehouse
+`
+
+// A page comes back with each fact where it stood and its timeline found by search; a fact that
+// lives on in other words isn't back as text.
+func TestRestoredPageReadsAsBefore(t *testing.T) {
+	f := newFixture(t)
+	f.fact(f.ctx, "fact", "Pat waters the plants")
+	f.move()
+	iris := object.Signature{Name: "Iris", Email: "iris@example.com"}
+	f.push(iris, "Shop", map[string]string{"memory/topic/shop.md": shopPage})
+	f.push(iris, "Drop", map[string]string{"memory/topic/shop.md": "<deleted>", memfile.Inbox: f.file(memfile.Inbox) + "- The till opens at 4 <!-- kind=fact -->\n"})
+	if w := f.warning(); len(w.Removed) != 5 {
+		t.Fatalf("warning: %+v", w)
+	}
+	f.restoreAll()
+	got := f.file("memory/topic/shop.md")
+	tea, hours := strings.Index(got, "- Tea comes from Kent in wooden boxes <!-- kind=fact"), strings.Index(got, "## Opening hours")
+	if tea < 0 || tea > hours || strings.Count(got, "wooden boxes") != 1 || strings.Contains(got, "opens at 3") || !strings.Contains(got, "Opened the warehouse") {
+		t.Errorf("the page came back as:\n%s", got)
+	}
+	hits, err := f.mem.Search(f.ctx, f.env, memory.SearchRequest{Query: "warehouse", Teammate: "iris"})
+	if err != nil || len(hits) == 0 {
+		t.Errorf("its timeline isn't found: %v %v", hits, err)
+	}
+
+	// Moved back to the database, what left the files is no matter any more.
+	f.push(iris, "Drop", map[string]string{"memory/topic/shop.md": "<deleted>"})
+	if w := f.warning(); len(w.Removed) == 0 {
+		t.Fatal("no warning")
+	}
+	if err := f.svc.MoveBack(f.ctx, f.teammate()); err != nil {
+		t.Fatal(err)
+	}
+	if w := f.warning(); len(w.Removed) != 0 {
+		t.Errorf("after the move back: %+v", w)
+	}
+}
+
+// Read in one go, many commits still say what the teammate removed, and not what the user did.
+func TestRemovalsInARebuild(t *testing.T) {
+	f := newFixture(t)
+	var all []string
+	for i := range 16 {
+		all = append(all, fmt.Sprintf("- Door %d opens with key number %d%d <!-- kind=fact -->", i, i, i))
+	}
+	f.fact(f.ctx, "fact", "Pat waters the plants")
+	f.move()
+	iris := object.Signature{Name: "Iris", Email: "iris@example.com"}
+	inbox := func(n int) map[string]string {
+		return map[string]string{memfile.Inbox: "# Inbox\n\n- Pat waters the plants\n" + strings.Join(all[n:], "\n") + "\n"}
+	}
+	f.push(iris, "Doors", inbox(0))
+	f.push(iris, "Shop", map[string]string{"memory/topic/shop.md": shopPage})
+	defer func(n int) { maxCatchUp = n }(maxCatchUp)
+	maxCatchUp = 2
+	by := func(sig object.Signature, files map[string]string) func() (object.Signature, map[string]string) {
+		return func() (object.Signature, map[string]string) { return sig, files }
+	}
+	f.commits(by(studiorepo.User, inbox(4)), by(iris, map[string]string{"memory/topic/shop.md": "<deleted>"}), by(iris, inbox(10)), by(iris, inbox(15)))
+	w := f.warning()
+	doors := 0
+	for _, r := range w.Removed {
+		if strings.HasPrefix(r.Title, "Door") {
+			doors++
+		}
+	}
+	if doors != 11 || len(w.Removed) != 17 { // and the page with its 5 facts
+		t.Fatalf("%d doors of %d: %+v", doors, len(w.Removed), w)
+	}
+	f.restoreAll()
+	if got := f.live(); len(got) != 18 || f.file("memory/topic/shop.md") == "" {
+		t.Errorf("%d facts after: %v", len(got), got)
 	}
 }

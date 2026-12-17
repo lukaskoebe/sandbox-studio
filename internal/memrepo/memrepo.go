@@ -354,7 +354,7 @@ func (s *Service) Landed(ctx context.Context, tm store.Teammate, repo *git.Repos
 }
 
 // maxCatchUp is the most commits read one by one; behind more, the index is rebuilt.
-const maxCatchUp = 200
+var maxCatchUp = 200
 
 // indexed is the commit the teammate's index has read, zero if none.
 func (s *Service) indexed(ctx context.Context, tm store.Teammate) (plumbing.Hash, error) {
@@ -396,8 +396,15 @@ func (s *Service) catchUp(ctx context.Context, tm store.Teammate, repo *git.Repo
 	var chain []*object.Commit
 	for c := tip; ; {
 		chain = append(chain, c)
-		if len(c.ParentHashes) == 0 || len(chain) > maxCatchUp || last.IsZero() {
-			return s.rebuildAt(ctx, tm, tip)
+		if last.IsZero() {
+			return s.rebuildAt(ctx, tm, tip, nil)
+		}
+		if len(c.ParentHashes) == 0 || len(chain) > maxCatchUp {
+			others, err := s.removedByOthers(ctx, tm, repo, tip, last)
+			if err != nil {
+				return err
+			}
+			return s.rebuildAt(ctx, tm, tip, others)
 		}
 		if c.ParentHashes[0] == last {
 			break
@@ -429,8 +436,63 @@ func (s *Service) catchUp(ctx context.Context, tm store.Teammate, repo *git.Repo
 	return nil
 }
 
-// rebuildAt reads all of the teammate's memory files at c into its rows.
-func (s *Service) rebuildAt(ctx context.Context, tm store.Teammate, c *object.Commit) error {
+// removedByOthers is what the user's and Studio's commits took out of memory on the way to tip
+// since last was read (memory.IndexOptions.Others), so a rebuild doesn't put it down to the
+// teammate. A push may go around last, with a merge for one: the way ends where last's begins.
+func (s *Service) removedByOthers(ctx context.Context, tm store.Teammate, repo *git.Repository, tip *object.Commit, last plumbing.Hash) (map[string]bool, error) {
+	read := map[plumbing.Hash]bool{}
+	for h := last; ; {
+		read[h] = true
+		c, err := repo.CommitObject(h)
+		if errors.Is(err, plumbing.ErrObjectNotFound) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(c.ParentHashes) == 0 {
+			break
+		}
+		h = c.ParentHashes[0]
+	}
+	out := map[string]bool{}
+	for c := tip; !read[c.Hash] && len(c.ParentHashes) > 0; {
+		parent, err := c.Parent(0)
+		if err != nil {
+			return nil, err
+		}
+		if s.options(ctx, tm, c).Trusted {
+			files, err := changedFiles(parent, c)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range files {
+				if f.Prev == nil {
+					continue
+				}
+				stays := map[string]bool{}
+				if f.Doc != nil {
+					for _, x := range f.Doc.Facts {
+						stays[memfile.Normalize(x.Text)] = true
+					}
+				} else if f.Prev.Slug != "" {
+					out["page:"+f.Prev.Slug] = true
+				}
+				for _, x := range f.Prev.Facts {
+					if n := memfile.Normalize(x.Text); !stays[n] {
+						out[n] = true
+					}
+				}
+			}
+		}
+		c = parent
+	}
+	return out, ctx.Err()
+}
+
+// rebuildAt reads all of the teammate's memory files at c into its rows; others is what left
+// since by others than the teammate, nil when that isn't known.
+func (s *Service) rebuildAt(ctx context.Context, tm store.Teammate, c *object.Commit, others map[string]bool) error {
 	docs, err := memoryDocs(c)
 	if err != nil {
 		return err
@@ -440,7 +502,7 @@ func (s *Service) rebuildAt(ctx context.Context, tm store.Teammate, c *object.Co
 		files = append(files, memory.IndexFile{Path: d.Path, Doc: d})
 	}
 	o := s.options(ctx, tm, c)
-	o.Full = true
+	o.Full, o.Others = true, others
 	if _, err := s.Mem.IndexFiles(ctx, tm.EnvironmentID, memory.TeammateScope(tm.ID), files, o); err != nil {
 		return err
 	}

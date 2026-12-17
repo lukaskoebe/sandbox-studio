@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -153,6 +154,10 @@ func (s *Service) RestoreScope(ctx context.Context, envID, teammateID string) er
 			return err
 		}
 	}
+	// The pages its pushes removed were the files', whose index just went.
+	if _, err := tx.ExecContext(ctx, "DELETE FROM memory_removals WHERE environment_id = ? AND teammate_id = ? AND kind = ?", envID, teammateID, RemovedPage); err != nil {
+		return err
+	}
 	for _, t := range archiveTables {
 		if _, err := tx.ExecContext(ctx, "UPDATE "+t+" SET scope = ? WHERE environment_id = ? AND scope = ?", live, envID, archived); err != nil {
 			return err
@@ -226,6 +231,10 @@ type IndexOptions struct {
 	// not: it may keep a fact or page of the user's as it is, but one it changes, or marks
 	// source=user anew, is its own word, at Tier.
 	Trusted bool
+	// Others are what commits that aren't Author's took out since the last one read: facts as
+	// memfile.Normalize, pages as "page:"+slug. A rebuild reads many commits as one, and
+	// without Others (nil) nothing it misses is put down to Author.
+	Others map[string]bool
 	// Carry, when set, gives a fact the files add the statistics of an archived fact with the
 	// same text: its creation and observation times and its support (the move into the
 	// repository).
@@ -342,8 +351,11 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 	var chunks []int64
 	var withdrawn, added []string
 	var lost, lostPages []Removal
-	// A rebuild reads many commits as one, so it can't tell who removed what.
-	byTeammate := opt.Author != "" && !opt.Trusted && !opt.Full
+	byTeammate := opt.Author != "" && !opt.Trusted && (!opt.Full || opt.Others != nil)
+	onFile := map[string][]string{} // the facts of each file before
+	for _, c := range cands {
+		onFile[c.RepoPath] = append(onFile[c.RepoPath], c.Text)
+	}
 	for i, p := range parsed {
 		if match[i] < 0 && pend.shadows[memfile.Normalize(p.f.Text)] {
 			continue // a line of a fact Studio changed or let go since: its commit rewrites it
@@ -408,11 +420,29 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			return st, err
 		}
 		withdrawn = append(withdrawn, a...)
-		lost = append(lost, Removal{Kind: RemovedFact, Item: c.ID, Title: c.Text, path: c.RepoPath, commit: opt.Commit})
+		if !opt.Others[memfile.Normalize(c.Text)] {
+			lost = append(lost, Removal{Kind: RemovedFact, Item: c.ID, Title: c.Text, path: c.RepoPath, commit: opt.Commit})
+		}
 		st.Removed++
 	}
 
 	// Pages and their timelines.
+	had, err := pageSlugs(ctx, tx, envID, scope)
+	if err != nil {
+		return st, err
+	}
+	var newPages []*memfile.Doc
+	drop := func(slug string) error {
+		r, ok, err := dropPage(ctx, tx, envID, scope, slug, opt.Commit, onFile[memfile.PagePath(slug)])
+		if err != nil || !ok {
+			return err
+		}
+		st.Pages++
+		if !opt.Others["page:"+slug] {
+			lostPages = append(lostPages, r)
+		}
+		return nil
+	}
 	for _, file := range files {
 		slug, isPage := memfile.SlugOf(file.Path)
 		if !isPage {
@@ -422,15 +452,13 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 			continue // Studio removed or wrote this page since its last commit
 		}
 		if file.Doc == nil {
-			r, ok, err := dropPage(ctx, tx, envID, scope, slug, opt.Commit)
-			if err != nil {
+			if err := drop(slug); err != nil {
 				return st, err
 			}
-			if ok {
-				st.Pages++
-				lostPages = append(lostPages, r)
-			}
 			continue
+		}
+		if !had[slug] {
+			newPages = append(newPages, file.Doc)
 		}
 		cs, changed, err := s.indexPage(ctx, tx, envID, scope, slug, file.Doc, file.Prev, opt, pend, now)
 		if err != nil {
@@ -443,31 +471,16 @@ func (s *Service) IndexFiles(ctx context.Context, envID, scope string, files []I
 	}
 	if opt.Full {
 		// Pages no file has leave too.
-		rows, err := tx.QueryContext(ctx, "SELECT slug FROM memory_pages WHERE environment_id = ? AND scope = ?", envID, scope)
-		if err != nil {
-			return st, err
-		}
-		var gone []string
-		for rows.Next() {
-			var slug string
-			if err := rows.Scan(&slug); err != nil {
-				rows.Close()
-				return st, err
-			}
+		for _, slug := range slices.Sorted(maps.Keys(had)) {
 			if !paths[memfile.PagePath(slug)] && !pend.pageSlugs[slug] {
-				gone = append(gone, slug)
+				if err := drop(slug); err != nil {
+					return st, err
+				}
 			}
-		}
-		rows.Close()
-		for _, slug := range gone {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug); err != nil {
-				return st, err
-			}
-			st.Pages++
 		}
 	}
 	if byTeammate {
-		if err := s.recordRemovals(ctx, tx, envID, opt.Author, append(notReworded(lost, added), notMoved(lostPages, files)...)); err != nil {
+		if err := s.recordRemovals(ctx, tx, envID, opt.Author, append(notReworded(lost, added), notMoved(lostPages, newPages)...)); err != nil {
 			return st, err
 		}
 	}
@@ -802,6 +815,23 @@ func (s *Service) indexPage(ctx context.Context, tx execer, envID, scope, slug s
 		changed = true
 	}
 	return chunks, changed, nil
+}
+
+func pageSlugs(ctx context.Context, tx execer, envID, scope string) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT slug FROM memory_pages WHERE environment_id = ? AND scope = ?", envID, scope)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		out[slug] = true
+	}
+	return out, rows.Err()
 }
 
 // PageFacts are the live facts of a repository scope, with the files they are in; the

@@ -2,9 +2,12 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/memfile"
 )
 
 func TestRemovalWarnings(t *testing.T) {
@@ -115,5 +118,41 @@ func TestNotReworded(t *testing.T) {
 	}
 	if got := notReworded(lost, []string{"Door 99 opens with key number 9999"}); len(got) != 29 {
 		t.Errorf("%d of 30 doors are gone, want 29", len(got))
+	}
+	lost = nil
+	for _, name := range []string{"payments", "search", "mail", "login"} {
+		lost = append(lost, Removal{Title: "The " + name + " service uses a Postgres database"})
+	}
+	if got := notReworded(lost, []string{"The billing service uses a Postgres database"}); len(got) != 3 {
+		t.Errorf("%d of 4 services are gone, want 3", len(got))
+	}
+}
+
+func TestNotMoved(t *testing.T) {
+	kept := func(slug, text string) Removal {
+		b, err := json.Marshal(keptPage{Page: Page{Slug: slug, Title: "Overview", Compiled: text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Removal{Kind: RemovedPage, Item: slug, kept: string(b)}
+	}
+	page := func(title, text string) *memfile.Doc {
+		return &memfile.Doc{Page: &memfile.Page{Title: title}, Compiled: text}
+	}
+	lost := func() []Removal {
+		return []Removal{kept("project/a", "The first project sells tea"), kept("project/b", "The second one makes cups")}
+	}
+	for name, c := range map[string]struct {
+		added []*memfile.Doc
+		want  int
+	}{
+		"an empty page of the title": {[]*memfile.Doc{page("Overview", "")}, 2},
+		"one moved":                  {[]*memfile.Doc{page("Overview", "The second one makes cups and plates")}, 1},
+		"renamed":                    {[]*memfile.Doc{page("Tea", "The first project sells tea")}, 1},
+		"both":                       {[]*memfile.Doc{page("Overview", "The second one makes cups"), page("Overview", "The first project sells tea")}, 0},
+	} {
+		if got := notMoved(lost(), c.added); len(got) != c.want {
+			t.Errorf("%s: %d pages are gone, want %d", name, len(got), c.want)
+		}
 	}
 }

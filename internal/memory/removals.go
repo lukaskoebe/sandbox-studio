@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -40,7 +41,13 @@ type Removal struct {
 
 	path   string // the file of its repository it was in, if any
 	commit string // the push's commit that removed it; "" for a fact it forgot
-	kept   string // a page as it was, as JSON
+	kept   string // a page as it was: keptPage as JSON
+}
+
+// keptPage is a page a commit removed, with its timeline and the texts of the facts on it.
+type keptPage struct {
+	Page
+	Facts []string `json:"facts,omitempty"`
 }
 
 // RemovalWarning is what a teammate removed that the user should look at.
@@ -188,24 +195,23 @@ func (s *Service) RestoreRemovals(ctx context.Context, envID, teammateID string,
 	if err != nil {
 		return err
 	}
-	var chunks []int64
-	pages := map[string]bool{}
+	pages := map[string]keptPage{}
 	back := map[[2]string]bool{} // the files of pages brought back, with the commit they left by
 	for _, r := range gone {
-		if r.Kind != RemovedPage || pages[r.Item] || !slices.Contains(ids, r.ID) {
+		if _, ok := pages[r.Item]; ok || r.Kind != RemovedPage || !slices.Contains(ids, r.ID) {
 			continue // one removed twice comes back as it was last
 		}
-		cs, err := s.restorePage(ctx, tx, envID, scope, r)
+		p, err := s.restorePage(ctx, tx, envID, scope, r)
 		if err != nil {
 			return err
 		}
 		// Its facts that came back before it, into the inbox, go home with it.
-		if _, err := tx.ExecContext(ctx, `UPDATE memory_facts SET repo_path = ? WHERE scope = ? AND status IN ('active', 'disputed') AND id IN (
+		if _, err := tx.ExecContext(ctx, `UPDATE memory_facts SET repo_path = ? WHERE scope = ? AND status IN ('active', 'disputed') AND (repo_path IS NULL OR repo_path = ?) AND id IN (
 			SELECT item FROM memory_removals WHERE environment_id = ? AND teammate_id = ? AND kind = 'fact' AND path = ? AND commit_hash = ?)`,
-			r.path, scope, envID, teammateID, r.path, r.commit); err != nil {
+			r.path, scope, memfile.Inbox, envID, teammateID, r.path, r.commit); err != nil {
 			return err
 		}
-		chunks, pages[r.Item] = append(chunks, cs...), true
+		pages[r.Item] = p
 		back[[2]string{r.path, r.commit}] = true
 	}
 	live := map[string]bool{}
@@ -217,18 +223,30 @@ func (s *Service) RestoreRemovals(ctx context.Context, envID, teammateID string,
 			continue // removed twice: one of them says it
 		}
 		live[r.Title] = true
+		// Onto its page, if there is one; else it goes where a new fact does. So does one of a
+		// core page, which may have no room for it by now.
 		path := sql.NullString{}
 		if slug, ok := memfile.SlugOf(r.path); ok {
-			// Its page, if there still is one; else it goes where a new fact does.
-			if err := tx.QueryRowContext(ctx, "SELECT 1 FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug).Scan(new(int)); err == nil {
-				path = sql.NullString{String: r.path, Valid: true}
-			} else if !errors.Is(err, sql.ErrNoRows) {
+			var core bool
+			err := tx.QueryRowContext(ctx, "SELECT always_load FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug).Scan(&core)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
+			}
+			if err == nil && (!core || back[[2]string{r.path, r.commit}]) {
+				path = sql.NullString{String: r.path, Valid: true}
 			}
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE memory_facts SET status = ?, repo_path = ?, updated_at = ? WHERE id = ?", StatusActive, path, s.unix(), r.Item); err != nil {
 			return err
 		}
+	}
+	var chunks []int64
+	for _, p := range pages {
+		cs, err := s.refoldPage(ctx, tx, envID, scope, p)
+		if err != nil {
+			return err
+		}
+		chunks = append(chunks, cs...)
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -243,33 +261,62 @@ func (s *Service) RestoreRemovals(ctx context.Context, envID, teammateID string,
 	return err
 }
 
-// restorePage writes the page r kept, with its timeline.
-func (s *Service) restorePage(ctx context.Context, tx execer, envID, scope string, r Removal) ([]int64, error) {
-	var p Page
+// restorePage writes the page r kept, with its timeline; refoldPage finishes it.
+func (s *Service) restorePage(ctx context.Context, tx execer, envID, scope string, r Removal) (keptPage, error) {
+	var p keptPage
 	if err := json.Unmarshal([]byte(r.kept), &p); err != nil {
-		return nil, fmt.Errorf("reading the kept page %s: %w", r.Item, err)
-	}
-	if p.AlwaysLoad {
-		// Without the room it had among the core pages, it comes back as any other.
-		if err := checkCoreBudget(ctx, tx, envID, scope, p.ID, p.Compiled); errors.Is(err, ErrCoreBudget) {
-			p.AlwaysLoad = false
-		} else if err != nil {
-			return nil, err
-		}
+		return p, fmt.Errorf("reading the kept page %s: %w", r.Item, err)
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_pages (id, environment_id, scope, slug, title, kind, compiled, always_load, tier, author_teammate, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, envID, scope, p.Slug, p.Title, p.Kind, p.Compiled, p.AlwaysLoad, p.Tier, p.AuthorTeammate, p.CreatedAt.Unix(), s.unix()); err != nil {
-		return nil, err
+		return p, err
 	}
 	for _, e := range p.Timeline {
 		// Its fact and source may have gone for good meanwhile.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO memory_timeline (id, environment_id, page_id, at, text, fact_id, source_id, author_teammate, created_at)
 			VALUES (?, ?, ?, ?, ?, (SELECT id FROM memory_facts WHERE id = ?), (SELECT id FROM memory_sources WHERE id = ?), ?, ?)`,
 			e.ID, envID, p.ID, e.At.Unix(), e.Text, e.FactID, e.SourceID, e.AuthorTeammate, e.CreatedAt.Unix()); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
+}
+
+// refoldPage leaves in the text of a page brought back the facts that are on it again, each on
+// a line its file is written from, and takes out those that live on elsewhere or in other words.
+// Without the room it had among the core pages, it is one like any other.
+func (s *Service) refoldPage(ctx context.Context, tx execer, envID, scope string, p keptPage) ([]int64, error) {
+	on, err := factsTx(ctx, tx, "scope = ? AND status IN ('active', 'disputed') AND repo_path = ?", envID, scope, memfile.PagePath(p.Slug))
+	if err != nil {
+		return nil, err
+	}
+	var keep []string
+	for _, f := range on {
+		keep = append(keep, f.Text)
+	}
+	p.Compiled = memfile.Refold(p.Compiled, keep, p.Facts)
+	if p.AlwaysLoad {
+		if err := checkCoreBudget(ctx, tx, envID, scope, p.ID, p.Compiled); errors.Is(err, ErrCoreBudget) {
+			p.AlwaysLoad = false
+		} else if err != nil {
 			return nil, err
 		}
 	}
-	return s.chunkPage(ctx, tx, envID, p.ID, scope, p.Title, p.Compiled)
+	if _, err := tx.ExecContext(ctx, "UPDATE memory_pages SET compiled = ?, always_load = ? WHERE id = ?", p.Compiled, p.AlwaysLoad, p.ID); err != nil {
+		return nil, err
+	}
+	chunks, err := s.chunkPage(ctx, tx, envID, p.ID, scope, p.Title, p.Compiled)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range p.Timeline {
+		c, err := insertChunk(ctx, tx, envID, scope, "timeline_id", e.ID, p.Title, e.Text)
+		if err != nil {
+			return nil, err
+		}
+		chunks = append(chunks, c)
+	}
+	return chunks, nil
 }
 
 // removals reads the removals that match where, with all that was kept of them.
@@ -290,9 +337,9 @@ func removals(ctx context.Context, tx execer, where string, args ...any) ([]Remo
 	return out, rows.Err()
 }
 
-// dropPage deletes a page whose file commit removed, and keeps it as it was; false when there
-// was none.
-func dropPage(ctx context.Context, tx execer, envID, scope, slug, commit string) (Removal, bool, error) {
+// dropPage deletes a page whose file commit removed, and keeps it as it was, with the facts its
+// file had; false when there was none.
+func dropPage(ctx context.Context, tx execer, envID, scope, slug, commit string, facts []string) (Removal, bool, error) {
 	r := Removal{Kind: RemovedPage, Item: slug, path: memfile.PagePath(slug), commit: commit}
 	p, err := scanPage(tx.QueryRowContext(ctx, "SELECT "+pageCols+" FROM memory_pages WHERE environment_id = ? AND scope = ? AND slug = ?", envID, scope, slug))
 	if errors.Is(err, ErrNotFound) {
@@ -304,7 +351,7 @@ func dropPage(ctx context.Context, tx execer, envID, scope, slug, commit string)
 	if p.Timeline, err = timeline(ctx, tx, envID, p.ID); err != nil {
 		return r, false, err
 	}
-	b, err := json.Marshal(p)
+	b, err := json.Marshal(keptPage{Page: p, Facts: facts})
 	if err != nil {
 		return r, false, err
 	}
@@ -313,27 +360,34 @@ func dropPage(ctx context.Context, tx execer, envID, scope, slug, commit string)
 	return r, err == nil, err
 }
 
-// notMoved leaves out of the pages a commit dropped those it has under another name: a new file
-// with the same title or the same text.
-func notMoved(lost []Removal, files []IndexFile) []Removal {
+// notMoved leaves out of the pages a commit dropped those it has under another name. Each new
+// page stands for one: the one with its text, or with its title and most of its words.
+func notMoved(lost []Removal, added []*memfile.Doc) []Removal {
+	used := make([]bool, len(added))
 	return slices.DeleteFunc(lost, func(r Removal) bool {
-		var p Page
+		var p keptPage
 		if err := json.Unmarshal([]byte(r.kept), &p); err != nil {
 			return false
 		}
-		return slices.ContainsFunc(files, func(f IndexFile) bool {
-			if f.Doc == nil || f.Prev != nil || f.Doc.Slug == "" {
-				return false
+		old := wordSet(p.Compiled)
+		for i, d := range added {
+			if used[i] || (d.Page != nil && strings.EqualFold(d.Page.Title, p.Title) && 2*shared(old, wordSet(d.Compiled)) < len(old)) ||
+				((d.Page == nil || !strings.EqualFold(d.Page.Title, p.Title)) && (len(old) == 0 || memfile.Normalize(d.Compiled) != memfile.Normalize(p.Compiled))) {
+				continue
 			}
-			return (f.Doc.Page != nil && strings.EqualFold(f.Doc.Page.Title, p.Title)) ||
-				(p.Compiled != "" && memfile.Normalize(f.Doc.Compiled) == memfile.Normalize(p.Compiled))
-		})
+			used[i] = true
+			return true
+		}
+		return false
 	})
 }
 
+// fillers are words a merged fact may lose and still say the same.
+var fillers = wordSet("a an and are as at by for in is it its of on or that the this to was were with")
+
 // notReworded leaves out of the facts a commit dropped those it says in other words: a fact it
-// added has nearly all of the old one's words, its numbers among them, as when two become one; or
-// the two share most of theirs, where each added fact stands for one that went.
+// added has all the words of the old one that matter, as when several become one; or the two
+// share most of theirs, where each added fact stands for one that went.
 func notReworded(lost []Removal, added []string) []Removal {
 	words := make([]map[string]bool, len(added))
 	for i, t := range added {
@@ -341,14 +395,8 @@ func notReworded(lost []Removal, added []string) []Removal {
 	}
 	lost = slices.DeleteFunc(lost, func(r Removal) bool {
 		old := wordSet(r.Title)
-		return slices.ContainsFunc(words, func(w map[string]bool) bool {
-			for t := range old {
-				if !w[t] && strings.ContainsAny(t, "0123456789") {
-					return false
-				}
-			}
-			return len(old) > 0 && 5*shared(old, w) >= 4*len(old)
-		})
+		maps.DeleteFunc(old, func(w string, _ bool) bool { return fillers[w] })
+		return len(old) > 0 && slices.ContainsFunc(words, func(w map[string]bool) bool { return shared(old, w) == len(old) })
 	})
 	used := make([]bool, len(added))
 	return slices.DeleteFunc(lost, func(r Removal) bool {

@@ -111,6 +111,7 @@ func Reconcile(cur *Doc, want Want, toFile func(string) string) (out []byte, cha
 	}
 	if cur == nil {
 		var facts, entries []string
+		want.Compiled, want.Facts = inPlace(want, toFile)
 		for _, w := range want.Facts {
 			facts = append(facts, FactLine(w, toFile, true))
 		}
@@ -359,6 +360,108 @@ func proseOf(want Want, toFile func(string) string) string {
 		out = append(out, l)
 	}
 	return strings.TrimSpace(collapseBlank(toFile(strings.Join(out, "\n"))))
+}
+
+// inPlace is want's compiled truth with the list items that are its facts written as their
+// lines, where they stand, and the facts it doesn't hold that way.
+func inPlace(want Want, toFile func(string) string) (string, []WantFact) {
+	if want.Page == nil || len(want.Facts) == 0 {
+		return want.Compiled, want.Facts
+	}
+	lines := strings.Split(want.Compiled, "\n")
+	used := make([]bool, len(want.Facts))
+	seen := map[string]bool{}
+	var out []string
+	fences(lines, func(i int, fenced bool) {
+		l := lines[i]
+		// Only an item of one line: what goes on below it is part of its text.
+		alone := i+1 == len(lines) || strings.TrimSpace(lines[i+1]) == "" || itemMarker.MatchString(lines[i+1]) || strings.HasPrefix(lines[i+1], "#")
+		m := itemMarker.FindString(l)
+		if fenced || m == "" || !alone {
+			out = append(out, l)
+			return
+		}
+		n := Normalize(l[len(m):])
+		j := slices.IndexFunc(want.Facts, func(w WantFact) bool { return Normalize(w.Text) == n })
+		switch {
+		case n == "" || j < 0:
+			out = append(out, l)
+		case seen[n]: // the line twice
+		default:
+			seen[n], used[j] = true, true
+			out = append(out, m+strings.TrimPrefix(FactLine(want.Facts[j], toFile, true), "- "))
+		}
+	})
+	var rest []WantFact
+	for j, w := range want.Facts {
+		if !used[j] {
+			rest = append(rest, w)
+		}
+	}
+	return strings.Join(out, "\n"), rest
+}
+
+// fences calls do for each line, with whether it is in or opens or closes fenced code.
+func fences(lines []string, do func(i int, fenced bool)) {
+	fence := ""
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		switch {
+		case fence == "" && (strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~")):
+			fence = t[:3]
+			do(i, true)
+		case fence != "" && strings.HasPrefix(t, fence):
+			fence = ""
+			do(i, true)
+		default:
+			do(i, fence != "")
+		}
+	}
+}
+
+// Refold is a page's compiled truth with each of the facts keep as a list item of one line
+// where it stands, also one its file wrapped or had as a paragraph, and without those of drop.
+func Refold(compiled string, keep, drop []string) string {
+	facts := map[string]bool{} // whether it stays
+	for _, t := range drop {
+		facts[Normalize(t)] = false
+	}
+	for _, t := range keep {
+		facts[Normalize(t)] = true
+	}
+	delete(facts, "")
+	lines := strings.Split(compiled, "\n")
+	var out []string
+	next := 0
+	fences(lines, func(i int, fenced bool) {
+		if i < next {
+			return
+		}
+		if !fenced && strings.TrimSpace(lines[i]) != "" {
+			m := itemMarker.FindString(lines[i])
+			end := i + 1 // the lines that may be one fact with this one
+			for end < len(lines) && strings.TrimSpace(lines[end]) != "" && !itemMarker.MatchString(lines[end]) && !strings.HasPrefix(lines[end], "#") {
+				end++
+			}
+			for ; end > i; end-- {
+				text := strings.Join(append([]string{lines[i][len(m):]}, lines[i+1:end]...), " ")
+				stays, ok := facts[Normalize(text)]
+				if !ok {
+					continue
+				}
+				if stays {
+					if m == "" {
+						m = "- "
+					}
+					out = append(out, m+oneLine(text))
+				}
+				next = end
+				return
+			}
+		}
+		out = append(out, lines[i])
+	})
+	return strings.TrimSpace(collapseBlank(strings.Join(out, "\n")))
 }
 
 // tidy joins lines into a file: no blank line twice in a row outside fenced code, none at the
