@@ -501,7 +501,7 @@ test("Check for updates asks now and says what it found", async ({
   await page.getByRole("button", { name: /^Update available/ }).click()
   const dialog = page.getByRole("dialog", { name: "Studio v99.0.0 is out" })
   await expect(
-    dialog.getByRole("button", { name: "Update settings" })
+    dialog.getByRole("link", { name: "Update settings" })
   ).toBeVisible()
   await shoot(page, "update-dialog", () => expect(dialog).toBeVisible())
 })

@@ -44,7 +44,7 @@ test("Details lists a computer's tools, where each came from, and updates any of
   await expect(dialog).toContainText(
     "Installs Claude Code 2.1.340, the newest stable release, in place of 2.1.325."
   )
-  await expect(dialog).toContainText("registry.npmjs.org")
+  await expect(dialog).toContainText("downloads.claude.ai")
   await dialog.getByRole("button", { name: "Update" }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText(`Claude Code 2.1.340 on ${name}`)).toBeVisible()

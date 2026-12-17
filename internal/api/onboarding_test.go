@@ -139,7 +139,7 @@ func TestOnboardingNotes(t *testing.T) {
 }
 
 // Home suggests one thing at a time, once each, and a star only after a week of use.
-func TestSuggest(t *testing.T) {
+func TestHomeSuggestion(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	week := now.Add(-8 * 24 * time.Hour).Unix()
 	for name, c := range map[string]struct {
@@ -156,7 +156,7 @@ func TestSuggest(t *testing.T) {
 		"the repository first":   {store.OnboardingFacts{Chats: 30, Shipped: 5, ShippedSince: week}, nil, noteRepository},
 		"both answered for good": {store.OnboardingFacts{Chats: 30, Shipped: 5, ShippedSince: week}, []string{noteRepository, noteStar}, ""},
 	} {
-		if got := suggest(c.facts, c.read, now); got != c.want {
+		if got := suggestion(c.facts, c.read, now); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}

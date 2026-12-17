@@ -212,7 +212,7 @@ Set a server's own numbers under **Limits** on its page's **Access** tab; an emp
 
 **Scripting** on a server's page lets its computers' agents call its tools as commands in scripts, `studio mcp <server> <tool> --flags` ([Command line](../cli/#inside-a-computer)), and have Studio watch a tool for them, with the higher limits above. It's off at first. Each tool's **Allow**, **Review** or **Off** still holds.
 
-While it's off, an agent that runs such a command asks you once with a **wants to script** card, which names how the limits change and that it's for every computer that has the server: **Turn on Scripting** turns it on for the server, and **Not now** refuses, with a note the agent reads; that computer doesn't ask again for an hour.
+While it's off, an agent that runs such a command asks you once with a **wants to use … from the command line** card, which names how the limits change and that it's for every computer that has the server: **Allow CLI usage** turns it on for the server, and **Not now** refuses, with a note the agent reads; that computer doesn't ask again for an hour.
 
 The switch covers Studio's commands and watches. A program on the computer that calls the server's address itself isn't stopped by it: the limits hold it, as they hold the agent's MCP client.
 

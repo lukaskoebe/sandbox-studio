@@ -31,10 +31,10 @@ const (
 	noteStar       = "github-star"
 )
 
-// suggest is the one suggestion Home makes now, or none: a Studio repository once the user's
+// suggestion is the one suggestion Home makes now, or none: a Studio repository once the user's
 // teammates have worked a little and none has one, and a star on GitHub once Studio proved
 // useful over a week. Each is made until it is answered, whatever the answer.
-func suggest(facts store.OnboardingFacts, read []string, now time.Time) string {
+func suggestion(facts store.OnboardingFacts, read []string, now time.Time) string {
 	switch {
 	case !facts.Repository && facts.Chats >= 3 && !slices.Contains(read, noteRepository):
 		return noteRepository
@@ -184,6 +184,6 @@ func (s *Server) onboardingState(ctx context.Context, envID string, update *onbo
 			out.Notes = append(out.Notes, k)
 		}
 	}
-	out.Suggest = suggest(facts, out.Notes, time.Now())
+	out.Suggest = suggestion(facts, out.Notes, time.Now())
 	return out, nil
 }
