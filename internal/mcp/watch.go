@@ -1050,7 +1050,7 @@ func firstLineOf(s string) string {
 }
 
 // watchBlocked says why a watch may not run any more, if so: the user turned the server off,
-// took it from the computer, turned Scripting off, or turned its tool off or to Review since.
+// took it from the computer, turned CLI usage off, or turned its tool off or to Review since.
 func (s *Service) watchBlocked(ctx context.Context, sb store.Sandbox, m store.MCPServer, w store.MCPWatch) (store.MCPTool, *store.WatchEnd, error) {
 	end := func(cause, format string, args ...any) *store.WatchEnd {
 		e := stopped(cause, fmt.Sprintf(format, args...))
@@ -1060,7 +1060,7 @@ func (s *Service) watchBlocked(ctx context.Context, sb store.Sandbox, m store.MC
 		return store.MCPTool{}, end(store.CauseServerOff, "the user turned %s off", m.Slug), nil
 	}
 	if !m.Scripting {
-		return store.MCPTool{}, end(store.CauseScriptingOff, "Scripting was turned off for %s", m.Slug), nil
+		return store.MCPTool{}, end(store.CauseScriptingOff, "CLI usage was turned off for %s", m.Slug), nil
 	}
 	if got, err := s.assigned(ctx, sb, m.Slug); err != nil || got.ID != m.ID {
 		return store.MCPTool{}, end(store.CauseUnassigned, "%s was taken from this computer", m.Slug), nil

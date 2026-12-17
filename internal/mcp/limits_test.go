@@ -257,7 +257,7 @@ func mustApproval(f *fixture, id string) store.Approval {
 
 // TestScriptingGate: with Scripting off, a command's call raises one card per computer and
 // server and waits; Allow turns the switch on and the call goes; Not now refuses, without
-// asking again for a while. Listing needs no Scripting, and the harness's own calls none.
+// asking again for a while. Listing needs no CLI usage, and the harness's own calls none.
 func TestScriptingGate(t *testing.T) {
 	up := newFakeUpstream(t, "new")
 	f := newFixture(t, up)
@@ -266,7 +266,7 @@ func TestScriptingGate(t *testing.T) {
 	m := f.create(up)
 	cs := f.connect("fake", "")
 	if res := call(t, cs, "echo", map[string]any{"text": "harness"}); res.IsError {
-		t.Fatalf("the harness's call needs no Scripting: %q", text(res))
+		t.Fatalf("the harness's call needs no CLI usage: %q", text(res))
 	}
 	list, err := f.svc.scriptTools(f.ctx, f.sb, json.RawMessage(`{"server":"fake"}`))
 	if err != nil || !strings.Contains(mustJSON(t, list), `"name":"echo"`) || !strings.Contains(mustJSON(t, list), `"inputSchema"`) {
@@ -284,7 +284,7 @@ func TestScriptingGate(t *testing.T) {
 		return out.(ScriptAnswer), nil
 	}
 	ans, err := callCmd(f.sb, "echo")
-	if err != nil || ans.Status != "awaiting approval" || !strings.Contains(ans.Message, "Scripting is off for fake") {
+	if err != nil || ans.Status != "awaiting approval" || !strings.Contains(ans.Message, "CLI usage is off for fake") {
 		t.Fatalf("first command: %+v, %v", ans, err)
 	}
 	card := f.pending(KindScripting)

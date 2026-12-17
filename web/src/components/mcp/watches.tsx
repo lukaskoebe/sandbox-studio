@@ -57,7 +57,7 @@ type Named = { tool: string; server: string; computer: string }
 const causeWords: Record<Cause, (w: Named) => string> = {
   "stopped-user": () => "You stopped it",
   "stopped-agent": () => "Its agent stopped it",
-  "scripting-off": (w) => `You turned Scripting off for ${w.server}`,
+  "scripting-off": (w) => `You turned CLI usage off for ${w.server}`,
   "server-off": (w) => `You turned ${w.server} off`,
   unassigned: (w) => `${w.server} was taken from ${w.computer}`,
   deleted: (w) => `You deleted ${w.server}`,
@@ -306,7 +306,7 @@ export function ServerWatches({ env, mcpId }: { env: string; mcpId: string }) {
         <Spinner className="mx-auto block" />
       ) : list.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          No watches. With Scripting on, an agent can have Studio call one of
+          No watches. With CLI usage on, an agent can have Studio call one of
           the server's read tools every so often and wake it when the answer
           changes: <span className="font-mono">studio mcp watch</span>.
         </p>

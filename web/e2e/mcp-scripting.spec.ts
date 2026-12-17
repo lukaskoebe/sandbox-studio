@@ -23,7 +23,7 @@ type ScriptCall = {
 
 type Watch = { id: string; state: string; reason?: string; calls: number }
 
-test("Scripting is asked for on Home, and the server's page has the switch and the limits", async ({
+test("CLI usage is asked for on Home, and the server's page has the switch and the limits", async ({
   page,
   api,
   env,
@@ -38,9 +38,9 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
 
   // Scripting starts off, and the limits' placeholders are its defaults.
   await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=access`)
-  const scripting = page.getByRole("region", { name: "Scripting" })
+  const scripting = page.getByRole("region", { name: "CLI usage" })
   await expect(
-    scripting.getByRole("switch", { name: "Scripting" })
+    scripting.getByRole("switch", { name: "Allow CLI usage" })
   ).not.toBeChecked()
   await expect(scripting).toContainText("held by the limits")
   const limits = page.getByRole("region", { name: "Limits" })
@@ -78,14 +78,14 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
     .filter({ hasText: `${name} wants to script Atlas tracker` })
   // Folded, its button says what it does, as the card does; opened, the card names the numbers.
   await expect(
-    card.getByRole("button", { name: "Turn on Scripting" })
+    card.getByRole("button", { name: "Allow CLI usage" })
   ).toBeVisible()
   await openRow(card)
   await expect(card).toContainText(
     "30 → 120 reads a minute, 5 → 20 writes, 1,000 → 5,000 calls a day"
   )
   await expect(card).toContainText("every computer that has this server")
-  await card.getByRole("button", { name: "Turn on Scripting" }).click()
+  await card.getByRole("button", { name: "Allow CLI usage" }).click()
   await expect(card).toHaveCount(0)
   const done = await outcome<ScriptCall>(asked)
   expect(done.status).toBe("done")
@@ -94,7 +94,7 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
   // On, the switch says so and the placeholders are the higher defaults.
   await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=access`)
   await expect(
-    scripting.getByRole("switch", { name: "Scripting" })
+    scripting.getByRole("switch", { name: "Allow CLI usage" })
   ).toBeChecked()
   await expect(limits.getByLabel("Reads a minute")).toHaveAttribute(
     "placeholder",
@@ -140,9 +140,9 @@ test("Scripting is asked for on Home, and the server's page has the switch and t
 
   // Off again, a call asks again.
   await page.goto(`/e/${env}/settings/mcp/${mcpId}?tab=access`)
-  await scripting.getByRole("switch", { name: "Scripting" }).click()
+  await scripting.getByRole("switch", { name: "Allow CLI usage" }).click()
   await expect(
-    scripting.getByRole("switch", { name: "Scripting" })
+    scripting.getByRole("switch", { name: "Allow CLI usage" })
   ).not.toBeChecked()
   await expect(limits.getByLabel("Reads a minute")).toHaveAttribute(
     "placeholder",

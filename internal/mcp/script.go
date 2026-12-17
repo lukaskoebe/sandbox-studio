@@ -17,7 +17,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
-// Scripting (docs/design/mcp-scripting.md): with a server's Scripting switch on, agents may
+// Scripting (docs/design/mcp-scripting.md): with a server's CLI usage switch on, agents may
 // call its tools as `studio mcp` commands and watch them, with higher limits. The commands
 // come through the call socket, so Studio tells them from the harness's MCP calls; with the
 // switch off, a command's call raises an mcp.scripting card. A program calling the endpoint
@@ -26,7 +26,7 @@ import (
 // ReservedSlugs are `studio mcp`'s subcommands, which no new server may be named.
 var ReservedSlugs = agentcall.MCPSubcommands
 
-// KindScripting is an agent asking to script a server whose Scripting is off. Allow turns the
+// KindScripting is an agent asking to script a server whose CLI usage is off. Allow turns the
 // switch on for the server; Not now refuses, and stands for notNowFor. One card per computer
 // and server until it is answered.
 const KindScripting = "mcp.scripting"
@@ -57,7 +57,7 @@ type ScriptingPayload struct {
 	// LimitsNow and LimitsOn are the server's limits for each computer, now and with Scripting
 	// on, which Allow switches between.
 	LimitsNow *Limits `json:"limitsNow,omitempty" doc:"The server's limits for each computer now"`
-	LimitsOn  *Limits `json:"limitsOn,omitempty" doc:"The server's limits for each computer with Scripting on"`
+	LimitsOn  *Limits `json:"limitsOn,omitempty" doc:"The server's limits for each computer with CLI usage on"`
 }
 
 // ReadScripting decodes an mcp.scripting approval for the inbox.
@@ -71,7 +71,7 @@ func ReadScripting(a store.Approval) (*ScriptingPayload, error) {
 
 func scriptingSubject(m store.MCPServer) string { return "script " + m.Slug }
 
-// requestScripting asks the user to let a computer script a server whose Scripting is off,
+// requestScripting asks the user to let a computer script a server whose CLI usage is off,
 // and holds for up to connectHold for the answer. nil means the user allowed it: the switch
 // is on now.
 func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m store.MCPServer, what, tool string) (*gated, error) {
@@ -126,10 +126,10 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 			stop()
 			done, stop = s.waits().Watch(a.ID)
 		case <-hold.C:
-			if msg := s.notAsked(ctx, sb.EnvironmentID, "Scripting "+m.Slug+" from this computer", a.ID); msg != "" {
+			if msg := s.notAsked(ctx, sb.EnvironmentID, "CLI usage of "+m.Slug+" from this computer", a.ID); msg != "" {
 				return &gated{kind: gateWaiting, approval: a.ID, message: msg + " Your MCP client reaches its tools meanwhile."}, nil
 			}
-			return &gated{kind: gateWaiting, approval: a.ID, message: fmt.Sprintf("Waiting for the user: Scripting is off for %s, so Studio "+
+			return &gated{kind: gateWaiting, approval: a.ID, message: fmt.Sprintf("Waiting for the user: CLI usage is off for %s, so Studio "+
 				"asked the user whether this computer may call its tools as commands and watch them (approval %s). `studio wait %s` "+
 				"waits for the answer; your MCP client reaches %s's tools meanwhile.", m.Slug, a.ID, a.ID, m.Slug)}, nil
 		case <-ctx.Done():
@@ -140,7 +140,7 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 
 // notNow is what a computer hears while the user's Not now stands.
 func notNow(m store.MCPServer, a store.Approval) string {
-	msg := fmt.Sprintf("The user said not now to scripting %s from this computer: no `studio mcp` calls or watches of it. "+
+	msg := fmt.Sprintf("The user said not now to CLI usage of %s from this computer: no `studio mcp` calls or watches of it. "+
 		"Use its tools through your MCP client instead.", m.Slug)
 	if p, err := ReadScripting(a); err == nil && p.Note != "" {
 		msg += " Their note: " + p.Note
@@ -201,9 +201,9 @@ func (s *Service) scriptingResult(_ context.Context, a store.Approval) (map[stri
 	}
 	switch a.Status {
 	case store.StatusApproved:
-		return map[string]any{"status": ScriptingAllowed, "message": fmt.Sprintf("The user turned Scripting on for %s: its tools are commands now, `studio mcp %s` lists them.", p.Slug, p.Slug)}, true, nil
+		return map[string]any{"status": ScriptingAllowed, "message": fmt.Sprintf("The user allowed CLI usage for %s: its tools are commands now, `studio mcp %s` lists them.", p.Slug, p.Slug)}, true, nil
 	case store.StatusDenied:
-		out := map[string]any{"status": ScriptingDeclined, "message": fmt.Sprintf("The user said not now to scripting %s: use its tools through your MCP client.", p.Slug)}
+		out := map[string]any{"status": ScriptingDeclined, "message": fmt.Sprintf("The user said not now to CLI usage of %s: use its tools through your MCP client.", p.Slug)}
 		if p.Note != "" {
 			out["note"] = p.Note
 		}
@@ -225,7 +225,7 @@ func (s *Service) SetScripting(ctx context.Context, m store.MCPServer, on bool, 
 		s.allowScriptingCards(ctx, m)
 	}
 	if !on && m.Scripting {
-		s.endWatchesOf(ctx, m, stopped(store.CauseScriptingOff, fmt.Sprintf("Scripting was turned off for %s", m.Slug)))
+		s.endWatchesOf(ctx, m, stopped(store.CauseScriptingOff, fmt.Sprintf("CLI usage was turned off for %s", m.Slug)))
 	}
 	next, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
 	if err != nil {

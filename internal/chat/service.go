@@ -500,6 +500,8 @@ type Prompt struct {
 	Scan *FromScan
 	// Peer is set on another teammate's question or answer, which Studio sends.
 	Peer *FromPeer
+	// Review is set on what a review of the user's came to, which Studio sends.
+	Review *FromReview
 	// Run is set on a scheduled run's or a check-in's message, which Studio sends into its thread.
 	Run *FromRun
 	// First puts the prompt at the head of the chat's queue, where it waits: Studio's /compact
@@ -512,13 +514,13 @@ type Prompt struct {
 
 // studio reports whether the prompt is no message the user wrote into the chat.
 func (p Prompt) studio() bool {
-	return p.Lead != nil || p.Watch != nil || p.Job != nil || p.Reminder != nil || p.Suggestion != nil || p.Scan != nil || p.Peer != nil || p.Run != nil
+	return p.Lead != nil || p.Watch != nil || p.Job != nil || p.Reminder != nil || p.Suggestion != nil || p.Scan != nil || p.Peer != nil || p.Review != nil || p.Run != nil
 }
 
 // body is the prompt as the chat's user message.
 func (p Prompt) body(atts []Attachment) UserBody {
 	return UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job,
-		Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Peer: p.Peer, Run: p.Run}
+		Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Peer: p.Peer, Review: p.Review, Run: p.Run}
 }
 
 // Send starts a turn with p, starting the chat's agent first if it isn't running. The

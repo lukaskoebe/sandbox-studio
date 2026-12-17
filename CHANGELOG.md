@@ -11,6 +11,21 @@
 - **Teammates build their own tools.** Agents are told to write a script when they do the same steps
   for the third time, keep it in their Studio repository's `projects/tools/` and remember it.
   Computers get this when they restart.
+- **Links in an agent's terminal open.** Clicking a link in Claude Code's terminal said that opening
+  the browser failed. Studio's terminal now asks whether to open the page, and opens it in your
+  browser. Running computers get this when they restart.
+- **Changes reads alike for every branch.** A repository's branches have one look, whether they are
+  checked out in the main folder or a worktree, and repositories without changes are folded. A push
+  waiting for you no longer looks like a pull request.
+- **Your reviews in the chat are Studio's messages.** A rejected push says "You rejected the push
+  to …" above what you wrote, and links to the review.
+- **Update available opens the update.** The sidebar's line shows the release, its notes and
+  **Update now**, instead of only the settings.
+- **Jobs report within the turn.** The end of a `studio job` reaches its agent at once, also in a
+  running turn. `--after-turn` waits for the turn's end, as before.
+- **MCP Scripting is called CLI usage.** The switch reads **Allow CLI usage**; nothing else changed.
+- **Artifact previews keep their shape.** A page that fills its window looked squashed in its card
+  on wide screens.
 - **Rewritten history reads on a phone.** The commits a force-push drops show their whole subject.
 
 ## v0.47.0 — 2026-12-17

@@ -33,9 +33,9 @@ type MCPServerView struct {
 	// CompanionStates say how each of companions stands, in its order.
 	CompanionStates []mcp.CompanionStatus `json:"companionStates" doc:"How each companion program stands, in the order of companions"`
 	// LimitDefaults are the limits of the server's scripting state, which a limit of 0 takes.
-	LimitDefaults mcp.Limits `json:"limitDefaults" doc:"The default limits of the server's Scripting state, which a limit of 0 in limits takes"`
-	// ScriptingDefaults are the defaults with Scripting on, for the switch to show.
-	ScriptingDefaults mcp.Limits `json:"scriptingDefaults" doc:"The default limits with Scripting on"`
+	LimitDefaults mcp.Limits `json:"limitDefaults" doc:"The default limits of the server's CLI usage switch, which a limit of 0 in limits takes"`
+	// ScriptingDefaults are the defaults with CLI usage on, for the switch to show.
+	ScriptingDefaults mcp.Limits `json:"scriptingDefaults" doc:"The default limits with CLI usage on"`
 	// Effective are the limits each computer's calls pass now.
 	EffectiveLimits mcp.Limits `json:"effectiveLimits" doc:"The limits each computer's calls to the server pass now"`
 	// Broker is how a package server's broker VM stands.
@@ -348,7 +348,7 @@ func (s *Server) registerMCP(api huma.API) {
 			Extras *[]store.MCPExtra `json:"extras,omitempty" maxItems:"32" doc:"Replaces the server's extra settings, which its server.json doesn't declare. A new one, or one turned from a value into a secret or back, takes its value in values, secretIds or placeholders under its field (env:<NAME> or header:<Name>); one left out loses its value, and a secret Studio kept for it goes. A package server's processes start again with them at the next call; a remote server is connected with them first"`
 			// Scripting and Limits are the server's Scripting switch and its own rate limits.
 			Scripting *bool            `json:"scripting,omitempty" doc:"Lets agents call the server's tools as studio mcp commands and watch them, with higher limits. Turning it on answers the computers' mcp.scripting cards; turning it off ends the server's watches"`
-			Limits    *store.MCPLimits `json:"limits,omitempty" doc:"The server's own rate limits, per computer; 0 is the default of its Scripting state"`
+			Limits    *store.MCPLimits `json:"limits,omitempty" doc:"The server's own rate limits, per computer; 0 is the default of its CLI usage switch"`
 			// StopIdleMinutes is how long a package server's broker VM may sit idle.
 			StopIdleMinutes *int            `json:"stopIdleMinutes,omitempty" minimum:"-1" maximum:"1440" doc:"A package server's broker VM stops after this many minutes without a call: 0 is the default, 10; -1 keeps it running once it started. Its processes take the new time at once"`
 			SecretFields    map[string]bool `json:"secretFields,omitempty" doc:"Switches fields of an environment variable or a header between a secret (true) and a plain value (false). A field keeps its value unless values or secretIds give another: a plain one goes into a secret Studio makes; a secret Studio made gives its value to the plain field and goes. One that takes a secret of your own needs its value in values"`

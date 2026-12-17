@@ -4,8 +4,10 @@ import {
   ArrowsInSimpleIcon,
   ArrowsLeftRightIcon,
   CaretRightIcon,
+  CheckCircleIcon,
   CompassIcon,
   EyeIcon,
+  GitBranchIcon,
   GlobeSimpleIcon,
   InfoIcon,
   LightbulbIcon,
@@ -13,6 +15,7 @@ import {
   StopCircleIcon,
   TerminalWindowIcon,
   WarningIcon,
+  XCircleIcon,
   type Icon,
 } from "@phosphor-icons/react"
 import { useCallback } from "react"
@@ -189,7 +192,8 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const { lead, watch, job, reminder, suggestion, scan, peer } = item.user
+  const { lead, watch, job, reminder, suggestion, scan, peer, review } =
+    item.user
   const files = sentFiles(item, ctx)
   // The user's note declining a suggestion is theirs: their bubble, with what it answers.
   if (suggestion)
@@ -199,7 +203,7 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
         <FromSuggestion title={suggestion.title} call={suggestion.call} />
       </div>
     )
-  if (!lead && !watch && !job && !reminder && !scan && !peer)
+  if (!lead && !watch && !job && !reminder && !scan && !peer && !review)
     return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
@@ -210,6 +214,7 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
       {reminder && <FromReminder />}
       {scan && <FromScan what={scan.what} />}
       {peer && <FromPeer env={ctx.env} peer={peer} />}
+      {review && <FromReview env={ctx.env} review={review} />}
     </div>
   )
 }
@@ -280,6 +285,55 @@ function FromJob({
         job={{ id: job.id, name: job.name }}
         className="h-auto px-0.5 py-0"
       />
+    </span>
+  )
+}
+
+const reviewed = {
+  approved: { icon: CheckCircleIcon, className: "text-(--st-running)" },
+  rejected: { icon: XCircleIcon, className: "text-destructive" },
+  failed: { icon: WarningIcon, className: "text-(--st-failed)" },
+  replaced: { icon: GitBranchIcon, className: "" },
+  waiting: { icon: GitBranchIcon, className: "" },
+} as const
+
+/** What a review came to, as Studio tells the agent: "You rejected the push to fix-login". */
+function FromReview({
+  env,
+  review: r,
+}: {
+  env: string
+  review: NonNullable<NonNullable<ChatItem["user"]>["review"]>
+}) {
+  const what = {
+    push: "push to",
+    pull_request: "pull request from",
+    review: "review of",
+  }[r.kind]
+  const { icon: I, className } = reviewed[r.outcome]
+  const words = {
+    approved: `You approved the ${what}`,
+    rejected: `You rejected the ${what}`,
+    failed: `You approved, but it failed: the ${what}`,
+    replaced: `A newer one replaced the ${what}`,
+    waiting: `Your comments on the ${what}`,
+  }[r.outcome]
+  return (
+    <span
+      data-testid="from-review"
+      className="flex items-center gap-1 text-meta text-muted-foreground"
+    >
+      <I className={cn("size-3 shrink-0", className)} aria-hidden />
+      <span>
+        Studio · {words}{" "}
+        <Link
+          to="/e/$env/git/reviews/$id"
+          params={{ env, id: r.id }}
+          className="font-mono underline-offset-2 hover:text-foreground hover:underline"
+        >
+          {r.subject}
+        </Link>
+      </span>
     </span>
   )
 }

@@ -443,10 +443,12 @@ const kinds: Record<string, ApprovalKind> = {
   },
   // An agent ran a `studio mcp` command or watch for a server whose Scripting is off.
   "mcp.scripting": {
-    title: "MCP scripting",
+    title: "MCP CLI usage",
     summary: (a) => {
       const s = a.mcpScripting
-      return s ? `${mcpWho(s)} wants to script ${s.title}` : a.subject
+      return s
+        ? `${mcpWho(s)} wants to use ${s.title} from the command line`
+        : a.subject
     },
     icon: CodeIcon,
     area: "network",
@@ -738,7 +740,7 @@ export function approvalDecision(a: Approval): string {
   if (a.kind === "mcp.login")
     return a.status === "approved" ? "Signed in" : "Not now"
   if (a.kind === "mcp.scripting") {
-    if (a.status === "approved") return "Scripting on"
+    if (a.status === "approved") return "CLI usage allowed"
     if (a.status === "denied") return "Not now"
     return "Dismissed"
   }

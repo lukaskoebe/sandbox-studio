@@ -108,7 +108,7 @@ type ApprovalView struct {
 	// MCPLogin is set for mcp.login approvals.
 	MCPLogin *mcp.LoginPayload `json:"mcpLogin,omitempty" doc:"An MCP server Studio signs in to with OAuth wants a sign-in again"`
 	// MCPScripting is set for mcp.scripting approvals.
-	MCPScripting *mcp.ScriptingPayload `json:"mcpScripting,omitempty" doc:"An agent asking to call an MCP server's tools as commands and watch them, which its Scripting switch allows"`
+	MCPScripting *mcp.ScriptingPayload `json:"mcpScripting,omitempty" doc:"An agent asking to call an MCP server's tools as commands and watch them, which its CLI usage switch allows"`
 	// MCPLimit is set for mcp.limit approvals and mcp.limited records.
 	// MCPWatch is set for mcp.watch approvals and mcp.watched records.
 	MCPWatch *mcp.WatchPayload `json:"mcpWatch,omitempty" doc:"A watch of a tool at Review that waits for the user (mcp.watch), or what became of a watch (mcp.watched)"`

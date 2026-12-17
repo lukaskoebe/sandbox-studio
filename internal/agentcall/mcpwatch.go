@@ -22,7 +22,7 @@ import (
 // MCPWatchCall starts a watch.
 var MCPWatchCall = Tool{agentproto.MethodMCPWatch,
 	"Have Studio call a read tool of an MCP server every so often, on the host, until its answer changes from the first one, or until a jq " +
-		"condition holds; then Studio writes the answer into this chat. Needs the server's Scripting on.",
+		"condition holds; then Studio writes the answer into this chat. Needs the server's CLI usage on.",
 	obj([]string{"server", "tool"}, map[string]any{
 		"server":       str("The server's name", "maxLength", 32),
 		"tool":         str("A read tool's name", "maxLength", 200),
@@ -56,7 +56,7 @@ var MCPWatchStopCall = Tool{agentproto.MethodMCPWatchStop,
 const ExitExpired = 124
 
 const watchHelp = `studio mcp watch: have Studio call a read tool every so often, on the host, and wake you
-when its answer changes. Its calls count toward the server's limits; it needs Scripting.
+when its answer changes. Its calls count toward the server's limits; it needs CLI usage allowed.
 
   studio mcp watch <server> <tool> [--tool-flags] [--every 2m] [--for 1h]
                    [--select JQ] [--until JQ] [--note TEXT] [--wait]
@@ -88,7 +88,7 @@ reports on the user's Home. At most 5 live watches per computer and 20 per envir
 
 A watch ends when it fires; when its --for runs out; when you or the user stop it; after 3
 errors in a row; or when the user takes the server from this computer, turns the server or
-its Scripting off, or turns the tool off or to Review, or the tool changes, goes, or no longer
+its CLI usage off, or turns the tool off or to Review, or the tool changes, goes, or no longer
 says it only reads.
 
 Exit codes: 0 started (or with --wait, fired), 1 refused, stopped or failed, 2 a usage mistake
@@ -380,7 +380,7 @@ func startWatch(ctx context.Context, c Caller, server, tool string, params map[s
 				return ExitFailed
 			}
 			if ans.Watch == nil {
-				continue // Scripting is on now: ask for the watch
+				continue // CLI usage is on now: ask for the watch
 			}
 			return waitWatch(ctx, c, ans.Watch.ID, env)
 		}

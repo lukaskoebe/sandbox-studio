@@ -31,7 +31,7 @@ const (
 const (
 	CauseStoppedUser  = "stopped-user"  // the user stopped it
 	CauseStoppedAgent = "stopped-agent" // its agent stopped it
-	CauseScriptingOff = "scripting-off" // the user turned Scripting off for its server
+	CauseScriptingOff = "scripting-off" // the user turned CLI usage off for its server
 	CauseServerOff    = "server-off"    // the user turned its server off
 	CauseUnassigned   = "unassigned"    // its server was taken from its computer
 	CauseDeleted      = "deleted"       // its server was deleted

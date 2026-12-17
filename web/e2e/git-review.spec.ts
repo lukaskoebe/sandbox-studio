@@ -495,6 +495,14 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
   await expect(main).toContainText("rejected; nothing went upstream.")
   await expect(main).toContainText("greeting.txt:1")
   await expect(main).toContainText("Say hello to the world, please")
+  // Studio says what the review came to, and the line opens it.
+  const told = main.getByTestId("from-review")
+  await expect(told).toContainText("Studio · You rejected the push to")
+  await expect(told.getByRole("link")).toHaveAttribute(
+    "href",
+    new RegExp(`/e/${env}/git/reviews/`)
+  )
+  await shoot(page, "review-in-chat", () => expect(told).toBeVisible())
 
   // A note, pasted into the agent's terminal without deciding.
   pane = await review("notes.txt", "Add notes")

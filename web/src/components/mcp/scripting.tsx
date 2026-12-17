@@ -64,8 +64,8 @@ function limitWords(max: number) {
 }
 
 /**
- * The list's buttons for the scripting and daily-limit cards, folded: Not now / Turn on
- * Scripting, and Not today / Allow more, which the opened card says in full. Both answer for
+ * The list's buttons for the scripting and daily-limit cards, folded: Not now / Allow
+ * CLI usage, and Not today / Allow more, which the opened card says in full. Both answer for
  * the computer that asked.
  */
 export function McpScriptActions({ approval }: { approval: Approval }) {
@@ -73,7 +73,7 @@ export function McpScriptActions({ approval }: { approval: Approval }) {
   const words =
     approval.kind === "mcp.limit"
       ? { allow: "Allow more", deny: "Not today" }
-      : { allow: "Turn on Scripting", deny: "Not now" }
+      : { allow: "Allow CLI usage", deny: "Not now" }
   return (
     <>
       <Button
@@ -132,9 +132,9 @@ export function McpScriptingDecision({ approval }: { approval: Approval }) {
           title={p.title}
           slug={p.mcp}
         />{" "}
-        as a <span className="font-mono">studio mcp</span> command. Turning on
-        Scripting lets the agents of every computer that has this server script
-        its tools and watch them
+        as a <span className="font-mono">studio mcp</span> command. Allowing CLI
+        usage lets the agents of every computer that has this server call its
+        tools in commands and scripts, and watch them
         {p.limitsNow && p.limitsOn
           ? `, and raises its limits for each: ${limitsChange(p.limitsNow, p.limitsOn)}`
           : ", with higher limits"}
@@ -160,7 +160,7 @@ export function McpScriptingDecision({ approval }: { approval: Approval }) {
         </Button>
         <Button size="sm" disabled={pending} onClick={() => send("allow")}>
           {busy("allow") && <Spinner />}
-          Turn on Scripting
+          Allow CLI usage
         </Button>
       </div>
     </div>
@@ -268,12 +268,12 @@ export function ScriptingSection({
       : m.scripting
   const d = m.scriptingDefaults
   return (
-    <section aria-label="Scripting" className="grid gap-2">
-      <SectionHeader title="Scripting" icon={CodeIcon} />
+    <section aria-label="CLI usage" className="grid gap-2">
+      <SectionHeader title="CLI usage" icon={CodeIcon} />
       <div className="grid gap-2 rounded-(--radius) border bg-card px-4 py-3 text-xs">
         <label className="flex items-center gap-2">
           <Switch
-            aria-label="Scripting"
+            aria-label="Allow CLI usage"
             checked={on}
             disabled={save.isPending}
             onCheckedChange={(next) =>
@@ -283,13 +283,13 @@ export function ScriptingSection({
               })
             }
           />
-          Agents may script its tools
+          Allow CLI usage
         </label>
         <p className="text-caption text-muted-foreground">
           Its agents can call its tools as{" "}
           <span className="font-mono">studio mcp {m.slug} &lt;tool&gt;</span>{" "}
-          commands in scripts, and have Studio watch a read tool and wake them
-          when its answer changes, with higher limits: {thousands(d.reads)}{" "}
+          commands, also in scripts, and have Studio watch a read tool and wake
+          them when its answer changes, with higher limits: {thousands(d.reads)}{" "}
           reads and {thousands(d.writes)} writes a minute, {thousands(d.day)}{" "}
           calls a day. Each tool's Allow, Review or Off still holds. Off, a
           command or watch asks you first, and turning it off ends the server's
@@ -389,7 +389,7 @@ function LimitsForm({ env, server: m }: { env: string; server: McpServer }) {
         a tool that says it only reads; every other call is a write. Past a
         minute's limit a call fails at once and says when to try again; at the
         day's, Studio asks you for more. An empty field takes the default
-        {m.scripting ? " with Scripting on" : " with Scripting off"}.
+        {m.scripting ? " with CLI usage on" : " with CLI usage off"}.
       </p>
       {!valid && (
         <p className="text-destructive" role="alert">

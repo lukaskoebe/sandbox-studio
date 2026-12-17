@@ -6031,7 +6031,7 @@ export interface components {
             mcpLimit?: components["schemas"]["LimitPayload"];
             /** @description An MCP server Studio signs in to with OAuth wants a sign-in again */
             mcpLogin?: components["schemas"]["LoginPayload"];
-            /** @description An agent asking to call an MCP server's tools as commands and watch them, which its Scripting switch allows */
+            /** @description An agent asking to call an MCP server's tools as commands and watch them, which its CLI usage switch allows */
             mcpScripting?: components["schemas"]["ScriptingPayload"];
             /** @description Tools an MCP server Studio owns added, changed or removed, with their definitions before and after */
             mcpTools?: components["schemas"]["ToolsPayload"];
@@ -8439,6 +8439,22 @@ export interface components {
              */
             setAt: string;
         };
+        FromReview: {
+            /** @description The review's approval */
+            id: string;
+            /**
+             * @description What was reviewed: a push, a pull request to open, or the agent's review of a pull request
+             * @enum {string}
+             */
+            kind: "push" | "pull_request" | "review";
+            /**
+             * @description failed: approved, but the forge refused it
+             * @enum {string}
+             */
+            outcome: "approved" | "rejected" | "failed" | "replaced" | "waiting";
+            /** @description The branch, or the pull request as owner/repo#number */
+            subject: string;
+        };
         FromRun: {
             /**
              * Format: date-time
@@ -10130,7 +10146,7 @@ export interface components {
             install?: components["schemas"]["MCPInstall"];
             /** @description The server's install runs now; reinstallMCPServer starts one */
             installing: boolean;
-            /** @description The default limits of the server's Scripting state, which a limit of 0 in limits takes */
+            /** @description The default limits of the server's CLI usage switch, which a limit of 0 in limits takes */
             limitDefaults: components["schemas"]["Limits"];
             /** @description The rate limits on each computer's calls to the server, where the user set them; 0 is the default of the server's scripting state */
             limits: components["schemas"]["MCPLimits"];
@@ -10144,7 +10160,7 @@ export interface components {
             sandboxIds: string[] | null;
             /** @description Agents may call the server's tools as studio mcp commands and watch them, with higher limits */
             scripting: boolean;
-            /** @description The default limits with Scripting on */
+            /** @description The default limits with CLI usage on */
             scriptingDefaults: components["schemas"]["Limits"];
             /** @description The secret each secret field takes its value from, by field: a secret ID */
             secrets: {
@@ -10917,7 +10933,7 @@ export interface components {
             companions?: components["schemas"]["MCPCompanion"][];
             /** @description Replaces the server's extra settings, which its server.json doesn't declare. A new one, or one turned from a value into a secret or back, takes its value in values, secretIds or placeholders under its field (env:<NAME> or header:<Name>); one left out loses its value, and a secret Studio kept for it goes. A package server's processes start again with them at the next call; a remote server is connected with them first */
             extras?: components["schemas"]["MCPExtra"][];
-            /** @description The server's own rate limits, per computer; 0 is the default of its Scripting state */
+            /** @description The server's own rate limits, per computer; 0 is the default of its CLI usage switch */
             limits?: components["schemas"]["MCPLimits"];
             /** @description Turns the server off, or on again: its computers lose it, and Studio calls it no more */
             off?: boolean;
@@ -12689,7 +12705,7 @@ export interface components {
             computer: string;
             /** @description The server's limits for each computer now */
             limitsNow?: components["schemas"]["Limits"];
-            /** @description The server's limits for each computer with Scripting on */
+            /** @description The server's limits for each computer with CLI usage on */
             limitsOn?: components["schemas"]["Limits"];
             /** @description The server's slug */
             mcp: string;
@@ -14234,6 +14250,7 @@ export interface components {
             mentions?: components["schemas"]["Mention"][] | null;
             peer?: components["schemas"]["FromPeer"];
             reminder?: components["schemas"]["FromReminder"];
+            review?: components["schemas"]["FromReview"];
             run?: components["schemas"]["FromRun"];
             scan?: components["schemas"]["FromScan"];
             suggestion?: components["schemas"]["FromSuggestion"];

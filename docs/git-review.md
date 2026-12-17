@@ -567,7 +567,9 @@ push that still waits.
   sends `gitreview.Service.Feedback`'s message: "Review of your push of
   <sha> to <branch> in <repo> on <forge>:" with the outcome (approved and pushed, with the
   pull request it opened or updates, the push's failure, rejected, still waiting for review), then "My comments:" and the note. It is the
-  user's own message to the agent, not quoted data like the prompt note above. The web sends
+  user's own message to the agent, not quoted data like the prompt note above. In the chat it is
+  marked as Studio's (`chat.FromReview`, set by `reviewOf` in `internal/api/reviewfeedback.go`):
+  "Studio · You rejected the push to <branch>", which links to the review. The web sends
   it right after the decision, or alone with **Send without deciding**, which keeps the push
   waiting; a later push to the branch supersedes it.
 - **Edit the message first.** With a chat chosen, a checkbox under Send to (remembered in

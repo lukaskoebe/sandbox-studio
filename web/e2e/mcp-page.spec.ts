@@ -35,7 +35,7 @@ test("a server's page opens on its tools, keeps its tab in the URL, and puts a f
   await page.getByRole("tab", { name: "Access" }).click()
   await expect(page).toHaveURL(/\?tab=access$/)
   await expect(page.getByRole("region", { name: "Computers" })).toBeVisible()
-  await expect(page.getByRole("region", { name: "Scripting" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "CLI usage" })).toBeVisible()
   await expect(page.getByRole("region", { name: "Tools" })).toHaveCount(0)
   await page.getByRole("tab", { name: "Runtime" }).click()
   await expect(page).toHaveURL(/\?tab=runtime$/)

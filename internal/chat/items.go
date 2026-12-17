@@ -65,6 +65,9 @@ type UserBody struct {
 	// Peer is set on another teammate's question or answer (`studio ask`), which Studio writes
 	// into the chat.
 	Peer *FromPeer `json:"peer,omitempty"`
+	// Review is set on what the user's review of a push, a pull request or the agent's review of
+	// one came to, which Studio writes into the chat.
+	Review *FromReview `json:"review,omitempty"`
 	// Run is set on the message of a task's scheduled run or a teammate's check-in, which Studio
 	// writes into the task's or the check-ins' thread.
 	Run *FromRun `json:"run,omitempty"`
@@ -98,6 +101,15 @@ type FromPeer struct {
 	Event    string `json:"event" enum:"question,answer,none" doc:"none: there is no answer, and the message says why"`
 	Teammate string `json:"teammate" doc:"The other teammate's name"`
 	ChatID   string `json:"chatId,omitempty" doc:"The other teammate's chat, once it has one"`
+}
+
+// FromReview says which of the user's reviews a message tells the agent about
+// (docs/git-review.md#review-feedback).
+type FromReview struct {
+	ID      string `json:"id" doc:"The review's approval"`
+	Kind    string `json:"kind" enum:"push,pull_request,review" doc:"What was reviewed: a push, a pull request to open, or the agent's review of a pull request"`
+	Subject string `json:"subject" doc:"The branch, or the pull request as owner/repo#number"`
+	Outcome string `json:"outcome" enum:"approved,rejected,failed,replaced,waiting" doc:"failed: approved, but the forge refused it"`
 }
 
 // FromScan says which network scan of the computer's a message of Studio's is about

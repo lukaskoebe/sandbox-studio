@@ -791,7 +791,7 @@ func TestWatchEnds(t *testing.T) {
 	w := newWatchFixture(t)
 	first := w.mustStart("chat-1", `{"server":"fake","tool":"echo"}`)
 	w.m = w.setLimits(w.m, false, store.MCPLimits{})
-	if got := w.watch(first.ID); got.State != store.WatchStopped || !strings.Contains(got.Reason, "Scripting was turned off") {
+	if got := w.watch(first.ID); got.State != store.WatchStopped || !strings.Contains(got.Reason, "CLI usage was turned off") {
 		t.Fatalf("Scripting off: %+v", got)
 	}
 	if ev := w.events(first.ID); !hasAll(ev, WatchStopEv) {

@@ -261,11 +261,13 @@ func (s *Server) registerChats(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		told, err := s.feedbackTold(ctx, in.Env, in.Chat, in.Body.FeedbackFor)
+		review, told, err := s.feedbackTold(ctx, in.Env, in.Chat, in.Body.FeedbackFor)
 		if err != nil {
 			return nil, err
 		}
-		t, err := chats.Send(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt())
+		p := in.Body.prompt()
+		p.Review = review
+		t, err := chats.Send(context.WithoutCancel(ctx), in.Env, in.Chat, launch, p)
 		if err == nil && told != nil {
 			told()
 		}
@@ -299,19 +301,21 @@ func (s *Server) registerChats(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		told, err := s.feedbackTold(ctx, in.Env, in.Chat, in.Body.FeedbackFor)
+		review, told, err := s.feedbackTold(ctx, in.Env, in.Chat, in.Body.FeedbackFor)
 		if err != nil {
 			return nil, err
 		}
+		p := in.Body.prompt()
+		p.Review = review
 		var d chat.Delivery
 		if in.After {
 			var q chat.QueuedPrompt
 			var queued bool
-			if q, queued, err = chats.Enqueue(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt(), told); queued {
+			if q, queued, err = chats.Enqueue(context.WithoutCancel(ctx), in.Env, in.Chat, launch, p, told); queued {
 				d.Queued = &q
 			}
 		} else {
-			d, err = chats.Steer(context.WithoutCancel(ctx), in.Env, in.Chat, launch, in.Body.prompt(), told)
+			d, err = chats.Steer(context.WithoutCancel(ctx), in.Env, in.Chat, launch, p, told)
 		}
 		if err != nil {
 			return nil, apiError(err)

@@ -699,6 +699,7 @@ function sentBefore(items: ChatItem[], turns: ChatTurn[]) {
           !u?.job &&
           !u?.reminder &&
           !u?.scan &&
+          !u?.review &&
           !u?.run
       )
       .map((i) => i.user?.text ?? "")

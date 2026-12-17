@@ -269,7 +269,7 @@ func TestMCPOutcomes(t *testing.T) {
 	if r.code != ExitLimited || !strings.Contains(r.stderr, "Try again in 12 s") {
 		t.Fatalf("limited: code %d, stderr %q", r.code, r.stderr)
 	}
-	r = run(answer(`{"status":"awaiting approval","approval":"a1","message":"Waiting for the user: Scripting is off for jira"}`))
+	r = run(answer(`{"status":"awaiting approval","approval":"a1","message":"Waiting for the user: CLI usage is off for jira"}`))
 	if r.code != ExitWaiting || !strings.Contains(r.stderr, "studio wait a1") {
 		t.Fatalf("waiting: code %d, stderr %q", r.code, r.stderr)
 	}

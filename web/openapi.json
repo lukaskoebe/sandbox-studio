@@ -470,7 +470,7 @@
           },
           "mcpScripting": {
             "$ref": "#/components/schemas/ScriptingPayload",
-            "description": "An agent asking to call an MCP server's tools as commands and watch them, which its Scripting switch allows"
+            "description": "An agent asking to call an MCP server's tools as commands and watch them, which its CLI usage switch allows"
           },
           "mcpTools": {
             "$ref": "#/components/schemas/ToolsPayload",
@@ -7012,6 +7012,46 @@
         ],
         "type": "object"
       },
+      "FromReview": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The review's approval",
+            "type": "string"
+          },
+          "kind": {
+            "description": "What was reviewed: a push, a pull request to open, or the agent's review of a pull request",
+            "enum": [
+              "push",
+              "pull_request",
+              "review"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "description": "failed: approved, but the forge refused it",
+            "enum": [
+              "approved",
+              "rejected",
+              "failed",
+              "replaced",
+              "waiting"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "The branch, or the pull request as owner/repo#number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "subject",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "FromRun": {
         "additionalProperties": false,
         "properties": {
@@ -11811,7 +11851,7 @@
           },
           "limitDefaults": {
             "$ref": "#/components/schemas/Limits",
-            "description": "The default limits of the server's Scripting state, which a limit of 0 in limits takes"
+            "description": "The default limits of the server's CLI usage switch, which a limit of 0 in limits takes"
           },
           "limits": {
             "$ref": "#/components/schemas/MCPLimits",
@@ -11850,7 +11890,7 @@
           },
           "scriptingDefaults": {
             "$ref": "#/components/schemas/Limits",
-            "description": "The default limits with Scripting on"
+            "description": "The default limits with CLI usage on"
           },
           "secrets": {
             "additionalProperties": {
@@ -13972,7 +14012,7 @@
           },
           "limits": {
             "$ref": "#/components/schemas/MCPLimits",
-            "description": "The server's own rate limits, per computer; 0 is the default of its Scripting state"
+            "description": "The server's own rate limits, per computer; 0 is the default of its CLI usage switch"
           },
           "off": {
             "description": "Turns the server off, or on again: its computers lose it, and Studio calls it no more",
@@ -18808,7 +18848,7 @@
           },
           "limitsOn": {
             "$ref": "#/components/schemas/Limits",
-            "description": "The server's limits for each computer with Scripting on"
+            "description": "The server's limits for each computer with CLI usage on"
           },
           "mcp": {
             "description": "The server's slug",
@@ -23043,6 +23083,9 @@
           },
           "reminder": {
             "$ref": "#/components/schemas/FromReminder"
+          },
+          "review": {
+            "$ref": "#/components/schemas/FromReview"
           },
           "run": {
             "$ref": "#/components/schemas/FromRun"

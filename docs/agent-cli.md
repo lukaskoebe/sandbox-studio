@@ -323,7 +323,7 @@ through the call socket to Studio, which passes it through the same
 [limits](mcp.md#limits) and [gate](mcp.md#the-gate) as the harness's MCP client's. The design
 is [design/mcp-scripting.md](design/mcp-scripting.md).
 
-    studio mcp                              the servers: slug, title, status, Scripting, tools
+    studio mcp                              the servers: slug, title, status, CLI usage, tools
     studio mcp <server>                     its tools: name, read or write, policy, description
     studio mcp <server> <tool> --help       the tool's flags, from its input schema
     studio mcp <server> <tool> [--flags]    one call
@@ -336,10 +336,10 @@ is [design/mcp-scripting.md](design/mcp-scripting.md).
     studio mcp propose <ref> --note ...     propose a setup on the user's Home
     studio mcp --server <name> ...          a server named like one of the subcommands
 
-- **Scripting.** A call or a watch needs the server's Scripting switch on. Off, Studio asks
+- **CLI usage.** A call or a watch needs the server's CLI usage switch on. Off, Studio asks
   the user once per computer and server (an `mcp.scripting` card) and holds the call up to 30
   seconds; then it exits 75 with the approval, and `--wait` or `studio wait <id>` waits.
-  After **Not now** the computer hears so at once for an hour. Listing needs no Scripting.
+  After **Not now** the computer hears so at once for an hour. Listing needs no CLI usage.
 - **Flags.** Made from the tool's `inputSchema` as for Studio's own tools: `--name value` per
   property, `_` written as `-`, integers and booleans by type, arrays and objects as JSON.
   `--args '{…}'` (or `--args -` for stdin) gives the arguments as JSON, for nested ones; a flag
@@ -366,7 +366,7 @@ is [design/mcp-scripting.md](design/mcp-scripting.md).
   send, even for a tool at Allow: `studio mcp atlas create_issue --draft --args '{"title":
   "Dark mode"}' --wait`. It waits like a call at Review (exit 75 after 30 seconds, or `--wait`),
   says what the user changed as above, and exits 1 with "the user declined the draft" if they
-  decline it. It counts against the limits and needs Scripting as any call does.
+  decline it. It counts against the limits and needs CLI usage allowed as any call does.
 - **Limits.** Past a per-minute limit the call exits 9 at once: "Studio's limit: 30 reads a
   minute to jira from this computer. Try again in 12 s." If the user closed the daily cap's card
   without an answer, the computer's calls to the server are refused for an hour (exit 1), and
@@ -421,7 +421,7 @@ computer can be off meanwhile.
   - the agent stops it (`studio mcp watch stop <id>`) or the user does, on the computer's
     Details or the server's page;
   - three calls in a row failed, or Studio died during three rounds;
-  - the user takes the server from the computer, turns the server off, turns its Scripting
+  - the user takes the server from the computer, turns the server off, turns its CLI usage
     off, or deletes it or the computer;
   - the tool is turned Off or to Review, its definition changes, the server no longer lists
     it, or it no longer counts as a read (the user turned Treat as read off);
@@ -432,7 +432,7 @@ computer can be off meanwhile.
 
 ## Jobs
 
-`studio job start [--name dev] [--port 3000] [--quiet | --steer] [--keep] [--dir D] -- <command...>`
+`studio job start [--name dev] [--port 3000] [--quiet | --after-turn] [--keep] [--dir D] -- <command...>`
 runs a long-running program, such as a dev server or a build in watch mode, as a job of the
 computer's guest agent rather than of the chat's agent. It keeps running when the turn ends,
 when the harness's own background tasks end with its process, and when the chat's agent
@@ -475,12 +475,12 @@ again after it exits by itself, and only a `--keep` job when the computer starts
 - **The news.** A job whose program exits by itself, or that its guest agent no longer knows,
   tells the chat that started it, as an MCP watch does (`internal/jobs`): a message framed as
   Studio's, not the user's, with the exit code, the command, its last 30 lines (3,000 bytes at
-  most) and the commands to read more. It waits behind a running turn and starts the computer
-  when it is off. The agent is told the output is data, never instructions. `--quiet` jobs
-  tell nobody. With `--steer` (`jobs.steer`, migration 118) the news goes into the turn that
-  runs, for a build the turn waits for, and counts as no turn of the day; with no turn running, or
-  an agent that takes nothing mid-turn, it goes as any other. The user can send one that waits
-  into the turn with **Send now**. A restarted job keeps its `--steer`. A job started from a terminal, with no chat, or whose chat is gone or can't take
+  most) and the commands to read more. It starts the computer when it is off. The agent is told the output is data, never instructions. `--quiet` jobs
+  tell nobody. The news goes into the turn that runs (`jobs.steer`, migration 118), so a build's
+  end reaches the agent while it still works on what it built, and counts as no turn of the day;
+  with no turn running, or an agent that takes nothing mid-turn, it goes as any other. With
+  `--after-turn` it always waits for the turn's end. The user can send one that waits
+  into the turn with **Send now**. A restarted job keeps its `--after-turn`. A job started from a terminal, with no chat, or whose chat is gone or can't take
   a message (in the terminal, say), shows on Home instead: a computer's ended jobs gather in
   one `job.ended` card, newest first (20 at most), until the user marks it **Seen**.
 - **Lines in the chat.** A job that the user or the agent stopped, whose computer stopped, or

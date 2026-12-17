@@ -140,7 +140,7 @@ func ApprovalSummary(a ApprovalView) string {
 		}
 		return "Sign in again to " + l.Title
 	case a.MCPScripting != nil:
-		return "Script " + a.MCPScripting.Title
+		return "Allow CLI usage of " + a.MCPScripting.Title
 	case a.MCPWatch != nil && a.Kind == "mcp.watch":
 		return "Watch " + a.MCPWatch.Tool + " on " + a.MCPWatch.Title
 	case a.MCPLimit != nil && a.Kind == "mcp.limit":

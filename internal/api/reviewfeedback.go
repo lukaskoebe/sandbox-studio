@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -76,6 +78,10 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 			return &struct{ Body FeedbackOut }{FeedbackOut{Text: text}}, nil
 		}
 
+		from, err := s.reviewOf(ctx, approval)
+		if err != nil {
+			return nil, apiError(err)
+		}
 		if in.Body.Terminal != "" {
 			if err := s.Sandboxes.SendToAgent(ctx, in.Env, approval.SandboxID, in.Body.Terminal, text); err != nil {
 				return nil, apiError(err)
@@ -100,7 +106,7 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 			if err != nil {
 				return nil, apiError(err)
 			}
-			if _, err := chats.Send(context.WithoutCancel(ctx), in.Env, c.ID, launch, chat.Prompt{Text: text}); err != nil {
+			if _, err := chats.Send(context.WithoutCancel(ctx), in.Env, c.ID, launch, chat.Prompt{Text: text, Review: from}); err != nil {
 				_ = chats.Delete(context.WithoutCancel(ctx), in.Env, c.ID)
 				return nil, apiError(err)
 			}
@@ -118,7 +124,7 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		queued, err := chats.Queue(context.WithoutCancel(ctx), in.Env, c.ID, launch, chat.Prompt{Text: text}, sent)
+		queued, err := chats.Queue(context.WithoutCancel(ctx), in.Env, c.ID, launch, chat.Prompt{Text: text, Review: from}, sent)
 		return &struct{ Body FeedbackOut }{FeedbackOut{Queued: queued}}, apiError(err)
 	})
 }
@@ -144,28 +150,78 @@ func (s *Server) registerReviewHead(api huma.API) {
 	})
 }
 
-// feedbackTold is what records that a prompt to chatID told its agent how the push, pull
-// request or review of approvalID went (PromptRequest.FeedbackFor), to call once the prompt
-// went; nil without one. 422 when the approval is of another sandbox than the chat.
-func (s *Server) feedbackTold(ctx context.Context, env, chatID, approvalID string) (func(), error) {
+// reviewOf is what a message about the user's review of a says it is of and came to.
+func (s *Server) reviewOf(ctx context.Context, a store.Approval) (*chat.FromReview, error) {
+	r := &chat.FromReview{ID: a.ID, Kind: "push", Outcome: "waiting"}
+	switch a.Status {
+	case store.StatusDenied, store.StatusDismissed:
+		r.Outcome = "rejected"
+	case store.StatusApproved:
+		r.Outcome = "approved"
+	}
+	if a.Kind == gitreview.KindReview {
+		g, err := s.Store.GitReviewByApproval(ctx, a.EnvironmentID, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		r.Kind, r.Subject = "review", fmt.Sprintf("%s/%s#%d", g.Owner, g.Repo, g.Number)
+		switch g.State {
+		case store.ReviewFailed:
+			r.Outcome = "failed"
+		case store.ReviewSuperseded:
+			r.Outcome = "replaced"
+		}
+		return r, nil
+	}
+	p, err := s.Store.GitPushByApproval(ctx, a.EnvironmentID, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	r.Subject = strings.TrimPrefix(p.Ref, "refs/heads/")
+	if a.Kind == gitreview.KindPR {
+		r.Kind = "pull_request"
+		if r.Outcome == "approved" && p.PRURL == "" && p.PRResult != "" {
+			r.Outcome = "failed"
+		}
+		return r, nil
+	}
+	switch p.State {
+	case store.PushFailed:
+		r.Outcome = "failed"
+	case store.PushSuperseded:
+		r.Outcome = "replaced"
+	}
+	return r, nil
+}
+
+// feedbackTold is what a prompt to chatID says of the push, pull request or review of
+// approvalID it tells the agent about (PromptRequest.FeedbackFor), and what records that it
+// did, to call once the prompt went; nil without one. 422 when the approval is of another
+// sandbox than the chat.
+func (s *Server) feedbackTold(ctx context.Context, env, chatID, approvalID string) (*chat.FromReview, func(), error) {
 	if approvalID == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if s.Git == nil {
-		return nil, huma.Error503ServiceUnavailable("git review is not available")
+		return nil, nil, huma.Error503ServiceUnavailable("git review is not available")
 	}
 	c, err := s.Store.Chat(ctx, env, chatID)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, nil, apiError(err)
 	}
 	sandbox, done, err := s.Git.FeedbackTold(ctx, env, approvalID)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, nil, apiError(err)
 	}
 	if sandbox != c.SandboxID {
-		return nil, huma.Error422UnprocessableEntity("the chat is in another sandbox than the push")
+		return nil, nil, huma.Error422UnprocessableEntity("the chat is in another sandbox than the push")
 	}
-	return done, nil
+	a, err := s.Store.Approval(ctx, env, approvalID)
+	if err != nil {
+		return nil, nil, apiError(err)
+	}
+	from, err := s.reviewOf(ctx, a)
+	return from, done, apiError(err)
 }
 
 func btoi(b bool) int {

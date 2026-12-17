@@ -23,7 +23,7 @@ Stages 1 to 5 are built:
   and the user signs in in [Studio's login window](#the-login-window) or in their own browser.
 - [Companion programs](#companion-programs): long-running programs next to a local server's
   processes, such as a daemon it is a client of, each with a terminal for its setup.
-- [Limits](#limits) on every computer's calls, and a [Scripting switch](#scripting-and-watches)
+- [Limits](#limits) on every computer's calls, and a [CLI usage switch](#cli-usage-and-watches)
   that lets agents run a server's tools as `studio mcp` commands and have Studio watch them.
 
 The user guide is `site/src/content/docs/mcp-servers.md`. OCI images are a later stage.
@@ -778,7 +778,7 @@ Four tabs; `?tab=` keeps one, Tools without it:
   (Read-only, Destructive, Changed, New, No longer listed, Until), the policy switch, **Try**,
   the description in two lines, the note, the last call and who made it. **Details** opens the
   whole description, the [note](#notes-on-tools), Treat as read and the tool's sentence.
-- **Access**: Sign-in, the broker's sign-in, Computers, Scripting and Limits.
+- **Access**: Sign-in, the broker's sign-in, Computers, CLI usage and Limits.
 - **Runtime**: the package or address, the slug agents call at `mcp.studio.internal`, Install,
   the broker VM, Companion programs and Setup.
 - **Calls**: the recent calls (Caller: the computer, or You) and the watches.
@@ -971,7 +971,7 @@ can and the user fills in the rest. The card opens as the editable form, marked
 "`<teammate>`'s draft", says the agent sees the edits, and has **Send** and **Decline**; folded,
 **Decline** and **Open**. Send runs it once as the user left it, with or without changes.
 Decline tells the agent the draft didn't run. A draft goes through the [limits](#limits) and
-needs Scripting as any `studio mcp` call does; only the CLI makes one, so the harness's MCP
+needs CLI usage as any `studio mcp` call does; only the CLI makes one, so the harness's MCP
 client can't. Its subject ends in `/draft`, so a draft and a call to review with the same
 arguments are two cards.
 
@@ -1098,13 +1098,13 @@ The server's object has `failing` once Studio acted: `state` (`restarted` or `fa
 
 Every call a computer makes to a server passes rate limits first, per computer and server,
 whatever its path: the harness's MCP client, [`studio mcp`](agent-cli.md#mcp-servers), a
-[watch](#scripting-and-watches), or any program in the computer calling the server's address
+[watch](#cli-usage-and-watches), or any program in the computer calling the server's address
 (`limits.go`, [design](design/mcp-scripting.md#limits)). They come after the Off check and
 before Review, so a limited call never raises a card.
 
 - A call of a tool the server marks `readOnlyHint`, or that the user treats as a read (below), is
   a read; any other is a write.
-- Defaults, by the server's Scripting switch: off, 30 reads a minute (burst 10), 5 writes a
+- Defaults, by the server's CLI usage switch: off, 30 reads a minute (burst 10), 5 writes a
   minute (burst 5) and 1,000 calls a day; on, 120 (burst 30), 20 (burst 10) and 5,000. The
   server's **Limits** set each of the three numbers; empty is the default, which the hint
   under each field names.
@@ -1118,23 +1118,23 @@ before Review, so a limited call never raises a card.
   Closing the card without an answer refuses them for an hour, then Studio asks again. The
   answer and the day's row change in one transaction, so a second card can't slip in. A card
   still waiting closes by itself when its day ends, and when the user raises the limit (or
-  turns Scripting on) so the calls go through again. The day's count is in `mcp_call_days`, so
+  turns CLI usage on) so the calls go through again. The day's count is in `mcp_call_days`, so
   a restart keeps it.
 
-## Scripting and watches
+## CLI usage and watches
 
-A server's **Scripting** switch (`scripting`, off by default) lets its computers' agents call
+A server's **Allow CLI usage** switch (`scripting`, off by default) lets its computers' agents call
 its tools as `studio mcp <server> <tool>` commands and watch them, with the higher limits
 above. The commands, the flags and the exit codes are in [agent-cli.md](agent-cli.md#mcp-servers);
 the design is [design/mcp-scripting.md](design/mcp-scripting.md).
 
 - **Off,** a command's call or a watch raises an `mcp.scripting` card, once per computer and
   server until answered, and holds like `request_mcp`. The card names what Allow changes: the
-  limits, from the Scripting-off numbers to the on ones, for every computer that has the
-  server. **Turn on Scripting** turns the switch on for the server, and turning it on in
+  limits, from the numbers with CLI usage off to the on ones, for every computer that has the
+  server. **Allow CLI usage** turns the switch on for the server, and turning it on in
   Settings answers every waiting card; **Not now** refuses, with the user's note, for an hour,
   and so does closing the card, without a note. Listing the servers and tools needs no
-  Scripting.
+  CLI usage.
 - **What it gates.** Studio tells a `studio mcp` call from the harness's calls because it comes
   through the call socket. A program that calls `https://mcp.studio.internal/<slug>` directly
   isn't stopped by the switch: the limits hold it.
@@ -1324,7 +1324,7 @@ Under `/api/environments/{env}`:
 | `GET /mcp/{id}/calls` | the call log, newest first; `decidedBy` `you` for the user's [own calls](#trying-a-tool), `notify` for Studio's [notifications elsewhere](notifications.md#also-tell-me-in) |
 | `POST /mcp/{id}/tools/{name}/try` | `{arguments}`: runs the tool once as the user ([Trying a tool](#trying-a-tool)); `{ok, ms, result, removed, error}`, 404 for an unknown tool, 409 while off or installing, 422 for arguments that aren't an object |
 | `GET /mcp/{id}/views`, `DELETE /mcp/{id}/tools/{name}/view` | the tools' [views](#a-sentence-per-call), each with the definition's `hash`, `source` (`template` or `model`), `view`, `model`, `refused` or `writing`; Reset drops a written view (404 if none), at the tier of a tool's policy |
-| `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#scripting-and-watches): the live ones first, then the newest, with the server's slug and title, the computer's name, and for an ended one its `cause` |
+| `GET /mcp/watches?sandboxId=&mcpId=&live=&limit=` | the agents' [watches](#cli-usage-and-watches): the live ones first, then the newest, with the server's slug and title, the computer's name, and for an ended one its `cause` |
 | `POST /mcp/watches/{id}/stop` | stops a live watch; answers it |
 | `POST /mcp/{id}/login` | starts a sign-in: `{attempt, url, mode, redirectUri}` and the `studio_mcp_login` cookie; 422 with why it can't |
 | `POST /mcp/{id}/login/{attempt}/paste` | `{url}`: finishes a sign-in from the address the browser ended on |
@@ -1462,18 +1462,18 @@ Companion programs:
 - `web/e2e-live` adds the reference server's own HTTP transport as a companion with a ready
   port, and reads its terminal on a real VM.
 
-Limits, Scripting and watches:
+Limits, CLI usage and watches:
 - `internal/mcp/limits_test.go` checks reads and writes, the bursts, a server's own limits
-  and the Scripting defaults, the daily cap with its one card, Allow and Not today, the card
+  and the CLI usage defaults, the daily cap with its one card, Allow and Not today, the card
   closed when its day ends or the limit is raised, Dismiss's hour, the count kept over a
-  restart, the limited rows folded per minute, the Scripting gate with its card, Not now,
+  restart, the limited rows folded per minute, the CLI usage gate with its card, Not now,
   Dismiss and Allow, and the reserved slugs.
 - `internal/mcp/watch_test.go` checks the conditions, the jq sandbox (`$ENV`, `env`,
   `input`, `inputs`, `import`, `include`, the timeout and the caps), an expression that
   allocates gigabytes ending as a watch error in the child while Studio's own heap stays
   small, a round Studio died in counting as an error, a fire into the caller's chat, `--wait`
   and its news delivered once, news re-sent after a restart, Home's one card per computer,
-  expiry, the stop after three errors, the rules and caps (the hour's too), the Scripting
+  expiry, the stop after three errors, the rules and caps (the hour's too), the CLI usage
   card, the Review card and its clock, Not now's hour, the ends and their causes, resuming
   after a restart, the agent's commands, and the limits.
 - `internal/agentcall/mcpscript_test.go` and `mcpwatch_test.go` check the flags made from a
@@ -1483,5 +1483,5 @@ Limits, Scripting and watches:
   /api/e2e/sandboxes/{id}/calls`): the switch and the limits' placeholders and hints, the
   scripting card with its numbers answered on Home, a daily limit of 2 and its card, a watch
   on the server's page and the computer's Details with Stop and the ended fold, a Review
-  watch's row linking to its card and the card's terms, Scripting off ending watches, two
+  watch's row linking to its card and the card's terms, CLI usage off ending watches, two
   fires with no chat in one Home card, and a fire into a chat as Studio's message.

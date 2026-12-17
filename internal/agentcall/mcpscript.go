@@ -18,12 +18,12 @@ import (
 // `studio mcp` (docs/agent-cli.md#mcp-servers): the MCP servers Studio gives the computer, as
 // commands made at run time from the tools Studio pinned, so a new tool shows up without a new
 // command. A call goes through the call socket to Studio, which passes it through the same
-// limits and gate as the harness's MCP client's, once the server's Scripting is on.
+// limits and gate as the harness's MCP client's, once the server's CLI usage is on.
 
 // MCPServersCall lists the computer's MCP servers. It is the command's own, like the others
 // here: MCP doesn't list them.
 var MCPServersCall = Tool{agentproto.MethodMCPServers,
-	"List the MCP servers Studio gives this computer: name, title, status, whether Scripting is on, and how many tools each has.",
+	"List the MCP servers Studio gives this computer: name, title, status, whether CLI usage is on, and how many tools each has.",
 	obj(nil, map[string]any{})}
 
 // MCPToolsCall lists a server's tools with their schemas, which the flags are made from.
@@ -33,7 +33,7 @@ var MCPToolsCall = Tool{agentproto.MethodMCPTools,
 
 // MCPCallCall calls a server's tool.
 var MCPCallCall = Tool{agentproto.MethodMCPCall,
-	"Call a tool of an MCP server Studio gives this computer, through Studio's limits and gate. The server needs Scripting on; without it, " +
+	"Call a tool of an MCP server Studio gives this computer, through Studio's limits and gate. The server needs CLI usage allowed; without it, " +
 		"Studio asks the user and answers \"awaiting approval\".",
 	obj([]string{"server", "tool"}, map[string]any{
 		"server":    str("The server's name", "maxLength", 32),
@@ -66,7 +66,7 @@ const ExitLimited = 9
 
 // mcpHelpLines are `studio mcp`'s commands, for the help.
 var mcpHelpLines = [][2]string{
-	{"mcp", "The MCP servers Studio gives this computer, with Scripting on or off."},
+	{"mcp", "The MCP servers Studio gives this computer, with CLI usage on or off."},
 	{"mcp <server>", "A server's tools: read or write, policy, what each does."},
 	{"mcp <server> <tool> [--flags]", "Call a tool; its flags come from its schema (--help), --args '{...}' or - gives nested arguments."},
 	{"mcp <server> <tool> --draft ...", "Draft a call for the user to fill in or change and send; you hear what they changed."},
@@ -82,7 +82,7 @@ var mcpHelpLines = [][2]string{
 const mcpHelp = `studio mcp: the MCP servers Studio gives this computer, as commands. A call goes through
 Studio, as your MCP client's do: the same limits, the same Allow/Review/Off policy per tool.
 
-  studio mcp                              the servers, with Scripting on or off
+  studio mcp                              the servers, with CLI usage on or off
   studio mcp <server>                     a server's tools: read or write, policy, description
   studio mcp <server> <tool> --help       a tool's flags, made from its input schema
   studio mcp <server> <tool> [--flags]    one call: --name value per argument, or
@@ -112,12 +112,12 @@ command's: studio mcp --json <server> <tool>. -h and --help always show the help
 The user may edit a call on its card before allowing it, or a draft before sending it. The call
 then runs with their changes: stderr says what they changed and their note, before the result.
 
-A call needs the server's Scripting switch on; without it, Studio asks the user once ("wants to
+A call needs the server's CLI usage switch on; without it, Studio asks the user once ("wants to
 script") and exits 75. Listing needs nothing. Output: the tool's structuredContent as JSON, else
 its text. A tool's error exits 1 with its text on stderr.
 
 Exit codes: 0 done, 1 the tool failed or Studio refused, 2 a usage mistake, 9 a per-minute limit
-(it says when to try again), 75 waiting for the user: a review, the daily cap or Scripting.
+(it says when to try again), 75 waiting for the user: a review, the daily cap or CLI usage.
 --wait waits for the user's answer, then makes the call. A watch's --wait exits 124 when it ran
 out of time without firing.`
 
@@ -370,7 +370,7 @@ func mcpTools(ctx context.Context, c Caller, server string, asJSON bool, env CLI
 	if !srv.Scripting {
 		how = "off: a call asks the user to turn it on first"
 	}
-	fmt.Fprintf(env.Stdout, "%s (%s), %s. Scripting is %s.\n\n", srv.Slug, srv.Title, Plural(len(tools), "tool"), how)
+	fmt.Fprintf(env.Stdout, "%s (%s), %s. CLI usage is %s.\n\n", srv.Slug, srv.Title, Plural(len(tools), "tool"), how)
 	w := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "TOOL\tKIND\tPOLICY\tDESCRIPTION")
 	for _, t := range tools {

@@ -114,7 +114,7 @@ func TestMCPWatchOutcomes(t *testing.T) {
 		t.Fatalf("a bad jq: %d %q", r.code, r.stderr)
 	}
 	scripting := watchCaller(func(map[string]any) (any, error) {
-		return json.RawMessage(`{"status":"awaiting approval","approval":"a1","message":"Scripting is off for jira."}`), nil
+		return json.RawMessage(`{"status":"awaiting approval","approval":"a1","message":"CLI usage is off for jira."}`), nil
 	}, nil)
 	if r := runCLI(t, scripting, "", nil, "mcp", "watch", "jira", "search", "--query", "x"); r.code != ExitWaiting || !strings.Contains(r.stderr, "studio wait a1") {
 		t.Fatalf("Scripting off: %d %q", r.code, r.stderr)
@@ -124,7 +124,7 @@ func TestMCPWatchOutcomes(t *testing.T) {
 	fires := watchCaller(func(map[string]any) (any, error) {
 		asked++
 		if asked == 1 {
-			return json.RawMessage(`{"status":"awaiting approval","approval":"a1","message":"Scripting is off for jira."}`), nil
+			return json.RawMessage(`{"status":"awaiting approval","approval":"a1","message":"CLI usage is off for jira."}`), nil
 		}
 		return watching("w2")
 	}, func(n int) (any, error) {
