@@ -48,10 +48,10 @@ func (s *Service) toolStart(ctx context.Context, sb store.Sandbox, params json.R
 	if p.Port < 0 || p.Port > 65535 {
 		return nil, integrations.ToolError("%d is no port", p.Port)
 	}
-	if p.Quiet && p.Steer {
-		return nil, integrations.ToolError("a quiet job tells the chat nothing, so it can't steer: give --quiet or --steer")
+	if p.Quiet && p.AfterTurn {
+		return nil, integrations.ToolError("a quiet job tells the chat nothing: give --quiet or --after-turn")
 	}
-	j := store.Job{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Command: p.Command, Dir: p.Dir, Port: p.Port, Quiet: p.Quiet, Steer: p.Steer, Keep: p.Keep,
+	j := store.Job{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Command: p.Command, Dir: p.Dir, Port: p.Port, Quiet: p.Quiet, Steer: !p.Quiet && !p.AfterTurn, Keep: p.Keep,
 		TeammateID: sb.TeammateID}
 	if id := agentproto.CallerChat(ctx); id != "" {
 		if c, err := s.Store.Chat(ctx, sb.EnvironmentID, id); err == nil && c.SandboxID == sb.ID {

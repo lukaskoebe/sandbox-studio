@@ -376,12 +376,12 @@ func TestExitedJobTellsItsChat(t *testing.T) {
 	}
 }
 
-// A job started with --steer asks for the running turn, also once it was started again; a quiet
-// one can't.
+// A job asks for the running turn, also once it was started again, unless it was started with
+// --after-turn; a quiet one asks for nothing.
 func TestSteeringJob(t *testing.T) {
 	f := newFixture(t)
 	f.s.Connected(f.sb.ID)
-	build, err := f.start(t, agentproto.JobStartParams{Name: "build", Command: []string{"make"}, Steer: true})
+	build, err := f.start(t, agentproto.JobStartParams{Name: "build", Command: []string{"make"}})
 	if err != nil || !build.Steer {
 		t.Fatalf("start = %+v, %v", build, err)
 	}
@@ -389,7 +389,7 @@ func TestSteeringJob(t *testing.T) {
 	if err != nil || !again.Steer {
 		t.Fatalf("restart = %+v, %v; want it to steer still", again, err)
 	}
-	plain, err := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"make dev"}})
+	plain, err := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"make dev"}, AfterTurn: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,8 +401,8 @@ func TestSteeringJob(t *testing.T) {
 	if len(f.m.steered) != 1 || f.m.steered[0] != "build" {
 		t.Fatalf("steered %v; want build only", f.m.steered)
 	}
-	if _, err := f.start(t, agentproto.JobStartParams{Name: "x", Command: []string{"make"}, Steer: true, Quiet: true}); err == nil || !strings.Contains(err.Error(), "--quiet or --steer") {
-		t.Fatalf("quiet and steer = %v; want it refused", err)
+	if _, err := f.start(t, agentproto.JobStartParams{Name: "x", Command: []string{"make"}, AfterTurn: true, Quiet: true}); err == nil || !strings.Contains(err.Error(), "--quiet or --after-turn") {
+		t.Fatalf("quiet and after the turn = %v; want it refused", err)
 	}
 }
 

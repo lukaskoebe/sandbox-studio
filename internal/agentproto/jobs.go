@@ -210,7 +210,10 @@ type JobStartParams struct {
 	// Port is the port the job serves on, which Studio shows with it.
 	Port  int  `json:"port,omitempty"`
 	Quiet bool `json:"quiet,omitempty"`
-	// Steer has the news of its end go into the chat's running turn instead of after it.
+	// AfterTurn has the news of its end wait for the chat's running turn to end instead of going
+	// into it.
+	AfterTurn bool `json:"afterTurn,omitempty"`
+	// Steer is what a guest agent from before AfterTurn sends for the default.
 	Steer bool `json:"steer,omitempty"`
 	// Keep has the job start again with its computer.
 	Keep bool `json:"keep,omitempty"`

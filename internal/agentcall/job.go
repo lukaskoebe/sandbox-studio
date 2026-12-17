@@ -25,12 +25,12 @@ var (
 		obj([]string{"command"}, map[string]any{
 			"command": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1,
 				"description": "One shell command line, or a program and its arguments"},
-			"name":  str("The job's name: letters, digits, dot, dash and underscore; default the program's name", "maxLength", agentproto.MaxJobName),
-			"dir":   str("The absolute directory it starts in; default the home directory", "maxLength", 4096),
-			"port":  map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The port it serves on"},
-			"quiet": map[string]any{"type": "boolean", "description": "Don't tell the chat when it exits"},
-			"steer": map[string]any{"type": "boolean", "description": "Tell the chat in the turn that runs when it exits, instead of after it"},
-			"keep":  map[string]any{"type": "boolean", "description": "Start it again each time the computer starts, until it exits or is stopped"},
+			"name":      str("The job's name: letters, digits, dot, dash and underscore; default the program's name", "maxLength", agentproto.MaxJobName),
+			"dir":       str("The absolute directory it starts in; default the home directory", "maxLength", 4096),
+			"port":      map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The port it serves on"},
+			"quiet":     map[string]any{"type": "boolean", "description": "Don't tell the chat when it exits"},
+			"afterTurn": map[string]any{"type": "boolean", "description": "Tell the chat after the turn that runs when it exits, instead of in it"},
+			"keep":      map[string]any{"type": "boolean", "description": "Start it again each time the computer starts, until it exits or is stopped"},
 		})}
 	JobListCall = Tool{agentproto.MethodJobList,
 		"List this computer's jobs: running ones, and the ones that ended in the last day.", obj(nil, map[string]any{})}
@@ -55,7 +55,7 @@ func jobTools() []Tool {
 
 // jobHelpLines are `studio job`'s commands, for the help.
 var jobHelpLines = [][2]string{
-	{"job start [--name N] [--port P] [--steer] [--keep] -- <command...>", "Run a dev server, a build or a watcher as a job, apart from you, with its output kept. --steer: hear of its exit within your turn. --keep: it starts again with the computer."},
+	{"job start [--name N] [--port P] [--after-turn] [--keep] -- <command...>", "Run a dev server, a build or a watcher as a job, apart from you, with its output kept. You hear of its exit at once, also mid-turn; --after-turn: once your turn ends. --keep: it starts again with the computer."},
 	{"job list", "This computer's jobs: running ones and the ones that ended today."},
 	{"job logs <name> [-f]", "A job's output; -f follows it."},
 	{"job stop <name> / job restart <name>", "Stop a job, or start it again with the same command."},
@@ -65,7 +65,7 @@ const jobHelp = `studio job: long-running programs, such as a dev server, a watc
 which Studio's guest agent runs apart from you. They keep running when your turn ends and when
 your harness stops, the chat and the computer's page list them, and the user can stop them.
 
-  studio job start [--name N] [--port P] [--quiet | --steer] [--keep] -- <command...>
+  studio job start [--name N] [--port P] [--quiet | --after-turn] [--keep] -- <command...>
   studio job list [--json]               this computer's jobs
   studio job logs <name> [-f] [--all]    its output: the last 200 lines, -f follows, --all all Studio keeps
   studio job stop <name>                 SIGTERM to its process group, SIGKILL 5 s later
@@ -75,7 +75,7 @@ your harness stops, the chat and the computer's page list them, and the user can
               with -2, -3 for a second and third). A running job's name is its own
   --port P    the port it serves on: start waits up to 60 s for it to answer, and Studio shows it
   --quiet     don't tell the chat when it exits
-  --steer     tell the chat in the turn that runs when it exits, not after it
+  --after-turn  tell the chat once the turn that runs ends, instead of in it
   --keep      start it again each time the computer starts, until it exits or is stopped
   --dir D     where it starts (default: here)
 
@@ -84,8 +84,8 @@ a program and its arguments (studio job start -- npm run dev). It runs as you, t
 shell, in a process group of its own, with stdin from /dev/null. Its output goes to
 /var/log/studio/jobs/<name>.log as well, which starts over at 8 MB.
 
-When a job exits by itself, Studio writes into the chat that started it, after its turn, with
-the exit code and its last lines; --quiet jobs don't. Stopping it, or the computer stopping,
+When a job exits by itself, Studio writes into the chat that started it, into the turn that runs
+where you take messages mid-turn, with the exit code and its last lines; --quiet jobs don't. Stopping it, or the computer stopping,
 tells nobody. A job ends with its process group: what it started goes with it. No job starts
 again after it exits by itself, and only a --keep job when the computer starts. Stopping a --keep
 job ends that. At most 16 run at once.
@@ -176,8 +176,10 @@ func jobStart(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		case "quiet":
 			params["quiet"] = true
 			continue
-		case "steer":
-			params["steer"] = true
+		case "after-turn":
+			params["afterTurn"] = true
+			continue
+		case "steer": // the default; accepted since v0.47's agents learned it
 			continue
 		case "keep":
 			params["keep"] = true
