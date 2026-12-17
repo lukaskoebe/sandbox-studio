@@ -47,6 +47,14 @@ func TestTeammateTurns(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &u) != nil || u.PerDay != 0 {
 		t.Fatalf("no limit: %d %s", rec.Code, rec.Body)
 	}
+	rec = do(h, http.MethodPut, url, `{"perDay":0,"weekShare":25}`)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &u) != nil || u.WeekShare != 25 || u.Subscription {
+		t.Fatalf("a share of the week: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h, http.MethodPut, url, `{"perDay":5}`)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &u) != nil || u.WeekShare != 25 || u.PerDay != 5 {
+		t.Fatalf("a share left out: %d %s", rec.Code, rec.Body)
+	}
 	if rec := do(h, http.MethodGet, "http://localhost:7878/api/environments/"+env.ID+"/teammates/nope/turns", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("no teammate: %d", rec.Code)
 	}

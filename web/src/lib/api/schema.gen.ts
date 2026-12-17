@@ -4404,7 +4404,7 @@ export interface paths {
         };
         /** @description The teammate's turn budget and its turns of today: the ones its agent started without the user, from schedules, reminders, watches, jobs and its own background work, by kind, and the card that asks the user for more while one does. */
         get: operations["getTeammateTurns"];
-        /** @description Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit. Past it, a turn waits for a card that asks for more. A waiting card the new budget covers closes. */
+        /** @description Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit, and the share of its subscription's week it may use before that stops. Past either, a turn waits for a card that asks for more. A waiting card the new budget covers closes. */
         put: operations["setTeammateTurns"];
         post?: never;
         delete?: never;
@@ -13118,6 +13118,11 @@ export interface components {
              * @description Turns a day the teammate's agent may start without you; 0 for no limit
              */
             perDay: number;
+            /**
+             * Format: int64
+             * @description The percent of its subscription's week it may use before its agent starts no more turns without you; 0 for no limit, left out to keep it
+             */
+            weekShare?: number;
         };
         SetUnknownInBody: {
             /**
@@ -14191,11 +14196,20 @@ export interface components {
              */
             perDay: number;
             refused?: boolean;
+            /** @description Whether its provider is a subscription, so weekShare can limit it */
+            subscription?: boolean;
             /**
              * Format: int64
              * @description The turns it started today
              */
             used: number;
+            /** @description This week's use; absent until the provider said how much of it is used */
+            week?: components["schemas"]["WeekUse"];
+            /**
+             * Format: int64
+             * @description The percent of the subscription's week it may use before its agent starts no more turns without you; 0 for no limit
+             */
+            weekShare: number;
         };
         TurnCard: {
             /** @description Studio's local date */
@@ -14226,6 +14240,8 @@ export interface components {
              * @description The turns it started that day when the card was raised, with the ones the user allowed past the budget
              */
             used: number;
+            /** @description Set when it used its share of the subscription's week rather than its turns */
+            week?: components["schemas"]["WeekUse"];
         };
         TurnChanges: {
             files: components["schemas"]["FileChange"][] | null;
@@ -14555,6 +14571,28 @@ export interface components {
             lastUsedAt: string;
             /** @description The browser or program that signed in, as it named itself */
             userAgent: string;
+        };
+        WeekUse: {
+            /**
+             * Format: double
+             * @description The percent of the week used by everyone on the subscription, as the provider says
+             */
+            all: number;
+            /**
+             * Format: date-time
+             * @description When the week ends
+             */
+            resetsAt: string;
+            /**
+             * Format: int64
+             * @description The percent of the week it may use before it stops starting turns without you; 0 for no limit
+             */
+            share: number;
+            /**
+             * Format: double
+             * @description The percent of the week it used, estimated
+             */
+            used: number;
         };
         Why: {
             /** Format: double */

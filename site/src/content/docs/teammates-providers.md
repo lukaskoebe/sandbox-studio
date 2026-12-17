@@ -202,6 +202,8 @@ The other provider gets the whole conversation and bills you for it. The termina
 
 Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs (for up to an hour) and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
 
+For a teammate on a Claude or ChatGPT subscription the same setting takes a **share of the subscription's week**, in percent. Once the teammate has used about that much of the weekly allowance, its agent starts nothing more without you until the week ends, and a card asks whether it may go on. The provider says how much of the week the whole subscription has used; what it rises by while the teammate works counts as the teammate's, so the figure is an estimate and includes what you use at the same moment.
+
 ## Questions between teammates
 
 A teammate can ask another one with `studio ask`: "Ask Nova whether staging is migrated." The

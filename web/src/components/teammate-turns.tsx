@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage, type Teammate } from "@/lib/api/client"
 import { plural } from "@/lib/approval-kinds"
+import { dated } from "@/lib/time"
 
 /** The most turns a day a budget may give, as the server checks it. */
 const maxPerDay = 1000
@@ -25,9 +26,13 @@ export function TurnsSummary({ env, id }: { env: string; id: string }) {
   const turns = useTurns(env, id)
   if (!turns.data) return null
   const u = turns.data
-  return u.perDay === 0
-    ? `No limit · ${plural(u.used, "turn")} today`
-    : `${u.perDay} a day · ${u.used} used today`
+  const day =
+    u.perDay === 0
+      ? `No limit · ${plural(u.used, "turn")} today`
+      : `${u.perDay} a day · ${u.used} used today`
+  return u.subscription && u.weekShare > 0
+    ? `${day} · ${u.weekShare}% of the week`
+    : day
 }
 
 function useTurns(env: string, id: string) {
@@ -56,6 +61,11 @@ export function TeammateTurns({
   const n = Number(text)
   const valid =
     text.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= maxPerDay
+  const [shareDraft, setShareDraft] = useState<string>()
+  const savedShare = turns.data?.weekShare
+  const shareText = shareDraft ?? (savedShare ? String(savedShare) : "")
+  const share = Number(shareText)
+  const shareValid = Number.isInteger(share) && share >= 0 && share <= 100
   const path = { params: { path: { env, id: teammate.id } } }
   const set = $api.useMutation(
     "put",
@@ -70,6 +80,7 @@ export function TeammateTurns({
           queryKey: ["get", "/api/environments/{env}/teammates/{id}/turns"],
         })
         setDraft(undefined)
+        setShareDraft(undefined)
       },
       onError: (err) =>
         toast.error("Could not change the turn budget", {
@@ -77,12 +88,17 @@ export function TeammateTurns({
         }),
     }
   )
-  const dirty = saved !== undefined && valid && n !== saved
+  const changed =
+    saved !== undefined &&
+    ((draft !== undefined && n !== saved) ||
+      (shareDraft !== undefined && share !== savedShare))
+  const dirty = changed && valid && shareValid
+  const body = { perDay: n, weekShare: share }
   const inBar = useSavePart("turns", {
-    dirty: saved !== undefined && draft !== undefined && n !== saved,
-    valid,
-    signature: text,
-    save: () => set.mutateAsync({ ...path, body: { perDay: n } }),
+    dirty: changed,
+    valid: valid && shareValid,
+    signature: `${text}/${shareText}`,
+    save: () => set.mutateAsync({ ...path, body }),
   })
   const u = turns.data
   const what = u ? turnsWords(u.kinds) : ""
@@ -105,8 +121,7 @@ export function TeammateTurns({
         className="grid gap-3"
         onSubmit={(e) => {
           e.preventDefault()
-          if (dirty && !set.isPending)
-            set.mutate({ ...path, body: { perDay: n } })
+          if (dirty && !set.isPending) set.mutate({ ...path, body })
         }}
       >
         <Field data-invalid={!valid && text !== "" ? true : undefined}>
@@ -135,6 +150,38 @@ export function TeammateTurns({
             {u.card && " A card on Home asks you for more."}
             {u.refused && " You said not today: none start until tomorrow."}
           </p>
+        )}
+        {u?.subscription && (
+          <>
+            <Field data-invalid={!shareValid ? true : undefined}>
+              <FieldLabel htmlFor={`week-share-${teammate.id}`}>
+                Share of the subscription&apos;s week, in percent
+              </FieldLabel>
+              <Input
+                id={`week-share-${teammate.id}`}
+                type="number"
+                min={0}
+                max={100}
+                placeholder="No limit"
+                className="w-32"
+                value={shareText}
+                onChange={(e) => setShareDraft(e.target.value)}
+              />
+              {!shareValid && (
+                <FieldError>A whole number from 0 to 100.</FieldError>
+              )}
+              <FieldDescription>
+                Once {teammate.name} has used about this much of the weekly
+                allowance, it starts no more turns without you until the week
+                ends. Your own messages still go.
+              </FieldDescription>
+            </Field>
+            <p className="text-xs text-muted-foreground" aria-label="This week">
+              {u.week
+                ? `This week: about ${Math.round(u.week.used)}% used by ${teammate.name}, ${Math.round(u.week.all)}% by everyone on the subscription. Ends ${dated(u.week.resetsAt)}.`
+                : "This week: not known until the subscription answers its next message."}
+            </p>
+          </>
         )}
         {!inBar && (
           <div>

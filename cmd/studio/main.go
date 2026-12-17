@@ -41,6 +41,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentbin"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
+	"github.com/lukaskoebe/sandbox-studio/internal/allowance"
 	"github.com/lukaskoebe/sandbox-studio/internal/api"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
@@ -592,8 +593,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		log.Warn("MCP watches can't run --select or --until", "err", err)
 	}
 	integs = append(integs, mcpServers)
-	answers := &fallback.Watch{}        // which AI providers are at a limit or down, by what they answer
-	transfers := &sandboxes.Transfers{} // archives source VMs upload when a copy moves their disks
+	answers := &fallback.Watch{}                   // which AI providers are at a limit or down, by what they answer
+	weeks := &allowance.Watch{Store: st, Log: log} // how much of their week the subscriptions used
+	transfers := &sandboxes.Transfers{}            // archives source VMs upload when a copy moves their disks
 	gw := &gateway.Gateway{
 		Addr: gatewayAddr, Key: key, Policy: engine, Sandbox: st.LookupSandbox,
 		Resolvers: resolvers, Conns: conns, Records: records, Log: log, CA: authority, Secrets: vault, Caddy: caddy,
@@ -603,6 +605,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		Rejected:  secretCheck.Rejected,
 		Answered: func(sb store.Sandbox, host, path string, status int, h http.Header) {
 			answers.Answered(sb.EnvironmentID, sb.ID, host, path, status, h)
+			weeks.Answered(sb, host, h)
 		},
 		// An MCP broker VM's cards name its server, and it reaches the registry during its install.
 		Broker: mcpServers.BrokerInfo,

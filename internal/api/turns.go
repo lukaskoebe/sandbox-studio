@@ -30,17 +30,22 @@ func (s *Server) registerTurns(api huma.API) {
 		ID   string `path:"id" doc:"Teammate ID"`
 		Body struct {
 			PerDay int `json:"perDay" minimum:"0" maximum:"1000" doc:"Turns a day the teammate's agent may start without you; 0 for no limit"`
+			// WeekShare left out stays as it is.
+			WeekShare *int `json:"weekShare,omitempty" minimum:"0" maximum:"100" doc:"The percent of its subscription's week it may use before its agent starts no more turns without you; 0 for no limit, left out to keep it"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "setTeammateTurns", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{id}/turns", Tags: []string{"teammates"},
-		Description: "Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit. Past it, " +
-			"a turn waits for a card that asks for more. A waiting card the new budget covers closes.",
+		Description: "Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit, " +
+			"and the share of its subscription's week it may use before that stops. Past either, a turn waits for a card that asks for more. A waiting card the new budget covers closes.",
 	}, func(ctx context.Context, in *setTurnsIn) (*struct{ Body budget.TurnBudget }, error) {
 		if s.Budget == nil {
 			return nil, huma.Error503ServiceUnavailable("turn budgets are not available")
 		}
 		u, err := s.Budget.SetPerDay(ctx, in.Env, in.ID, in.Body.PerDay)
+		if err == nil && in.Body.WeekShare != nil {
+			u, err = s.Budget.SetWeekShare(ctx, in.Env, in.ID, *in.Body.WeekShare)
+		}
 		if errors.Is(err, budget.ErrInvalid) {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}

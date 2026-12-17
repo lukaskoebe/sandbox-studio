@@ -19743,6 +19743,13 @@
             "maximum": 1000,
             "minimum": 0,
             "type": "integer"
+          },
+          "weekShare": {
+            "description": "The percent of its subscription's week it may use before its agent starts no more turns without you; 0 for no limit, left out to keep it",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -22722,9 +22729,24 @@
           "refused": {
             "type": "boolean"
           },
+          "subscription": {
+            "description": "Whether its provider is a subscription, so weekShare can limit it",
+            "type": "boolean"
+          },
           "used": {
             "description": "The turns it started today",
             "format": "int64",
+            "type": "integer"
+          },
+          "week": {
+            "$ref": "#/components/schemas/WeekUse",
+            "description": "This week's use; absent until the provider said how much of it is used"
+          },
+          "weekShare": {
+            "description": "The percent of the subscription's week it may use before its agent starts no more turns without you; 0 for no limit",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
             "type": "integer"
           }
         },
@@ -22733,7 +22755,8 @@
           "day",
           "used",
           "kinds",
-          "extra"
+          "extra",
+          "weekShare"
         ],
         "type": "object"
       },
@@ -22783,6 +22806,10 @@
             "description": "The turns it started that day when the card was raised, with the ones the user allowed past the budget",
             "format": "int64",
             "type": "integer"
+          },
+          "week": {
+            "$ref": "#/components/schemas/WeekUse",
+            "description": "Set when it used its share of the subscription's week rather than its turns"
           }
         },
         "required": [
@@ -23702,6 +23729,38 @@
           "expiresAt",
           "lastUsedAt",
           "current"
+        ],
+        "type": "object"
+      },
+      "WeekUse": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "description": "The percent of the week used by everyone on the subscription, as the provider says",
+            "format": "double",
+            "type": "number"
+          },
+          "resetsAt": {
+            "description": "When the week ends",
+            "format": "date-time",
+            "type": "string"
+          },
+          "share": {
+            "description": "The percent of the week it may use before it stops starting turns without you; 0 for no limit",
+            "format": "int64",
+            "type": "integer"
+          },
+          "used": {
+            "description": "The percent of the week it used, estimated",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "share",
+          "used",
+          "all",
+          "resetsAt"
         ],
         "type": "object"
       },
@@ -41723,7 +41782,7 @@
         "x-studio-tier": "read"
       },
       "put": {
-        "description": "Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit. Past it, a turn waits for a card that asks for more. A waiting card the new budget covers closes.",
+        "description": "Sets the teammate's turn budget: the turns a day its agent may start without the user, 0 for no limit, and the share of its subscription's week it may use before that stops. Past either, a turn waits for a card that asks for more. A waiting card the new budget covers closes.",
         "operationId": "setTeammateTurns",
         "parameters": [
           {

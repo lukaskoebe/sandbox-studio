@@ -19,6 +19,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import type { Approval } from "@/lib/api/client"
 import { plural } from "@/lib/approval-kinds"
+import { dated } from "@/lib/time"
 import {
   runTime,
   scheduleEnd,
@@ -294,10 +295,21 @@ export function TurnBudgetDecision({ approval }: { approval: Approval }) {
   return (
     <div className="grid min-w-0 gap-2 text-xs">
       <p className="text-muted-foreground">
-        <span className="text-foreground">{p.teammateName}</span> started{" "}
-        {plural(p.used, "turn")} today without you
-        {what ? `: ${what}` : ""}. Its budget is {plural(p.limit, "turn")} a
-        day. Until you answer, its scheduled runs and reminders wait, watch news
+        <span className="text-foreground">{p.teammateName}</span>{" "}
+        {p.week ? (
+          <>
+            used about {Math.round(p.week.used)}% of the subscription&apos;s
+            week, and may use {p.week.share}% before it stops working without
+            you. The week ends {dated(p.week.resetsAt)}.
+          </>
+        ) : (
+          <>
+            started {plural(p.used, "turn")} today without you
+            {what ? `: ${what}` : ""}. Its budget is {plural(p.limit, "turn")} a
+            day.
+          </>
+        )}{" "}
+        Until you answer, its scheduled runs and reminders wait, watch news
         comes here to Home, and turns it starts on its own stop. The budget is
         in its settings.
       </p>

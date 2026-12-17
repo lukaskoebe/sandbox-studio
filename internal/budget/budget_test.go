@@ -207,3 +207,80 @@ func TestNoLimitAndNoTeammate(t *testing.T) {
 		t.Fatalf("no teammate: %+v", v)
 	}
 }
+
+// Past its share of the subscription's week a teammate starts nothing on its own, the day's first
+// turn too: a card asks, Allow gives 24 more that day, and a higher share lets it go on.
+func TestAShareOfTheWeek(t *testing.T) {
+	ctx := context.Background()
+	s, sb, now := newService(t, 0)
+	p, err := s.Store.CreateProvider(ctx, store.Provider{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, Name: "Claude", Kind: "claude_subscription"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm.ProviderID = p.ID
+	if _, err := s.Store.UpdateTeammate(ctx, tm); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetWeekShare(ctx, sb.EnvironmentID, tm.ID, 101); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("101 percent: %v", err)
+	}
+	if u, err := s.SetWeekShare(ctx, sb.EnvironmentID, tm.ID, 20); err != nil || !u.Subscription || u.WeekShare != 20 || u.Week != nil {
+		t.Fatalf("set: %+v %v", u, err)
+	}
+	if v := spend(t, s, sb, Watch); !v.OK {
+		t.Fatalf("nothing known of the week: %+v", v)
+	}
+	week := store.ProviderWeek{Used: 60, ResetsAt: now.Add(72 * time.Hour), SeenAt: *now}
+	if err := s.Store.SetProviderWeek(ctx, p.ID, week, tm.ID, 19.5); err != nil {
+		t.Fatal(err)
+	}
+	if v := spend(t, s, sb, Watch); !v.OK {
+		t.Fatalf("within its share: %+v", v)
+	}
+	week.Used = 61
+	if err := s.Store.SetProviderWeek(ctx, p.ID, week, tm.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(24 * time.Hour) // a new day doesn't help
+	v := spend(t, s, sb, Watch)
+	if v.OK || v.Card == "" || !strings.Contains(v.Reason, "Atlas has used its 20% of the subscription's week") {
+		t.Fatalf("past it: %+v", v)
+	}
+	a, err := s.Store.Approval(ctx, sb.EnvironmentID, v.Card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := ReadCard(a); err != nil || c.Week == nil || c.Week.Used != 20.5 || c.Week.All != 61 || c.Used != 0 {
+		t.Fatalf("card: %+v %v", c, err)
+	}
+	decide(t, s, sb, v.Card, integrations.Allow)
+	for i := range More {
+		if v := spend(t, s, sb, Watch); !v.OK {
+			t.Fatalf("allowed turn %d: %+v", i, v)
+		}
+	}
+	if v = spend(t, s, sb, Watch); v.OK || v.Card == "" {
+		t.Fatalf("past the allowed ones: %+v", v)
+	}
+	if u, err := s.SetWeekShare(ctx, sb.EnvironmentID, tm.ID, 50); err != nil || u.Card != "" || u.Extra != 0 || u.Week == nil || u.Week.Used != 20.5 {
+		t.Fatalf("raised: %+v %v", u, err)
+	}
+	if v := spend(t, s, sb, Watch); !v.OK {
+		t.Fatalf("after raising it: %+v", v)
+	}
+	if u, err := s.SetWeekShare(ctx, sb.EnvironmentID, tm.ID, 20); err != nil || u.WeekShare != 20 {
+		t.Fatal(u, err)
+	}
+	decide(t, s, sb, spend(t, s, sb, Watch).Card, integrations.Deny)
+	if v := spend(t, s, sb, Watch); !v.Refused {
+		t.Fatalf("after not today: %+v", v)
+	}
+	*now = now.Add(72 * time.Hour) // the week is over
+	if v := spend(t, s, sb, Watch); !v.OK {
+		t.Fatalf("in the next week: %+v", v)
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/allowance"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -75,7 +76,40 @@ type TurnCard struct {
 	Used         int            `json:"used" doc:"The turns it started that day when the card was raised, with the ones the user allowed past the budget"`
 	Kinds        map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, scan, own"`
 	More         int            `json:"more" doc:"How many more turns Allow gives that day"`
+	Week         *WeekUse       `json:"week,omitempty" doc:"Set when it used its share of the subscription's week rather than its turns"`
 	State        string         `json:"state,omitempty" enum:"allowed,refused,dismissed,expired,raised" doc:"Empty while it waits"`
+}
+
+// WeekUse is a teammate's part of its subscription's week, estimated from what the provider says
+// of the whole (internal/allowance).
+type WeekUse struct {
+	Share    int       `json:"share" doc:"The percent of the week it may use before it stops starting turns without you; 0 for no limit"`
+	Used     float64   `json:"used" doc:"The percent of the week it used, estimated"`
+	All      float64   `json:"all" doc:"The percent of the week used by everyone on the subscription, as the provider says"`
+	ResetsAt time.Time `json:"resetsAt" doc:"When the week ends"`
+}
+
+func weekUse(w store.TeammateWeek) WeekUse {
+	return WeekUse{Share: w.Share, Used: w.Used, All: w.Provider.Used, ResetsAt: w.Provider.ResetsAt}
+}
+
+// over reports whether the teammate used its share.
+func over(w store.TeammateWeek) bool {
+	return w.Share > 0 && !w.Provider.ResetsAt.IsZero() && w.Used >= float64(w.Share)
+}
+
+// subject is what a verdict or a card says the teammate used.
+func subject(name string, d store.TurnDay, week *WeekUse) string {
+	if week != nil {
+		return WeekSubject(name, *week)
+	}
+	return Subject(name, d.Turns)
+}
+
+// WeekSubject is the subject of a card for a share of the week: "Atlas has used its 20% of the
+// subscription's week".
+func WeekSubject(name string, w WeekUse) string {
+	return fmt.Sprintf("%s has used its %d%% of the subscription's week", name, w.Share)
 }
 
 // ReadCard decodes a teammate.budget card.
@@ -166,11 +200,20 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 	}
 	now := s.now()
 	day := Day(now)
+	share, err := s.Store.TeammateWeek(ctx, sb.EnvironmentID, sb.TeammateID, now)
+	if err != nil {
+		return Verdict{}, err
+	}
 	var d store.TurnDay
+	var week *WeekUse // what holds the turn, when that is the week rather than the day
 	for try := 0; ; try++ {
 		var ok bool
-		if d, ok, err = s.Store.CountTeammateTurn(ctx, sb.EnvironmentID, sb.TeammateID, day, kind, limit); err != nil {
+		if d, ok, err = s.Store.CountTeammateTurn(ctx, sb.EnvironmentID, sb.TeammateID, day, kind, limit, over(share)); err != nil {
 			return Verdict{}, err
+		}
+		if week = nil; over(share) && d.Turns >= d.WeekUntil {
+			u := weekUse(share)
+			week = &u
 		}
 		if ok {
 			if d.ApprovalID != "" {
@@ -180,7 +223,7 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 			return Verdict{OK: true}, nil
 		}
 		if d.Refused {
-			return Verdict{Refused: true, Reason: Subject(s.name(ctx, sb), d.Turns) + ", and the user said not today: " +
+			return Verdict{Refused: true, Reason: subject(s.name(ctx, sb), d, week) + ", and the user said not today: " +
 				"it starts no more turns on its own until tomorrow"}, nil
 		}
 		if d.ApprovalID == "" {
@@ -189,13 +232,13 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 		a, err := s.Store.Approval(ctx, sb.EnvironmentID, d.ApprovalID)
 		switch {
 		case err == nil && a.Status == store.StatusPending:
-			return s.waiting(ctx, sb, d, a.ID), nil
+			return s.waiting(ctx, sb, d, week, a.ID), nil
 		case err == nil && a.Status == store.StatusDismissed && now.Sub(a.UpdatedAt) < notNowFor:
 			if c, err := ReadCard(a); err == nil && c.State == Dismissed {
 				// Closed without an answer: not now, which holds the turns rather than refusing them.
 				until := a.UpdatedAt.Add(notNowFor)
 				return Verdict{Until: until, Reason: fmt.Sprintf("%s, and the user closed the card asking for more; Studio asks again at %s",
-					Subject(s.name(ctx, sb), d.Turns), until.In(time.Local).Format("15:04"))}, nil
+					subject(s.name(ctx, sb), d, week), until.In(time.Local).Format("15:04"))}, nil
 			}
 		}
 		if try > 0 {
@@ -211,12 +254,12 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 	if err != nil {
 		return Verdict{}, err
 	}
-	raw, err := json.Marshal(TurnCard{TeammateID: tm.ID, TeammateName: tm.Name, Day: day, Limit: limit, Used: d.Turns, Kinds: d.Kinds, More: More})
+	raw, err := json.Marshal(TurnCard{TeammateID: tm.ID, TeammateName: tm.Name, Day: day, Limit: limit, Used: d.Turns, Kinds: d.Kinds, More: More, Week: week})
 	if err != nil {
 		return Verdict{}, err
 	}
 	a, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: Kind,
-		Subject: Subject(tm.Name, d.Turns), Payload: raw})
+		Subject: subject(tm.Name, d, week), Payload: raw})
 	if err != nil {
 		return Verdict{}, err
 	}
@@ -226,7 +269,7 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 	if created {
 		s.publish(sb.EnvironmentID, a.ID)
 	}
-	return s.waiting(ctx, sb, d, a.ID), nil
+	return s.waiting(ctx, sb, d, week, a.ID), nil
 }
 
 // OwnTurn spends a turn the harness started by itself, such as Claude Code waking on a
@@ -259,8 +302,8 @@ func Subject(name string, used int) string {
 	return fmt.Sprintf("%s has used its %d turns of the day", name, used)
 }
 
-func (s *Service) waiting(ctx context.Context, sb store.Sandbox, d store.TurnDay, id string) Verdict {
-	return Verdict{Card: id, Reason: Subject(s.name(ctx, sb), d.Turns) + ", and the card that asks the user for more waits for an answer"}
+func (s *Service) waiting(ctx context.Context, sb store.Sandbox, d store.TurnDay, week *WeekUse, id string) Verdict {
+	return Verdict{Card: id, Reason: subject(s.name(ctx, sb), d, week) + ", and the card that asks the user for more waits for an answer"}
 }
 
 // name is the teammate's name, for a verdict's words.
@@ -280,10 +323,13 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 		return fmt.Errorf("teammate.budget card: %w", err)
 	}
 	var status string
-	more, refused := 0, false
+	more, until, refused := 0, 0, false
 	switch d.Action {
 	case integrations.Allow:
 		status, c.State, more = store.StatusApproved, Allowed, c.More
+		if c.Week != nil {
+			more, until = 0, c.Used+c.More
+		}
 	case integrations.Deny:
 		status, c.State, refused = store.StatusDenied, Refused, true
 	case integrations.Dismiss:
@@ -296,7 +342,7 @@ func (s *Service) decide(ctx context.Context, a store.Approval, d integrations.D
 		return err
 	}
 	err = s.Store.DecideTurnCard(ctx, store.TurnAnswer{EnvironmentID: a.EnvironmentID, ApprovalID: a.ID, Status: status, Payload: raw,
-		TeammateID: c.TeammateID, Day: c.Day, More: more, Refused: refused})
+		TeammateID: c.TeammateID, Day: c.Day, More: more, WeekUntil: until, Refused: refused})
 	if errors.Is(err, store.ErrNotFound) {
 		return store.ErrApprovalDecided
 	}
@@ -352,6 +398,10 @@ type TurnBudget struct {
 	Card   string         `json:"card,omitempty" doc:"The card that asks you for more, while one does"`
 	// Refused is set once you said not today.
 	Refused bool `json:"refused,omitempty"`
+	// Subscription is set for a provider whose week a share can be given of.
+	Subscription bool     `json:"subscription,omitempty" doc:"Whether its provider is a subscription, so weekShare can limit it"`
+	WeekShare    int      `json:"weekShare" minimum:"0" maximum:"100" doc:"The percent of the subscription's week it may use before its agent starts no more turns without you; 0 for no limit"`
+	Week         *WeekUse `json:"week,omitempty" doc:"This week's use; absent until the provider said how much of it is used"`
 }
 
 // Usage returns a teammate's budget and today's turns.
@@ -361,6 +411,15 @@ func (s *Service) Usage(ctx context.Context, envID, teammateID string) (TurnBudg
 		return TurnBudget{}, err
 	}
 	u := TurnBudget{PerDay: limit, Day: Day(s.now()), Kinds: map[string]int{}}
+	w, err := s.Store.TeammateWeek(ctx, envID, teammateID, s.now())
+	if err != nil {
+		return TurnBudget{}, err
+	}
+	u.Subscription, u.WeekShare = allowance.Subscription(w.Kind), w.Share
+	if !w.Provider.ResetsAt.IsZero() {
+		use := weekUse(w)
+		u.Week = &use
+	}
 	d, err := s.Store.TeammateTurnDay(ctx, teammateID, u.Day)
 	if errors.Is(err, store.ErrNotFound) {
 		return u, nil
@@ -389,8 +448,26 @@ func (s *Service) SetPerDay(ctx context.Context, envID, teammateID string, n int
 	if err := s.Store.SetTeammateTurnBudget(ctx, envID, teammateID, n); err != nil {
 		return TurnBudget{}, err
 	}
+	return s.raised(ctx, envID, teammateID)
+}
+
+// SetWeekShare sets the percent of its subscription's week a teammate may use before its agent
+// starts no more turns without the user, 0 for no limit.
+func (s *Service) SetWeekShare(ctx context.Context, envID, teammateID string, share int) (TurnBudget, error) {
+	if share < 0 || share > 100 {
+		return TurnBudget{}, fmt.Errorf("%w: a share of the week is 0 (no limit) to 100 percent", ErrInvalid)
+	}
+	if err := s.Store.SetTeammateWeekShare(ctx, envID, teammateID, share); err != nil {
+		return TurnBudget{}, err
+	}
+	return s.raised(ctx, envID, teammateID)
+}
+
+// raised is the budget after a change of it, which closes a pending card it covers.
+func (s *Service) raised(ctx context.Context, envID, teammateID string) (TurnBudget, error) {
 	u, err := s.Usage(ctx, envID, teammateID)
-	if err == nil && u.Card != "" && (n == 0 || u.Used < n+u.Extra) {
+	covered := (u.PerDay == 0 || u.Used < u.PerDay+u.Extra) && (u.Week == nil || u.WeekShare == 0 || u.Week.Used < float64(u.WeekShare))
+	if err == nil && u.Card != "" && covered {
 		s.closeCard(ctx, store.TurnDay{TeammateID: teammateID, EnvironmentID: envID, Day: u.Day, ApprovalID: u.Card}, Raised)
 		u.Card = ""
 	}

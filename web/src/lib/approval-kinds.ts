@@ -362,7 +362,7 @@ const kinds: Record<string, ApprovalKind> = {
     title: "Turns of the day",
     summary: (a) => {
       const p = a.turnBudget
-      if (!p) return a.subject
+      if (!p || p.week) return a.subject
       return `${p.teammateName} has used its ${p.used} ${p.used === 1 ? "turn" : "turns"} of the day`
     },
     icon: HourglassMediumIcon,

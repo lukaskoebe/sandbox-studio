@@ -32,6 +32,10 @@
 - **Free the space of old images.** Every Studio release leaves its base image on the disk, over
   1 GB each. **Settings → General → Storage**, and the notice when the disk fills, remove the ones
   no computer, checkpoint or template needs.
+- **A share of the subscription's week.** A teammate on a Claude or ChatGPT subscription can have a
+  percentage of the weekly allowance, under **Turns of the day**. Past it, it starts no more turns
+  without you until you allow more or the week ends. Its part is estimated from what the provider
+  says of the whole.
 - **The agents' browser opens `.local` names again.** Browsers made by Studio 0.38 or older couldn't
   look them up. Studio now gives an old browser a new machine when it wakes, with a current
   Chromium and the same logins.

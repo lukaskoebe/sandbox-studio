@@ -50,14 +50,17 @@ type TurnDay struct {
 	ApprovalID string
 	// Refused is set once the user said not today.
 	Refused bool
+	// WeekUntil is how many turns that day may have once the teammate used its share of the
+	// subscription's week: the ones it had when the user allowed more, and those.
+	WeekUntil int
 }
 
-const turnDayCols = "teammate_id, environment_id, day, turns, kinds, extra, approval_id, refused"
+const turnDayCols = "teammate_id, environment_id, day, turns, kinds, extra, approval_id, refused, week_until"
 
 func scanTurnDay(row interface{ Scan(...any) error }) (TurnDay, error) {
 	var d TurnDay
 	var kinds string
-	err := row.Scan(&d.TeammateID, &d.EnvironmentID, &d.Day, &d.Turns, &kinds, &d.Extra, &d.ApprovalID, &d.Refused)
+	err := row.Scan(&d.TeammateID, &d.EnvironmentID, &d.Day, &d.Turns, &kinds, &d.Extra, &d.ApprovalID, &d.Refused, &d.WeekUntil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -72,15 +75,23 @@ func scanTurnDay(row interface{ Scan(...any) error }) (TurnDay, error) {
 }
 
 // CountTeammateTurn counts a turn of kind against a teammate's budget for day: limit turns and
-// the extra the user allowed, or no limit at 0. ok is false, and nothing counted, past the
-// budget or once the user said not today; d is the day as it stands then.
-func (s *Store) CountTeammateTurn(ctx context.Context, envID, teammateID, day, kind string, limit int) (d TurnDay, ok bool, err error) {
+// the extra the user allowed, or no limit at 0. overWeek is set once the teammate used its share
+// of the week: then only the turns the user allowed since go. ok is false, and nothing counted,
+// past either or once the user said not today; d is the day as it stands then.
+func (s *Store) CountTeammateTurn(ctx context.Context, envID, teammateID, day, kind string, limit int, overWeek bool) (d TurnDay, ok bool, err error) {
+	if overWeek {
+		// The day's first turn is held to it too, and its card needs the day to be there.
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO teammate_turn_days (teammate_id, day, environment_id, turns, kinds) VALUES (?, ?, ?, 0, '{}')
+			ON CONFLICT (teammate_id, day) DO NOTHING`, teammateID, day, envID); err != nil {
+			return d, false, err
+		}
+	}
 	d, err = scanTurnDay(s.db.QueryRowContext(ctx, `INSERT INTO teammate_turn_days (teammate_id, day, environment_id, turns, kinds)
 		VALUES (?, ?, ?, 1, json_object(?, 1))
 		ON CONFLICT (teammate_id, day) DO UPDATE SET turns = turns + 1,
 			kinds = json_set(kinds, '$.' || json_quote(?), IFNULL(json_extract(kinds, '$.' || json_quote(?)), 0) + 1)
-		WHERE ? = 0 OR refused = 0 AND turns < ? + extra
-		RETURNING `+turnDayCols, teammateID, day, envID, kind, kind, kind, limit, limit))
+		WHERE (? = 0 OR refused = 0 AND turns < ? + extra) AND (? = 0 OR refused = 0 AND turns < week_until)
+		RETURNING `+turnDayCols, teammateID, day, envID, kind, kind, kind, limit, limit, overWeek))
 	if err == nil {
 		return d, true, nil
 	}
@@ -110,6 +121,7 @@ type TurnAnswer struct {
 	Payload                   []byte
 	TeammateID, Day           string
 	More                      int
+	WeekUntil                 int // allows turns past the share of the week up to this many that day
 	Refused                   bool
 }
 
@@ -124,13 +136,13 @@ func (s *Store) DecideTurnCard(ctx context.Context, a TurnAnswer) error {
 	defer tx.Rollback()
 	decided := decideApprovalPayloadTx(ctx, tx, a.EnvironmentID, a.ApprovalID, a.Status, a.Payload)
 	if errors.Is(decided, ErrNotFound) {
-		a.More, a.Refused = 0, false
+		a.More, a.WeekUntil, a.Refused = 0, 0, false
 	} else if decided != nil {
 		return decided
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE teammate_turn_days SET extra = extra + ?, refused = MAX(refused, ?),
+	if _, err := tx.ExecContext(ctx, `UPDATE teammate_turn_days SET extra = extra + ?, week_until = MAX(week_until, ?), refused = MAX(refused, ?),
 		approval_id = CASE WHEN approval_id = ? AND ? = 'approved' THEN '' ELSE approval_id END
-		WHERE teammate_id = ? AND day = ?`, a.More, a.Refused, a.ApprovalID, a.Status, a.TeammateID, a.Day); err != nil {
+		WHERE teammate_id = ? AND day = ?`, a.More, a.WeekUntil, a.Refused, a.ApprovalID, a.Status, a.TeammateID, a.Day); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

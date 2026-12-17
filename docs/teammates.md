@@ -575,6 +575,25 @@ The teammate's settings show the day's turns and set the budget (`GET`/`PUT
 .../teammates/{id}/turns`, `perDay` 0 to 1000, 0 for no limit); from a remote device that is a
 step-up action. See [scheduled-tasks](design/scheduled-tasks.md#turn-budget).
 
+### A share of the week
+
+A teammate on a Claude or ChatGPT subscription can have a share of its week, in percent
+(`teammates.week_share`, `weekShare` of the same `turns` endpoint, 0 for no limit). Once it used
+that much, what would spend a turn of the day doesn't start: the same card asks, "Atlas has used
+its 20% of the subscription's week", and its answers do the same. A new week starts over. The
+user's messages, Run now and check-ins still go.
+
+The figures come from the provider: each answer to a model call says in its headers how much of
+the week the whole subscription has used (`internal/allowance`, told by the gateway). Claude sends
+`anthropic-ratelimit-unified-7d-utilization` and `-reset`, Codex `x-codex-primary-` or
+`x-codex-secondary-used-percent`, whichever window is a week long. A teammate's part is an
+estimate: what the figure rises by at its agent's calls. What somebody else uses at the same time,
+such as the user's own Claude Code, counts as the teammate's; what rose during a pause of 10
+minutes or more counts as nobody's. Nothing is known, and nothing limited, before the first
+answer, for a subscription signed in inside a computer (terminal only), and for a provider that
+leaves the headers out. The header names are read from the agents' own programs (Claude Code
+2.1.352); not yet checked live.
+
 ### Run now and the run log
 
 `POST .../tasks/{task}/run` starts a run now (Run now in the Routines list and on Home). It
