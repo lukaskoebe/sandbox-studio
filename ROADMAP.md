@@ -20,14 +20,16 @@ import. The [documentation](https://lukaskoebe.github.io/sandbox-studio/) covers
 ## Next
 
 - **Checkpoint restore and copy-on-write forks.** Studio takes disk checkpoints, but restoring
-  one, forking from a checkpoint and a full-snapshot suspend wait on snapshot support in a newer
-  [microsandbox](https://github.com/superradcompany/microsandbox) release
-  ([#1736](https://github.com/superradcompany/microsandbox/issues/1736)). The restore path is
+  one, forking from a checkpoint and a full-snapshot suspend wait on one option in
+  [microsandbox](https://github.com/superradcompany/microsandbox): a restored VM can have
+  Studio's proxy since 0.8.3, but not yet its DNS server
+  ([#2402](https://github.com/superradcompany/microsandbox/issues/2402)). The restore path is
   built and tested; it is turned on once the runtime supports it.
 - **Signed macOS and Windows builds.** The release workflow can sign and notarize the macOS
   app and sign the Windows binaries; it needs the certificates and a first exercised release.
-- **The web app on a phone, offline.** An installable web app that opens without a connection
-  and shows the last state it saw, for use with [remote access](docs/design/remote-access.md).
+- **The web app on a phone, offline.** The web app has a layout for phones; next it opens
+  without a connection and shows the last state it saw, for use with
+  [remote access](docs/design/remote-access.md).
 - **OCI images for MCP servers.** Studio runs MCP servers from npm and PyPI packages in their
   own broker VMs; servers published only as container images come next.
 - **Apps your agents build and maintain.** Small internal tools a teammate writes, runs in its
