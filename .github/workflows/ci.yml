@@ -163,6 +163,14 @@ jobs:
       - run: go vet -tags e2e,nobadger,nomysql,nopgx ./...
       - name: End-to-end suite against the fake runtime
         run: make e2e
+      - name: Pictures the specs took
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spec-pictures
+          path: web/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Playwright report
         if: failure()
         uses: actions/upload-artifact@v7
