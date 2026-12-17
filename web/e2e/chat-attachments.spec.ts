@@ -83,7 +83,7 @@ test("attached pictures show as thumbnails in the composer and the thread, and l
   await page.reload()
   await loaded(sent)
   // On a phone the files run past the message's width; the row scrolls from the first one.
-  await page.setViewportSize({ width: 390, height: 844 })
+  await page.setViewportSize({ width: 320, height: 640 })
   const strip = main.locator("[data-slot=attachment-group]").last()
   await expect
     .poll(() =>

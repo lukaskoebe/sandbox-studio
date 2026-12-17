@@ -1886,7 +1886,16 @@ export function BrowserLive({
             className="flex flex-wrap items-center gap-2 border-t bg-background p-2"
           >
             {automaticKeyboardControls && (
-              <TouchModeSwitch mode={touchMode} onMode={setTouchMode} />
+              <TouchModeSwitch
+                mode={touchMode}
+                onMode={(m) => {
+                  setTouchMode(m)
+                  // The trackpad stands where the keyboard is.
+                  if (m !== "pointer") return
+                  mobileInput.current?.blur()
+                  setKeyboardShown(false)
+                }}
+              />
             )}
             {/* The keyboard takes the trackpad's room; the page itself is one too meanwhile. */}
             {pointerMode && !keyboardShown && (

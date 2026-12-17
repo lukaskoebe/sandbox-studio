@@ -1,12 +1,5 @@
 import type { Page, TestInfo } from "@playwright/test"
-import {
-  addTeammate,
-  expect,
-  openApprovals,
-  sandboxName,
-  test,
-  type Api,
-} from "./fixtures"
+import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
 
 // Studio on a phone (docs/frontend.md#on-a-phone): the bar at the bottom, a thread's own bar
 // with the computer's tabs, and a finger in a teammate's browser.
@@ -144,15 +137,15 @@ test("a thread's bar switches between the chat and the computer", async ({
   await expect(screen).toHaveCount(0)
   await expect(tab("Chat")).toHaveAttribute("aria-pressed", "true")
 
-  // A request the open computer hides is still a tap away.
+  // A request whose card the open computer hides is a tap away, on the computer.
   await tab("Terminal").tap()
   const host = `dock-${Math.random().toString(36).slice(2, 8)}.example.org`
   await api.connect(sb, host)
+  await screen.getByRole("button", { name: "1 request needs you" }).tap()
   await expect(
-    (await openApprovals(page))
-      .getByTestId("approval-card")
-      .filter({ hasText: host })
+    page.getByTestId("waiting-popover").filter({ hasText: host })
   ).toBeVisible()
+  await picture(page, info, "request")
   await api.dismissApprovals()
 })
 
@@ -262,6 +255,7 @@ test("a finger taps and scrolls the teammate's browser, and moves a pointer", as
     .toBe(Math.round(width))
 
   // Pointer mode: sliding on the trackpad moves the pointer, and its button clicks there.
+  // It takes the keyboard's place.
   await modes.getByRole("button", { name: "Pointer" }).tap()
   const pad = page.getByLabel("Trackpad")
   const arrow = page.getByTestId("page-pointer")
