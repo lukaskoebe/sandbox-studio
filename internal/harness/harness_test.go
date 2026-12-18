@@ -397,6 +397,9 @@ func TestInstructionsStudioRepository(t *testing.T) {
 					t.Errorf("%s, repository %v: %q present %v", name, p.StudioRepo, want, !p.StudioRepo)
 				}
 			}
+			if strings.Contains(got, "**Artifacts:**") != p.StudioRepo || strings.Contains(got, "## Artifacts\n") == p.StudioRepo {
+				t.Errorf("%s, repository %v: what an artifact is", name, p.StudioRepo)
+			}
 			if !p.StudioRepo && strings.Contains(got, "~/studio") {
 				t.Errorf("%s: mentions ~/studio without a repository", name)
 			}
@@ -454,11 +457,12 @@ func TestInstructionsServersAreJobs(t *testing.T) {
 // 8250 since agents propose MCP servers, as they otherwise asked the user to paste keys into the
 // chat (the rest is in studio mcp --help); 8500 since studio chats, as two chats of a teammate
 // each wrote the same message to the same person; 8950 since tools of their own, as agents worked
-// out the same steps anew in each session.
+// out the same steps anew in each session; 9200 since what an artifact is, as agents made theirs
+// with other tools, out of the user's sight, and served pages to show them.
 // The Studio repository's section, for teammates that have one, may add up to 1200: agents with
 // a repository put everything in /workspace and never read it unless told where things go.
 func TestInstructionsStayShort(t *testing.T) {
-	const max, repo = 8950, 1300
+	const max, repo = 9200, 1300
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {
@@ -605,5 +609,30 @@ func TestCompatibleContextWindow(t *testing.T) {
 	}
 	if outputLimit(16384) != 4096 {
 		t.Fatalf("output limit of a small window %d", outputLimit(16384))
+	}
+}
+
+// Claude Code's own artifact and document tools are denied, whatever the provider: what they
+// make lands outside Studio, and a teammate's artifacts go in its Studio repository.
+func TestClaudeDeniesAccountTools(t *testing.T) {
+	for _, kind := range []string{teammates.KindAnthropicAPI, teammates.KindClaudeSubscription, teammates.KindClaudeTerminal} {
+		files, err := Claude{}.Render(teammate, Sandbox{Name: "api"}, Provider{Kind: kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(files, func(f GuestFile) bool { return f.Path == ".claude/settings.json" })
+		var settings struct {
+			Permissions struct {
+				DefaultMode string   `json:"defaultMode"`
+				Deny        []string `json:"deny"`
+			} `json:"permissions"`
+		}
+		if i < 0 || json.Unmarshal([]byte(files[i].Content), &settings) != nil {
+			t.Fatalf("%s: no settings", kind)
+		}
+		if settings.Permissions.DefaultMode != "bypassPermissions" || !slices.Contains(settings.Permissions.Deny, "mcp__claude-artifacts") ||
+			!slices.Contains(settings.Permissions.Deny, "mcp__claude_ai_claude-artifacts") {
+			t.Errorf("%s: permissions %+v", kind, settings.Permissions)
+		}
 	}
 }

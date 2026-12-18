@@ -355,6 +355,13 @@ Like Claude's artifacts: the pages, markdown, SVG, pictures, CSV/TSV tables and 
 writes in its Studio repository, rendered beside the chat, each with its versions. Nothing new is
 stored: the repository is the record.
 
+**What the agent is told** (`internal/harness/harness.go`): the always-loaded instructions say what
+an artifact is here, where it goes, that a push shows it to the user, and not to serve it, open it
+in its browser or use other artifact tools; a teammate without a repository hears that artifacts
+need one. Without that line agents read "artifact" as claude.ai's, and served pages to show them
+(a report of 2026-12-18). Claude Code's own artifact and document tools are denied in its settings
+(`claudeAccountTools`), as what they make lands on claude.ai.
+
 **What counts** (`internal/studiorepo/artifacts.go`): a file Studio renders (by extension:
 `.html`/`.htm`, `.md`, `.svg`, `.png`/`.jpg`/`.gif`/`.webp`, `.csv`/`.tsv`, `.json`) under
 `one-time/`, `projects/` or `tasks/<name>/notes/`, Studio's READMEs aside, that is on main's tip

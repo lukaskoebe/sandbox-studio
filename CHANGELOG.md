@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Asked for an artifact, a teammate writes it where you see it.** Its instructions say what an
+  artifact is in Studio: a file in its Studio repository, which a push shows you, with no server
+  or browser to show it. Claude Code's own artifact tools are off, as what they make lands outside
+  Studio. A teammate without a Studio repository says that artifacts need one.
 - **A new thread from a thread, on a phone.** An open thread's top bar has a **+** that starts the
   next thread with the same teammate; Search is in the sidebar. The menu at the thread's title has
   **New thread** at every width.

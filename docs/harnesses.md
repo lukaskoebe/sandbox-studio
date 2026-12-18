@@ -324,7 +324,9 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
 - Sessions get no credential variable and `.claude.json` has no `hasCompletedOnboarding`, so
   Claude Code shows its own sign-in. Studio still writes bypass permissions, hooks and the MCP
   server, and turns claude.ai's connectors off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`, and the
-  gateway refuses `mcp-proxy.anthropic.com`). Remote Control is left as Claude Code has it.
+  gateway refuses `mcp-proxy.anthropic.com`). Remote Control is left as Claude Code has it. Its
+  claude.ai artifact and document tools are denied in the settings, for every provider
+  (`claudeAccountTools`): a teammate's artifacts go in its Studio repository.
 - The gateway tunnels `api.anthropic.com`, `platform.claude.com` and `claude.ai` for these
   computers without opening them, once allowed. Only `platform.claude.com` is preapproved; the
   form that adds the teammate offers the rules for the other two

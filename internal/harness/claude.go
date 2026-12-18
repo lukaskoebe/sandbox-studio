@@ -34,7 +34,7 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 	settings := map[string]any{
 		"$schema": "https://json.schemastore.org/claude-code-settings.json",
 		// The VM is the sandbox: every tool runs without asking.
-		"permissions":                       map[string]any{"defaultMode": "bypassPermissions"},
+		"permissions":                       map[string]any{"defaultMode": "bypassPermissions", "deny": claudeAccountTools},
 		"skipDangerousModePermissionPrompt": true,
 		"env":                               claudeEnv(provider),
 		// Memory: every hook forwards to Studio through the guest agent.
@@ -67,6 +67,16 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 		{Path: ".claude.json", Content: state, Defaults: `{"theme":"auto"}`, Mode: 0o600, Keys: true},
 		memory,
 	}, nil
+}
+
+// claudeAccountTools are the artifact and document tools Claude Code brings for a claude.ai
+// login. What they make lands on claude.ai, out of Studio's sight, where the user doesn't look
+// for a teammate's work: its artifacts go in its Studio repository. Deny rules hold in
+// bypassPermissions mode too.
+var claudeAccountTools = []string{
+	"mcp__claude-artifacts", "mcp__claude_ai_claude-artifacts",
+	"mcp__Claude_Pages", "mcp__claude_ai_Claude_Pages",
+	"mcp__Claude_Docs", "mcp__claude_ai_Claude_Docs",
 }
 
 // claudeEnv is the env block of the managed settings. Claude Code is installed in the home on

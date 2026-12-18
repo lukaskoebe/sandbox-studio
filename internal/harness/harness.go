@@ -365,6 +365,9 @@ func instructions(p Teammate, s Sandbox) GuestFile {
 	}
 	b.WriteString(whereInstructions(s))
 	b.WriteString(machineInstructions)
+	if !p.StudioRepo {
+		b.WriteString(noStudioRepoInstructions)
+	}
 	if p.StudioRepo {
 		b.WriteString(studioRepoInstructions)
 		if p.SettingsInRepo {
@@ -447,6 +450,15 @@ const studioRepoInstructions = `
 - ` + "`projects/<name>/`" + ` holds lasting work of your own, ` + "`one-time/<yyyy-mm-dd>/`" + ` a one-off report or result, ` + "`tasks/<name>/notes/<yyyy-mm-dd>.md`" + ` a task's notes, which ` + "`task_add_note`" + ` writes for you. Your own tools go in ` + "`projects/tools/`" + `, so each sandbox has them after ` + "`git pull`" + `.
 - Commit and push to keep something: ` + "`git add -A && git commit -m \"…\" && git push`" + `. What a turn leaves unpushed is saved to a branch ` + "`wip/<chat>`" + `, never to main.
 - Facts to remember still go to memory (` + "`remember`" + `, ` + "`memory_page`" + `); the repository holds files.
+- **Artifacts:** a page, markdown, SVG, picture, CSV or JSON file in ` + "`one-time/`" + ` or ` + "`projects/`" + `. Asked for one, or for a report or chart to look at, write it there and push: the user sees it in the Artifacts tab and under your turn. No server or browser to show it, no other artifact tools. ` + "`one-time/README.md`" + ` says how to write a page.
+`
+
+// noStudioRepoInstructions tells a teammate without a Studio repository what becomes of an
+// artifact the user asks for: Studio shows artifacts only from one.
+const noStudioRepoInstructions = `
+## Artifacts
+
+Studio shows artifacts (pages and reports to look at) only from a Studio repository, which you don't have. Asked for one, say so: the user turns it on in your settings. Meanwhile write the file in /workspace.
 `
 
 // studioRepoProposals and studioRepoNoSettings say how the teammate's settings change, as its

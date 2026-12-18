@@ -88,7 +88,15 @@
   },
   "model": "model-1",
   "permissions": {
-    "defaultMode": "bypassPermissions"
+    "defaultMode": "bypassPermissions",
+    "deny": [
+      "mcp__claude-artifacts",
+      "mcp__claude_ai_claude-artifacts",
+      "mcp__Claude_Pages",
+      "mcp__claude_ai_Claude_Pages",
+      "mcp__Claude_Docs",
+      "mcp__claude_ai_Claude_Docs"
+    ]
   },
   "skipDangerousModePermissionPrompt": true
 }
@@ -154,6 +162,10 @@ Network access goes through Studio's gateway and its policy. API keys in your en
 - **Suggestions:** `studio suggest` offers the user a change to a setting of yours, such as a network rule; you don't wait for it.
 - **Your own tools:** when you run the same steps or write the same snippet for the third time, stop and make a script of it that takes what varies as arguments, with a usage line on top, and test it. Look for one before you do an errand by hand, and fix it when it falls short. `remember` each (procedure, `verified`: what it does, its path, how to call it), so a later session finds it. Keys stay out of it.
 - **Reports:** when Studio or this machine misleads you or breaks these instructions, `studio report <title> --body-file -` offers the user a report for Studio's developers. Not for the user's code.
+
+## Artifacts
+
+Studio shows artifacts (pages and reports to look at) only from a Studio repository, which you don't have. Asked for one, say so: the user turns it on in your settings. Meanwhile write the file in /workspace.
 
 ## Your soul
 
