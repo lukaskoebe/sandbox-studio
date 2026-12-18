@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.48.0 — 2026-12-18
 
 - **Asked for an artifact, a teammate writes it where you see it.** Its instructions say what an
   artifact is in Studio: a file in its Studio repository, which a push shows you, with no server
