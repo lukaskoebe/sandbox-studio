@@ -8,6 +8,11 @@ import { Link, useParams } from "@tanstack/react-router"
  */
 export const environmentPages = [
   {
+    id: "apps",
+    label: "Apps",
+    keywords: "tools dashboards pages programs teammates built",
+  },
+  {
     id: "network",
     label: "Network",
     keywords:
@@ -135,6 +140,7 @@ export const settingsPaths = {
   environment: "/e/$env/settings/environment",
   appearance: "/e/$env/settings/appearance",
   notifications: "/e/$env/settings/notifications",
+  apps: "/e/$env/apps",
   network: "/e/$env/network",
   secrets: "/e/$env/secrets",
   memory: "/e/$env/memory",

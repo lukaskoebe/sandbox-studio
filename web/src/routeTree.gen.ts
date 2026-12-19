@@ -21,6 +21,8 @@ import { Route as EEnvComputersRouteImport } from './routes/e.$env.computers'
 import { Route as EEnvProvidersRouteImport } from './routes/e.$env.providers'
 import { Route as EEnvSecretsRouteImport } from './routes/e.$env.secrets'
 import { Route as EEnvSettingsRouteImport } from './routes/e.$env.settings'
+import { Route as EEnvAppsIndexRouteImport } from './routes/e.$env.apps.index'
+import { Route as EEnvAppsIdRouteImport } from './routes/e.$env.apps.$id'
 import { Route as EEnvBuildsIndexRouteImport } from './routes/e.$env.builds.index'
 import { Route as EEnvBuildsIdRouteImport } from './routes/e.$env.builds.$id'
 import { Route as EEnvChatsIndexRouteImport } from './routes/e.$env.chats.index'
@@ -126,6 +128,16 @@ const EEnvSecretsRoute = EEnvSecretsRouteImport.update({
 const EEnvSettingsRoute = EEnvSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => EEnvRoute,
+} as any)
+const EEnvAppsIndexRoute = EEnvAppsIndexRouteImport.update({
+  id: '/apps/',
+  path: '/apps/',
+  getParentRoute: () => EEnvRoute,
+} as any)
+const EEnvAppsIdRoute = EEnvAppsIdRouteImport.update({
+  id: '/apps/$id',
+  path: '/apps/$id',
   getParentRoute: () => EEnvRoute,
 } as any)
 const EEnvBuildsIndexRoute = EEnvBuildsIndexRouteImport.update({
@@ -373,6 +385,7 @@ export interface FileRoutesByFullPath {
   '/e/$env/secrets': typeof EEnvSecretsRoute
   '/e/$env/settings': typeof EEnvSettingsRouteWithChildren
   '/e/$env/': typeof EEnvIndexRoute
+  '/e/$env/apps/$id': typeof EEnvAppsIdRoute
   '/e/$env/builds/$id': typeof EEnvBuildsIdRoute
   '/e/$env/chats/$chat': typeof EEnvChatsChatRoute
   '/e/$env/chats/new': typeof EEnvChatsNewRoute
@@ -403,6 +416,7 @@ export interface FileRoutesByFullPath {
   '/e/$env/settings/templates': typeof EEnvSettingsTemplatesRoute
   '/e/$env/settings/updates': typeof EEnvSettingsUpdatesRoute
   '/e/$env/teammates/$id': typeof EEnvTeammatesIdRouteWithChildren
+  '/e/$env/apps/': typeof EEnvAppsIndexRoute
   '/e/$env/builds/': typeof EEnvBuildsIndexRoute
   '/e/$env/chats/': typeof EEnvChatsIndexRoute
   '/e/$env/git/': typeof EEnvGitIndexRoute
@@ -431,6 +445,7 @@ export interface FileRoutesByTo {
   '/e/$env/providers': typeof EEnvProvidersRoute
   '/e/$env/secrets': typeof EEnvSecretsRoute
   '/e/$env': typeof EEnvIndexRoute
+  '/e/$env/apps/$id': typeof EEnvAppsIdRoute
   '/e/$env/builds/$id': typeof EEnvBuildsIdRoute
   '/e/$env/chats/$chat': typeof EEnvChatsChatRoute
   '/e/$env/chats/new': typeof EEnvChatsNewRoute
@@ -461,6 +476,7 @@ export interface FileRoutesByTo {
   '/e/$env/settings/templates': typeof EEnvSettingsTemplatesRoute
   '/e/$env/settings/updates': typeof EEnvSettingsUpdatesRoute
   '/e/$env/teammates/$id': typeof EEnvTeammatesIdRouteWithChildren
+  '/e/$env/apps': typeof EEnvAppsIndexRoute
   '/e/$env/builds': typeof EEnvBuildsIndexRoute
   '/e/$env/chats': typeof EEnvChatsIndexRoute
   '/e/$env/git': typeof EEnvGitIndexRoute
@@ -492,6 +508,7 @@ export interface FileRoutesById {
   '/e/$env/secrets': typeof EEnvSecretsRoute
   '/e/$env/settings': typeof EEnvSettingsRouteWithChildren
   '/e/$env/': typeof EEnvIndexRoute
+  '/e/$env/apps/$id': typeof EEnvAppsIdRoute
   '/e/$env/builds/$id': typeof EEnvBuildsIdRoute
   '/e/$env/chats/$chat': typeof EEnvChatsChatRoute
   '/e/$env/chats/new': typeof EEnvChatsNewRoute
@@ -522,6 +539,7 @@ export interface FileRoutesById {
   '/e/$env/settings/templates': typeof EEnvSettingsTemplatesRoute
   '/e/$env/settings/updates': typeof EEnvSettingsUpdatesRoute
   '/e/$env/teammates/$id': typeof EEnvTeammatesIdRouteWithChildren
+  '/e/$env/apps/': typeof EEnvAppsIndexRoute
   '/e/$env/builds/': typeof EEnvBuildsIndexRoute
   '/e/$env/chats/': typeof EEnvChatsIndexRoute
   '/e/$env/git/': typeof EEnvGitIndexRoute
@@ -554,6 +572,7 @@ export interface FileRouteTypes {
     | '/e/$env/secrets'
     | '/e/$env/settings'
     | '/e/$env/'
+    | '/e/$env/apps/$id'
     | '/e/$env/builds/$id'
     | '/e/$env/chats/$chat'
     | '/e/$env/chats/new'
@@ -584,6 +603,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/templates'
     | '/e/$env/settings/updates'
     | '/e/$env/teammates/$id'
+    | '/e/$env/apps/'
     | '/e/$env/builds/'
     | '/e/$env/chats/'
     | '/e/$env/git/'
@@ -612,6 +632,7 @@ export interface FileRouteTypes {
     | '/e/$env/providers'
     | '/e/$env/secrets'
     | '/e/$env'
+    | '/e/$env/apps/$id'
     | '/e/$env/builds/$id'
     | '/e/$env/chats/$chat'
     | '/e/$env/chats/new'
@@ -642,6 +663,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/templates'
     | '/e/$env/settings/updates'
     | '/e/$env/teammates/$id'
+    | '/e/$env/apps'
     | '/e/$env/builds'
     | '/e/$env/chats'
     | '/e/$env/git'
@@ -672,6 +694,7 @@ export interface FileRouteTypes {
     | '/e/$env/secrets'
     | '/e/$env/settings'
     | '/e/$env/'
+    | '/e/$env/apps/$id'
     | '/e/$env/builds/$id'
     | '/e/$env/chats/$chat'
     | '/e/$env/chats/new'
@@ -702,6 +725,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/templates'
     | '/e/$env/settings/updates'
     | '/e/$env/teammates/$id'
+    | '/e/$env/apps/'
     | '/e/$env/builds/'
     | '/e/$env/chats/'
     | '/e/$env/git/'
@@ -812,6 +836,20 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/e/$env/settings'
       preLoaderRoute: typeof EEnvSettingsRouteImport
+      parentRoute: typeof EEnvRoute
+    }
+    '/e/$env/apps/': {
+      id: '/e/$env/apps/'
+      path: '/apps'
+      fullPath: '/e/$env/apps/'
+      preLoaderRoute: typeof EEnvAppsIndexRouteImport
+      parentRoute: typeof EEnvRoute
+    }
+    '/e/$env/apps/$id': {
+      id: '/e/$env/apps/$id'
+      path: '/apps/$id'
+      fullPath: '/e/$env/apps/$id'
+      preLoaderRoute: typeof EEnvAppsIdRouteImport
       parentRoute: typeof EEnvRoute
     }
     '/e/$env/builds/': {
@@ -1223,6 +1261,7 @@ interface EEnvRouteChildren {
   EEnvSecretsRoute: typeof EEnvSecretsRoute
   EEnvSettingsRoute: typeof EEnvSettingsRouteWithChildren
   EEnvIndexRoute: typeof EEnvIndexRoute
+  EEnvAppsIdRoute: typeof EEnvAppsIdRoute
   EEnvBuildsIdRoute: typeof EEnvBuildsIdRoute
   EEnvChatsChatRoute: typeof EEnvChatsChatRoute
   EEnvChatsNewRoute: typeof EEnvChatsNewRoute
@@ -1235,6 +1274,7 @@ interface EEnvRouteChildren {
   EEnvNetworkRulesRoute: typeof EEnvNetworkRulesRoute
   EEnvSandboxesIdRoute: typeof EEnvSandboxesIdRouteWithChildren
   EEnvTeammatesIdRoute: typeof EEnvTeammatesIdRouteWithChildren
+  EEnvAppsIndexRoute: typeof EEnvAppsIndexRoute
   EEnvBuildsIndexRoute: typeof EEnvBuildsIndexRoute
   EEnvChatsIndexRoute: typeof EEnvChatsIndexRoute
   EEnvGitIndexRoute: typeof EEnvGitIndexRoute
@@ -1256,6 +1296,7 @@ const EEnvRouteChildren: EEnvRouteChildren = {
   EEnvSecretsRoute: EEnvSecretsRoute,
   EEnvSettingsRoute: EEnvSettingsRouteWithChildren,
   EEnvIndexRoute: EEnvIndexRoute,
+  EEnvAppsIdRoute: EEnvAppsIdRoute,
   EEnvBuildsIdRoute: EEnvBuildsIdRoute,
   EEnvChatsChatRoute: EEnvChatsChatRoute,
   EEnvChatsNewRoute: EEnvChatsNewRoute,
@@ -1268,6 +1309,7 @@ const EEnvRouteChildren: EEnvRouteChildren = {
   EEnvNetworkRulesRoute: EEnvNetworkRulesRoute,
   EEnvSandboxesIdRoute: EEnvSandboxesIdRouteWithChildren,
   EEnvTeammatesIdRoute: EEnvTeammatesIdRouteWithChildren,
+  EEnvAppsIndexRoute: EEnvAppsIndexRoute,
   EEnvBuildsIndexRoute: EEnvBuildsIndexRoute,
   EEnvChatsIndexRoute: EEnvChatsIndexRoute,
   EEnvGitIndexRoute: EEnvGitIndexRoute,

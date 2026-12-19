@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { useDecideApproval } from "@/components/approval-decision"
+import { AppChangeView } from "@/components/apps/parts"
 import { textareaClass } from "@/components/memory-dialogs"
 import { PatchLines, ProposalFoot } from "@/components/proposal"
 import { SoulDiff } from "@/components/soul-change"
@@ -287,6 +288,7 @@ function FileChange({ file: f }: { file: ProposedFile }) {
       {f.renderer === "settings" && (
         <SettingsView settings={f.settings ?? []} />
       )}
+      {f.renderer === "app" && f.app && <AppChangeView change={f.app} />}
       {!own && f.patch?.length ? (
         <PatchLines lines={f.patch} label={`The change to ${f.path}`} />
       ) : null}

@@ -39,6 +39,7 @@ import { ApprovalTip } from "@/components/feature-tip"
 import { GitCredentialDecision } from "@/components/git-credential"
 import { ReportDecision } from "@/components/studio-report"
 import { ProposedChip } from "@/components/proposal"
+import { AppProposalDecision } from "@/components/apps/proposal"
 import { RepoProposalDecision } from "@/components/repo-proposal"
 import { SoulChangeDecision } from "@/components/soul-change"
 import {
@@ -624,6 +625,7 @@ function RowActions({
     a.kind === "teammate.soul" ||
     a.kind === "mcp.tools" ||
     a.kind === "task.schedule" ||
+    a.kind === "app.publish" ||
     a.kind === "studio.proposal"
   )
     return (
@@ -1005,6 +1007,8 @@ export function ApprovalBody({
       return <TaskScheduleDecision approval={approval} />
     case "studio.proposal":
       return <RepoProposalDecision approval={approval} />
+    case "app.publish":
+      return <AppProposalDecision approval={approval} />
     case "teammate.budget":
       return <TurnBudgetDecision approval={approval} />
     case "teammate.ask":

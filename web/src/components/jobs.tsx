@@ -105,7 +105,12 @@ export function JobStatus({ job: j }: { job: Job }) {
         ? "Exited"
         : `Exit ${j.exitCode}`
   } else if (j.state === "stopped") {
-    label = j.stoppedBy === "agent" ? "Stopped by the agent" : "Stopped by you"
+    label =
+      j.stoppedBy === "agent"
+        ? "Stopped by the agent"
+        : j.stoppedBy === "idle"
+          ? "Stopped, as nobody used it"
+          : "Stopped by you"
   } else {
     label =
       j.endReason === "computer"
@@ -130,7 +135,9 @@ export function jobWhen(j: Job): string {
         ? `ended by ${j.signal}${at}${after}`
         : `exited with code ${j.exitCode}${at}${after}`
     case "stopped":
-      return `stopped by ${j.stoppedBy === "agent" ? "the agent" : "you"}${at}${after}`
+      return j.stoppedBy === "idle"
+        ? `stopped as nobody used it${at}${after}`
+        : `stopped by ${j.stoppedBy === "agent" ? "the agent" : "you"}${at}${after}`
   }
   switch (j.endReason) {
     case "computer":

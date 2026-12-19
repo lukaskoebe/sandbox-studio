@@ -1,4 +1,5 @@
 import {
+  AppWindowIcon,
   BrainIcon,
   GlobeIcon,
   KeyIcon,
@@ -12,6 +13,7 @@ const icons: Record<
   (typeof environmentPages)[number]["id"],
   { icon: Icon; color?: string }
 > = {
+  apps: { icon: AppWindowIcon },
   network: { icon: GlobeIcon, color: "text-(--acc-network)" },
   secrets: { icon: KeyIcon },
   memory: { icon: BrainIcon, color: "text-(--acc-memory)" },

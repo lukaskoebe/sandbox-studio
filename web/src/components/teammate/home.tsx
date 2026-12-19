@@ -18,6 +18,7 @@ import {
   TerminalWindowIcon,
   type Icon,
 } from "@phosphor-icons/react"
+import { TeammateApps } from "@/components/apps/apps-page"
 import { BaseMark } from "@/components/base-dialog"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
 import { phase, phaseDot } from "@/components/status-badge"
@@ -320,18 +321,21 @@ function FullHome({
             </section>
           )}
           <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_17rem] @4xl:grid-rows-[auto_1fr] @4xl:gap-x-6">
-            <aside
-              aria-label={`${teammate.name}'s computers`}
-              className="min-w-0 @4xl:col-start-2 @4xl:row-start-1"
-            >
-              <ComputerCards
-                env={env}
-                teammate={teammate}
-                computers={computers}
-                loaded={loaded}
-                onOpen={onOpenComputer}
-              />
-            </aside>
+            <div className="grid min-w-0 gap-4 @4xl:col-start-2 @4xl:row-start-1">
+              <aside
+                aria-label={`${teammate.name}'s computers`}
+                className="min-w-0"
+              >
+                <ComputerCards
+                  env={env}
+                  teammate={teammate}
+                  computers={computers}
+                  loaded={loaded}
+                  onOpen={onOpenComputer}
+                />
+              </aside>
+              <TeammateApps env={env} teammateId={id} name={teammate.name} />
+            </div>
             <section
               aria-label={`Threads with ${teammate.name}`}
               className="grid min-w-0 gap-2 @4xl:col-start-1 @4xl:row-span-2 @4xl:row-start-1"

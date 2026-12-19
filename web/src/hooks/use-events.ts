@@ -120,6 +120,13 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/jobs",
     "/api/environments/{env}/jobs/{id}/log",
   ],
+  // An app was added, changed or removed, started, stopped or failed; or main of a teammate's
+  // Studio repository moved, and with it the pages its apps show.
+  apps: [
+    "/api/environments/{env}/apps",
+    "/api/environments/{env}/apps/{id}",
+    "/api/environments/{env}/teammates/{id}/artifact",
+  ],
   builds: [
     "/api/environments/{env}/builds",
     "/api/environments/{env}/builds/{id}",
