@@ -257,8 +257,8 @@ test("Add server sets servers up from a template and from the MCP Registry", asy
     })
   ).toBeVisible()
 
-  // The registry: an npm package runs in a VM of its own, an OCI image not at all; a remote
-  // server is set up here.
+  // The registry: an npm package or a container image runs in a VM of its own; a remote server
+  // is set up here.
   await page.getByRole("link", { name: "MCP servers" }).first().click()
   await page.getByRole("button", { name: "Add server" }).first().click()
   await dialog.getByRole("tab", { name: "Registry" }).click()
@@ -281,9 +281,8 @@ test("Add server sets servers up from a template and from the MCP Registry", asy
   )
   await dialog.getByRole("button", { name: /Acme Image/ }).click()
   await expect(dialog).toContainText(
-    "Studio can't run it: Studio doesn't run OCI images yet"
+    "Studio pulls it and runs it in a VM of its own"
   )
-  await expect(dialog).toContainText("Studio can't set this server up")
   await dialog.getByRole("button", { name: /Acme Tracker/ }).click()
   await expect(dialog).toContainText("takes X-Api-Key")
   await dialog.getByRole("button", { name: "Set up", exact: true }).click()
