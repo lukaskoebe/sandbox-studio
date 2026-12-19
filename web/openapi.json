@@ -3749,7 +3749,7 @@
             "type": "string"
           },
           "package": {
-            "description": "Which of the packages to use instead of a remote; the first is the default when the JSON has no remotes",
+            "description": "Which of the packages to use instead of a remote; the first Studio can run is the default when the JSON has no remotes, an npm or PyPI one before a container image",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -8241,6 +8241,52 @@
         ],
         "type": "object"
       },
+      "ImageInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "description": "The image checkMCPImage found: Studio installs it only while the tag still means it",
+            "maxLength": 71,
+            "minLength": 71,
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest"
+        ],
+        "type": "object"
+      },
+      "ImageUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/MCPImageInfo"
+          },
+          "image": {
+            "description": "The image's full name",
+            "type": "string"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/MCPImageInfo"
+          },
+          "newer": {
+            "description": "The tag means another image than the server runs",
+            "type": "boolean"
+          },
+          "tag": {
+            "description": "The tag Studio looked up",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image",
+          "tag",
+          "newer",
+          "current",
+          "latest"
+        ],
+        "type": "object"
+      },
       "ImageUsage": {
         "additionalProperties": false,
         "properties": {
@@ -11483,6 +11529,40 @@
         ],
         "type": "object"
       },
+      "MCPImageInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "description": "When it was built, as it says",
+            "format": "date-time",
+            "type": "string"
+          },
+          "digest": {
+            "description": "The image Studio pins and runs: the digest of its manifest for this computer's architecture",
+            "type": "string"
+          },
+          "keeps": {
+            "description": "The folders of the container that outlive it: those the server.json or the image names. Everything else a process writes goes when it ends",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "What pulling it downloads, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "digest",
+          "size"
+        ],
+        "type": "object"
+      },
       "MCPInstall": {
         "additionalProperties": false,
         "properties": {
@@ -11505,11 +11585,17 @@
               "null"
             ]
           },
+          "created": {
+            "description": "When the container image was built, as it says",
+            "format": "date-time",
+            "type": "string"
+          },
           "integrity": {
-            "description": "Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it",
+            "description": "Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it. A container image's digest, which Studio runs, pinned when it looked the tag up",
             "type": "string"
           },
           "package": {
+            "description": "The package's name; a container image's full one, such as ghcr.io/acme/mcp",
             "type": "string"
           },
           "path": {
@@ -11523,7 +11609,8 @@
           "registry": {
             "enum": [
               "npm",
-              "pypi"
+              "pypi",
+              "oci"
             ],
             "type": "string"
           },
@@ -11531,9 +11618,24 @@
             "description": "A PyPI release's requires-python, as PyPI has it",
             "type": "string"
           },
+          "size": {
+            "description": "What pulling the container image downloads, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
           "version": {
-            "description": "The exact version, pinned at setup",
+            "description": "The exact version, pinned at setup. A container image's tag, which only says where the pinned digest came from; empty for an image named by its digest",
             "type": "string"
+          },
+          "volumes": {
+            "description": "The folders the container image declares it keeps data in",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11602,19 +11704,24 @@
               "null"
             ]
           },
+          "image": {
+            "$ref": "#/components/schemas/MCPImageInfo",
+            "description": "The container image the tag means now, which Studio pins"
+          },
           "package": {
+            "description": "The package's name; a container image's full one, such as ghcr.io/acme/mcp",
             "type": "string"
           },
           "registry": {
-            "description": "npm, pypi, or another registry Studio doesn't install from",
+            "description": "npm, pypi, oci for a container image, or another registry Studio doesn't install from",
             "type": "string"
           },
           "unusable": {
-            "description": "Why Studio can't use the package, such as an OCI image",
+            "description": "Why Studio can't use the package, such as one that serves HTTP itself",
             "type": "string"
           },
           "version": {
-            "description": "The exact version Studio installs",
+            "description": "The exact version Studio installs; a container image's tag, empty for one named by its digest",
             "type": "string"
           }
         },
@@ -11730,7 +11837,7 @@
             "type": "string"
           },
           "local": {
-            "description": "It has an npm or PyPI package Studio can install and run in a VM of its own",
+            "description": "It has an npm or PyPI package or a container image Studio can install and run in a VM of its own",
             "type": "boolean"
           },
           "name": {
@@ -11937,6 +12044,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "image": {
+            "$ref": "#/components/schemas/MCPImageInfo",
+            "description": "The container image a server runs, pinned in its VM; absent for another server"
           },
           "install": {
             "$ref": "#/components/schemas/MCPInstall",
@@ -16243,7 +16354,7 @@
             "type": "string"
           },
           "unusable": {
-            "description": "Why Studio can't run it, such as an OCI image",
+            "description": "Why Studio can't run it, such as one that serves HTTP itself",
             "type": "string"
           },
           "usable": {
@@ -29344,6 +29455,124 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/image": {
+      "post": {
+        "description": "Installs the image the server's tag means now in place of the one it runs, as an install: what it keeps stays, and a tool whose definition changed waits for the user. A pull that fails leaves the server the image it has. 409 while an install runs, 422 when the tag moved again.",
+        "operationId": "updateMCPImage",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerView"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "mcp"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/mcp/{id}/image/check": {
+      "post": {
+        "description": "Asks the registry what the tag of a server's container image means now, beside the image the server runs. Changes nothing. 422 for a server that runs no image or names it by digest, and when the registry has no image Studio can run, saying why.",
+        "operationId": "checkMCPImage",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "MCP server ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "MCP server ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageUpdate"
                 }
               }
             },

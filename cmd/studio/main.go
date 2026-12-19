@@ -587,7 +587,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log, Proposer: gitRemote})
 	// Serves the MCP servers Studio owns at mcp.studio.internal; settles mcp.call, mcp.tools and mcp.connect approvals.
 	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient(), Hold: mcpHold,
-		ConnectHold: mcpConnectHold, Waiters: waits, Registry: mcpRegistry(), Index: mcpIndex(), ExtraTemplates: mcpTemplates()}
+		ConnectHold: mcpConnectHold, Waiters: waits, Registry: mcpRegistry(), Index: mcpIndex(), Images: mcpImages(), ExtraTemplates: mcpTemplates()}
 	defer mcpServers.Close()
 	if err := mcp.UseOwnJQChild(); err != nil {
 		log.Warn("MCP watches can't run --select or --until", "err", err)

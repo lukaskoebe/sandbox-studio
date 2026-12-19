@@ -17,15 +17,17 @@ import (
 // MCPServerView is an MCP server Studio owns, as Settings → MCP servers shows it.
 type MCPServerView struct {
 	store.MCPServer
-	Endpoint   string          `json:"endpoint" doc:"Where its computers reach it: https://mcp.studio.internal/<slug>"`
-	URL        string          `json:"url" doc:"The server's own URL, secret parts as asterisks; empty for a package server"`
-	Transport  string          `json:"transport" enum:"streamable-http,sse,stdio" doc:"stdio for a package server, which runs in a broker VM of its own"`
-	Fields     []MCPFieldView  `json:"fields" doc:"The values the server's setup takes: its server.json's fields, then its extra settings' (env:<NAME>, header:<Name>)"`
-	SandboxIDs []string        `json:"sandboxIds" doc:"The computers it is assigned to, when assignAll is false"`
-	Tools      MCPToolCounts   `json:"tools"`
-	Command    *mcp.Command    `json:"command,omitempty" doc:"What Studio installs and runs for a package server; absent for a remote one"`
-	Installing bool            `json:"installing" doc:"The server's install runs now; reinstallMCPServer starts one"`
-	Login      *mcp.LoginState `json:"login,omitempty" doc:"Studio's OAuth sign-in to the server, for auth oauth; never a token"`
+	Endpoint   string         `json:"endpoint" doc:"Where its computers reach it: https://mcp.studio.internal/<slug>"`
+	URL        string         `json:"url" doc:"The server's own URL, secret parts as asterisks; empty for a package server"`
+	Transport  string         `json:"transport" enum:"streamable-http,sse,stdio" doc:"stdio for a package server, which runs in a broker VM of its own"`
+	Fields     []MCPFieldView `json:"fields" doc:"The values the server's setup takes: its server.json's fields, then its extra settings' (env:<NAME>, header:<Name>)"`
+	SandboxIDs []string       `json:"sandboxIds" doc:"The computers it is assigned to, when assignAll is false"`
+	Tools      MCPToolCounts  `json:"tools"`
+	Command    *mcp.Command   `json:"command,omitempty" doc:"What Studio installs and runs for a package server; absent for a remote one"`
+	// Image is what a server that runs a container image runs.
+	Image      *mcp.MCPImageInfo `json:"image,omitempty" doc:"The container image a server runs, pinned in its VM; absent for another server"`
+	Installing bool              `json:"installing" doc:"The server's install runs now; reinstallMCPServer starts one"`
+	Login      *mcp.LoginState   `json:"login,omitempty" doc:"Studio's OAuth sign-in to the server, for auth oauth; never a token"`
 	// BrokerLogin is a package server's own sign-in, which its program keeps in its broker VM.
 	BrokerLogin *mcp.BrokerLoginState `json:"brokerLogin,omitempty" doc:"A package server's own sign-in: its program keeps the tokens in its broker VM, and Studio knows when and where the user signed in"`
 	// BrokerSandboxID is MCPServer.BrokerID, which the store keeps out of JSON.
@@ -105,6 +107,7 @@ func (s *Server) mcpView(ctx context.Context, m store.MCPServer) (MCPServerView,
 		if c, ok := mcp.ServerCommand(m); ok {
 			v.Command = &c
 		}
+		v.Image = mcp.ImageOf(m)
 		if s.MCP != nil {
 			v.Installing = s.MCP.Installing(m.ID)
 			v.CompanionStates = s.MCP.CompanionStatuses(m)
@@ -258,7 +261,7 @@ func (s *Server) registerMCP(api huma.API) {
 			Slug      string            `json:"slug,omitempty" maxLength:"32" doc:"The server's name in the harnesses and its path; omit it for the one parseMCPServer suggests"`
 			Title     string            `json:"title,omitempty" maxLength:"200"`
 			Remote    int               `json:"remote,omitempty" minimum:"0" doc:"Which of the remotes to use"`
-			Package   *int              `json:"package,omitempty" minimum:"0" doc:"Which of the packages to use instead of a remote; the first is the default when the JSON has no remotes"`
+			Package   *int              `json:"package,omitempty" minimum:"0" doc:"Which of the packages to use instead of a remote; the first Studio can run is the default when the JSON has no remotes, an npm or PyPI one before a container image"`
 			Values    map[string]string `json:"values,omitempty" writeOnly:"true" doc:"The fields' values. A secret field's value goes into the vault as a studio-only secret and never comes back."`
 			SecretIDs map[string]string `json:"secretIds,omitempty" doc:"Existing secrets of the environment for secret fields, by field, instead of values"`
 			// Placeholders is placeholder mode, per secret field of a package.
@@ -413,6 +416,49 @@ func (s *Server) registerMCP(api huma.API) {
 			return nil, err
 		}
 		if err := svc.Reinstall(ctx, m); err != nil {
+			return nil, mcpError(err)
+		}
+		if m, err = s.Store.MCPServer(ctx, in.Env, in.ID); err != nil {
+			return nil, apiError(err)
+		}
+		v, err := s.mcpView(ctx, m)
+		return &struct{ Body MCPServerView }{v}, apiError(err)
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "checkMCPImage", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/image/check", Tags: tags,
+		Description: "Asks the registry what the tag of a server's container image means now, beside the image the server runs. Changes nothing. " +
+			"422 for a server that runs no image or names it by digest, and when the registry has no image Studio can run, saying why.",
+	}, func(ctx context.Context, in *mcpPath) (*struct{ Body mcp.ImageUpdate }, error) {
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		u, err := svc.CheckImage(ctx, m)
+		if err != nil {
+			return nil, mcpError(err)
+		}
+		return &struct{ Body mcp.ImageUpdate }{u}, nil
+	})
+
+	type imageIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"MCP server ID"`
+		Body struct {
+			Digest string `json:"digest" minLength:"71" maxLength:"71" doc:"The image checkMCPImage found: Studio installs it only while the tag still means it"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "updateMCPImage", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/image", Tags: tags,
+		DefaultStatus: http.StatusAccepted,
+		Description: "Installs the image the server's tag means now in place of the one it runs, as an install: what it keeps stays, and a tool whose definition changed " +
+			"waits for the user. A pull that fails leaves the server the image it has. 409 while an install runs, 422 when the tag moved again.",
+	}, func(ctx context.Context, in *imageIn) (*struct{ Body MCPServerView }, error) {
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := svc.UpdateImage(ctx, m, in.Body.Digest); err != nil {
 			return nil, mcpError(err)
 		}
 		if m, err = s.Store.MCPServer(ctx, in.Env, in.ID); err != nil {
