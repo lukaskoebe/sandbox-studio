@@ -158,13 +158,13 @@ func (f *fixture) must(title string) answer {
 	return a
 }
 
-func (f *fixture) cards(status string) []Payload {
+func (f *fixture) cards(status string) []ProposedStep {
 	f.t.Helper()
 	list, err := f.st.ApprovalsByKind(context.Background(), Kind, status, 50)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	var out []Payload
+	var out []ProposedStep
 	for _, a := range list {
 		p, err := Read(a)
 		if err != nil {

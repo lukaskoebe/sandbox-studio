@@ -127,7 +127,7 @@ type ApprovalView struct {
 	// TeammateAsk is set for teammate.ask approvals.
 	TeammateAsk *peers.AskPayload `json:"teammateAsk,omitempty" doc:"A teammate wants to ask another a question (studio ask)"`
 	// NextStep is set for chat.next approvals.
-	NextStep *nextstep.Payload `json:"nextStep,omitempty" doc:"An agent proposes the next step of its chat (studio next): allow starts it as a turn there, deny declines it with a note"`
+	NextStep *nextstep.ProposedStep `json:"nextStep,omitempty" doc:"An agent proposes the next step of its chat (studio next): allow starts it as a turn there, deny declines it with a note"`
 	// ChatReminder is set for chat.reminder records.
 	ChatReminder *reminders.Record `json:"chatReminder,omitempty" doc:"A reminder an agent set with studio remind, and what became of it"`
 	// Suggestion is set for suggest.* approvals.

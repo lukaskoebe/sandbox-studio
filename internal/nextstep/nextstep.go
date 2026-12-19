@@ -65,8 +65,8 @@ const (
 	Off = "off"
 )
 
-// Payload is what a step's card shows, and once decided, what became of it.
-type Payload struct {
+// ProposedStep is what a step's card shows, and once decided, what became of it.
+type ProposedStep struct {
 	StepID       string `json:"stepId"`
 	TeammateID   string `json:"teammateId"`
 	TeammateName string `json:"teammateName"`
@@ -82,8 +82,8 @@ type Payload struct {
 }
 
 // Read decodes a card's payload.
-func Read(a store.Approval) (Payload, error) {
-	var p Payload
+func Read(a store.Approval) (ProposedStep, error) {
+	var p ProposedStep
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return p, fmt.Errorf("next step %s: %w", a.ID, err)
 	}
@@ -346,7 +346,7 @@ func same(a, b store.NextStep) bool {
 
 // propose raises the card of a proposed step, in place of its chat's one still waiting.
 func (s *Service) propose(ctx context.Context, n store.NextStep) (store.Approval, error) {
-	p := Payload{StepID: n.ID, TeammateID: n.TeammateID, SandboxID: n.SandboxID, ChatID: n.ChatID, Title: n.Title, Brief: n.Brief, Why: n.Reason}
+	p := ProposedStep{StepID: n.ID, TeammateID: n.TeammateID, SandboxID: n.SandboxID, ChatID: n.ChatID, Title: n.Title, Brief: n.Brief, Why: n.Reason}
 	if tm, err := s.Store.Teammate(ctx, n.EnvironmentID, n.TeammateID); err == nil {
 		p.TeammateName = tm.Name
 	}
