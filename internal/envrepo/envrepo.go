@@ -344,7 +344,7 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 
 // EditFile is the user's edit of one file in Studio's Files view: content committed on main as
 // the user, if main's file is still at the blob it was read at (base, empty for a new file),
-// then applied. It returns the commit (empty when nothing changed) and what Studio applied: a
+// then applied; nil content deletes the file. It returns the commit (empty when nothing changed) and what Studio applied: a
 // file that didn't apply is pending there, not an error, as the commit is made.
 func (s *Service) EditFile(ctx context.Context, envID, p string, content []byte, base string, message string) (string, store.SettingsApplied, error) {
 	env, err := s.Store.Environment(ctx, envID)
@@ -379,7 +379,14 @@ func (s *Service) EditFile(ctx context.Context, envID, p string, content []byte,
 			return fmt.Errorf("%w: %s changed on main since it was read; reload it", store.ErrConflict, p)
 		}
 		if message == "" {
-			message = touchMessage([]string{p})
+			switch {
+			case content == nil:
+				message = "Delete " + p
+			case cur == "":
+				message = "Add " + p
+			default:
+				message = touchMessage([]string{p})
+			}
 		}
 		hash, err = commit(studiorepo.CommitRequest{Files: map[string][]byte{p: content}, Author: s.user(ctx), Message: message, Gated: true})
 		var refused *studiorepo.Refused

@@ -339,7 +339,7 @@ func (s *Service) envCommand(work *git.Repository, refs map[plumbing.ReferenceNa
 	for _, it := range plan {
 		mark := ""
 		if it.Relaxes {
-			mark = " (lets more through)"
+			mark = studiorepo.RelaxedMark
 		}
 		lines = append(lines, "  "+it.Path+": "+it.Text+mark)
 	}
