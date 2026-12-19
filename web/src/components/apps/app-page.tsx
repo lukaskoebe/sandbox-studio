@@ -17,6 +17,11 @@ import {
   WarningIcon,
   type Icon,
 } from "@phosphor-icons/react"
+import {
+  DevicesDialog,
+  DevicesSwitch,
+  openOnDevice,
+} from "@/components/apps/devices"
 import { AppIcon, AppStatus } from "@/components/apps/parts"
 import { ArtifactView, useArtifactFile } from "@/components/artifacts/viewer"
 import { PreviewFrame, PreviewsOff } from "@/components/chat/preview-panel"
@@ -53,7 +58,7 @@ import { runsWhen, useApp, type App } from "@/lib/apps"
 import { frameSrc } from "@/lib/artifacts"
 import { usePreviewSetting } from "@/lib/preview-setting"
 import { onStudioMachine, openPreviewTab } from "@/lib/previews"
-import { useStepUpBlock } from "@/lib/remote"
+import { useOnDevice, useStepUpBlock } from "@/lib/remote"
 import { useResolvedTheme, useStyleName } from "@/lib/theme"
 
 /** How often an open app says it is in use: one nobody uses stops after its idle-stop. */
@@ -321,6 +326,8 @@ function PageApp({ env, app: a }: { env: string; app: App }) {
 function ServedApp({ env, app: a }: { env: string; app: App }) {
   const refresh = useRefreshApps()
   const previews = usePreviewSetting()
+  const onDevice = useOnDevice()
+  const [asking, setAsking] = useState(false)
   const [log, setLog] = useState(false)
   // Each start of the program loads the frame again.
   const port = a.serve?.port ?? 0
@@ -393,14 +400,20 @@ function ServedApp({ env, app: a }: { env: string; app: App }) {
     </Button>
   )
   let body: ReactNode
-  if (!onStudioMachine)
+  if (!onStudioMachine && !(onDevice && a.devices))
     body = (
       <Says icon={BroadcastIcon} title="Open it on the computer running Studio">
-        This app runs in {a.teammateName}&apos;s computer and opens on the
-        machine Studio runs on only.
+        This app runs in {a.teammateName}&apos;s computer. To open it here too,
+        turn on “Also on paired devices” in its options there.
       </Says>
     )
-  else if (previews.loaded && !previews.enabled)
+  else if (onDevice && a.deviceProblem)
+    body = (
+      <Says icon={WarningIcon} title={`${a.title} can't open here`}>
+        {a.deviceProblem}
+      </Says>
+    )
+  else if (!onDevice && previews.loaded && !previews.enabled)
     body = <PreviewsOff env={env} sandboxId={sandboxId} port={port} />
   else if (a.state === "failed")
     body = (
@@ -415,6 +428,22 @@ function ServedApp({ env, app: a }: { env: string; app: App }) {
         }
       >
         {a.reason}
+      </Says>
+    )
+  else if (onDevice)
+    body = (
+      <Says
+        icon={AppWindowIcon}
+        title={`${a.title} opens in its own tab`}
+        actions={
+          <Button size="sm" onClick={() => void openOnDevice(env, a)}>
+            <ArrowSquareOutIcon />
+            Open
+          </Button>
+        }
+      >
+        {a.teammateName} wrote its page. It is not a page of Studio&apos;s:
+        don&apos;t type a password of yours there.
       </Says>
     )
   else if (starting && !running)
@@ -481,6 +510,14 @@ function ServedApp({ env, app: a }: { env: string; app: App }) {
               port {port}.
             </p>
             <DropdownMenuSeparator />
+            {!onDevice && (
+              <DevicesSwitch
+                env={env}
+                app={a}
+                onAsk={() => setAsking(true)}
+                onChanged={refresh}
+              />
+            )}
           </>
         }
       >
@@ -497,6 +534,15 @@ function ServedApp({ env, app: a }: { env: string; app: App }) {
         )}
       </AppBar>
       {body}
+      {!onDevice && (
+        <DevicesDialog
+          env={env}
+          app={a}
+          open={asking}
+          onOpenChange={setAsking}
+          onChanged={refresh}
+        />
+      )}
       {a.jobId && (
         <JobLogDialog env={env} id={a.jobId} open={log} onOpenChange={setLog} />
       )}

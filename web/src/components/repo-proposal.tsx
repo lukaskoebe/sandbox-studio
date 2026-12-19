@@ -137,8 +137,9 @@ export function RepoProposalDecision({ approval }: { approval: Approval }) {
       )}
       {(p.others?.length ?? 0) > 0 && (
         <p className="text-muted-foreground" role="note">
-          The merge also brings {p.others!.length === 1 ? "a file" : "files"}{" "}
-          that need no approval:{" "}
+          The merge also brings{" "}
+          {p.others!.length === 1 ? "a file that needs" : "files that need"} no
+          approval:{" "}
           {p.others!.map((o, i) => (
             <span key={o}>
               {i > 0 && ", "}

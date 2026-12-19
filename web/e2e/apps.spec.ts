@@ -137,6 +137,7 @@ test("a teammate proposes an app that is a page, the user adds it and opens it",
   await page.getByRole("link", { name: "Apps", exact: true }).first().click()
   const tile = page.getByTestId("app-tile").filter({ hasText: title })
   await expect(tile).toContainText(`by ${who}`)
+  await page.getByRole("button", { name: "Close toast" }).click()
   await shoot(page, "page")
   await tile.click()
 

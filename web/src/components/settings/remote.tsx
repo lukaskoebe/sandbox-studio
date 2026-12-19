@@ -125,6 +125,15 @@ export function RemoteSettings() {
               it restarts without it.
             </p>
           )}
+          {v.byName && (
+            <p
+              role="note"
+              className="max-w-3xl text-xs/relaxed text-muted-foreground"
+            >
+              Apps are open to your devices at this computer&apos;s address, so
+              Studio answers by its name only.
+            </p>
+          )}
           <ListenSection v={v} />
           {v.ca && <CertificateSection v={v} />}
           {v.ca && <OwnCertificateSection v={v} />}
