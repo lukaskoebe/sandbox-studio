@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/apps"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
@@ -43,7 +44,7 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 		return a, true, huma.Error422UnprocessableEntity(lifetimeProblem(a.Kind, k.Lifetimes, d.Lifetime))
 	}
 	var whose []string
-	if d.Action == integrations.Allow && (a.Kind == souls.Kind || a.Kind == tasks.KindSchedule) && a.SandboxID != "" {
+	if d.Action == integrations.Allow && (a.Kind == souls.Kind || a.Kind == tasks.KindSchedule || a.Kind == apps.KindPublish) && a.SandboxID != "" {
 		// A card from before the teammate's settings moved into its repository: what it
 		// changes is committed there, by the user who allowed it, under the repository's lock.
 		if sb, err := s.Store.Sandbox(ctx, env, a.SandboxID); err == nil && sb.TeammateID != "" {

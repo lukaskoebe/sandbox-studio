@@ -47,7 +47,8 @@ tasks/<name>/notes/<date>.md       free       a run's notes
 tasks/check-ins/schedule           gated      check-ins as a routine
 tools/shell/<command>.md           generated  docs of studio, job, browser, propose, lint …
 tools/mcp/<server>.yaml            comments   generated tool blocks, gated policy and note keys, attributed comments
-jobs/<name>.yaml                   free       permanent jobs (command, dir, port, restart, max-retries)
+apps/<name>/app.yaml               gated      an app the teammate keeps: a page, or a port of its computer ([apps.md](apps.md))
+jobs/<name>.yaml                   free       an app's program (command, dir, port, restart, max-retries)
 watches/<name>.yaml                free       lasting watches (the checker compiles gojq and enforces limits)
 reminders/<date>-<slug>.md         free       due: and thread: in front matter; deleting one cancels it
 secrets.md                         generated  names, variables and scopes, never values
@@ -691,9 +692,9 @@ type Module struct {
 }
 ```
 
-The modules: `repository`, `soul`, `settings`, `memory`, `tasks`, `tools`, `jobs`, `secrets`,
+The modules: `repository`, `soul`, `settings`, `memory`, `tasks`, `tools`, `apps`, `jobs`, `secrets`,
 `logs`, `network`, `browser`, `projects`, `one-time`, `live`. Memory is active with
-`Input.Memory` (its checks moved onto `CheckPush`); soul, settings, tasks and network with
+`Input.Memory` (its checks moved onto `CheckPush`); soul, settings, tasks, apps and network with
 `Input.Settings`, so a teammate whose settings live in the database gets exactly the checks it
 got before. The READMEs are written from the modules' `Readme` parts. On-land needs the
 database, which `studiorepo` doesn't know: `internal/configrepo` does it for the modules marked
@@ -707,6 +708,8 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 | `tasks/<name>/schedule` | gated | cron line and options (`cron`); a task.md beside it (`task`) | `schedule`: a sentence, the cron line, the next three runs | `task.schedule` |
 | `tasks/<name>/task.md` | free; gated title and brief for a task the user made | front matter (`front-matter`); never removed (`task`); its model offered and only with a schedule; a user's task's title and brief on main (`gated`) | diff | `updateTeammateTask` |
 | `network/rules.yaml` | gated | strict YAML, each rule as the Rules page checks it, no duplicates (`yaml`) | `rules`: the list, added and removed marked | `createRule` |
+| `apps/<name>/app.yaml` | gated | strict YAML; its page or its job is there; at most 8 apps (`yaml`) | `app`: what it shows, its program and when that runs | `app.publish` |
+| `jobs/<name>.yaml` | free | strict YAML, for an app's job (`yaml`) | diff | none |
 | anything else | its class | as before | `diff` (`approvals.Patch`) | none |
 
 #### Settings as files

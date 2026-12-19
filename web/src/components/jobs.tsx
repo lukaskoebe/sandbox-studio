@@ -65,8 +65,18 @@ export function commandLine(command: string[] | null): string {
 
 const running = (j: Job) => j.state === "running"
 
-/** It ended with its computer and starts again with it (`studio job start --keep`). */
-const waiting = (j: Job) => j.state === "ended" && !!j.keep
+/** It ended and starts again: with its computer, or in a moment (`studio job start --restart`). */
+const waiting = (j: Job) => !!j.waits
+
+/** When Studio starts a job again, in a few words; nothing for one it doesn't. */
+export function restartPolicy(
+  j: Pick<Job, "restart" | "maxRetries" | "attempt">
+): string {
+  if (j.restart === "never") return ""
+  const policy =
+    j.restart === "always" ? "restarts always" : "restarts on failure"
+  return j.attempt ? `${policy}, ${j.attempt} of ${j.maxRetries}` : policy
+}
 
 function ranFor(j: Job): string {
   if (!j.endedAt) return ""
@@ -82,6 +92,11 @@ export function JobStatus({ job: j }: { job: Job }) {
   if (j.state === "running") {
     status = "running"
     label = "Running"
+  } else if (j.waits === "retry") {
+    status = "failed"
+    label = `${j.signal ? `Ended by ${j.signal}` : `Exit ${j.exitCode}`}, starting again`
+  } else if (j.waits === "computer") {
+    label = "Starts with the computer"
   } else if (j.state === "exited") {
     status = j.exitCode === 0 ? "stopped" : "failed"
     label = j.signal
@@ -90,9 +105,12 @@ export function JobStatus({ job: j }: { job: Job }) {
         ? "Exited"
         : `Exit ${j.exitCode}`
   } else if (j.state === "stopped") {
-    label = j.stoppedBy === "agent" ? "Stopped by the agent" : "Stopped by you"
-  } else if (waiting(j)) {
-    label = "Starts with the computer"
+    label =
+      j.stoppedBy === "agent"
+        ? "Stopped by the agent"
+        : j.stoppedBy === "idle"
+          ? "Stopped, as nobody used it"
+          : "Stopped by you"
   } else {
     label =
       j.endReason === "computer"
@@ -110,13 +128,16 @@ export function jobWhen(j: Job): string {
   if (running(j)) return `since ${dated(j.startedAt)}${port}`
   const at = j.endedAt ? ` at ${dated(j.endedAt)}` : ""
   const after = j.endedAt ? `, after ${ranFor(j)}` : ""
+  if (j.waits === "retry") return `exited${at}, starts again in a moment`
   switch (j.state) {
     case "exited":
       return j.signal
         ? `ended by ${j.signal}${at}${after}`
         : `exited with code ${j.exitCode}${at}${after}`
     case "stopped":
-      return `stopped by ${j.stoppedBy === "agent" ? "the agent" : "you"}${at}${after}`
+      return j.stoppedBy === "idle"
+        ? `stopped as nobody used it${at}${after}`
+        : `stopped by ${j.stoppedBy === "agent" ? "the agent" : "you"}${at}${after}`
   }
   switch (j.endReason) {
     case "computer":
@@ -128,8 +149,8 @@ export function jobWhen(j: Job): string {
 }
 
 /**
- * Stops a running job: its process group gets SIGTERM, then SIGKILL. One that waits for its
- * computer no longer starts again.
+ * Stops a running job: its process group gets SIGTERM, then SIGKILL. One that waits to
+ * start again no longer does.
  */
 export function StopJobButton({ env, job: j }: { env: string; job: Job }) {
   const queryClient = useQueryClient()
@@ -317,6 +338,9 @@ export function JobRow({
               )}
             </>
           )}
+          {(running(j) || waiting(j)) && restartPolicy(j) && (
+            <span data-testid="job-restart">· {restartPolicy(j)}</span>
+          )}
           {chat && <JobChat env={env} job={j} />}
         </span>
       </span>
@@ -444,6 +468,9 @@ function EndedItem({
       : p.signal
         ? `ended by ${p.signal}`
         : `exited with code ${p.code}`
+  const again = p.restarts
+    ? `, after ${p.restarts} ${p.restarts === 1 ? "restart" : "restarts"} in a row`
+    : ""
   return (
     <li
       className={cn(
@@ -454,7 +481,8 @@ function EndedItem({
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-muted-foreground">
         <span>
           <span className="font-mono text-foreground">{p.name}</span> on{" "}
-          {p.computer}: {how}, {dated(p.endedAt)}
+          {p.computer}: {how}
+          {again}, {dated(p.endedAt)}
         </span>
         <JobLogButton env={env} job={p} className="h-auto px-1 py-0" />
       </p>

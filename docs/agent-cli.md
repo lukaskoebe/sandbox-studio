@@ -432,13 +432,13 @@ computer can be off meanwhile.
 
 ## Jobs
 
-`studio job start [--name dev] [--port 3000] [--quiet | --after-turn] [--keep] [--dir D] -- <command...>`
+`studio job start [--name dev] [--port 3000] [--quiet | --after-turn] [--restart never|on-failure|always [--retries N]] [--dir D] -- <command...>`
 runs a long-running program, such as a dev server or a build in watch mode, as a job of the
 computer's guest agent rather than of the chat's agent. It keeps running when the turn ends,
 when the harness's own background tasks end with its process, and when the chat's agent
 stops; the user sees it and can stop it. `studio job list`, `studio job logs <name> [-f]
-[--all]`, `studio job stop <name>` and `studio job restart <name>` go with it. No job starts
-again after it exits by itself, and only a `--keep` job when the computer starts.
+[--all]`, `studio job stop <name>` and `studio job restart <name>` go with it. A job starts
+again only when its [restart policy](#restarting) says so.
 
 - **How it runs** (`internal/guest/jobs.go`). As the agent user, through a login shell, in a
   session and process group of its own, with stdin from `/dev/null`, in `--dir` (the CLI
@@ -455,23 +455,15 @@ again after it exits by itself, and only a `--keep` job when the computer starts
 - **Stop and restart.** `stop` sends SIGTERM to the job's process group and SIGKILL 5 s later;
   what the program started goes with it. `restart` stops it if it runs and starts the same
   command, in the same directory, as a new job of the same name (the chat that restarts it
-  hears of its end, else the one that started it).
-- **Kept jobs.** `--keep` (`jobs.keep`, migration 119) is for a listener or a server that should
-  always run. When a kept job ends with its computer, or its guest agent restarts, its row waits:
-  once the computer's agent has connected and has its configuration, Studio starts it as a new job
-  of the same name, command and chat (`startWaiting` in `internal/jobs/jobs.go`), in three tries
-  at most. Its chat gets no message, only the line that it ended and starts again. If it can't
-  start, or exits at once, its chat hears that as any job's end. It ends for good when it exits by
-  itself, or when the user or the agent stops it, which the user can do while the computer is off.
-  A fork of the computer doesn't take the kept jobs along, and nothing starts the computer for
-  them.
+  hears of its end, else the one that started it), the count of its restarts new.
 - **Records.** Studio keeps each job in the `jobs` table (migration 091, `internal/store/jobs.go`):
   the computer, name, command, directory, port, the chat and teammate that started it (the
   calling chat, as the guest reports it, when it is a chat of this computer), and its state:
   running, exited (with its code, or the signal that ended it), stopped (by the user or the
   agent), or ended (its computer stopped, it stopped unexpectedly, or its guest agent no longer
   knew it). Ended jobs are
-  kept a week, waiting ones until they start. `studio job list` shows the running ones and the ones that ended in the last day.
+  kept a week, ones that start again until they do; of one that started again the lists show the
+  newest run. `studio job list` shows the running ones and the ones that ended in the last day.
 - **The news.** A job whose program exits by itself, or that its guest agent no longer knows,
   tells the chat that started it, as an MCP watch does (`internal/jobs`): a message framed as
   Studio's, not the user's, with the exit code, the command, its last 30 lines (3,000 bytes at
@@ -492,7 +484,33 @@ again after it exits by itself, and only a `--keep` job when the computer starts
   with **End background work**. A job's Logs shows its last 64 KB, read again every 2 s while
   it runs. The computer's Details list all its jobs, with their chat, under Background work.
 
-### Restarts
+### Restarting
+
+`--restart` says when Studio starts a job again (`internal/jobs/restart.go`, migration 128):
+`never` (the default), `on-failure` after an exit code other than 0 or a signal, `always` after
+any exit. Both of the latter also start it when its computer starts again, for a listener or a
+server that should always run. `--keep`, from before, means `--restart on-failure`, as do the jobs
+kept then.
+
+- **How often.** At most `--retries` times in a row (5 unless given, 0 to 20), 1 s after the first
+  exit, then 2, 4, 8 … and at most 60 s. A run of a minute starts the count over. With `--retries
+  0` it starts again only with its computer.
+- **Each start is a run**: a row of its own in `jobs`, with a job ID of its own for the guest, joined
+  by `series_id`, so the lists show one job. The last 10 runs stay recorded.
+- **What its chat hears.** Each start again leaves a line ("Job api exited with code 1, after 3 s;
+  it starts again, 2 of 5"), for one that runs well for a while each time at most one an hour. Only
+  the end after the last one is a message, as any job's end, saying that Studio leaves it off. So
+  is a start that fails three times, as when its directory is gone.
+- **When it waits.** The row of the run that ended waits (`jobs.waits`) for its moment (`retry_at`)
+  or its computer, so neither a Studio restart nor a computer that stops meanwhile loses it. With
+  its computer the count is new.
+- **What ends it.** A stop by the user or the agent, which the user can do while the computer is off,
+  and `never` by itself. `studio job restart` starts it again with a new count. A job that exits as
+  its agent starts it (within half a second) didn't start: its agent reads that in the reply and
+  mends the command, and Studio doesn't try again.
+- A fork of the computer doesn't take the jobs along, and nothing starts the computer for them.
+
+### When something restarts
 
 - **Studio restarts.** The computers and their jobs run on. When a computer's guest agent
   connects again, its list of jobs settles Studio's records: a job that exited meanwhile is
@@ -501,7 +519,7 @@ again after it exits by itself, and only a `--keep` job when the computer starts
   background tasks don't survive: Studio's restart ends the chats' agents, and the tasks with
   them.
 - **The computer stops.** Its running jobs end as "its computer stopped" (no news, a line in
-  the chat), and kept ones start again with it. Studio notices on the computer's change, once a minute and at start. A stop Studio
+  the chat), and those with a restart policy start again with it. Studio notices on the computer's change, once a minute and at start. A stop Studio
   didn't make (`internal/sandboxes/stops.go`): the guest agent disconnected on its own
   (`agentchan.Hub.OnDisconnect`) while no stop of Studio's (Stop, rebase, resize, a checkpoint
   restore, moving disks: `Manager.haltVM` marks the VM, a mutation holds the sandbox) was under
@@ -524,6 +542,31 @@ while a turn runs). `GET /api/environments/{env}/jobs?sandboxId=&chatId=&running
 `GET …/jobs/{id}/log?from=&max=` reads a job's output from its computer (409 when it doesn't
 run), and `POST …/jobs/{id}/stop` and `…/restart` stop and restart one. The `jobs` topic of
 `/api/events` announces each change, for a job and for a chat's harness tasks.
+
+## Apps
+
+`studio app` is for the small tools a teammate keeps for the user, which open from Studio's Apps page
+([design/apps.md](design/apps.md)). It is a command only, with no MCP tools: an agent builds an app
+now and then, and learns how from `studio app propose --help`.
+
+| Command | |
+|---|---|
+| `studio app propose <name> --title … --reason … --page <file>` | an app that shows a page of the Studio repository, as main has it |
+| `studio app propose <name> --title … --reason … --command … --port N [--dir D] [--start on-open\|keep] [--idle-stop 30m] [--restart … --retries N]` | an app with a program in this computer |
+| `studio app list` | its apps, with how each stands and why one failed |
+| `studio app start <name>`, `stop <name>` | starts the program anew and waits until its port answers; stops it |
+| `studio app remove <name>` | takes it out of Studio; its code and data stay |
+
+- **Proposing** returns at once; `studio wait <approval>` says what the user decided. The same name
+  again proposes a change, and what is left out stays. A change of only the program (`--command`,
+  `--dir`, `--port`, `--restart`, `--retries`) applies at once. A proposal of the same app replaces
+  the one that waits; at most 5 an hour per app, and 5 apps waiting.
+- **Where the settings live in the repository**, the command writes `apps/<name>/app.yaml` and
+  `jobs/<name>.yaml` on a branch `propose/app-<name>`, and removing one is a proposal too. The agent
+  can as well write the files itself; `apps/README.md` has the format.
+- **The job** of an app has the app's name. Without `--start keep` it belongs to the app: it leaves
+  no lines in the chat, doesn't start with its computer, and stops when the app goes unused.
+  `studio job logs <name>` has its output.
 
 ## Browser
 

@@ -131,6 +131,11 @@ type Server struct {
 	// DNSDomains.
 	Discover func(ctx context.Context) (host string, domains []string)
 
+	// Apps are the apps devices may open, each on a port of its own (apps.go). Nil has none.
+	Apps Apps
+	// FirstAppPort is the first of the AppPortCount ports apps get; 0 is DefaultPort + 19, 7900.
+	FirstAppPort int
+
 	// Devices are the paired devices; New gives them the store, bus and log.
 	Devices  Devices
 	Pairings Pairings
@@ -175,6 +180,12 @@ type Server struct {
 	problems       map[string]string           // by address:port: why it doesn't listen
 	srv            *http.Server
 	pairs          *limiter
+	appPorts       map[string]*appPort // by address:port
+	appProblems    map[string]string   // by app: why devices don't reach it
+	// byName: devices reach Studio by its names only, as its addresses are the apps' (apps.go).
+	byName bool
+	kick   chan struct{} // AppsChanged: apply again now
+	door   appDoor
 	// listenHook opens a socket in tests, after listen's own checks.
 	listenHook func(addrPort string) (net.Listener, error)
 }
@@ -182,7 +193,7 @@ type Server struct {
 // New returns remote access on st, its CA's key sealed by sealer. It is off until Run starts it
 // and the settings tick an interface.
 func New(st *store.Store, sealer Sealer, bus *events.Bus, log *slog.Logger) *Server {
-	return &Server{Store: st, Sealer: sealer, Bus: bus, Log: log, Devices: Devices{Store: st, Bus: bus, Log: log}}
+	return &Server{Store: st, Sealer: sealer, Bus: bus, Log: log, Devices: Devices{Store: st, Bus: bus, Log: log}, kick: make(chan struct{}, 1)}
 }
 
 func (s *Server) logger() *slog.Logger {
@@ -204,7 +215,7 @@ func (s *Server) canBind(a netip.Addr) bool {
 // share; tier names the tier of a request's route.
 func (s *Server) Run(ctx context.Context, app http.Handler, tier func(*http.Request) Tier) error {
 	s.mu.Lock()
-	s.handler = Guard(s.Hosts, s.deviceCheck(Tiers(tier, app)))
+	s.handler = s.nameOnly(Guard(s.Hosts, s.deviceCheck(Tiers(tier, app))))
 	s.srv = &http.Server{
 		Handler:           s.handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -238,6 +249,8 @@ func (s *Server) Run(ctx context.Context, app http.Handler, tier func(*http.Requ
 			}
 			return nil
 		case <-t.C:
+			s.apply(ctx)
+		case <-s.kick:
 			s.apply(ctx)
 		}
 	}
@@ -514,6 +527,7 @@ func (s *Server) applyOnce(ctx context.Context) bool {
 	if !same {
 		return false
 	}
+	apps := s.deviceApps(ctx)
 	// Studio's own leaf has the names its CA may sign for; the own certificate the rest.
 	var leafNames []string
 	for _, n := range names {
@@ -584,6 +598,9 @@ func (s *Server) applyOnce(ctx context.Context) bool {
 		}()
 	}
 	if !maps(problems, s.problems) {
+		changed = true
+	}
+	if s.openAppsLocked(addrs, apps) {
 		changed = true
 	}
 	s.problems = problems
@@ -667,6 +684,7 @@ func (s *Server) closeAllLocked() {
 		delete(s.listeners, key)
 		s.logger().Info("remote access: stopped listening", "addr", key)
 	}
+	s.closeAppsLocked()
 	s.names, s.problems = nil, nil
 }
 
@@ -896,8 +914,9 @@ func resolvesTo(got, addrs []netip.Addr) bool {
 	return false
 }
 
-// Ports returns the port remote access listens on, or would, as ":port": the gateway reserves
-// it, so no computer reaches the listener through a local network entry.
+// Ports returns the ports remote access listens on, or would, as ":port", those of apps with
+// them: the gateway reserves them, so no computer reaches the listener through a local network
+// entry.
 func (s *Server) Ports() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -908,7 +927,22 @@ func (s *Server) Ports() []string {
 	if port == 0 {
 		return nil
 	}
-	return []string{":" + strconv.Itoa(port)}
+	out := []string{":" + strconv.Itoa(port)}
+	for _, p := range s.appPorts {
+		if a := ":" + strconv.Itoa(p.app.Port); !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// servedNamesLocked are the names the listener answers as Studio: not its addresses while apps
+// have them.
+func (s *Server) servedNamesLocked() []string {
+	if !s.byName {
+		return slices.Clone(s.names)
+	}
+	return slices.DeleteFunc(slices.Clone(s.names), isAddr)
 }
 
 // Hosts are the Host values the listener answers: each of the certificate's names with the
@@ -920,7 +954,7 @@ func (s *Server) Hosts() []string {
 		return nil
 	}
 	var out []string
-	for _, n := range s.names {
+	for _, n := range s.servedNamesLocked() {
 		out = append(out, net.JoinHostPort(n, strconv.Itoa(s.port)))
 		if s.port == 443 {
 			out = append(out, n)

@@ -45,6 +45,7 @@ const (
 	RenderRules    = "rules"
 	RenderText     = "text"
 	RenderSettings = "settings"
+	RenderApp      = "app"
 	RenderDiff     = "diff"
 )
 
@@ -52,11 +53,11 @@ const (
 // has its diff, the fallback.
 type ProposedFile struct {
 	Path string `json:"path" doc:"The file in the teammate's Studio repository"`
-	What string `json:"what" doc:"What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, File"`
+	What string `json:"what" doc:"What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, App, File"`
 	Verb string `json:"verb" enum:"adds,changes,removes"`
 	// Renderer names the view: schedule, rules, text (a word diff of Before and After),
-	// settings, or diff (Patch alone).
-	Renderer string      `json:"renderer" enum:"schedule,rules,text,settings,diff" doc:"How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), diff (the lines)"`
+	// settings, app, or diff (Patch alone).
+	Renderer string      `json:"renderer" enum:"schedule,rules,text,settings,app,diff" doc:"How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), app (what the app shows and runs), diff (the lines)"`
 	Patch    []PatchLine `json:"patch,omitempty" doc:"The change as lines of the file"`
 	// Before and After are the texts, for the text renderer.
 	Before   string          `json:"before,omitempty"`
@@ -64,6 +65,27 @@ type ProposedFile struct {
 	Schedule *ScheduleChange `json:"schedule,omitempty"`
 	Rules    []RuleChange    `json:"rules,omitempty"`
 	Settings []SettingChange `json:"settings,omitempty"`
+	App      *AppChange      `json:"app,omitempty"`
+}
+
+// AppChange is an app before and after: none before for a new one, none after for one removed.
+type AppChange struct {
+	Name   string   `json:"name"`
+	Before *AppView `json:"before,omitempty"`
+	After  *AppView `json:"after,omitempty"`
+}
+
+// AppView is an app as a proposal shows it: the page it shows, or the program that serves it.
+type AppView struct {
+	Title    string `json:"title"`
+	Icon     string `json:"icon,omitempty"`
+	Page     string `json:"page,omitempty" doc:"The file of the Studio repository it shows"`
+	Command  string `json:"command,omitempty" doc:"The program that serves it"`
+	Dir      string `json:"dir,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Computer string `json:"computer,omitempty"`
+	Start    string `json:"start,omitempty" enum:"on-open,keep"`
+	IdleStop int    `json:"idleStop,omitempty" doc:"The minutes without use after which it stops"`
 }
 
 // ScheduleChange is a schedule before and after, as sentences.

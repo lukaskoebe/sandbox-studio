@@ -215,7 +215,11 @@ type JobStartParams struct {
 	AfterTurn bool `json:"afterTurn,omitempty"`
 	// Steer is what a guest agent from before AfterTurn sends for the default.
 	Steer bool `json:"steer,omitempty"`
-	// Keep has the job start again with its computer.
+	// Restart is when the job starts again: never (the default), on-failure or always.
+	Restart string `json:"restart,omitempty"`
+	// Retries is how often in a row it starts again after it exits; nil for Studio's default.
+	Retries *int `json:"retries,omitempty"`
+	// Keep is what a guest agent from before Restart sends for on-failure.
 	Keep bool `json:"keep,omitempty"`
 }
 
@@ -241,7 +245,11 @@ type JobInfo struct {
 	Port    int      `json:"port,omitempty"`
 	Quiet   bool     `json:"quiet,omitempty"`
 	Steer   bool     `json:"steer,omitempty"`
-	Keep    bool     `json:"keep,omitempty"`
+	// Restart is when it starts again, empty for never, Retries how often in a row at most, and
+	// Attempt which of those this run is.
+	Restart string `json:"restart,omitempty"`
+	Retries int    `json:"retries,omitempty"`
+	Attempt int    `json:"attempt,omitempty"`
 	// State is running, exited, stopped or ended; Code is an exited job's exit code.
 	State string `json:"state"`
 	Code  *int   `json:"code,omitempty"`
@@ -252,7 +260,10 @@ type JobInfo struct {
 	Chat      string `json:"chat,omitempty"`
 	Started   int64  `json:"started"`
 	Ended     int64  `json:"ended,omitempty"`
-	Log       string `json:"log"`
+	// Waits is computer or retry for an ended job that starts again; RetryAt is when.
+	Waits   string `json:"waits,omitempty"`
+	RetryAt int64  `json:"retryAt,omitempty"`
+	Log     string `json:"log"`
 }
 
 // JobLogs is the reply of MethodJobLogs: the piece of output, and the job.
@@ -276,3 +287,16 @@ func JobCommandLine(command []string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// Call methods of `studio app` (docs/agent-cli.md#apps).
+const (
+	MethodAppPropose = "app_propose"
+	MethodAppList    = "app_list"
+	MethodAppStart   = "app_start"
+	MethodAppStop    = "app_stop"
+	MethodAppRemove  = "app_remove"
+)
+
+// AppIcons are the icons an app may have.
+var AppIcons = []string{"app", "book", "calendar", "cart", "chart", "chat", "clock", "code", "database", "file", "gauge", "home", "image",
+	"list", "mail", "map", "money", "music", "note", "table", "tool"}

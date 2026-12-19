@@ -22,6 +22,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/apps"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
@@ -121,6 +122,8 @@ type ApprovalView struct {
 	// TaskSchedule is set for task.schedule approvals.
 	TaskSchedule *tasks.ScheduleProposal    `json:"taskSchedule,omitempty" doc:"A teammate proposes a schedule for one of its tasks, or taking one away, and what became of it"`
 	RepoProposal *gitreview.ProposalPayload `json:"repoProposal,omitempty" doc:"A teammate proposes a change to its settings as a branch propose/<name> of its Studio repository; proposed has its files as each type shows them"`
+	// AppProposal is set for app.publish approvals.
+	AppProposal *apps.PublishPayload `json:"appProposal,omitempty" doc:"A teammate proposes an app it keeps for the user, or a change to one, and what became of it; proposed shows the app"`
 	// TurnBudget is set for teammate.budget approvals.
 	TurnBudget *budget.TurnCard `json:"turnBudget,omitempty" doc:"A teammate used its turns of the day and asks for more, and what became of it"`
 	// TeammateAsk is set for teammate.ask approvals.
@@ -262,6 +265,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.TaskSchedule, _ = tasks.ReadProposal(a)
 	case gitreview.KindProposal:
 		v.RepoProposal, _ = gitreview.ReadProposal(a)
+	case apps.KindPublish:
+		v.AppProposal, _ = apps.ReadProposal(a)
 	case budget.Kind:
 		v.TurnBudget, _ = budget.ReadCard(a)
 	case peers.KindAsk:

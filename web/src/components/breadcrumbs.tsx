@@ -163,6 +163,12 @@ export function Breadcrumbs({ env }: { env: string }) {
     { params: { path: { env, id: mcpId } } },
     { enabled: !!mcpId }
   )
+  const apps = $api.useQuery(
+    "get",
+    "/api/environments/{env}/apps",
+    { params: { path: { env }, query: undefined } },
+    { enabled: routeId === "/e/$env/apps/$id" }
+  )
   const allTeammates = teammates.data ?? []
   const allSandboxes = sandboxes.data ?? []
   const allChats = chats.data ?? []
@@ -343,6 +349,32 @@ export function Breadcrumbs({ env }: { env: string }) {
           menu: environmentMenu("computers"),
         },
       ]
+    if (routeId === "/e/$env/apps/$id") {
+      const app = apps.data?.find((a) => a.id === params.id)
+      return [
+        {
+          key: "page",
+          label: "Apps",
+          lead: <EnvironmentIcon page="apps" />,
+          run: () => go(settingsPaths.apps),
+        },
+        {
+          key: "item",
+          switches: "Switch app",
+          label: app?.title ?? "App",
+          menu: (apps.data ?? []).map((a) => ({
+            label: a.title,
+            right: a.teammateName,
+            current: a.id === params.id,
+            run: () =>
+              void navigate({
+                to: "/e/$env/apps/$id",
+                params: { env, id: a.id },
+              }),
+          })),
+        },
+      ]
+    }
     const page = environmentPages.find(
       (p) => routeId === `/e/$env/${p.id}` || routeId === `/e/$env/${p.id}/`
     )

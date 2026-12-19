@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { useDecideApproval } from "@/components/approval-decision"
+import { AppChangeView } from "@/components/apps/parts"
 import { textareaClass } from "@/components/memory-dialogs"
 import { PatchLines, ProposalFoot } from "@/components/proposal"
 import { SoulDiff } from "@/components/soul-change"
@@ -136,8 +137,9 @@ export function RepoProposalDecision({ approval }: { approval: Approval }) {
       )}
       {(p.others?.length ?? 0) > 0 && (
         <p className="text-muted-foreground" role="note">
-          The merge also brings {p.others!.length === 1 ? "a file" : "files"}{" "}
-          that need no approval:{" "}
+          The merge also brings{" "}
+          {p.others!.length === 1 ? "a file that needs" : "files that need"} no
+          approval:{" "}
           {p.others!.map((o, i) => (
             <span key={o}>
               {i > 0 && ", "}
@@ -287,6 +289,7 @@ function FileChange({ file: f }: { file: ProposedFile }) {
       {f.renderer === "settings" && (
         <SettingsView settings={f.settings ?? []} />
       )}
+      {f.renderer === "app" && f.app && <AppChangeView change={f.app} />}
       {!own && f.patch?.length ? (
         <PatchLines lines={f.patch} label={`The change to ${f.path}`} />
       ) : null}

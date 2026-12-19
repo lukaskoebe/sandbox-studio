@@ -44,6 +44,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/allowance"
 	"github.com/lukaskoebe/sandbox-studio/internal/api"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/apps"
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
@@ -718,6 +719,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	installs.Store(mgr)
 	jobSvc := &jobs.Service{Store: st, Guest: hub, Bus: bus, Log: log, Stopped: sandboxStopped(mgr)}
 	integs = append(integs, jobSvc) // serves the job tools and settles job.ended cards
+	// The small tools teammates keep for the user (docs/design/apps.md): a page, or a job of a
+	// computer. It starts none before it runs, with the jobs.
+	appSvc := &apps.Service{Store: st, Bus: bus, Log: log, Repos: gitRemote, Proposer: gitRemote, Programs: jobSvc}
+	appSvc.Devices, remoteAccess.Apps = remoteAccess, appSvc
+	integs = append(integs, appSvc) // serves the app tools and settles app.publish approvals
 	gitRemote.Studio = hub
 	// A guest that goes without a stop from Studio is looked into: a computer that stopped
 	// unexpectedly, as by the host's out-of-memory killer, is logged and its jobs say so.
@@ -727,6 +733,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		mgr.GuestConnected(ctx, id)
 		mgr.Configure(id)
 		jobSvc.Connected(id)
+		appSvc.Connected(id)
 		gitRemote.StudioConnected(id) // ~/studio, once git trusts the CA Configure sent
 	}
 	// Package MCP servers install and run in broker VMs (docs/mcp.md#local-servers).
@@ -763,14 +770,16 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// (internal/configrepo). A propose/ branch is a proposal the user merges (gitreview).
 	settingsRepo := &configrepo.Service{Store: st, Repos: gitRemote, Tasks: tsk, Sign: memRepo.Signature, Settle: engine.Settle, Log: log,
 		Changed: func(envID string) {
-			for _, topic := range []string{events.TopicTeammates, events.TopicTasks, events.TopicRules} {
+			for _, topic := range []string{events.TopicTeammates, events.TopicTasks, events.TopicRules, events.TopicApps} {
 				bus.Publish(events.Event{Topic: topic, EnvironmentID: envID})
 			}
 		}}
+	settingsRepo.Apps = appSvc
 	gitRemote.Signature = memRepo.Signature
 	gitRemote.Landed = func(ctx context.Context, tm store.Teammate, repo *git.Repository) {
 		memRepo.Landed(ctx, tm, repo)
 		settingsRepo.Landed(ctx, tm, repo)
+		bus.Publish(events.Event{Topic: events.TopicApps, EnvironmentID: tm.EnvironmentID}) // the pages its apps show
 	}
 	tsk.Repo, tsk.Proposer = settingsRepo, gitRemote
 	tsk.NoteFiles = settingsRepo // task notes as files in the teammates' Studio repositories
@@ -997,8 +1006,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	apiServer.Jobs = jobSvc
 	jobSvc.SetMessenger(apiServer.JobMessenger())
 	jobSvc.Start(ctx)
+	apiServer.Apps = appSvc
+	appSvc.Run(ctx, api.AppComputers{S: apiServer})
 	for _, id := range hub.ConnectedIDs() { // the guests that connected before it started
 		jobSvc.Connected(id)
+		appSvc.Connected(id)
 	}
 	rem.SetMessenger(apiServer.ReminderMessenger())
 	mates.SetMessenger(apiServer.PeerMessenger())
@@ -1020,7 +1032,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		hello, _ := mgr.Hub.Connected(id)
 		return hello.Hostname
 	}}
-	handler := api.Guard(auth.Middleware(browser.DevToolsRoute(brw, preview.Route(mgr.DialPreviewTCP, mgr.CountPreview, previewLogins, redirects, mux))))
+	handler := api.Guard(auth.Middleware(browser.DevToolsRoute(brw, appSvc.Route(preview.Route(mgr.DialPreviewTCP, mgr.CountPreview, previewLogins, redirects, mux)))))
 
 	// Long-lived reads (event streams, terminals) end with the server instead of holding up
 	// the shutdown, while a write runs to its end: run returns, and closes the databases, only

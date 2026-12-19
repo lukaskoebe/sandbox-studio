@@ -296,6 +296,8 @@ A local-only control shows on a device as disabled, with "Do this on the host".
     device-bound cookie that a revoke ends.
   - **What stays open:** cookies that scripts can read stay shared between previews on the
     same phone.
+  - **Built for teammates' apps** on 2026-12-19, each behind a switch of its own:
+    [On paired devices](apps.md#on-paired-devices). Previews of any port stay off.
 - **MCP sign-ins** are step-up, so they stay local in stage 1. From stage 2, a device's sign-in
   uses paste mode with the loopback redirect (`http://127.0.0.1:<port>/oauth/mcp/callback`). The
   provider sees the same redirect as a local sign-in, so the dynamic registration is reused. The
@@ -316,6 +318,7 @@ A local-only control shows on a device as disabled, with "Do this on the host".
 | Stolen or lost phone | the phone's lock; step-up needs Face ID or the PIN through a passkey; revoke from the host or another device, which closes its streams at once; 14-day idle expiry |
 | Leaked pairing code or QR | 5 minutes, single use, 5 tries, and the host's Allow with match words |
 | Leaked device cookie (backup, malware) | revocable; HttpOnly; last IP and user agent shown; step-up still needs the passkey |
+| A teammate's app on a paired device: a page an agent wrote | the host's switch per app, off; an origin of its own at the computer's address while Studio answers by name only; a gate that takes the app's own requests only; its cookies kept in Studio ([design](apps.md#on-paired-devices)) |
 | Preview and DevTools hosts reached remotely | refused by Host, absent from the chain; keyed hosts too |
 | An agent reaching the listener | the fence (private addresses), the gateway's own-address check, `Own` ports; no tsnet node, whose address that check wouldn't see; no public tunnel name an approval could allow |
 | An agent pairing or approving a device | pairing starts only from a loopback session, and Allow is a host-only, local-only action; computers can't reach loopback Studio |

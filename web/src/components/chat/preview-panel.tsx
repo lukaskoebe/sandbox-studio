@@ -373,27 +373,33 @@ function localPort(u: URL) {
 
 type Visit = { path: string; at: number }
 
-function PreviewFrame({
+/**
+ * One port's page in a frame, with the browser bar above it. An app's page (docs/design/apps.md)
+ * has Studio's own bar in its place: app is its title, which names the frame.
+ */
+export function PreviewFrame({
   env,
   sandboxId,
   port,
-  ports,
+  ports = [],
   picker,
   start,
   onPort,
   reloadKey,
+  app,
 }: {
   env: string
   sandboxId: string
   port: number
-  ports: PreviewPort[]
+  ports?: PreviewPort[]
   /** The port part of the address. */
-  picker: React.ReactNode
+  picker?: React.ReactNode
   /** The page to open first, such as the one a link on another port named. */
   start?: string
   /** Shows another port of the sandbox, on a page of it. */
-  onPort: (port: number, path: string) => void
+  onPort?: (port: number, path: string) => void
   reloadKey: string
+  app?: string
 }) {
   const [src, setSrc] = useState<string>()
   const [error, setError] = useState<string>()
@@ -453,7 +459,7 @@ function PreviewFrame({
     if (sibling !== undefined) {
       if (ports.some((p) => p.port === sibling)) {
         if (sibling === port) go(path)
-        else onPort(sibling, path)
+        else onPort?.(sibling, path)
       } else {
         toast(`Port ${sibling} isn't listening on the computer.`)
       }
@@ -594,7 +600,10 @@ function PreviewFrame({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="@container flex min-w-0 items-center gap-0.5">
+      <div
+        hidden={!!app}
+        className="@container flex min-w-0 items-center gap-0.5"
+      >
         <Button
           variant="ghost"
           size="icon-sm"
@@ -688,7 +697,7 @@ function PreviewFrame({
               {others.map((p) => (
                 <DropdownMenuItem
                   key={p.port}
-                  onClick={() => onPort(p.port, "/")}
+                  onClick={() => onPort?.(p.port, "/")}
                 >
                   <span className="flex-1">Port {p.port}</span>
                   <span className="text-caption text-muted-foreground">
@@ -725,7 +734,9 @@ function PreviewFrame({
         <ClosePreview env={env} sandboxId={sandboxId} port={port} />
       </div>
       {error ? (
-        <p className="text-muted-foreground">Can't open the preview: {error}</p>
+        <p className={cn("text-muted-foreground", app && "p-3 text-xs")}>
+          Can't open {app ?? "the preview"}: {error}
+        </p>
       ) : !src ? (
         <Spinner className="m-auto" />
       ) : (
@@ -748,11 +759,14 @@ function PreviewFrame({
               ref={frame}
               key={src}
               src={src}
-              title={`Preview of port ${port}`}
+              title={app ?? `Preview of port ${port}`}
               referrerPolicy="no-referrer"
               sandbox={previewSandbox}
               onLoad={() => setLoading(false)}
-              className="min-h-80 w-full flex-1 rounded-md bg-white ring-1 ring-foreground/10"
+              className={cn(
+                "min-h-80 w-full flex-1 bg-white",
+                !app && "rounded-md ring-1 ring-foreground/10"
+              )}
             />
             {asked && (
               <BasicAuthDialog
@@ -780,10 +794,12 @@ function PreviewFrame({
               onLoad={() => setRenewal(undefined)}
             />
           )}
-          <p className="text-caption text-muted-foreground">
-            Blank, or says it refused to connect? Some apps can't be shown
-            inside Studio: use Open in new tab.
-          </p>
+          {!app && (
+            <p className="text-caption text-muted-foreground">
+              Blank, or says it refused to connect? Some apps can't be shown
+              inside Studio: use Open in new tab.
+            </p>
+          )}
         </>
       )}
     </div>

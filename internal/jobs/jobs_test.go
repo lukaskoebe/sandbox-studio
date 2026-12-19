@@ -591,7 +591,7 @@ func TestKeptJobStartsAgain(t *testing.T) {
 	f := newFixture(t)
 	f.s.Connected(f.sb.ID)
 	kept, err := f.start(t, agentproto.JobStartParams{Name: "listen", Command: []string{"listen --all"}, Port: 8080, Keep: true})
-	if err != nil || !kept.Keep {
+	if err != nil || kept.Restart != store.RestartOnFailure || kept.Retries != DefaultRetries {
 		t.Fatalf("started %+v, %v", kept, err)
 	}
 	plain, _ := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm run dev"}})
@@ -605,7 +605,7 @@ func TestKeptJobStartsAgain(t *testing.T) {
 		f.s.Connected(f.sb.ID)
 		eventually(t, "the job to start again", func() bool { return f.running(t, "listen").ID != "" && !f.job(t, last).Waiting() })
 		again := f.running(t, "listen")
-		if again.ID == last || !again.Keep || again.Port != 8080 || again.ChatID != f.chat.ID || again.Command[0] != "listen --all" {
+		if again.ID == last || again.Restart != store.RestartOnFailure || again.Port != 8080 || again.ChatID != f.chat.ID || again.Command[0] != "listen --all" {
 			t.Fatalf("again %+v", again)
 		}
 		last = again.ID
@@ -623,8 +623,8 @@ func TestKeptJobStartsAgain(t *testing.T) {
 	if n := f.m.all(); len(n) != 0 {
 		t.Fatalf("news %+v", n)
 	}
-	// It exits by itself: that's its end, with news.
-	f.g.exit(f.running(t, "listen").ID, 3, "bye\n")
+	// It exits by itself without failing: that's its end, with news.
+	f.g.exit(f.running(t, "listen").ID, 0, "bye\n")
 	eventually(t, "its news", func() bool { return len(f.m.all()) == 1 })
 	f.g.restart()
 	f.s.Connected(f.sb.ID)
@@ -645,7 +645,7 @@ func TestKeptJobStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.stopComputer(t, b.ID)
-	if j, err := f.s.Stop(ctx, f.job(t, b.ID), store.JobByUser); err != nil || j.Waiting() || f.job(t, b.ID).Keep {
+	if j, err := f.s.Stop(ctx, f.job(t, b.ID), store.JobByUser); err != nil || j.Waiting() || f.job(t, b.ID).Waiting() {
 		t.Fatalf("stopped %+v, %v", j, err)
 	}
 	f.setStopped(false)
@@ -662,6 +662,7 @@ func TestKeptJobCantStart(t *testing.T) {
 	old := startRetry
 	startRetry = time.Millisecond
 	t.Cleanup(func() { startRetry = old })
+	fastRetries(t)
 	f := newFixture(t)
 	f.s.Connected(f.sb.ID)
 	bad, _ := f.start(t, agentproto.JobStartParams{Name: "bad", Command: []string{"bad"}, Keep: true})
@@ -681,7 +682,8 @@ func TestKeptJobCantStart(t *testing.T) {
 	f.s.Connected(f.sb.ID)
 	eventually(t, "the news", func() bool { return len(f.m.all()) == 2 })
 	text := f.m.all()[0].text + f.m.all()[1].text
-	if !strings.Contains(text, "couldn't start again with it: No such directory.") || !strings.Contains(text, "exited with code 127") {
+	if !strings.Contains(text, "couldn't start again with it: No such directory.") || !strings.Contains(text, "exited with code 127") ||
+		!strings.Contains(text, "Studio had started it again 5 times in a row and now leaves it off.") {
 		t.Fatalf("news %s", text)
 	}
 	eventually(t, "none to wait", func() bool {

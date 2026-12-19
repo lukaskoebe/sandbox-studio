@@ -23,6 +23,7 @@ it allows, and an answer to the old card finds it gone (`Store.RequestExactAppro
 | `credential.issue` | `studio-agent credential` asking for credentials from a secret with a kind | `internal/credentials` ([network](network.md#credentials)) |
 | `studio.report` | an agent offering a report for Studio's developers (`report_issue`) | `internal/reports` ([reports](reports.md)) |
 | `teammate.soul` | a teammate's agent proposing a new soul for itself (`soul_propose`); a newer proposal of the teammate replaces the card | `internal/souls` ([teammates](teammates.md#soul-changes)) |
+| `app.publish` | a teammate's agent proposing an app it keeps for the user, or a change of what one is (`studio app propose`); a newer proposal of the app replaces the card. It doesn't hold up runs (`NoWait`). With the settings in the repository it is a `studio.proposal` instead | `internal/apps` ([design/apps.md](design/apps.md)) |
 | `task.schedule` | a teammate's agent proposing a schedule for one of its tasks, or taking one away (`task_create`, `task_schedule`); a newer proposal for the task replaces the card. It doesn't hold up runs (`NoWait`) | `internal/tasks` ([scheduled tasks](design/scheduled-tasks.md#schedules-agents-propose)) |
 | `teammate.budget` | a teammate's agent past its turns of the day, once a day; Allow gives 24 more, Deny is Not today. It doesn't hold up runs (`NoWait`) | `internal/budget` ([scheduled tasks](design/scheduled-tasks.md#turn-budget)) |
 | `teammate.ask` | a teammate's agent asking another teammate a question (`studio ask`), the first time for the pair, or each time when the other's network level is freer. It doesn't hold up runs (`NoWait`) | `internal/peers` ([teammates](teammates.md#questions-between-teammates)) |
@@ -210,6 +211,7 @@ decide does:
 |---|---|---|
 | `suggest.*` | the rules for the host that apply to the computer changed, or the tool's policy or definition (`suggest.Stale`) | 409 |
 | `teammate.soul` | the teammate's instructions are no longer the ones in the proposal's `old` (`souls.Moved`) | 409, unless the decision carries the user's edit (`soul`), which saves: the user wrote it with both in view |
+| `app.publish` | the app changed, other than its program, or its teammate is gone | 409, and the card says so |
 | `task.schedule` | the task's schedule changed, the task is done, or it is gone | 409, and the card closes as `outdated` |
 | `mcp.connect`, `memory.share` | never | |
 

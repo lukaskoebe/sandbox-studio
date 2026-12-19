@@ -77,6 +77,7 @@ export default defineConfig({
             'secrets',
             'mcp-servers',
             'teammates-providers',
+            'apps',
             'lead',
             'templates',
             'checkpoints',

@@ -45,6 +45,8 @@ type Service struct {
 	Repos Repos
 	// Tasks applies a task's file as the task dialog would, with its checks and next runs.
 	Tasks *tasks.Service
+	// Apps applies an app's files; nil: apps are left alone.
+	Apps Apps
 	// Sign is who commits as a committer (memrepo.Service.Signature).
 	Sign func(ctx context.Context, tm store.Teammate, by string) object.Signature
 	// Settle wakes the network engine after rules changed (policy.Engine.Settle).
@@ -131,7 +133,7 @@ func (s *Service) Export(ctx context.Context, tm store.Teammate, repo *git.Repos
 			files[dir+"schedule"] = studiorepo.FormatSchedule(sched, false)
 		}
 	}
-	return files, nil
+	return files, s.exportApps(ctx, tm, repo, files)
 }
 
 // slug is a task's folder name from its title: lower-case ASCII letters and digits, words
@@ -499,7 +501,7 @@ func (s *Service) Move(ctx context.Context, tm store.Teammate) (store.Teammate, 
 		sig := studiorepo.Studio
 		sig.When = s.now()
 		msg := "Move " + tm.Name + "'s settings into the repository\n\n" +
-			"Studio runs what these files say from now on: soul.md, teammate.yaml, tasks/ and network/rules.yaml."
+			"Studio runs what these files say from now on: soul.md, teammate.yaml, tasks/, network/rules.yaml and apps/."
 		hash, err := commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: msg, Settings: true, Gated: true})
 		if err != nil {
 			return err
@@ -762,6 +764,11 @@ func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tre
 	if err != nil {
 		errs = append(errs, fmt.Errorf("tasks: %w", err))
 		failed = append(failed, failedTasks...)
+	}
+	failedApps, err := s.landApps(ctx, tm, tree, read, changed, l)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("apps: %w", err))
+		failed = append(failed, failedApps...)
 	}
 	if s.Changed != nil {
 		s.Changed(tm.EnvironmentID)

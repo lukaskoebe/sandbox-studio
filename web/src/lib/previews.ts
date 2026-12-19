@@ -84,6 +84,17 @@ export async function openPreviewTab(
     }
     return
   }
+  await openInTab(
+    () => previewLoginURL(env, id, port, { fresh, path }),
+    "Could not open preview"
+  )
+}
+
+/** Opens a tab on the click that asked for it, and sends it to the address once that is there. */
+export async function openInTab(
+  address: () => Promise<string>,
+  failed: string
+) {
   let popup: Window | null = null
   try {
     popup = window.open("about:blank", "_blank")
@@ -91,23 +102,21 @@ export async function openPreviewTab(
     popup = null
   }
   if (!popup) {
-    toast.error("Could not open preview", {
-      description: "Allow pop-ups for Studio, then select this preview again.",
+    toast.error(failed, {
+      description: "Allow pop-ups for Studio, then try again.",
     })
     return
   }
   try {
     popup.opener = null
-    popup.location.replace(
-      await previewLoginURL(env, id, port, { fresh, path })
-    )
+    popup.location.replace(await address())
   } catch (error) {
     try {
       popup.close()
     } catch {
       // The browser may already have closed the blank tab.
     }
-    toast.error("Could not open preview", {
+    toast.error(failed, {
       description:
         error instanceof TypeError
           ? "Could not reach Studio. Check the connection and try again."

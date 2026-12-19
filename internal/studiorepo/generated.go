@@ -17,6 +17,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/artifacts"
 )
 
@@ -100,7 +101,7 @@ underscores. A path that isn't in the table has no place here: put work of your 
 ## Proposals
 
 Once the user keeps your settings here, a change to a file the user approves (soul.md, teammate.yaml,
-a schedule, network/rules.yaml) is a proposal: commit it, push it to a branch named
+a schedule, network/rules.yaml, apps/<name>/app.yaml) is a proposal: commit it, push it to a branch named
 ` + "`propose/<name>`" + ` (` + "`git push origin HEAD:propose/morning-schedule`" + `), and Studio shows it to the user
 with what it changes. When they approve, Studio merges it into main as them and runs it; when they
 decline, the branch stays as it is. Pushing the branch again updates the proposal. ` + "`git pull`" + ` after
@@ -156,6 +157,25 @@ const tasksReadme = "## A task\n\n`tasks/morning-brief/task.md`:\n\n" +
 	"task the user made, change only with the user's approval (its status and due, and your own tasks, are yours): push it to a branch\n" +
 	"`propose/<name>` (`git push origin HEAD:propose/morning-brief`) and Studio shows it to them as a proposal; when they\n" +
 	"approve, Studio merges it into main. Until then these files are notes, and tasks and schedules are `studio task …`.\n"
+
+// appsReadme is the format of apps/, for apps/README.md.
+var appsReadme = "An app is a small tool the user opens from Studio's Apps page: a page of this repository, or a program in your\n" +
+	"computer that serves one. The user approves adding or changing an app; its page, its code and its job\n" +
+	"are yours to improve at any time.\n\n" +
+	"## An app that is a page\n\n`apps/price-watch/app.yaml`:\n\n" +
+	"```yaml\ntitle: Price watch\nicon: chart\npage: projects/price-watch/index.html\n```\n\n" +
+	"Studio shows the page as main has it, with the rules of an artifact (projects/README.md): no network, nothing kept.\n" +
+	"Keep its data in a file beside it and push that; it needs no computer, so it opens at once, also on the user's phone.\n\n" +
+	"## An app with a server\n\n" +
+	"```yaml\ntitle: Price watch\nicon: chart\nserve:\n  job: price-watch       # jobs/price-watch.yaml\n" +
+	"  start: on-open         # or keep: runs for as long as your computer does\n  idle-stop: 30m         # on-open: stops after this long without use\n```\n\n" +
+	"`jobs/price-watch.yaml`, which needs no approval:\n\n" +
+	"```yaml\ncommand: python3 serve.py\ndir: ~/studio/projects/price-watch\nport: 8000\nrestart: on-failure     # never, on-failure or always\nmax-retries: 5\n```\n\n" +
+	"Opening it starts your computer and the job. Serve on 127.0.0.1, write data to a file so that a restart loses\n" +
+	"nothing, and ask for no sign-in: only the user reaches it. `studio app list` says whether it runs, `studio job logs <job>`\n" +
+	"what it printed. On the user's phone its scripts have no document.cookie and no service worker: use localStorage.\n\n" +
+	"The icons: " + strings.Join(agentproto.AppIcons, ", ") + ".\n\n" +
+	"Once the user keeps your settings here, Studio reads these files. Until then `studio app propose` is the way, and they are notes.\n"
 
 // memoryReadme is the format of memory/ (internal/memfile), for memory/README.md.
 const memoryReadme = "Once the user moves your memory here (your settings, Knowledge), these files are your memory:\n" +

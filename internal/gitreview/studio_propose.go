@@ -202,7 +202,7 @@ func (s *Service) raiseProposal(ctx context.Context, tm store.Teammate, sb store
 	}
 	if len(gated) == 0 {
 		return []string{"Sandbox Studio: " + branch + " changes nothing that needs the user's approval (soul.md, teammate.yaml, " +
-			"a schedule, a task.md of a task the user made, network/rules.yaml, tools/mcp/); push other files to main."}, ""
+			"a schedule, a task.md of a task the user made, network/rules.yaml, apps/<name>/app.yaml, tools/mcp/); push other files to main."}, ""
 	}
 	if envFiles := envCopiesOf(gated); len(envFiles) > 0 && (len(envFiles) < len(gated) || len(others) > 0) {
 		return []string{"Sandbox Studio: " + branch + " is kept, but it changes the environment's files (" + strings.Join(envFiles, ", ") +
@@ -750,7 +750,7 @@ func RenderProposedFile(path string, old, new []byte, tree studiorepo.Tree, fact
 	}
 	if t.Render != nil {
 		if r := t.Render(studiorepo.RenderInput{Path: path, Old: old, New: new, Tree: tree, Facts: facts}); r != nil {
-			f.Renderer, f.Before, f.After, f.Schedule, f.Rules, f.Settings = r.Renderer, r.Before, r.After, r.Schedule, r.Rules, r.Settings
+			f.Renderer, f.Before, f.After, f.Schedule, f.Rules, f.Settings, f.App = r.Renderer, r.Before, r.After, r.Schedule, r.Rules, r.Settings, r.App
 		}
 	}
 	return f

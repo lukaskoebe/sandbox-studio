@@ -1,5 +1,6 @@
 import {
   AlarmIcon,
+  AppWindowIcon,
   BrainIcon,
   CalendarDotsIcon,
   ChatCircleDotsIcon,
@@ -332,6 +333,19 @@ const kinds: Record<string, ApprovalKind> = {
       return p ? `${p.teammateName} proposes: ${p.title}` : a.subject
     },
     icon: GitBranchIcon,
+    area: "chat",
+  },
+  // A teammate proposes an app it keeps for the user (docs/design/apps.md), or a change to one.
+  "app.publish": {
+    title: "App",
+    summary: (a) => {
+      const p = a.appProposal
+      if (!p) return a.subject
+      return p.before
+        ? `${p.teammateName} wants to change the app ${p.before.title}`
+        : `${p.teammateName} wants to add the app ${p.app.title}`
+    },
+    icon: AppWindowIcon,
     area: "chat",
   },
   // A teammate proposes a schedule for one of its tasks, or taking one away.
@@ -758,6 +772,12 @@ export function approvalDecision(a: Approval): string {
     const p = a.repoProposal
     if (a.status === "approved")
       return p?.decided === "always" ? "Always approved" : "Merged"
+    if (a.status === "denied") return "Declined"
+    return p?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
+  }
+  if (a.kind === "app.publish") {
+    const p = a.appProposal
+    if (a.status === "approved") return p?.before ? "Changed" : "Added"
     if (a.status === "denied") return "Declined"
     return p?.state === "replaced" ? "Replaced by a newer one" : "Dismissed"
   }
