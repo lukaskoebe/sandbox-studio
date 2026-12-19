@@ -33,7 +33,7 @@ func (m stepMessenger) SendNext(ctx context.Context, env, chatID, text string, f
 	if c.State == store.ChatTerminal {
 		return errors.New("the chat runs in a terminal")
 	}
-	if err := (leadMessenger{m.s}).ready(ctx, env, c.SandboxID); err != nil {
+	if err := leadMessenger(m).ready(ctx, env, c.SandboxID); err != nil {
 		return err
 	}
 	launch, err := m.s.chatLaunchFor(ctx, env, chatID)
