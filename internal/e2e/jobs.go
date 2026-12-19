@@ -28,7 +28,7 @@ type fakeJob struct {
 }
 
 // appPage is what a "serve <port>" job answers: a small tool, as a teammate would write one.
-const appPage = `<!doctype html><html><head><title>Desk</title><style>
+const appPage = `<!doctype html><html><head><title>Desk</title><meta name="viewport" content="width=device-width"><style>
 body{font:14px system-ui;margin:0;padding:24px;background:#f7f6f2;color:#222}h1{font-size:20px;margin:0 0 12px}
 li{padding:6px 0;border-bottom:1px solid #ddd}ul{list-style:none;padding:0;max-width:420px}
 @media (prefers-color-scheme:dark){body{background:#1c1c1a;color:#eee}li{border-color:#444}}</style></head>
