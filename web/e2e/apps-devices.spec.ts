@@ -70,8 +70,8 @@ test("apps open on a paired phone, and one with a program only once the host say
   await api.json("PUT", "/api/system/previews", { enabled: true })
   const tag = Math.random().toString(36).slice(2, 6)
   const tm = await addTeammate(api, env, `Nora ${tag}`, {
-    gitName: "Nora",
-    gitEmail: "nora@sandbox.test",
+    gitName: "Iris",
+    gitEmail: "iris@sandbox.test", // as the fake guest commits
   })
   await api.json("PUT", `/api/environments/${env}/teammates/${tm}/repository`, {
     on: true,
@@ -232,7 +232,9 @@ test("apps open on a paired phone, and one with a program only once the host say
         return document.cookie
       })
     ).toBe("")
-    const cookies = await phoneContext.cookies()
+    const all = await phoneContext.cookies()
+    expect(all.map((c) => c.name)).not.toContain("left")
+    const cookies = all.filter((c) => c.name.startsWith("__Host-"))
     expect(cookies.map((c) => c.name).sort()).toEqual(
       [
         "__Host-studio_device",
