@@ -172,7 +172,8 @@ as any others; answering one covers the next try. To allow ahead, make a
 **While a teammate works on its own.** A teammate at [Acts](teammates.md#on-its-own) gets the same
 for one computer, in an environment that asks: while every turn that runs there was started
 without the user, what would be held is refused at once (`approvals.Alone`) and recorded with
-`alone`. As soon as the user is there, by a message or at a terminal, it asks again. How Studio
+`alone`. As soon as the user is there, by a message or at a terminal, it asks again; an open
+[app](design/apps.md) or preview doesn't count, as its tab may be left open. How Studio
 tells is in [the design](design/gates-and-grants.md#working-on-its-own). These requests are left
 out of Needs you, the counts, the notifications and Lead's day, and hold up no later scheduled run
 or check-in; Home has them as one line per teammate, where

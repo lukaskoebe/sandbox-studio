@@ -11,8 +11,8 @@
   a to-do board, and keep it up to date. You add it from a card, and it opens from the new **Apps**
   page. An app is a page, which needs no computer, or a program in the teammate's computer, which
   starts when you open it and stops when nobody uses it.
-- **Apps on your phone.** A program's app opens on paired devices once you turn on **Also on paired
-  devices** for it, on the computer running Studio. Each app has a port of its own there, which your
+- **Apps on your phone.** A program's app opens on paired devices once you tick **Also on paired
+  devices** under **⋯**, on the computer running Studio. Each app has a port of its own there, which your
   firewall must let in. While one is open to devices, they reach Studio by its name only: a device
   you paired by IP address pairs again.
 - **Teammates that go on by themselves.** **On its own** in a teammate's settings is off, as before,
