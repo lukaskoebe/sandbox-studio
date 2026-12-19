@@ -345,10 +345,22 @@ func (m *app) matePane(w, h int) []string {
 		level = levelWords(m.env.SecurityLevel) + styleDim.Render(", the environment's")
 	}
 	lines = append(lines, label("NETWORK")+level+styleDim.Render(clip(" · new rules apply to "+scopeWords(t), max(w-11-len(level), 0))))
+	lines = append(lines, label("ON ITS OWN")+clip(ownWords(t), max(w-11, 0)))
 	hint := "enter writes to " + t.Name + "; the first prompt starts a thread"
 	if sb := m.computerOn(); sb != nil {
 		hint += " on " + sb.Name
 	}
 	lines = append(lines, "", styleDim.Render(clip(hint+".", w)))
 	return lines[:min(len(lines), h)]
+}
+
+// ownWords is how far a teammate goes without the user, as its settings say it in Studio.
+func ownWords(t store.Teammate) string {
+	switch t.OnItsOwn {
+	case store.OwnSuggests:
+		return "Suggests its next steps"
+	case store.OwnActs:
+		return fmt.Sprintf("Acts, up to %d %s a day", t.OwnTurns, plural(t.OwnTurns, "own turn", "own turns"))
+	}
+	return "Off"
 }

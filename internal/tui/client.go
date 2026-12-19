@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -239,11 +240,12 @@ func (c *Client) Teammates(ctx context.Context, env string) ([]store.Teammate, e
 	return out, err
 }
 
-// PendingApprovals lists the pending approvals of every environment, newest first.
+// PendingApprovals lists the pending approvals of every environment, newest first, without those
+// refused while a teammate worked on its own, which nobody waits on: Studio's Home has them.
 func (c *Client) PendingApprovals(ctx context.Context) ([]api.ApprovalView, error) {
 	var out []api.ApprovalView
 	_, err := c.send(ctx, http.MethodGet, "/api/approvals?status=pending", nil, nil, &out)
-	return out, err
+	return slices.DeleteFunc(out, func(a api.ApprovalView) bool { return a.Alone }), err
 }
 
 // Lifecycle starts, stops, suspends or resumes a sandbox and returns it as it is then. A start or
