@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.49.0 — 2026-12-20
 
 - **Studio on your phone without a connection.** The web app on a paired phone opens offline and
   shows Studio as it last was: Home, what needs you, teammates and the last 20 chats, to read. A
