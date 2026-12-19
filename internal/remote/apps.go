@@ -488,6 +488,7 @@ func (s *Server) appGate(p *appPort) http.Handler {
 			return
 		}
 		defer left()
+		clear(w.Header()) // the proxy sets them on the app's answer: twice, a browser ignores some
 		proxy.ServeHTTP(finalOnly{w}, r.WithContext(context.WithValue(ctx, appPlaceKey{}, appPlace{id, port, sess.jar})))
 	})
 }
