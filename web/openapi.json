@@ -22891,7 +22891,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, own",
+            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own",
             "type": "object"
           },
           "perDay": {

@@ -395,7 +395,7 @@ type TurnBudget struct {
 	PerDay int            `json:"perDay" minimum:"0" maximum:"1000" doc:"Turns a day the teammate's agent may start without you; 0 for no limit"`
 	Day    string         `json:"day" doc:"Studio's local date"`
 	Used   int            `json:"used" doc:"The turns it started today"`
-	Kinds  map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, scan, own"`
+	Kinds  map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own"`
 	Extra  int            `json:"extra" doc:"The turns you allowed past the budget today"`
 	Card   string         `json:"card,omitempty" doc:"The card that asks you for more, while one does"`
 	// Refused is set once you said not today.

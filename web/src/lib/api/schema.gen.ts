@@ -14284,7 +14284,7 @@ export interface components {
              * @description The turns you allowed past the budget today
              */
             extra: number;
-            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, own */
+            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own */
             kinds: {
                 [key: string]: number;
             };
