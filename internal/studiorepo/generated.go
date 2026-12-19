@@ -173,7 +173,7 @@ var appsReadme = "An app is a small tool the user opens from Studio's Apps page:
 	"```yaml\ncommand: python3 serve.py\ndir: ~/studio/projects/price-watch\nport: 8000\nrestart: on-failure     # never, on-failure or always\nmax-retries: 5\n```\n\n" +
 	"Opening it starts your computer and the job. Serve on 127.0.0.1, write data to a file so that a restart loses\n" +
 	"nothing, and ask for no sign-in: only the user reaches it. `studio app list` says whether it runs, `studio job logs <job>`\n" +
-	"what it printed.\n\n" +
+	"what it printed. On the user's phone its scripts have no document.cookie and no service worker: use localStorage.\n\n" +
 	"The icons: " + strings.Join(agentproto.AppIcons, ", ") + ".\n\n" +
 	"Once the user keeps your settings here, Studio reads these files. Until then `studio app propose` is the way, and they are notes.\n"
 

@@ -18,7 +18,8 @@ var (
 			"(--page projects/price-watch/index.html). It opens at once, also on the user's phone, without your computer; it has no " +
 			"network, so keep its data in a file beside it and push that to update it. Or a server in this computer (--command 'python3 serve.py' " +
 			"--dir ~/studio/projects/price-watch --port 8000): opening the app starts the computer and the command, as a job with the app's name, and " +
-			"it stops when nobody used it for --idle-stop. Listen on 127.0.0.1, ask for no sign-in (only the user reaches it), and keep what must last in files.\n\n" +
+			"it stops when nobody used it for --idle-stop. Listen on 127.0.0.1, ask for no sign-in (only the user reaches it), and keep what must last in files. " +
+			"The user may open it on their phone too: there scripts have no document.cookie and no service worker, so use localStorage.\n\n" +
 			"Use the command again with the same name to change an app: what you leave out stays. A new title, icon, page or start asks " +
 			"the user again; a new command, dir, port or restart doesn't, nor does changing the app's own files.\n\n" +
 			"Example: studio app propose price-watch --title 'Price watch' --icon chart --page projects/price-watch/index.html --reason 'The prices you asked me to follow, updated each morning.'",
