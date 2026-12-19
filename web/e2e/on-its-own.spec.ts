@@ -156,10 +156,10 @@ test("Acts: a next step starts by itself, what nothing allows is refused as one 
   await expect
     .poll(
       async () =>
-        (await api.json<{ state: string }>(
+        (await api.json<{ chat: { state: string } }>(
           "GET",
           `/api/environments/${env}/chats/${chat}`
-        ))!.state
+        ))!.chat.state
     )
     .toBe("running")
   const title = "Run the tests again"

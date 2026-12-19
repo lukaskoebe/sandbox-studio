@@ -490,6 +490,11 @@ function EnvironmentFile({
   const problems = plan.data?.problems ?? []
   return (
     <div className="grid min-w-0 gap-2 rounded-md border p-2">
+      {fresh && (
+        <p className="[overflow-wrap:anywhere]">
+          New: <span className="font-mono">{path}</span>
+        </p>
+      )}
       <Textarea
         aria-label={path}
         spellCheck={false}
