@@ -154,20 +154,18 @@ test("apps open on a paired phone, and one with a program only once the host say
     await picture(phone, "phone-closed")
     const own = (path: string, method: string, body?: string) =>
       phone.evaluate(
-        async (r) =>
-          (
-            await fetch(r.path, {
-              method: r.method,
-              headers: { "Content-Type": "application/json" },
-              body: r.body,
-            })
-          ).status,
+        async (r) => {
+          const got = await fetch(r.path, {
+            method: r.method,
+            headers: { "Content-Type": "application/json" },
+            body: r.body,
+          })
+          return got.status
+        },
         { path, method, body }
       )
     const base = `/api/environments/${env}/apps`
-    expect(await own(`${base}/${desk}/devices`, "PUT", '{"on":true}')).toBe(
-      403
-    )
+    expect(await own(`${base}/${desk}/devices`, "PUT", '{"on":true}')).toBe(403)
     expect(await own(`${base}/${desk}/device-login`, "POST")).toBe(409)
 
     // The host opens it to devices.
@@ -176,7 +174,9 @@ test("apps open on a paired phone, and one with a program only once the host say
     await expect(ask).toHaveCount(0)
     await bar.getByRole("button", { name: "App options" }).click()
     await expect(item).toBeChecked()
-    await expect(page.getByText(/^Devices open it on port \d+\.$/)).toBeVisible()
+    await expect(
+      page.getByText(/^Devices open it on port \d+\.$/)
+    ).toBeVisible()
     await picture(page, "devices-menu")
     await page.keyboard.press("Escape")
     await api.json("PUT", `${base}/${shed}/devices`, { on: true })

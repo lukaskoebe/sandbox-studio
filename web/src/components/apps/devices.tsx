@@ -52,7 +52,10 @@ function useSetDevices(env: string, a: App, onChanged: () => void) {
   return {
     ...set,
     to: (on: boolean, options?: Parameters<typeof set.mutate>[1]) =>
-      set.mutate({ params: { path: { env, id: a.id } }, body: { on } }, options),
+      set.mutate(
+        { params: { path: { env, id: a.id } }, body: { on } },
+        options
+      ),
   }
 }
 
@@ -115,57 +118,57 @@ export function DevicesDialog({
 }) {
   const set = useSetDevices(env, a, onChanged)
   return (
-      <AlertDialog
-        open={open}
-        onOpenChange={(to) => {
-          if (!to) set.reset()
-          onOpenChange(to)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Open {a.title} on your devices?</AlertDialogTitle>
-            <AlertDialogDescription className="grid gap-2">
-              <span>
-                Every phone and computer you paired can open it, through remote
-                access, on a port of its own from 7900 on. A firewall has to let
-                that port in.
-              </span>
-              <span>
-                While an app is open to devices, Studio answers them by its name
-                only, not by this computer&apos;s address. A device paired by
-                the address has to pair again by the name.
-              </span>
-              <span>
-                {a.teammateName} writes the app&apos;s page. It can&apos;t reach
-                Studio or other apps. But if a device opens other web services
-                at this computer&apos;s address, the page may read cookies those
-                set for scripts.
-              </span>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {set.isError && (
-            <p
-              role="alert"
-              className="flex gap-1.5 text-xs/relaxed text-destructive"
-            >
-              <WarningIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              {errorMessage(set.error)}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={set.isPending}
-              onClick={(e) => {
-                e.preventDefault()
-                set.to(true, { onSuccess: () => onOpenChange(false) })
-              }}
-            >
-              Open to devices
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+    <AlertDialog
+      open={open}
+      onOpenChange={(to) => {
+        if (!to) set.reset()
+        onOpenChange(to)
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Open {a.title} on your devices?</AlertDialogTitle>
+          <AlertDialogDescription className="grid gap-2">
+            <span>
+              Every phone and computer you paired can open it, through remote
+              access, on a port of its own from 7900 on. A firewall has to let
+              that port in.
+            </span>
+            <span>
+              While an app is open to devices, Studio answers them by its name
+              only, not by this computer&apos;s address. A device paired by the
+              address has to pair again by the name.
+            </span>
+            <span>
+              {a.teammateName} writes the app&apos;s page. It can&apos;t reach
+              Studio or other apps. But if a device opens other web services at
+              this computer&apos;s address, the page may read cookies those set
+              for scripts.
+            </span>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {set.isError && (
+          <p
+            role="alert"
+            className="flex gap-1.5 text-xs/relaxed text-destructive"
+          >
+            <WarningIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            {errorMessage(set.error)}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={set.isPending}
+            onClick={(e) => {
+              e.preventDefault()
+              set.to(true, { onSuccess: () => onOpenChange(false) })
+            }}
+          >
+            Open to devices
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

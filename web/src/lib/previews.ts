@@ -91,7 +91,10 @@ export async function openPreviewTab(
 }
 
 /** Opens a tab on the click that asked for it, and sends it to the address once that is there. */
-export async function openInTab(address: () => Promise<string>, failed: string) {
+export async function openInTab(
+  address: () => Promise<string>,
+  failed: string
+) {
   let popup: Window | null = null
   try {
     popup = window.open("about:blank", "_blank")
