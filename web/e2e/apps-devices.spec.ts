@@ -191,10 +191,7 @@ test("apps open on a paired phone, and one with a program only once the host say
     await picture(phone, "phone-open")
     const open = async () => {
       const tab = phoneContext.waitForEvent("page")
-      await phone
-        .getByTestId("app-says")
-        .getByRole("button", { name: "Open" })
-        .click()
+      await says.getByRole("button", { name: "Open" }).click()
       return tab
     }
     const app = await open()
@@ -219,56 +216,48 @@ test("apps open on a paired phone, and one with a program only once the host say
     // What the app's own scripts can do: reach their program, and nothing else.
     const studioPort = new URL(origin).port
     expect(await reach(app, `${at.origin}/data`)).toBe("200")
-    for (const url of [
+    const elsewhere = [
       `${origin}/api/environments`,
       `https://${at.hostname}:${studioPort}/api/environments`,
       `${otherAt.origin}/`,
-    ])
+    ]
+    for (const url of elsewhere) {
       expect(await reach(app, url), url).toBe("blocked")
+    }
     // No cookie is there to read or to leave for another app, though the browser keeps three.
-    expect(
-      await app.evaluate(() => {
-        document.cookie = "left=behind; path=/"
-        return document.cookie
-      })
-    ).toBe("")
+    const seen = await app.evaluate(() => {
+      document.cookie = "left=behind; path=/"
+      return document.cookie
+    })
+    expect(seen).toBe("")
     const all = await phoneContext.cookies()
     expect(all.map((c) => c.name)).not.toContain("left")
     const cookies = all.filter((c) => c.name.startsWith("__Host-"))
-    expect(cookies.map((c) => c.name).sort()).toEqual(
-      [
-        "__Host-studio_device",
-        `__Host-studio_app_${at.port}`,
-        `__Host-studio_app_${otherAt.port}`,
-      ].sort()
-    )
+    const names = [
+      "__Host-studio_device",
+      `__Host-studio_app_${at.port}`,
+      `__Host-studio_app_${otherAt.port}`,
+    ]
+    expect(cookies.map((c) => c.name).sort()).toEqual(names.sort())
     for (const c of cookies) {
-      expect(c.httpOnly && c.secure && c.sameSite === "Strict", c.name).toBe(
-        true
-      )
-      expect(c.domain).toBe(
-        c.name === "__Host-studio_device"
-          ? new URL(origin).hostname
-          : at.hostname
-      )
+      const strict = c.httpOnly && c.secure && c.sameSite === "Strict"
+      expect(strict, c.name).toBe(true)
+      const studios = c.name === "__Host-studio_device"
+      expect(c.domain).toBe(studios ? new URL(origin).hostname : at.hostname)
     }
     // It can't frame the other app, nor go there with the phone's sign-in.
-    const framed = await app.evaluate(
-      (u) =>
-        new Promise<string>((done) => {
-          const f = document.createElement("iframe")
-          f.onload = () => {
-            try {
-              done(f.contentDocument?.body.textContent ?? "apart")
-            } catch {
-              done("apart")
-            }
-          }
-          f.src = u
-          document.body.append(f)
-        }),
-      `${otherAt.origin}/`
-    )
+    const framed = await app.evaluate(async (u) => {
+      const f = document.createElement("iframe")
+      const loaded = new Promise((done) => (f.onload = done))
+      f.src = u
+      document.body.append(f)
+      await loaded
+      try {
+        return f.contentDocument?.body.textContent ?? "apart"
+      } catch {
+        return "apart"
+      }
+    }, `${otherAt.origin}/`)
     expect(framed).toBe("apart")
     await app.evaluate((u) => void (location.href = u), `${otherAt.origin}/`)
     await expect(app.getByText("Open this app from Studio.")).toBeVisible()
@@ -292,9 +281,8 @@ test("apps open on a paired phone, and one with a program only once the host say
 
     // A revoke ends the rest.
     await api.json("POST", "/api/remote/devices/revoke-all")
-    await expect
-      .poll(() => reach(other, `${otherAt.origin}/data`))
-      .not.toBe("200")
+    const still = () => reach(other, `${otherAt.origin}/data`)
+    await expect.poll(still).not.toBe("200")
   } finally {
     await phoneBrowser.close()
     for (const id of [desk, shed])
