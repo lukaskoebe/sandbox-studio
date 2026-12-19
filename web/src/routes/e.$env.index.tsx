@@ -20,6 +20,7 @@ import { MemoryRemovals } from "@/components/memory-removals"
 import { SkippedRunsNotice } from "@/components/routines"
 import { SuggestionNotice } from "@/components/suggestion-notice"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
+import { OfflineOff } from "@/components/offline"
 import { NeedsYouList } from "@/components/needs-you"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
 import { RebaseAllDialog } from "@/components/rebase-sandbox-dialog"
@@ -38,6 +39,7 @@ import {
 import { $api, type Approval, type Sandbox } from "@/lib/api/client"
 import { useClaimApprovals } from "@/lib/approval-claims"
 import { useNotificationPermission } from "@/lib/notifications"
+import { useOffline } from "@/lib/offline/state"
 import { usePreviewSetting } from "@/lib/preview-setting"
 import {
   approvalDecision,
@@ -87,26 +89,30 @@ function Home() {
     <ColumnPage
       title="Home"
       titleHidden
-      intro={summary(waiting.length, running.length)}
+      intro={summary(waiting.length, running.length, useOffline())}
       narrow
     >
-      <SetupCard env={env} />
-      <OnboardingCard env={env} />
-      <NotificationsBanner />
-      <PreviewsNotice env={env} />
-      <HostDiskNotice />
-      <RemoteIdleNotice env={env} />
-      <DisksNotice env={env} />
-      <BaseNotice env={env} sandboxes={sandboxes.data ?? []} />
-      <DiskNotice env={env} sandboxes={sandboxes.data ?? []} />
-      <McpFailingNotice env={env} />
-      <MemoryRemovals env={env} />
-      <SkippedRunsNotice env={env} />
-      {waiting.length === 0 && (
-        <SuggestionNotice env={env} teammates={teammates.data ?? []} />
-      )}
+      <OfflineOff>
+        <SetupCard env={env} />
+        <OnboardingCard env={env} />
+        <NotificationsBanner />
+        <PreviewsNotice env={env} />
+        <HostDiskNotice />
+        <RemoteIdleNotice env={env} />
+        <DisksNotice env={env} />
+        <BaseNotice env={env} sandboxes={sandboxes.data ?? []} />
+        <DiskNotice env={env} sandboxes={sandboxes.data ?? []} />
+        <McpFailingNotice env={env} />
+        <MemoryRemovals env={env} />
+        <SkippedRunsNotice env={env} />
+        {waiting.length === 0 && (
+          <SuggestionNotice env={env} teammates={teammates.data ?? []} />
+        )}
+      </OfflineOff>
       {empty ? (
-        <GetStarted env={env} />
+        <OfflineOff>
+          <GetStarted env={env} />
+        </OfflineOff>
       ) : (
         <>
           <ContinuePlaces
@@ -117,7 +123,9 @@ function Home() {
           />
           <NeedsYou approvals={waiting} />
           <Suggested approvals={suggested} />
-          <LeadTodayCard env={env} />
+          <OfflineOff>
+            <LeadTodayCard env={env} />
+          </OfflineOff>
           <SessionLines
             env={env}
             sandboxes={sandboxes.data ?? []}
@@ -347,12 +355,17 @@ function DiskNotice({ env, sandboxes }: { env: string; sandboxes: Sandbox[] }) {
 }
 
 /** Where things stand, in place of a "Home" heading the crumb already says: "2 need you · 3 working". */
-function summary(waiting: number, working: number) {
+function summary(waiting: number, working: number, offline: boolean) {
   const needs =
     waiting === 0
-      ? "Nothing needs you"
-      : `${waiting} ${waiting === 1 ? "needs" : "need"} you`
-  const busy = working === 0 ? "nobody working" : `${working} working`
+      ? `Nothing ${offline ? "needed" : "needs"} you`
+      : `${waiting} ${offline ? "needed" : waiting === 1 ? "needs" : "need"} you`
+  const busy =
+    working === 0
+      ? "nobody working"
+      : offline
+        ? `${working} ${working === 1 ? "was" : "were"} working`
+        : `${working} working`
   return `${needs} · ${busy}`
 }
 

@@ -37,6 +37,7 @@ import {
 import { CredentialIssueDecision } from "@/components/credential-issue"
 import { ApprovalTip } from "@/components/feature-tip"
 import { GitCredentialDecision } from "@/components/git-credential"
+import { OfflineOff } from "@/components/offline"
 import { ReportDecision } from "@/components/studio-report"
 import { ProposedChip } from "@/components/proposal"
 import { RepoProposalDecision } from "@/components/repo-proposal"
@@ -442,34 +443,38 @@ function NeedsYouRow({
             (suggestion || scan) && "@max-md:justify-self-end"
           )}
         >
-          <RowActions
-            card={card}
-            envName={envName(a)}
-            held={left !== undefined}
-            onReview={review}
-            onSplit={onSplit}
-            onOpen={onToggle}
-          />
+          <OfflineOff>
+            <RowActions
+              card={card}
+              envName={envName(a)}
+              held={left !== undefined}
+              onReview={review}
+              onSplit={onSplit}
+              onOpen={onToggle}
+            />
+          </OfflineOff>
         </div>
       )}
       {open && (
         <div className="col-span-full grid gap-2 pt-1">
-          {scan && group ? (
-            <ScanBody
-              approvals={group}
-              scan={scan}
-              envName={envName(a)}
-              onReview={() => onSplit(group.map((g) => g.id))}
-            />
-          ) : group ? (
-            <NetworkGroupBody
-              approvals={group}
-              envName={envName(a)}
-              onReview={() => onSplit(group.map((g) => g.id))}
-            />
-          ) : (
-            <ApprovalBody approval={a} onReview={review} />
-          )}
+          <OfflineOff>
+            {scan && group ? (
+              <ScanBody
+                approvals={group}
+                scan={scan}
+                envName={envName(a)}
+                onReview={() => onSplit(group.map((g) => g.id))}
+              />
+            ) : group ? (
+              <NetworkGroupBody
+                approvals={group}
+                envName={envName(a)}
+                onReview={() => onSplit(group.map((g) => g.id))}
+              />
+            ) : (
+              <ApprovalBody approval={a} onReview={review} />
+            )}
+          </OfflineOff>
           <button
             type="button"
             onClick={onToggle}

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   CertificateIcon,
+  CloudSlashIcon,
   DeviceMobileIcon,
   FingerprintIcon,
   ListBulletsIcon,
@@ -36,10 +37,18 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { $api, errorMessage } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { readAuthStatus } from "@/lib/auth"
+import { forgetCopies } from "@/lib/offline/copies"
 import {
   PasskeyError,
   passkeysAvailable,
@@ -129,6 +138,7 @@ export function RemoteSettings() {
           {v.ca && <CertificateSection v={v} />}
           {v.ca && <OwnCertificateSection v={v} />}
           <DevicesSection v={v} />
+          <OfflineSection v={v} />
           <LogSection />
         </>
       )}
@@ -1038,7 +1048,9 @@ function DevicesSection({ v }: { v?: RemoteAccess }) {
       }),
   })
   const revoke = $api.useMutation("delete", "/api/remote/devices/{id}", {
-    onSuccess: () => {
+    onSuccess: (_, { params }) => {
+      // Signing itself out, the device drops its copies right away.
+      if (params.path.id === me?.id) void forgetCopies()
       setRevoking(undefined)
       refresh()
     },
@@ -1274,6 +1286,69 @@ function DevicesSection({ v }: { v?: RemoteAccess }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </section>
+  )
+}
+
+/** How long a device keeps its copies, as the setting names it. */
+const offlineChoices: Record<string, string> = {
+  "0": "Off",
+  "1": "1 day",
+  "3": "3 days",
+  "7": "7 days",
+}
+
+/** How long paired devices can show Studio as they last saw it, without a connection. */
+function OfflineSection({ v }: { v: RemoteAccess }) {
+  const refresh = useRefresh()
+  const save = $api.useMutation("put", "/api/remote/offline", {
+    onSuccess: refresh,
+    onError: (err) =>
+      toast.error("Could not change the offline copies", {
+        description: errorMessage(err),
+      }),
+  })
+  const days = String(save.isPending ? save.variables.body.days : v.offlineDays)
+  return (
+    <section className="grid gap-2" aria-label="Offline copies">
+      <SectionHeader title="Offline copies" icon={CloudSlashIcon} />
+      <p className="text-xs/relaxed text-muted-foreground">
+        A paired device keeps what it last showed, to read while Studio
+        doesn&apos;t answer: Home, what needs you, teammates and the last chats.
+        Nothing can be answered or changed then. The copies are in the
+        device&apos;s browser and not encrypted by Studio, so they are as safe
+        as the device&apos;s lock.
+      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <Select
+          value={days}
+          disabled={save.isPending}
+          onValueChange={(d) => {
+            if (d === "0" || d === "1" || d === "3" || d === "7")
+              save.mutate({ body: { days: Number(d) as 0 | 1 | 3 | 7 } })
+          }}
+          items={offlineChoices}
+        >
+          <SelectTrigger
+            aria-label="Keep offline copies for"
+            className="w-full sm:w-40"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(offlineChoices).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+          {days === "0"
+            ? "Devices keep nothing. Each drops its copies when it next reaches Studio."
+            : "Counted from when the device last reached Studio."}
+        </span>
+      </div>
     </section>
   )
 }

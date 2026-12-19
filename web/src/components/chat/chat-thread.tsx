@@ -34,6 +34,7 @@ import { StepRun } from "@/components/chat/step-run"
 import { RunStart } from "@/components/chat/run-start"
 import { foldSteps, type Entry } from "@/components/chat/step-runs"
 import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
+import { OfflineOff } from "@/components/offline"
 import { QueuedPrompts } from "@/components/chat/queued-prompts"
 import { TurnFooter } from "@/components/chat/turn-footer"
 import { ArtifactCards } from "@/components/artifacts/card"
@@ -79,6 +80,7 @@ import {
   takeFirstMessage,
 } from "@/lib/first-message"
 import type { Artifact } from "@/lib/artifacts"
+import { useOffline } from "@/lib/offline/state"
 import { cn } from "@/lib/utils"
 
 /**
@@ -203,7 +205,9 @@ function ChatLog({
     const before = turns[i - 1]?.model
     if (before && t.model && t.model !== before) switchedTo.set(t.id, t.model)
   })
-  const running = chat.state === "running"
+  // Offline, a turn that ran may be over by now: nothing shows as still going on.
+  const offline = useOffline()
+  const running = chat.state === "running" && !offline
   // The turn still underway, if any: its last item is the one still being written,
   // and its latest plan stays pinned above the composer.
   const open = running
@@ -276,7 +280,7 @@ function ChatLog({
               >
                 {/* Outside the content: the scroller takes every child of it for a message, and
                   keeps the reading place only when its first one moves down. */}
-                {earlier.length > 0 && (
+                {earlier.length > 0 && !offline && (
                   <div className="mx-auto w-full max-w-3xl px-4 pt-4">
                     <LoadEarlier
                       turns={earlier}
@@ -408,14 +412,16 @@ function ChatLog({
                           <MessageScrollerItem
                             className={cn(footer.undoneAt && "opacity-50")}
                           >
-                            <TurnFooter
-                              env={env}
-                              chat={chat}
-                              turn={footer}
-                              turns={turns}
-                              label={label}
-                              onShowChanges={onShowChanges}
-                            />
+                            <OfflineOff>
+                              <TurnFooter
+                                env={env}
+                                chat={chat}
+                                turn={footer}
+                                turns={turns}
+                                label={label}
+                                onShowChanges={onShowChanges}
+                              />
+                            </OfflineOff>
                           </MessageScrollerItem>
                         )}
                         {made && artifacts && (
@@ -446,6 +452,16 @@ function ChatLog({
                         data-testid="chat-working"
                       >
                         {teammateName} is {liveId ? "working" : "starting"}…
+                      </p>
+                    </MessageScrollerItem>
+                  )}
+                  {offline && chat.state === "running" && (
+                    <MessageScrollerItem>
+                      <p
+                        className="text-xs text-muted-foreground"
+                        data-testid="chat-was-working"
+                      >
+                        {teammateName} was working.
                       </p>
                     </MessageScrollerItem>
                   )}
@@ -744,6 +760,7 @@ function ChatComposer({
     { params: { path: { env, id: chat.sandboxId } } },
     { refetchInterval: 5000 }
   )
+  const offline = useOffline()
   // Typing to a stopped computer starts it, and the message waits for it.
   const wake = useWakeOnType(env, sandbox.data)
   const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
@@ -863,24 +880,26 @@ function ChatComposer({
 
   return (
     <>
-      <SandboxStateBanner
-        env={env}
-        sandbox={sandbox.data}
-        waking={wake.waking}
-      />
-      <BackgroundWork env={env} chat={chat} computer={sandbox.data?.name} />
-      <ChatReminder env={env} chatId={chat.id} teammateName={teammateName} />
-      <QueuedPrompts
-        env={env}
-        chatId={chat.id}
-        queued={queued}
-        teammateName={teammateName}
-        onEdit={(q) => setInsert({ id: q.id, text: q.text })}
-      />
+      <OfflineOff>
+        <SandboxStateBanner
+          env={env}
+          sandbox={sandbox.data}
+          waking={wake.waking}
+        />
+        <BackgroundWork env={env} chat={chat} computer={sandbox.data?.name} />
+        <ChatReminder env={env} chatId={chat.id} teammateName={teammateName} />
+        <QueuedPrompts
+          env={env}
+          chatId={chat.id}
+          queued={queued}
+          teammateName={teammateName}
+          onEdit={(q) => setInsert({ id: q.id, text: q.text })}
+        />
+      </OfflineOff>
       <Composer
         onSend={send}
         onStop={stop}
-        running={chat.state === "running"}
+        running={chat.state === "running" && !offline}
         error={error}
         autoFocus
         insert={insert}

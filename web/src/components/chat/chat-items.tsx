@@ -36,6 +36,7 @@ import { MentionedText } from "@/components/chat/mention-picker"
 import { PermissionCard } from "@/components/chat/permission-card"
 import { PlanCard } from "@/components/chat/plan-card"
 import { QuestionCard } from "@/components/chat/question-card"
+import { OfflineOff } from "@/components/offline"
 import { StudioLinks } from "@/components/chat/studio-link"
 import { ToolCallCard, toolPicture } from "@/components/chat/tool-call-card"
 import { JobLogButton } from "@/components/jobs"
@@ -117,20 +118,24 @@ export function ChatItemView({
       ) : null
     case "permission":
       return (
-        <PermissionCard
-          env={ctx.env}
-          item={item}
-          teammateName={ctx.teammateName}
-        />
+        <OfflineOff>
+          <PermissionCard
+            env={ctx.env}
+            item={item}
+            teammateName={ctx.teammateName}
+          />
+        </OfflineOff>
       )
     case "question":
       return (
-        <QuestionCard
-          env={ctx.env}
-          chatId={ctx.chatId}
-          item={item}
-          teammateName={ctx.teammateName}
-        />
+        <OfflineOff>
+          <QuestionCard
+            env={ctx.env}
+            chatId={ctx.chatId}
+            item={item}
+            teammateName={ctx.teammateName}
+          />
+        </OfflineOff>
       )
     case "marker": {
       const m = item.marker

@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { type Teammate } from "@/lib/api/client"
 import { chatTitle, type Chat, type useChat } from "@/lib/chats"
+import { useOffline } from "@/lib/offline/state"
+import { cn } from "@/lib/utils"
 import { usePublishThreadActions } from "@/lib/thread-actions"
 
 /**
@@ -34,6 +36,7 @@ export function TeammateThread({
   onTerminal: (session: string) => void
 }) {
   const chat = log.chat
+  const offline = useOffline()
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -47,7 +50,7 @@ export function TeammateThread({
           onDeleted={onBack}
         />
       )}
-      {chat && (log.status === "error" || !log.live) && (
+      {chat && !offline && (log.status === "error" || !log.live) && (
         <div
           role="status"
           className="mx-4 mt-3 flex shrink-0 items-center gap-2 rounded-md bg-muted px-3 py-1 text-xs"
@@ -70,8 +73,15 @@ export function TeammateThread({
         </div>
       ) : !chat ? (
         log.status === "error" ? (
-          <p role="alert" className="m-auto text-xs text-destructive">
-            {log.error} Trying again…
+          <p
+            role="alert"
+            className={cn(
+              "m-auto text-xs",
+              offline ? "text-muted-foreground" : "text-destructive"
+            )}
+          >
+            {log.error}
+            {!offline && " Trying again…"}
           </p>
         ) : (
           <Spinner className="m-auto" />

@@ -17,6 +17,7 @@ import {
   useMentionIndex,
   usePicks,
 } from "@/components/chat/mention-picker"
+import { OfflineOff } from "@/components/offline"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -43,6 +44,7 @@ import {
   type ChatCandidate,
   type Mention,
 } from "@/lib/mentions"
+import { offlineShort, useOffline } from "@/lib/offline/state"
 import { cn, formatBytes } from "@/lib/utils"
 
 export type Prompt = components["schemas"]["PromptRequest"]
@@ -305,8 +307,10 @@ export function Composer({
     setFiles(next)
   }
 
+  const offline = useOffline()
   const send = async (after = false) => {
-    if (sending || disabled) return
+    // Offline the message stays here as a draft, until the user sends it.
+    if (sending || disabled || offline) return
     if (!text.trim() && files.length === 0) return
     setSending(true)
     // A recalled message tells nothing about the push the draft it took the place of did.
@@ -516,7 +520,7 @@ export function Composer({
               // Emptied, the box no longer tells the agent about a push.
               if (!e.target.value.trim()) setFeedbackFor(undefined)
               setCaret(e.target.selectionStart)
-              if (e.target.value.trim()) onInput?.()
+              if (e.target.value.trim() && !offline) onInput?.()
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onPointerDown={() => {
@@ -569,9 +573,11 @@ export function Composer({
             </Button>
           )}
           {hint && (
-            <span className="min-w-0 truncate px-1 text-xs text-muted-foreground">
-              {hint}
-            </span>
+            <OfflineOff>
+              <span className="min-w-0 truncate px-1 text-xs text-muted-foreground">
+                {hint}
+              </span>
+            </OfflineOff>
           )}
           {size > 0 && (
             <span className="text-xs text-muted-foreground tabular-nums">
@@ -595,11 +601,15 @@ export function Composer({
             className={cn("shrink-0", !running && "ml-auto")}
             aria-label={running ? "Send now" : (sendLabel ?? "Send")}
             title={
-              running
-                ? "Send now (Enter): it goes into this turn. With Alt, it waits for the turn to end"
-                : `${sendLabel ?? "Send"} (Enter)`
+              offline
+                ? offlineShort
+                : running
+                  ? "Send now (Enter): it goes into this turn. With Alt, it waits for the turn to end"
+                  : `${sendLabel ?? "Send"} (Enter)`
             }
-            disabled={sending || (!text.trim() && files.length === 0)}
+            disabled={
+              sending || offline || (!text.trim() && files.length === 0)
+            }
             onClick={(e) => void send(e.altKey)}
           >
             {sending ? <Spinner /> : <ArrowUpIcon />}
@@ -607,6 +617,13 @@ export function Composer({
           </Button>
         </div>
       </div>
+      {offline && (text.trim() || files.length > 0) && (
+        <p role="status" className="px-1 text-xs text-muted-foreground">
+          {files.length > 0
+            ? "A draft until Studio is back: then you can send it. The files stay only while Studio is open here."
+            : "A draft until Studio is back: then you can send it."}
+        </p>
+      )}
       {shown && (
         <p role="alert" className="px-1 text-xs text-destructive">
           {shown}

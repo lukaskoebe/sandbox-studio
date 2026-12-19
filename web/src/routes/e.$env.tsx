@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router"
 import { AppSidebar, sidebarWidth } from "@/components/app-sidebar"
 import { Breadcrumbs } from "@/components/breadcrumbs"
+import { OfflineBanner, OfflinePage } from "@/components/offline"
 import { PhoneBar } from "@/components/phone-bar"
 import { useStoredFlag, useStoredSize } from "@/components/resize-handle"
 import { oldSettingsSection, settingsPaths } from "@/components/settings/link"
@@ -85,8 +86,11 @@ function EnvironmentLayout() {
       >
         <WindowBar />
         <Breadcrumbs env={env} />
+        <OfflineBanner />
         <div className="relative flex min-h-0 w-full flex-1 flex-col">
-          <Outlet />
+          <OfflinePage>
+            <Outlet />
+          </OfflinePage>
         </div>
         <PhoneBar env={env} />
       </SidebarInset>
