@@ -133,7 +133,7 @@ func (s *Service) toolPage(ctx context.Context, c caller, params json.RawMessage
 				note += " The timeline entry waits with it."
 			}
 		}
-		return map[string]any{"approvalId": a.ID, "status": a.Status, "note": note}, nil
+		return map[string]any{"approval": a.ID, "status": "awaiting approval", "note": note}, nil
 	}
 
 	o := memory.Origin{Tier: memory.TierInferred, AuthorTeammate: c.teammate.ID, SessionRef: se.ref}

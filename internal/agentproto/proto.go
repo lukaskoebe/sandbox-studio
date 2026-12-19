@@ -485,6 +485,28 @@ func ParseGitRemote(raw string) (forge, repo string, ok bool) {
 	return forge, repo, true
 }
 
+// GitRemotes reads what `git remote -v` prints and keeps the remotes through GitHost, origin
+// first. git prints the URLs it connects to, with the user's url.<base>.insteadOf, so a
+// repository cloned by its address on its forge counts.
+func GitRemotes(out string) []GitRemote {
+	var remotes []GitRemote
+	for line := range strings.Lines(out) {
+		name, raw, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		raw, _, fetch := strings.Cut(raw, " (fetch)")
+		forge, repo, ok := ParseGitRemote(raw)
+		if !fetch || !ok {
+			continue
+		}
+		r := GitRemote{Name: name, Forge: forge, Repository: repo}
+		if name == "origin" {
+			remotes = append([]GitRemote{r}, remotes...)
+		} else {
+			remotes = append(remotes, r)
+		}
+	}
+	return remotes
+}
+
 // TaskMethodPrefix starts every task method, as BrowserMethodPrefix does for browser ones.
 const TaskMethodPrefix = "task"
 

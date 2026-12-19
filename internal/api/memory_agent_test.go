@@ -38,7 +38,7 @@ func TestMemoryShareApproval(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return res.(map[string]any)["approvalId"].(string)
+		return res.(map[string]any)["approval"].(string)
 	}
 
 	id := share("CI runs on the self-hosted runner")

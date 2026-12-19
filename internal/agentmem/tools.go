@@ -447,7 +447,7 @@ func (s *Service) requestShare(ctx context.Context, c caller, se session, r shar
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"approvalId": a.ID, "status": a.Status,
+	return map[string]any{"approval": a.ID, "status": "awaiting approval",
 		"note": "The user decides on Studio's Home; the fact joins shared memory when approved."}, nil
 }
 

@@ -238,8 +238,9 @@ func TestCLIAttachTakesPicturesFromHere(t *testing.T) {
 // remote through Studio's git host and the branch checked out.
 func TestCLIInfersTheRepository(t *testing.T) {
 	git := map[string]string{
-		`config --get-regexp ^remote\..*\.url$`: "remote.upstream.url https://git.studio.internal/gitlab/group/sub/proj.git\nremote.origin.url https://git.studio.internal/github/me/app.git",
-		"rev-parse --abbrev-ref HEAD":           "fix-login",
+		"remote -v": "fork\thttps://git.studio.internal/gitlab/group/sub/proj.git (fetch)\nfork\thttps://git.studio.internal/gitlab/group/sub/proj.git (push)\n" +
+			"origin\thttps://git.studio.internal/github/me/app.git (fetch) [blob:none]\norigin\thttps://git.studio.internal/github/me/app.git (push)",
+		"rev-parse --abbrev-ref HEAD": "fix-login",
 	}
 	f := &fakeCaller{}
 	if r := runCLI(t, f, "", git, "pr", "status"); r.code != ExitOK {
@@ -250,7 +251,7 @@ func TestCLIInfersTheRepository(t *testing.T) {
 		t.Fatalf("params %v", got)
 	}
 	// One studio remote, not named origin, is the one.
-	git[`config --get-regexp ^remote\..*\.url$`] = "remote.github.url https://example.com/x.git\nremote.lab.url https://git.studio.internal/gitlab/group/sub/proj.git"
+	git["remote -v"] = "github\thttps://example.com/x.git (fetch)\nlab\thttps://git.studio.internal/gitlab/group/sub/proj.git (fetch)"
 	runCLI(t, f, "", git, "pr", "list")
 	got = params(t, f.calls[1])
 	if got["forge"] != "gitlab" || got["repository"] != "group/sub/proj" {
@@ -368,23 +369,27 @@ func TestCLIWaitingLineIsLast(t *testing.T) {
 // A pull request waits for approval: create prints the proposal and exits 75; with --wait it
 // asks git_pull_request_status until the user decides.
 func TestCLIWaitsForAPullRequest(t *testing.T) {
-	status := 0
+	status, decided := 0, map[string]any{"status": "opened", "url": "https://github.com/o/r/pull/9"}
+	// As gitreview answers: what became of it is the branch's pullRequest.
+	of := func(pr map[string]any) (any, error) {
+		return map[string]any{"branch": "fix", "forge": "github", "repository": "o/r", "pullRequest": pr}, nil
+	}
 	f := &fakeCaller{reply: func(method string, _ json.RawMessage) (any, error) {
 		switch method {
 		case agentproto.MethodGitPullRequestCreate:
-			return map[string]any{"status": "awaiting approval"}, nil
+			return of(map[string]any{"status": "awaiting approval", "approval": "ap1"})
 		case agentproto.MethodGitPullRequestStatus:
 			status++
 			if status < 2 {
-				return map[string]any{"status": "awaiting approval"}, nil
+				return of(map[string]any{"status": "awaiting approval", "approval": "ap1"})
 			}
-			return map[string]any{"status": "open", "url": "https://github.com/o/r/pull/9"}, nil
+			return of(decided)
 		}
 		return nil, errors.New("unexpected " + method)
 	}}
 	args := []string{"pr", "create", "Fix the login", "--branch", "fix", "--forge", "github", "--repository", "o/r"}
 	r := runCLI(t, f, "", nil, args...)
-	if r.code != ExitWaiting || r.stdout != "status: awaiting approval\n" {
+	if r.code != ExitWaiting || !strings.Contains(r.stdout, "status: awaiting approval") || !strings.Contains(r.stderr, "studio wait ap1") {
 		t.Fatalf("code %d, stdout %q", r.code, r.stdout)
 	}
 	r = runCLI(t, f, "", nil, append(args, "--wait")...)
@@ -394,6 +399,11 @@ func TestCLIWaitsForAPullRequest(t *testing.T) {
 	last := f.calls[len(f.calls)-1]
 	if got := params(t, last); last.Method != agentproto.MethodGitPullRequestStatus || got["branch"] != "fix" || got["repository"] != "o/r" {
 		t.Fatalf("last call %s %v", last.Method, got)
+	}
+	// Denied: what the call was for didn't happen.
+	status, decided = 0, map[string]any{"status": "not opened"}
+	if r = runCLI(t, f, "", nil, append(args, "--wait")...); r.code != ExitFailed || !strings.Contains(r.stdout, "status: not opened") {
+		t.Fatalf("denied: code %d, stdout %q", r.code, r.stdout)
 	}
 }
 
@@ -465,7 +475,7 @@ func TestCLIChecksWait(t *testing.T) {
 		}
 		return map[string]any{"number": 9, "state": state, "checks": []map[string]any{{"name": "test", "state": state}}}, nil
 	}}
-	git := map[string]string{"rev-parse --abbrev-ref HEAD": "fix", "config --get-regexp ^remote\\..*\\.url$": "remote.origin.url https://" + agentproto.GitHost + "/github/o/r.git"}
+	git := map[string]string{"rev-parse --abbrev-ref HEAD": "fix", "remote -v": "origin\thttps://" + agentproto.GitHost + "/github/o/r.git (fetch)"}
 	r := runCLI(t, f, "", git, "pr", "checks")
 	if r.code != ExitPending || !strings.Contains(r.stdout, "state: pending") || !strings.Contains(r.stderr, "--wait") {
 		t.Fatalf("code %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)

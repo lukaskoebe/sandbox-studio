@@ -168,7 +168,9 @@ func TestGitRemotes(t *testing.T) {
 	for _, args := range [][]string{
 		{"remote", "add", "origin", "https://git.studio.internal/github/acme/app.git"},
 		{"remote", "add", "mirror", "https://user:secret@example.com/acme/app.git"},
-		{"remote", "add", "lab", "https://git.studio.internal/gitlab/group/sub/app"},
+		// By its address on its forge, which the managed git config sends through Studio.
+		{"config", "url.https://git.studio.internal/gitlab/.insteadOf", "https://gitlab.example.com/"},
+		{"remote", "add", "lab", "https://gitlab.example.com/group/sub/app"},
 	} {
 		if _, err := git(context.Background(), app, args...); err != nil {
 			t.Fatal(err)

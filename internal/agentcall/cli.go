@@ -666,28 +666,13 @@ func fillFromGit(ctx context.Context, props, params map[string]any, env CLIEnv) 
 // studioRemote is the forge and repository of the working directory's remote through
 // git.studio.internal: origin's, else the only one there is.
 func studioRemote(ctx context.Context, env CLIEnv) (forge, repo string, ok bool) {
-	out, err := env.Git(ctx, "config", "--get-regexp", `^remote\..*\.url$`)
+	out, err := env.Git(ctx, "remote", "-v")
 	if err != nil {
 		return "", "", false
 	}
-	type remote struct{ name, forge, repo string }
-	var found []remote
-	for line := range strings.Lines(out) {
-		key, raw, _ := strings.Cut(strings.TrimSpace(line), " ")
-		f, r, ok := agentproto.ParseGitRemote(raw)
-		if !ok {
-			continue
-		}
-		name := strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url")
-		found = append(found, remote{name, f, r})
-	}
-	for _, r := range found {
-		if r.name == "origin" {
-			return r.forge, r.repo, true
-		}
-	}
-	if len(found) == 1 {
-		return found[0].forge, found[0].repo, true
+	found := agentproto.GitRemotes(out)
+	if len(found) == 1 || (len(found) > 0 && found[0].Name == "origin") {
+		return found[0].Forge, found[0].Repository, true
 	}
 	return "", "", false
 }
@@ -756,6 +741,11 @@ func invoke(ctx context.Context, c Caller, tool string, inv invocation, env CLIE
 				fmt.Fprintf(env.Stderr, "studio: %v\n", err)
 				return ExitFailed
 			}
+		}
+		// As `studio wait`: what the user denied, or the forge refused, didn't happen.
+		if s := statusOf(result); s == "not opened" || s == "failed" {
+			print(result, inv, tool, env)
+			return ExitFailed
 		}
 	}
 	return print(result, inv, tool, env)
@@ -893,10 +883,24 @@ func waitingError(err error) bool {
 
 // awaiting is a result whose status says the user hasn't decided yet.
 func awaiting(result json.RawMessage) bool {
+	return statusOf(result) == "awaiting approval"
+}
+
+// statusOf is a result's status, at its top or in its pullRequest, as approvalOf's ID.
+func statusOf(result json.RawMessage) string {
 	var v struct {
-		Status string `json:"status"`
+		Status      string          `json:"status"`
+		PullRequest json.RawMessage `json:"pullRequest"`
 	}
-	return json.Unmarshal(result, &v) == nil && v.Status == "awaiting approval"
+	_ = json.Unmarshal(result, &v)
+	if v.Status == "" && len(v.PullRequest) > 0 {
+		var pr struct {
+			Status string `json:"status"`
+		}
+		_ = json.Unmarshal(v.PullRequest, &pr)
+		return pr.Status
+	}
+	return v.Status
 }
 
 // statusCall is the tool that says what became of a call that waits for the user, and its

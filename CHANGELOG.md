@@ -7,6 +7,12 @@
 - **A new session for teammates in Claude's terminal mode.** **New session** starts Claude Code with
   a fresh context beside the one that runs. The sidebar's **+**, the phone's **+** and the search
   start one too; they left these teammates out before.
+- **Fixed: `studio pr create` waits as it says.** While the pull request waits for you, the command
+  exits 75, and `--wait` waits for your decision; it exited 0 at once. Shared memory's answers name
+  their approval the same way, for `studio wait`.
+- **Fixed: `studio pr` in repositories cloned by their own address.** In a clone of
+  `https://github.com/…` the commands find the repository, and the pull requests of such clones are
+  found too.
 
 ## v0.49.0 — 2026-12-20
 

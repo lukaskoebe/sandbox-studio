@@ -571,7 +571,7 @@ test("a button goes from one of the user's messages to the one before, past what
       const at = box.getBoundingClientRect().top
       return [...box.querySelectorAll("[data-own]")]
         .find((m) => m.getBoundingClientRect().top >= at)
-        ?.textContent?.match(/Request \d+/)?.[0]
+        ?.textContent.match(/Request \d+/)?.[0]
     })
 
   await messages.hover()
