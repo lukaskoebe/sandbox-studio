@@ -110,7 +110,7 @@ func newFixture(t *testing.T, level string) *fixture {
 func (f *fixture) turn() store.ChatTurn {
 	f.t.Helper()
 	f.state(store.ChatRunning)
-	t, err := f.st.StartChatTurn(context.Background(), f.c.ID, "", "")
+	t, err := f.st.StartChatTurn(context.Background(), f.c.ID, store.OriginChat, "")
 	if err != nil {
 		f.t.Fatal(err)
 	}

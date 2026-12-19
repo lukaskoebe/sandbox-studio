@@ -8,7 +8,6 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
-	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -61,16 +60,11 @@ func TestOnItsOwn(t *testing.T) {
 	}
 
 	// A proposed step is a card, which off closes.
-	var handle func(context.Context, store.Sandbox, json.RawMessage) (any, error)
-	for _, tool := range s.Integrations.Tools() {
-		if tool.Def.Name == agentcall.NextTool.Name {
-			handle = tool.Handle
-		}
-	}
-	if handle == nil {
+	tool, ok := s.Integrations.Tool(agentcall.NextTool.Name)
+	if !ok {
 		t.Fatal("next_step isn't served")
 	}
-	if _, err := handle(agentproto.WithCallerChat(ctx, c.ID), sb, json.RawMessage(`{"title":"Look at the import"}`)); err != nil {
+	if _, err := tool.Handle(agentproto.WithCallerChat(ctx, c.ID), sb, json.RawMessage(`{"title":"Look at the import"}`)); err != nil {
 		t.Fatal(err)
 	}
 	cards := decode[[]ApprovalView](t, do(h, "GET", base+"/approvals?status=pending", ""))
@@ -94,5 +88,4 @@ func TestOnItsOwn(t *testing.T) {
 	if k, ok := s.Integrations.Kind(nextstep.Kind); !ok || !k.NoWait {
 		t.Error("a proposed step holds up scheduled runs")
 	}
-	var _ integrations.Integration = s.NextSteps
 }
