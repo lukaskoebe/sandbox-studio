@@ -543,6 +543,31 @@ while a turn runs). `GET /api/environments/{env}/jobs?sandboxId=&chatId=&running
 run), and `POST …/jobs/{id}/stop` and `…/restart` stop and restart one. The `jobs` topic of
 `/api/events` announces each change, for a job and for a chat's harness tasks.
 
+## Apps
+
+`studio app` is for the small tools a teammate keeps for the user, which open from Studio's Apps page
+([design/apps.md](design/apps.md)). It is a command only, with no MCP tools: an agent builds an app
+now and then, and learns how from `studio app propose --help`.
+
+| Command | |
+|---|---|
+| `studio app propose <name> --title … --reason … --page <file>` | an app that shows a page of the Studio repository, as main has it |
+| `studio app propose <name> --title … --reason … --command … --port N [--dir D] [--start on-open\|keep] [--idle-stop 30m] [--restart … --retries N]` | an app with a program in this computer |
+| `studio app list` | its apps, with how each stands and why one failed |
+| `studio app start <name>`, `stop <name>` | starts the program anew and waits until its port answers; stops it |
+| `studio app remove <name>` | takes it out of Studio; its code and data stay |
+
+- **Proposing** returns at once; `studio wait <approval>` says what the user decided. The same name
+  again proposes a change, and what is left out stays. A change of only the program (`--command`,
+  `--dir`, `--port`, `--restart`, `--retries`) applies at once. A proposal of the same app replaces
+  the one that waits; at most 5 an hour per app, and 5 apps waiting.
+- **Where the settings live in the repository**, the command writes `apps/<name>/app.yaml` and
+  `jobs/<name>.yaml` on a branch `propose/app-<name>`, and removing one is a proposal too. The agent
+  can as well write the files itself; `apps/README.md` has the format.
+- **The job** of an app has the app's name. Without `--start keep` it belongs to the app: it leaves
+  no lines in the chat, doesn't start with its computer, and stops when the app goes unused.
+  `studio job logs <name>` has its output.
+
 ## Browser
 
 `studio browser …` drives the teammate's browser; the MCP server has no browser tools. Its
