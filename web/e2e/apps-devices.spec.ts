@@ -152,20 +152,22 @@ test("apps open on a paired phone, and one with a program only once the host say
     const says = phone.getByTestId("app-says")
     await expect(says).toContainText("Open it on the computer running Studio")
     await picture(phone, "phone-closed")
-    const own = (path: string, method: string, body?: unknown) =>
+    const own = (path: string, method: string, body?: string) =>
       phone.evaluate(
-        async ([p, m, b]) =>
+        async (r) =>
           (
-            await fetch(p as string, {
-              method: m as string,
+            await fetch(r.path, {
+              method: r.method,
               headers: { "Content-Type": "application/json" },
-              body: b ? JSON.stringify(b) : undefined,
+              body: r.body,
             })
           ).status,
-        [path, method, body] as const
+        { path, method, body }
       )
     const base = `/api/environments/${env}/apps`
-    expect(await own(`${base}/${desk}/devices`, "PUT", { on: true })).toBe(403)
+    expect(await own(`${base}/${desk}/devices`, "PUT", '{"on":true}')).toBe(
+      403
+    )
     expect(await own(`${base}/${desk}/device-login`, "POST")).toBe(409)
 
     // The host opens it to devices.
