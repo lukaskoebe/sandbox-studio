@@ -22,6 +22,7 @@ const (
 const (
 	JobByUser  = "user"
 	JobByAgent = "agent"
+	JobByIdle  = "idle" // Studio: the app it runs went unused
 )
 
 // Why a job ended.
@@ -69,12 +70,13 @@ type Job struct {
 	MaxRetries    int       `json:"maxRetries,omitempty" doc:"How often in a row Studio starts it again after it exits; a run of a minute starts the count over"`
 	Attempt       int       `json:"attempt,omitempty" doc:"Which of those starts this run is; 0 for a first run"`
 	SeriesID      string    `json:"-"`
+	OnDemand      bool      `json:"onDemand,omitempty" doc:"An app's program that starts when the app is opened: it doesn't start again with its computer"`
 	ChatID        string    `json:"chatId,omitempty" doc:"The chat whose agent started it; empty for one started from a terminal"`
 	TeammateID    string    `json:"teammateId,omitempty"`
 	State         string    `json:"state" enum:"running,exited,stopped,ended"`
 	ExitCode      int       `json:"exitCode" doc:"An exited job's exit code; -1 when a signal ended it"`
 	Signal        string    `json:"signal,omitempty" doc:"The signal that ended it, such as SIGKILL"`
-	StoppedBy     string    `json:"stoppedBy,omitempty" enum:"user,agent"`
+	StoppedBy     string    `json:"stoppedBy,omitempty" enum:"user,agent,idle" doc:"idle: Studio stopped it, as the app it runs went unused"`
 	EndReason     string    `json:"endReason,omitempty" enum:"computer,unexpected,gone" doc:"Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), or its guest agent no longer knew it"`
 	News          string    `json:"news,omitempty" enum:"chat,home,none" doc:"Where the news of its end went"`
 	StartedAt     time.Time `json:"startedAt"`
@@ -93,7 +95,7 @@ func (j Job) Restarts() bool { return j.Restart == RestartOnFailure || j.Restart
 func (j Job) Waiting() bool { return j.Waits != "" }
 
 const jobCols = "id, environment_id, sandbox_id, name, command, dir, port, quiet, chat_id, teammate_id, state, exit_code, signal, stopped_by, " +
-	"end_reason, news, started_at, ended_at, steer, restart, max_retries, attempt, series_id, waits, retry_at"
+	"end_reason, news, started_at, ended_at, steer, restart, max_retries, attempt, series_id, waits, retry_at, on_demand"
 
 func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
@@ -102,7 +104,7 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var started, ended, retry int64
 	err := row.Scan(&j.ID, &j.EnvironmentID, &j.SandboxID, &j.Name, &command, &j.Dir, &j.Port, &quiet, &j.ChatID, &j.TeammateID, &j.State,
 		&j.ExitCode, &j.Signal, &j.StoppedBy, &j.EndReason, &j.News, &started, &ended, &j.Steer,
-		&j.Restart, &j.MaxRetries, &j.Attempt, &j.SeriesID, &j.Waits, &retry)
+		&j.Restart, &j.MaxRetries, &j.Attempt, &j.SeriesID, &j.Waits, &retry, &j.OnDemand)
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, ErrNotFound
 	}
@@ -120,9 +122,9 @@ func (s *Store) CreateJob(ctx context.Context, j Job) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0, ?, ?, ?, ?, ?, '', 0)`,
+	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0, ?, ?, ?, ?, ?, '', 0, ?)`,
 		j.ID, j.EnvironmentID, j.SandboxID, j.Name, string(command), j.Dir, j.Port, j.Quiet, j.ChatID, j.TeammateID, j.StartedAt.Unix(), j.Steer,
-		cmp.Or(j.Restart, RestartNever), j.MaxRetries, j.Attempt, j.SeriesID)
+		cmp.Or(j.Restart, RestartNever), j.MaxRetries, j.Attempt, j.SeriesID, j.OnDemand)
 	return err
 }
 

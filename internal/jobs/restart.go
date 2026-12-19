@@ -48,6 +48,9 @@ func (s *Service) planRestart(j store.Job, e *store.JobEnd) {
 		return
 	}
 	if e.State == store.JobEnded {
+		if j.OnDemand {
+			return // it starts when its app is opened
+		}
 		e.Waits, e.News, e.Attempt = store.JobWaitsComputer, store.JobNewsNone, 0
 		return
 	}
@@ -208,6 +211,14 @@ func (s *Service) resume(ctx context.Context, j store.Job, hold bool) (held bool
 			break
 		}
 		if hold && errors.Is(err, agentchan.ErrNotConnected) {
+			if j.OnDemand {
+				_, derr := s.Store.DropJobWait(ctx, j.ID)
+				s.publish(j)
+				if derr != nil {
+					s.log().Warn("jobs: forgetting an app's start", "job", j.ID, "err", derr)
+				}
+				return false
+			}
 			if herr := s.Store.HoldJobRetry(ctx, j.ID); herr != nil {
 				s.log().Warn("jobs: having a job wait for its computer", "job", j.ID, "err", herr)
 			}
@@ -266,5 +277,5 @@ func plainError(err error) string {
 // again is a job that runs j's command the same way.
 func again(j store.Job) store.Job {
 	return store.Job{ID: store.NewID(), EnvironmentID: j.EnvironmentID, SandboxID: j.SandboxID, Command: j.Command, Dir: j.Dir, Port: j.Port,
-		Quiet: j.Quiet, Steer: j.Steer, Restart: j.Restart, MaxRetries: j.MaxRetries, ChatID: j.ChatID, TeammateID: j.TeammateID}
+		Quiet: j.Quiet, Steer: j.Steer, Restart: j.Restart, MaxRetries: j.MaxRetries, OnDemand: j.OnDemand, ChatID: j.ChatID, TeammateID: j.TeammateID}
 }

@@ -287,3 +287,16 @@ func JobCommandLine(command []string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// Call methods of `studio app` (docs/agent-cli.md#apps).
+const (
+	MethodAppPropose = "app_propose"
+	MethodAppList    = "app_list"
+	MethodAppStart   = "app_start"
+	MethodAppStop    = "app_stop"
+	MethodAppRemove  = "app_remove"
+)
+
+// AppIcons are the icons an app may have.
+var AppIcons = []string{"app", "book", "calendar", "cart", "chart", "chat", "clock", "code", "database", "file", "gauge", "home", "image",
+	"list", "mail", "map", "money", "music", "note", "table", "tool"}

@@ -473,8 +473,8 @@ func (s *Service) finish(ctx context.Context, j store.Job, e store.JobEnd, again
 
 // mark leaves a line in the job's chat for its end.
 func (s *Service) mark(ctx context.Context, j store.Job) {
-	if j.ChatID == "" || s.Chats == nil {
-		return
+	if j.ChatID == "" || s.Chats == nil || j.OnDemand && j.State != store.JobExited {
+		return // an app the user opens and leaves starts and stops many times
 	}
 	m := chat.JobMarker{ID: j.ID, Name: j.Name, State: j.State, Code: j.ExitCode, Signal: j.Signal, StoppedBy: j.StoppedBy, EndReason: j.EndReason, Again: j.Waits == store.JobWaitsComputer,
 		Seconds: int64(max(0, j.EndedAt.Sub(j.StartedAt).Seconds()))}
@@ -504,6 +504,22 @@ var errNameTaken = errors.New("the job's name is taken")
 type refusedStart struct{ error }
 
 func (e refusedStart) Unwrap() error { return e.error }
+
+// StartApp starts j, the program of an app, as the job name. The job's restart policy and its
+// chat take it from there, also when it exits at once.
+func (s *Service) StartApp(ctx context.Context, j store.Job, name string) (store.Job, error) {
+	if j.ID == "" {
+		j.ID = store.NewID()
+	}
+	j, err := s.start(ctx, j, name, false)
+	if refused, ok := errors.AsType[refusedStart](err); ok {
+		return j, guestError(refused.error)
+	}
+	if errors.Is(err, errNameTaken) {
+		return j, nil // one runs: its agent started it meanwhile
+	}
+	return j, err
+}
 
 // launch starts j for an agent or the user, who read how that went in its result. name is the
 // one asked for, or "" for one made from the command.

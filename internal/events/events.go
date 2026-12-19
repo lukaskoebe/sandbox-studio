@@ -44,6 +44,8 @@ const (
 	// TopicNotify: a message to the channel of an environment's "Also tell me in" went, or
 	// failed (internal/notify).
 	TopicNotify = "notify"
+	// TopicApps: an environment's apps changed, or one started, stopped or failed.
+	TopicApps = "apps"
 )
 
 // StudioQuit is the ID of the TopicStudio event sent as Studio quits.
