@@ -195,7 +195,9 @@ export function ReinstallButton({
       title={
         server.installing
           ? "The install runs now"
-          : "Install it again in its VM: it must find the files the first install pinned"
+          : server.image
+            ? "Install the same image again in its VM"
+            : "Install it again in its VM: it must find the files the first install pinned"
       }
       onClick={() =>
         reinstall.mutate({ params: { path: { env, id: server.id } } })

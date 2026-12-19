@@ -298,7 +298,16 @@ export function BrokerSignInSection({
                     : `Sign out of ${m.title}?`}
                 </AlertDialogTitle>
                 <AlertDialogDescription>
-                  {reset ? (
+                  {m.image ? (
+                    <>
+                      Studio deletes the folders {m.title}'s containers keep
+                      {m.image.keeps?.length
+                        ? `, ${m.image.keeps.join(", ")}`
+                        : ""}
+                      : everything the server saved there goes, its sign-in with
+                      it. The image stays.
+                    </>
+                  ) : reset ? (
                     <>
                       Studio doesn't know which files {m.title}'s program keeps
                       its sign-in in, so it resets the program's home in its
@@ -352,7 +361,9 @@ export function BrokerSignInSection({
         )}
         <dt className="text-muted-foreground">Kept</dt>
         <dd className="text-muted-foreground">
-          By the program, in its broker VM's home
+          {m.image
+            ? "By the program, in the folders its containers keep"
+            : "By the program, in its broker VM's home"}
           {files.length > 0 && (
             <>
               : <span className="font-mono">{files.join(", ")}</span>

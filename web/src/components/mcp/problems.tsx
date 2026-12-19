@@ -128,14 +128,19 @@ function problemsOf(
         {label}
       </Button>
     )
-  if (m.status === "failed" && pkg && !m.install?.at) {
+  // A failed update of a container image leaves the server the image it had.
+  const kept =
+    !f && !!m.image && /^The install failed, and /.test(m.statusNote ?? "")
+  if (m.status === "failed" && pkg && (!m.install?.at || kept)) {
     out.push({
       key: "install",
       status: "failed",
       title: "The install failed",
       // Its note starts with the same words.
       detail:
-        m.statusNote?.replace(/^The install failed[:.]?\s*/i, "") || undefined,
+        m.statusNote
+          ?.replace(/^The install failed(, and\s+|[:.]?\s*)/i, "")
+          .replace(/^the server still/, "The server still") || undefined,
       actions: (
         <>
           {shown !== "runtime" && <ReinstallButton env={env} server={m} />}

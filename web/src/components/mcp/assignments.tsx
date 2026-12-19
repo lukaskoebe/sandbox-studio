@@ -80,7 +80,10 @@ export function AssignmentPicker({
       {isPending ? null : list.length === 0 ? (
         <p className="pl-6 text-muted-foreground">No computers yet.</p>
       ) : (
-        <ul aria-label="Computers" className="grid gap-1 pl-6 sm:grid-cols-2">
+        <ul
+          aria-label="Computers"
+          className="grid grid-cols-1 gap-1 pl-6 sm:grid-cols-2"
+        >
           {list.map((sb) => (
             <li key={sb.id}>
               <label
