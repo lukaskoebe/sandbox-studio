@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -262,6 +263,44 @@ func TestWriteDay(t *testing.T) {
 	if view.Today.Summary == "" || view.Today.Waiting != 1 || view.Today.PRs != 1 || len(view.Days) != 1 || view.Model == nil {
 		t.Errorf("view = %+v", view)
 	}
+}
+
+// What nobody waits on isn't counted as waiting for the user, in the day or since they looked: a
+// request refused while the teammate worked on its own, its proposed next step, a suggestion.
+func TestWaitingCountsWhatNeedsTheUser(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	seen := f.svc.now().Add(-time.Minute)
+	ask := func(kind, subject string, alone bool) {
+		t.Helper()
+		if _, _, err := f.st.RequestApproval(ctx, store.Approval{EnvironmentID: f.env, SandboxID: f.sb.ID, Kind: kind, Subject: subject,
+			Alone: alone, Payload: json.RawMessage(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waiting := func(want int) {
+		t.Helper()
+		v, err := f.svc.Day(ctx, f.env, f.svc.now().Format(time.DateOnly))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(v.Facts.Waiting) != want {
+			t.Errorf("waiting = %+v, want %d", v.Facts.Waiting, want)
+		}
+		// Just after midnight the look was yesterday's, and there is no line.
+		if s := since(v.Facts, seen); s != nil && s.Waiting != want {
+			t.Errorf("since the user looked: %d, want %d", s.Waiting, want)
+		}
+	}
+	ask("network", "alone.example:443", true)
+	ask(nextstep.Kind, "Ada proposes: Run the tests again", false)
+	ask("suggest.createRule", "Allow cache.example", false)
+	waiting(0)
+	ask("network", "asked.example:443", false)
+	waiting(1)
+	// Asked again with the user there, the refused one waits for them.
+	ask("network", "alone.example:443", false)
+	waiting(2)
 }
 
 func TestDayWithoutSentences(t *testing.T) {
