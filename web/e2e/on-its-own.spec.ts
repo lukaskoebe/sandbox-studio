@@ -131,10 +131,10 @@ test("Acts: a next step starts by itself, what nothing allows is refused as one 
   api,
   env,
 }) => {
-  // Two turns of eight seconds, and the pictures.
+  // Two turns of twelve seconds, and the pictures.
   test.setTimeout(120_000)
   await api.dismissApprovals()
-  const { name, teammate, sb, chat } = await working(api, env, 8000)
+  const { name, teammate, sb, chat } = await working(api, env, 12_000)
   await page.goto(
     `/e/${env}/teammates/${teammate}?profile=settings&open=on-its-own`
   )
@@ -190,6 +190,13 @@ test("Acts: a next step starts by itself, what nothing allows is refused as one 
   // The same step again is proposed rather than started: it would go round in circles.
   const again = await api.agentCall<Next>(sb, "next_step", { title }, chat)
   expect(again.status).toBe("proposed")
+  // The teammate's threads say who wrote what: the step is the teammate's, not "You".
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  const last = page.getByRole("group", { name: /, its last lines$/ })
+  await expect(last).toContainText("YouFix the cart.")
+  await expect(last).toContainText(`${name}${title}`)
+  await page.goto(`/e/${env}/chats/${chat}`)
+  await expect(main).toContainText("Next step it set itself")
   await shoot(page, "next-step-own-turn", async () => {})
 
   // Home has one line of what was refused, which counts nowhere, and Allow in it.

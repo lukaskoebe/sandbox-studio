@@ -569,7 +569,7 @@ function LiveLine({ item: i, name }: { item: ChatItem; name: string }) {
       <span className="truncate font-mono text-caption text-muted-foreground">
         {K ? (
           <K aria-hidden className="inline size-3.5 align-[-0.15em]" />
-        ) : i.kind === "user" && (!i.user?.next || i.user.next.applied) ? (
+        ) : i.kind === "user" && !i.user?.next ? (
           "You"
         ) : (
           name
