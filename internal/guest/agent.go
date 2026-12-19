@@ -64,8 +64,10 @@ type Agent struct {
 	mcp acpSlots // an MCP broker's server processes, one per computer
 
 	mcpOnce sync.Once
-	mcpInst *mcpInstaller // an MCP broker's installs
-	mcpPut  sync.Mutex    // held while a file for its tools is written (mcpfiles.go)
+	// mcpImageOnce removes the containers an earlier guest agent left (mcp_image.go).
+	mcpImageOnce sync.Once
+	mcpInst      *mcpInstaller // an MCP broker's installs
+	mcpPut       sync.Mutex    // held while a file for its tools is written (mcpfiles.go)
 
 	companionOnce sync.Once
 	companionSet  *companions // an MCP broker's companion programs

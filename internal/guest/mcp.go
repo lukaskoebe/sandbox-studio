@@ -37,12 +37,14 @@ type mcpInstaller struct {
 	prefix string
 	run    func(ctx context.Context, step agentproto.MCPStep, env []string, dir string, out io.Writer) error
 	own    func(dir string, agent bool) error
+	free   func() (int64, error) // what Docker's disk has free (mcp_image.go)
 }
 
 // mcpInstaller returns the agent's installer, below agentproto.MCPPrefix.
 func (a *Agent) mcpInstaller() *mcpInstaller {
 	a.mcpOnce.Do(func() {
-		a.mcpInst = &mcpInstaller{prefix: agentproto.MCPPrefix, run: a.runMCPStep, own: a.ownMCPDir}
+		a.mcpInst = &mcpInstaller{prefix: agentproto.MCPPrefix, run: a.runMCPStep, own: a.ownMCPDir,
+			free: func() (int64, error) { return diskFree(dockerDisk) }}
 	})
 	return a.mcpInst
 }
@@ -74,6 +76,9 @@ func (m *mcpInstaller) install(ctx context.Context, in agentproto.MCPInstall) ag
 	}
 	if err := in.Check(); err != nil {
 		return fail(err)
+	}
+	if in.Registry == agentproto.RegistryOCI {
+		return m.installImage(ctx, in, &out)
 	}
 	dir := filepath.Join(m.prefix, in.Server)
 	if err := os.RemoveAll(dir); err != nil {
@@ -308,22 +313,29 @@ func checkProgram(dir, program string) error {
 
 // checkStartMCP validates a start request against the server's install below prefix: the
 // program must be the one the install recorded, and still resolve below the server's directory.
-func checkStartMCP(prefix string, req agentproto.StartMCP) error {
+// An image server's is the recorded image, which runs in a container (serveMCPImage).
+func checkStartMCP(prefix string, req agentproto.StartMCP) (agentproto.MCPRecord, error) {
+	var rec agentproto.MCPRecord
 	if err := req.Check(); err != nil {
-		return err
+		return rec, err
 	}
 	dir := filepath.Join(prefix, req.Server)
-	var rec agentproto.MCPRecord
 	if err := readJSONFile(filepath.Join(dir, agentproto.MCPInstallFile), &rec); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("MCP server %s isn't installed in this VM", req.Server)
+			return rec, fmt.Errorf("MCP server %s isn't installed in this VM", req.Server)
 		}
-		return fmt.Errorf("the install record of %s: %w", req.Server, err)
+		return rec, fmt.Errorf("the install record of %s: %w", req.Server, err)
 	}
 	if rec.Program == "" || req.Command[0] != rec.Program {
-		return fmt.Errorf("%s isn't the program the install of %s recorded", req.Command[0], req.Server)
+		return rec, fmt.Errorf("%s isn't the program the install of %s recorded", req.Command[0], req.Server)
 	}
-	return checkProgram(dir, rec.Program)
+	if image := rec.Registry == agentproto.RegistryOCI; image || req.Image != nil {
+		if !image || req.Image == nil {
+			return rec, fmt.Errorf("the install of %s and its start disagree on whether it runs in a container", req.Server)
+		}
+		return rec, nil
+	}
+	return rec, checkProgram(dir, rec.Program)
 }
 
 // serveMCP answers KindMCP: it starts the server's program for one computer and carries its
@@ -333,8 +345,12 @@ func (a *Agent) serveMCP(st net.Conn, br *bufio.Reader) error {
 	if err := readBody(br, 1<<20, &req); err != nil {
 		return replyError(st, err)
 	}
-	if err := checkStartMCP(agentproto.MCPPrefix, req); err != nil {
+	rec, err := checkStartMCP(agentproto.MCPPrefix, req)
+	if err != nil {
 		return replyError(st, err)
+	}
+	if req.Image != nil {
+		return a.serveMCPImage(st, br, req, rec)
 	}
 	// The process may be a client of a companion, which must answer first (companion.go).
 	if err := a.companions().awaitReady(req.Server); err != nil {

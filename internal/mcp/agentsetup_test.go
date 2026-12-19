@@ -93,7 +93,7 @@ func TestAgentSearch(t *testing.T) {
 		t.Errorf("the user's server: %+v", got.Found[0])
 	}
 	for _, x := range got.Found {
-		if x.Ref == "registry:test.example/acme-image@2.0.0" && !strings.HasPrefix(x.Runs, "Studio can't run it") {
+		if x.Ref == "registry:test.example/acme-image@2.0.0" && x.Runs != "a package or image Studio runs in a VM of its own" {
 			t.Errorf("an OCI-only entry: %+v", x)
 		}
 	}
@@ -231,7 +231,7 @@ func TestAgentProposeRefuses(t *testing.T) {
 		{map[string]any{"json": custom, "note": "n", "name": "search"}, "keeps for itself"},
 		{map[string]any{"json": custom, "note": "n", "computers": "teammate"}, "has no teammate"},
 		{map[string]any{"json": custom, "note": "n", "tool_policies": map[string]string{"echo": "always"}}, "allow, review or off"},
-		{map[string]any{"ref": "registry:test.example/acme-image@2.0.0", "note": "n"}, "OCI images"},
+		{map[string]any{"json": `{"name":"x/y","packages":[{"registryType":"nuget","identifier":"X.Y","version":"1.0.0"}]}`, "note": "n"}, "container images only"},
 		{map[string]any{"ref": "server:taken", "note": "n"}, "studio mcp request taken"},
 	} {
 		if _, msg := f.propose(c.params); !strings.Contains(msg, c.want) {

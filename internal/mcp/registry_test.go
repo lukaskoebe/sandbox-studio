@@ -132,10 +132,10 @@ func TestRegistrySearch(t *testing.T) {
 	}
 	// The deleted entry is left out; the registry's second page is read too. Those Studio can
 	// set up come first.
-	if len(page.Servers) != 3 || page.More || page.Servers[2].Name != "test.example/acme-image" {
+	if len(page.Servers) != 3 || page.More || page.Servers[0].Name != "test.example/acme-image" {
 		t.Fatalf("page: %+v", page)
 	}
-	local, tracker := page.Servers[0], page.Servers[1]
+	local, tracker := page.Servers[1], page.Servers[2]
 	if tracker.Name != "test.example/acme-tracker" || !tracker.Remote || len(tracker.Remotes) != 2 || !tracker.Remotes[0].Usable ||
 		tracker.Remotes[1].Usable || tracker.Remotes[0].Headers[0] != "X-Api-Key" || tracker.Status != "active" || tracker.UpdatedAt == nil {
 		t.Errorf("tracker: %+v", tracker)
@@ -308,7 +308,7 @@ func TestRegistryGetAndParse(t *testing.T) {
 		t.Errorf("fields: %+v", fields)
 	}
 
-	// A package Studio runs in a broker VM; an OCI image it doesn't.
+	// A package Studio runs in a broker VM, and so it does a container image.
 	s, raw, _ = r.Get(ctx, "test.example/acme-local", "")
 	if s.Remote || !s.Local || !s.Packages[0].Usable {
 		t.Errorf("a package entry: %+v", s)
@@ -321,11 +321,11 @@ func TestRegistryGetAndParse(t *testing.T) {
 		t.Errorf("the package's fields: %+v", fields)
 	}
 	s, raw, _ = r.Get(ctx, "test.example/acme-image", "")
-	if s.Local || s.Packages[0].Usable || !strings.Contains(s.Packages[0].Unusable, "OCI") {
+	if !s.Local || !s.Packages[0].Usable {
 		t.Errorf("an OCI entry: %+v", s)
 	}
-	if _, err := ParseRegistry(raw); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "OCI") {
-		t.Errorf("an OCI entry: %v", err)
+	if p, err := ParseRegistry(raw); err != nil || p.Unusable[0] != "" {
+		t.Errorf("an OCI entry: %+v %v", p, err)
 	}
 	if _, _, err := r.Get(ctx, "test.example/nothing", ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("an unknown entry: %v", err)

@@ -86,6 +86,8 @@ type Service struct {
 	// Index reads npm and PyPI releases and GitHub repositories: a release's requirements, and
 	// a server added by its link or package name. Nil reads none.
 	Index *Index
+	// Images resolves container images at their registries. Nil can't set such a server up.
+	Images Images
 	// ExtraTemplates are offered after Studio's own templates, as the e2e build's.
 	ExtraTemplates []Template
 	// Brokers runs package servers' broker VMs, and Guest reaches their guest agents. Without
@@ -268,8 +270,9 @@ type Setup struct {
 	Parsed        Parsed
 	Slug, Title   string
 	Remote        int
-	// Package picks a package of the server.json instead of a remote; nil picks the first
-	// package when the server.json has no remotes.
+	// Package picks a package of the server.json instead of a remote; nil picks the first one
+	// Studio can run when the server.json has no remotes, an npm or PyPI one before a container
+	// image.
 	Package *int
 	// Values are the fields' values; a secret field's value becomes a studio-only secret.
 	Values map[string]string
@@ -470,7 +473,7 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	if s.Brokers == nil || s.Guest == nil {
 		return store.MCPServer{}, invalid("%v", errNoBrokers)
 	}
-	i := 0
+	i := in.Parsed.defaultPackage()
 	if in.Package != nil {
 		i = *in.Package
 	}
@@ -517,7 +520,7 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 	if err := setPlaceholders(&m, fields, in.Placeholders); err != nil {
 		return store.MCPServer{}, err
 	}
-	if m.Companions, err = s.checkCompanions(ctx, in.EnvironmentID, in.Companions); err != nil {
+	if m.Companions, err = s.checkCompanions(ctx, m, in.Companions); err != nil {
 		return store.MCPServer{}, err
 	}
 	for _, f := range fields {
@@ -544,6 +547,22 @@ func (s *Service) createPackage(ctx context.Context, secrets SecretStore, in Set
 		return created, err
 	}
 	return created, nil
+}
+
+// defaultPackage is the package a setup takes when it names none: the first Studio can run, an
+// npm or PyPI one before a container image, which takes a bigger VM.
+func (p Parsed) defaultPackage() int {
+	image := -1
+	for i, pkg := range p.Server.Packages {
+		switch {
+		case i < len(p.Unusable) && p.Unusable[i] != "":
+		case pkg.RegistryType != agentproto.RegistryOCI:
+			return i
+		case image < 0:
+			image = i
+		}
+	}
+	return max(image, 0)
 }
 
 // setPlaceholders puts secret fields of a package server in placeholder mode, or back in value

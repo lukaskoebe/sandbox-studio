@@ -2,7 +2,8 @@ import { test as base, expect, type Locator, type Page } from "@playwright/test"
 
 // One pass through Studio on a real VM: create a computer, run a container in it, approve a
 // host it asks for, call a local MCP server Studio runs in a broker VM next to a companion
-// program, and open a preview of a server it runs, then close it. See playwright.config.ts.
+// program, and open a preview of a server it runs, then close it. A second, short one runs an
+// MCP server from its container image. See playwright.config.ts.
 
 const test = base.extend({
   // The session global-setup.ts logged in with. Playwright wants an object pattern for
@@ -344,5 +345,55 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
     })
     await page.request.delete(`/api/environments/${env}/sandboxes/${id}`)
     await page.request.delete(`/api/environments/${env}/mcp/${mcpId}`)
+  }
+})
+
+// The reference MCP server once more, from its container image, named by digest (the index of
+// both architectures). It covers what no fake does: the pull through the broker's gateway, the
+// digest and Docker's ID of the image, and a call answered from a container that runs with no
+// registry allowed (docs/mcp.md#container-images).
+test("a local MCP server runs from its container image", async ({ page }) => {
+  const envs = (await (await page.request.get("/api/environments")).json()) as {
+    id: string
+  }[]
+  const mcp = `/api/environments/${envs[0].id}/mcp`
+  const digest =
+    "sha256:330885a0c4b2eed6f0cd3aae0f0b37152ccdf2852e2f6af6d616a5d5c1e9817d"
+  const created = await page.request.post(mcp, {
+    data: {
+      json: JSON.stringify({
+        mcpServers: {
+          everything: {
+            command: "docker",
+            args: ["run", "-i", "--rm", `mcp/everything@${digest}`],
+          },
+        },
+      }),
+      slug: `live-${Math.random().toString(36).slice(2, 8)}`,
+    },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const { id } = (await created.json()) as { id: string }
+  try {
+    await page.goto(`/e/${envs[0].id}/settings/mcp/${id}?tab=runtime`)
+    const server = async () =>
+      (await (await page.request.get(`${mcp}/${id}`)).json()) as {
+        status: string
+        statusNote?: string
+        installing: boolean
+      }
+    await expect
+      .poll(async () => (await server()).installing, { timeout: 10 * 60_000 })
+      .toBe(false)
+    const s = await server()
+    const log = await (await page.request.get(`${mcp}/${id}/log`)).text()
+    expect(s.status, `${s.statusNote}\n${log}`).toBe("ready")
+    const tried = await page.request.post(`${mcp}/${id}/tools/echo/try`, {
+      data: { arguments: { message: "from-image" } },
+      timeout: 5 * 60_000,
+    })
+    expect(await tried.text()).toContain("Echo: from-image")
+  } finally {
+    await page.request.delete(`${mcp}/${id}`)
   }
 })

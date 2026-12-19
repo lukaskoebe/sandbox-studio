@@ -4,12 +4,14 @@ package guest
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 )
@@ -86,6 +88,19 @@ func (a *Agent) forgetMCP(st net.Conn, br *bufio.Reader) error {
 	}
 	if err := forgetHome(a.run, a.user.home, HomeSkel, req); err != nil {
 		return replyError(st, err)
+	}
+	// An image server keeps nothing in the home: its containers write to their volumes.
+	var rec agentproto.MCPRecord
+	if req.Reset && readJSONFile(filepath.Join(agentproto.MCPDir(req.Server), agentproto.MCPInstallFile), &rec) == nil && rec.Registry == agentproto.RegistryOCI {
+		ctx, cancel := context.WithTimeout(context.Background(), dockerWait+time.Minute)
+		defer cancel()
+		m := a.mcpInstaller()
+		if err := m.awaitDocker(ctx); err != nil {
+			return replyError(st, err)
+		}
+		if err := m.removeVolumes(ctx, req.Server); err != nil {
+			return replyError(st, fmt.Errorf("removing the server's volumes: %w", err))
+		}
 	}
 	return agentproto.WriteJSONLine(st, struct{}{})
 }

@@ -86,7 +86,7 @@ func TestInstallNPM(t *testing.T) {
 
 	// A start may run the recorded program only.
 	start := agentproto.StartMCP{Server: "gh", Computer: "c1", Command: []string{got.Program, "--stdio"}, Env: map[string]string{"GITHUB_TOKEN": "ghp"}}
-	if err := checkStartMCP(m.prefix, start); err != nil {
+	if _, err := checkStartMCP(m.prefix, start); err != nil {
 		t.Fatalf("the recorded program: %v", err)
 	}
 	refused := map[string]agentproto.StartMCP{
@@ -99,7 +99,7 @@ func TestInstallNPM(t *testing.T) {
 		"a bad computer":  {Server: "gh", Computer: "../../etc", Command: []string{got.Program}},
 	}
 	for name, s := range refused {
-		if err := checkStartMCP(m.prefix, s); err == nil {
+		if _, err := checkStartMCP(m.prefix, s); err == nil {
 			t.Errorf("%s was started", name)
 		}
 	}
@@ -112,7 +112,7 @@ func TestInstallNPM(t *testing.T) {
 	if err := os.Symlink("/bin/sh", link); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkStartMCP(m.prefix, start); err == nil || !strings.Contains(err.Error(), "out of") {
+	if _, err := checkStartMCP(m.prefix, start); err == nil || !strings.Contains(err.Error(), "out of") {
 		t.Fatalf("a link out of the directory: %v", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestInstallFailures(t *testing.T) {
 	if !strings.Contains(got.Failure, "npm failed: exit status 1") || !strings.Contains(got.Log, "step output") || got.Program != "" {
 		t.Fatalf("reply %+v", got)
 	}
-	if err := checkStartMCP(m.prefix, agentproto.StartMCP{Server: "gh", Computer: "c", Command: []string{"/x"}}); err == nil || !strings.Contains(err.Error(), "isn't installed") {
+	if _, err := checkStartMCP(m.prefix, agentproto.StartMCP{Server: "gh", Computer: "c", Command: []string{"/x"}}); err == nil || !strings.Contains(err.Error(), "isn't installed") {
 		t.Fatalf("a failed install starts: %v", err)
 	}
 	*ran = nil

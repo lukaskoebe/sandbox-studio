@@ -67,7 +67,7 @@ func TestParseStdio(t *testing.T) {
 		`{"command":"uvx","args":["mcp-server-fetch>=1.0"]}`:             "pinned to one exact version",
 		`{"command":"node","args":["server.js"]}`:                        "npx or uvx",
 		`{"command":"/usr/bin/npx","args":["x@1.0.0"]}`:                  "npx or uvx",
-		`{"command":"docker","args":["run","-i","x"]}`:                   "npx or uvx",
+		`{"command":"docker","args":["compose","up"]}`:                   "want docker run",
 		`{"command":"npx","args":["--registry","https://evil","x"]}`:     "isn't supported",
 		`{"command":"uvx","args":["--with","evil==1.0","x==1.0"]}`:       "isn't supported",
 		`{"command":"npx","args":["x@1.0.0"],"env":{"PATH":"/tmp"}}`:     "set by Sandbox Studio",
@@ -81,11 +81,11 @@ func TestParseStdio(t *testing.T) {
 	}
 }
 
-// A server.json's packages: npm and PyPI ones are usable, an OCI one isn't but doesn't spoil
+// A server.json's packages: npm and PyPI ones are usable, a NuGet one isn't but doesn't spoil
 // the rest, and a secret never goes on the command line.
 func TestServerJSONPackages(t *testing.T) {
 	p, err := ParseCustom([]byte(`{"name":"io.example/tracker","packages":[
-		{"registryType":"oci","identifier":"ghcr.io/example/tracker","version":"1.0.0","transport":{"type":"stdio"}},
+		{"registryType":"nuget","identifier":"Example.Tracker","version":"1.0.0","transport":{"type":"stdio"}},
 		{"registryType":"pypi","identifier":"tracker-mcp","version":"2.3.0","runtimeHint":"uvx","transport":{"type":"stdio"},
 		 "packageArguments":[{"type":"positional","value":"serve"},{"type":"named","name":"--project","valueHint":"project","isRequired":true},
 		  {"type":"named","name":"--read-only","format":"boolean"}],
@@ -94,7 +94,7 @@ func TestServerJSONPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(p.Unusable[0], "OCI") || p.Unusable[1] != "" {
+	if !strings.Contains(p.Unusable[0], "nuget") || p.Unusable[1] != "" {
 		t.Fatalf("unusable %q", p.Unusable)
 	}
 	pkg := p.Server.Packages[1]
@@ -130,7 +130,6 @@ func TestServerJSONPackages(t *testing.T) {
 	}
 
 	for name, raw := range map[string]string{
-		"only OCI":        `{"name":"x","packages":[{"registryType":"oci","identifier":"x","version":"1.0.0"}]}`,
 		"nuget":           `{"name":"x","packages":[{"registryType":"nuget","identifier":"x","version":"1.0.0"}]}`,
 		"no version":      `{"name":"x","packages":[{"registryType":"npm","identifier":"x"}]}`,
 		"a range":         `{"name":"x","packages":[{"registryType":"npm","identifier":"x","version":"^1.0.0"}]}`,

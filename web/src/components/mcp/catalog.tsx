@@ -615,7 +615,12 @@ function RegistryResult({
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="font-medium">{s.title || s.name}</span>
           {s.remote && <Badge variant="outline">Remote</Badge>}
-          {packages.length > 0 && <Badge variant="outline">Package</Badge>}
+          {packages.some((p) => p.registryType !== "oci") && (
+            <Badge variant="outline">Package</Badge>
+          )}
+          {packages.some((p) => p.registryType === "oci") && (
+            <Badge variant="outline">Image</Badge>
+          )}
           {s.status === "deprecated" && (
             <Badge variant="destructive">Deprecated</Badge>
           )}
@@ -659,12 +664,15 @@ function RegistryResult({
                   className="grid min-w-0 gap-0.5"
                 >
                   <span className="font-mono break-all">
-                    {p.registryType} {p.identifier}
+                    {p.registryType === "oci" ? "image" : p.registryType}{" "}
+                    {p.identifier}
                     {p.version && ` ${p.version}`}
                   </span>
                   <span className="text-caption text-muted-foreground">
                     {p.usable
-                      ? "Studio installs it and runs it in a VM of its own"
+                      ? p.registryType === "oci"
+                        ? "Studio pulls it and runs it in a VM of its own"
+                        : "Studio installs it and runs it in a VM of its own"
                       : `Studio can't run it: ${p.unusable}`}
                   </span>
                 </dd>
@@ -674,7 +682,7 @@ function RegistryResult({
           {!settable && (
             <p className="text-muted-foreground">
               Studio can't set this server up: it has no remote Studio reaches,
-              and no npm or PyPI package.
+              and no package or container image it can run.
             </p>
           )}
           {s.template && (

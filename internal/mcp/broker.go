@@ -197,6 +197,13 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 		return s.installFailed(ctx, m, *m.Install, errNoBrokers, "")
 	}
 	in := *m.Install
+	image := IsImage(m)
+	if image {
+		s.setStatus(ctx, m, "installing", "Looking up the image "+in.Package)
+		if err := s.prepareImage(ctx, m, &in); err != nil {
+			return s.updateFailed(ctx, m, in, err, "")
+		}
+	}
 	// A release that needs a Python Studio can't offer fails before the VM starts.
 	if err := s.installPython(ctx, m, &in); err != nil {
 		return s.installFailed(ctx, m, in, err, "")
@@ -204,7 +211,7 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	s.setStatus(ctx, m, "installing", "Starting the broker VM")
 	sb, err := s.broker(ctx, m)
 	if err != nil {
-		return s.installFailed(ctx, m, in, fmt.Errorf("Studio couldn't start the broker VM: %w", err), "")
+		return s.updateFailed(ctx, m, in, fmt.Errorf("Studio couldn't start the broker VM: %w", err), "")
 	}
 	req, err := installRequest(m.Slug, in, m.Companions)
 	if err != nil {
@@ -216,7 +223,7 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	}
 	// The install replaces the server's directory: the guest stops its companions.
 	s.forgetCompanions(m.ID)
-	note := "Installing " + in.Package + " " + in.Version
+	note := strings.TrimSpace("Installing " + in.Package + " " + in.Version)
 	if in.Python != "" {
 		note += " on Python " + in.Python
 	}
@@ -227,7 +234,10 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 		res.Log = "Sandbox Studio: " + why + ".\n" + res.Log
 	}
 	if err != nil {
-		return s.installFailed(ctx, m, in, err, "")
+		return s.updateFailed(ctx, m, in, err, "")
+	}
+	if res.Failure != "" && res.Kept {
+		return s.updateFailed(ctx, m, in, errors.New(res.Failure), res.Log)
 	}
 	if res.Failure != "" {
 		return s.installFailed(ctx, m, in, errors.New(res.Failure), res.Log)
@@ -302,8 +312,24 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 // installFailed records a failed install: the package is gone from the VM, so nothing runs
 // until a reinstall works. The pinned integrity stays.
 func (s *Service) installFailed(ctx context.Context, m store.MCPServer, in store.MCPInstall, err error, log string) error {
-	ctx = context.WithoutCancel(ctx)
 	in.Path = ""
+	return s.installEnded(ctx, m, in, "The install failed: ", err, log)
+}
+
+// updateFailed records an install that failed with what the server had installed still in its
+// VM, as when a newer container image can't be pulled: the server goes on with that. Any other
+// failed for good.
+func (s *Service) updateFailed(ctx context.Context, m store.MCPServer, in store.MCPInstall, err error, log string) error {
+	had, serr := s.Store.MCPServer(context.WithoutCancel(ctx), m.EnvironmentID, m.ID)
+	if !IsImage(m) || serr != nil || had.Install == nil || had.Install.Path == "" {
+		return s.installFailed(ctx, m, in, err, log)
+	}
+	return s.installEnded(ctx, m, *had.Install, "The install failed, and the server still runs the image it had: ", err, log)
+}
+
+// installEnded records why an install failed, and in, what the server has now.
+func (s *Service) installEnded(ctx context.Context, m store.MCPServer, in store.MCPInstall, note string, err error, log string) error {
+	ctx = context.WithoutCancel(ctx)
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		err = fmt.Errorf("it took longer than %d minutes or was stopped", int(installTimeout.Minutes()))
 	}
@@ -316,7 +342,7 @@ func (s *Service) installFailed(ctx context.Context, m store.MCPServer, in store
 		s.log().Warn("recording an MCP server's failed install", "mcp", m.Slug, "err", serr)
 	}
 	s.stopBroker(ctx, m)
-	s.setStatus(ctx, m, "failed", "The install failed: "+err.Error())
+	s.setStatus(ctx, m, "failed", note+err.Error())
 	return err
 }
 
@@ -570,7 +596,11 @@ func (s *Service) launch(ctx context.Context, m store.MCPServer) (endpoint, erro
 	}
 	args, env := p.run(values)
 	env = withExtraEnv(env, m.Extras, values)
-	return endpoint{Kind: "stdio", Start: agentproto.StartMCP{Server: m.Slug, Command: append([]string{m.Install.Path}, args...), Env: env},
+	run, err := startImage(p, *m.Install)
+	if err != nil {
+		return endpoint{}, err
+	}
+	return endpoint{Kind: "stdio", Start: agentproto.StartMCP{Server: m.Slug, Command: append([]string{m.Install.Path}, args...), Env: env, Image: run},
 		Secrets: secrets, server: m}, nil
 }
 

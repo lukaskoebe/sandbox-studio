@@ -433,6 +433,9 @@ const reminderEvery = 0
 // mcpRegistry searches the official MCP Registry, public addresses only.
 func mcpRegistry() *mcp.Registry { return &mcp.Registry{} }
 
+// mcpImages resolves MCP servers' container images, at registries on public addresses only.
+func mcpImages() mcp.Images { return mcp.NewImages() }
+
 // mcpIndex reads npm, PyPI and GitHub, public addresses only.
 func mcpIndex() *mcp.Index { return &mcp.Index{} }
 

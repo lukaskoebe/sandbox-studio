@@ -139,6 +139,7 @@ func TestLookupGitHub(t *testing.T) {
 		"README.md: npx -y chat-mcp-server@1.3.0 --transport stdio",
 		"README.md: https://chat.example.com/mcp",
 		"README.md: uvx --from chat-mcp-py==0.2.0 chat-mcp",
+		"README.md: docker run -i --rm ghcr.io/example/chat-mcp-server",
 	}
 	if !slices.Equal(draftTitles(l), want) {
 		t.Fatalf("drafts %q", draftTitles(l))
@@ -166,17 +167,16 @@ func TestLookupGitHub(t *testing.T) {
 		why = append(why, s.Label+": "+s.Why)
 	}
 	if !slices.Equal(why, []string{
-		"Option 2: Docker: it runs a container image, which Studio doesn't run",
 		"Option 3: through a proxy: it runs mcp-remote, a proxy to a remote server: add that server's URL as a remote instead",
 	}) {
 		t.Errorf("skipped %q", why)
 	}
 
 	// The README has no entry: the documents it links to are read.
-	if l, err := x.Lookup(ctx, "example/linked"); err != nil || len(l.Drafts) != 3 || l.Drafts[0].From != "docs/usage.md" {
+	if l, err := x.Lookup(ctx, "example/linked"); err != nil || len(l.Drafts) != 4 || l.Drafts[0].From != "docs/usage.md" {
 		t.Errorf("linked %q, %v", draftTitles(l), err)
 	}
-	if l, err := x.Lookup(ctx, "https://github.com/example/linked/blob/main/docs/usage.md"); err != nil || len(l.Drafts) != 3 ||
+	if l, err := x.Lookup(ctx, "https://github.com/example/linked/blob/main/docs/usage.md"); err != nil || len(l.Drafts) != 4 ||
 		l.Source != "https://github.com/example/linked/blob/main/docs/usage.md" {
 		t.Errorf("a document %q, %v", draftTitles(l), err)
 	}

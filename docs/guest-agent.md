@@ -84,6 +84,13 @@ An MCP broker VM runs one local MCP server ([MCP servers](mcp.md#local-servers),
   minutes. Then it gives the directory back to root, links included and never followed, and
   records the program and its pin in `.studio-install.json`. The reply has the program, the pin
   and the last 64 KiB of the output; a failure is its `failure`, never a broken stream.
+- A [container image](mcp.md#container-images) (`registry: oci`, its digest as the version) is
+  pulled into the VM's Docker instead. The guest waits for Docker, checks the disk has room,
+  pulls by digest, records Docker's image ID, and removes the server's older images. A failed
+  pull that left the old image says `kept`. `mcp` then starts one container of it, built from the
+  checked options of `StartMCP.image` (`agentproto.MCPImageCommand`) and never from a command
+  line, and removes the container when the stream closes. A guest from before this refuses the
+  install by its registry's name.
 - `mcp` starts a process for one computer (`agentproto.StartMCP`). The guest runs only the
   program its install recorded, which must still resolve below the server's directory to a
   regular, executable file. The process runs as the agent user in `~/mcp/<slug>/<computer>`,

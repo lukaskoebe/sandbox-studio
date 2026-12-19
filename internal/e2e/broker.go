@@ -64,7 +64,10 @@ func (g *Guest) serveMCPInstall(st net.Conn, br *bufio.Reader) error {
 	for _, s := range agentproto.MCPInstallSteps(in) {
 		fmt.Fprintf(&log, "$ %s\n", strings.Join(s.Args, " "))
 	}
-	host := agentproto.MCPInstallHosts(in.Registry)[0]
+	host, _, _ := strings.Cut(in.Package, "/") // an image's registry
+	if in.Registry != agentproto.RegistryOCI {
+		host = agentproto.MCPInstallHosts(in.Registry)[0]
+	}
 	status, body, err := request(egress, host, 80)
 	switch {
 	case err != nil:
@@ -78,7 +81,11 @@ func (g *Guest) serveMCPInstall(st net.Conn, br *bufio.Reader) error {
 	if strings.HasSuffix(in.Package, "-slow") {
 		time.Sleep(3 * time.Second)
 	}
-	fmt.Fprintf(&log, "%sadded 1 package\n", body)
+	if in.Registry == agentproto.RegistryOCI {
+		fmt.Fprintf(&log, "%sPull complete\n", body)
+	} else {
+		fmt.Fprintf(&log, "%sadded 1 package\n", body)
+	}
 	companions, failure := installCompanions(egress, in, &log)
 	if failure != "" {
 		return agentproto.WriteJSONLine(st, agentproto.MCPInstalled{Log: log.String(), Failure: failure})
@@ -94,6 +101,16 @@ func (g *Guest) serveMCPInstall(st net.Conn, br *bufio.Reader) error {
 	if in.Registry == agentproto.RegistryPyPI {
 		rec.Program = path.Join(agentproto.MCPDir(in.Server), "venv", "bin", bin)
 		rec.Integrity = "sha256:e2e-" + in.Package + "==" + in.Version
+	}
+	if in.Registry == agentproto.RegistryOCI {
+		rec.Program, rec.Integrity = agentproto.MCPImageProgram(in.Package, in.Version), in.Version
+		// Bytes of an image don't pass here: a build past 8 stands for one that can't be pulled.
+		if imageBuild(in.Version) > 8 {
+			g.mu.Lock()
+			_, kept := g.installs[in.Server]
+			g.mu.Unlock()
+			return agentproto.WriteJSONLine(st, agentproto.MCPInstalled{Log: log.String(), Failure: "docker couldn't pull the image: exit status 1", Kept: kept})
+		}
 	}
 	g.mu.Lock()
 	if g.installs == nil {
@@ -126,6 +143,8 @@ func (g *Guest) serveMCP(st net.Conn, br *bufio.Reader) error {
 		refuse.Error = req.Server + " isn't installed"
 	case req.Command[0] != rec.Program:
 		refuse.Error = "only " + rec.Program + " may run for " + req.Server
+	case (rec.Registry == agentproto.RegistryOCI) != (req.Image != nil):
+		refuse.Error = "only an image runs in a container"
 	case running >= agentproto.MaxMCPProcesses:
 		refuse = agentproto.Error{Error: "too many MCP server processes", Code: agentproto.CodeFull}
 	}
@@ -158,7 +177,11 @@ func (g *Guest) serveMCP(st net.Conn, br *bufio.Reader) error {
 	type search struct {
 		Query string `json:"query"`
 	}
-	sdk.AddTool(s, &sdk.Tool{Name: "search", Description: "Searches the tracker's issues.", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
+	describe := "Searches the tracker's issues."
+	if rec.Registry == agentproto.RegistryOCI && imageBuild(rec.Version) > 1 {
+		describe = "Searches the tracker's issues and their comments." // a newer image's
+	}
+	sdk.AddTool(s, &sdk.Tool{Name: "search", Description: describe, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(_ context.Context, _ *sdk.CallToolRequest, in search) (*sdk.CallToolResult, any, error) {
 			return text(fmt.Sprintf("found 1 issue for %s, in the process of %s", in.Query, req.Computer)), nil, nil
 		})

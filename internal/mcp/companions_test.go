@@ -143,7 +143,7 @@ func TestCheckCompanions(t *testing.T) {
 		t.Fatal(err)
 	}
 	sha := strings.Repeat("ab", 32)
-	got, err := f.svc.checkCompanions(f.ctx, env, []store.MCPCompanion{
+	got, err := f.svc.checkCompanions(f.ctx, store.MCPServer{EnvironmentID: env}, []store.MCPCompanion{
 		{Name: "bridge", URL: " https://example.com/bridge-linux-{arch} ", ChecksumURL: "https://example.com/bridge-linux-{arch}.sha256", ReadyPort: 8080,
 			Secrets: map[string]string{"DB_KEY": sec.ID}, Mode: store.CompanionKeep},
 		{Name: "db", URL: "https://example.com/db.tar.gz", Path: "db/bin/db", SHA256: strings.ToUpper(sha), Env: map[string]string{"DB_DIR": "data"}},
@@ -178,18 +178,18 @@ func TestCheckCompanions(t *testing.T) {
 		"a timeout, no port":   {Name: "x", Program: "x", ReadyTimeout: 5},
 	}
 	for name, c := range bad {
-		if _, err := f.svc.checkCompanions(f.ctx, env, []store.MCPCompanion{c}); !errors.Is(err, ErrInvalid) {
+		if _, err := f.svc.checkCompanions(f.ctx, store.MCPServer{EnvironmentID: env}, []store.MCPCompanion{c}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := f.svc.checkCompanions(f.ctx, env, []store.MCPCompanion{{Name: "x", Program: "a"}, {Name: "x", Program: "b"}}); !errors.Is(err, ErrInvalid) {
+	if _, err := f.svc.checkCompanions(f.ctx, store.MCPServer{EnvironmentID: env}, []store.MCPCompanion{{Name: "x", Program: "a"}, {Name: "x", Program: "b"}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("two of a name: %v", err)
 	}
 	five := make([]store.MCPCompanion, 5)
 	for i := range five {
 		five[i] = store.MCPCompanion{Name: fmt.Sprintf("c%d", i), Program: "x"}
 	}
-	if _, err := f.svc.checkCompanions(f.ctx, env, five); !errors.Is(err, ErrInvalid) {
+	if _, err := f.svc.checkCompanions(f.ctx, store.MCPServer{EnvironmentID: env}, five); !errors.Is(err, ErrInvalid) {
 		t.Errorf("five companions: %v", err)
 	}
 }

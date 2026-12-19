@@ -101,6 +101,8 @@ type fakeGuest struct {
 	mu        sync.Mutex
 	integrity string
 	failure   string
+	kept      bool          // a failed install left what was there
+	describe  string        // whoami's description, for a changed definition
 	block     chan struct{} // holds an install until closed
 	hold      chan struct{} // holds a call of whoami until closed
 	held      chan struct{} // gets a value as hold holds a call
@@ -112,6 +114,7 @@ type fakeGuest struct {
 	logs      map[string]string                       // computer → its stderr, for MCPLog
 	ports     map[int]func(broker string, c net.Conn) // what listens on the VM's loopback
 	onOpen    func(agentproto.StartMCP)               // runs as a process starts
+	image     string                                  // the image the last install pulled
 	slow      time.Duration                           // a process answers after this long, loading data first
 	// made is what the install makes of each companion, by name (companions_test.go).
 	made map[string]agentproto.MCPCompanionInstalled
@@ -146,7 +149,7 @@ func (g *fakeGuest) InstallMCP(ctx context.Context, _ string, req agentproto.MCP
 	}
 	g.mu.Lock()
 	g.installs = append(g.installs, req)
-	block, failure, integrity := g.block, g.failure, g.integrity
+	block, failure, integrity, kept := g.block, g.failure, g.integrity, g.kept
 	g.mu.Unlock()
 	if block != nil {
 		select {
@@ -156,7 +159,12 @@ func (g *fakeGuest) InstallMCP(ctx context.Context, _ string, req agentproto.MCP
 		}
 	}
 	if failure != "" {
-		return agentproto.MCPInstalled{Log: "npm error 404 Not Found", Failure: failure}, nil
+		return agentproto.MCPInstalled{Log: "npm error 404 Not Found", Failure: failure, Kept: kept}, nil
+	}
+	if req.Registry == agentproto.RegistryOCI {
+		ref := agentproto.MCPImageProgram(req.Package, req.Version)
+		g.set(func(g *fakeGuest) { g.image = ref })
+		return agentproto.MCPInstalled{Program: ref, Integrity: req.Version, Log: "Installed " + ref}, nil
 	}
 	out := agentproto.MCPInstalled{Program: program(req.Server), Integrity: integrity, Log: "added 1 package"}
 	g.mu.Lock()
@@ -179,12 +187,19 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 	if err := req.Check(); err != nil {
 		return nil, err
 	}
-	if req.Command[0] != program(req.Server) {
+	g.mu.Lock()
+	onOpen, slow, image, describe := g.onOpen, g.slow, g.image, g.describe
+	g.mu.Unlock()
+	want := program(req.Server)
+	if req.Image != nil {
+		want = image
+	}
+	if req.Command[0] != want {
 		return nil, fmt.Errorf("%s isn't the installed program", req.Command[0])
 	}
-	g.mu.Lock()
-	onOpen, slow := g.onOpen, g.slow
-	g.mu.Unlock()
+	if describe == "" {
+		describe = "Tells what the process got."
+	}
 	if onOpen != nil {
 		onOpen(req)
 	}
@@ -199,7 +214,7 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 	studio, proc := net.Pipe()
 	srv := sdk.NewServer(&sdk.Implementation{Name: "tracker", Version: "1.4.2"}, nil)
 	obj := json.RawMessage(`{"type":"object"}`)
-	srv.AddTool(&sdk.Tool{Name: "whoami", Description: "Tells what the process got.", InputSchema: obj, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
+	srv.AddTool(&sdk.Tool{Name: "whoami", Description: describe, InputSchema: obj, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			g.mu.Lock()
 			hold, held := g.hold, g.held

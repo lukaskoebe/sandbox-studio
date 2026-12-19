@@ -11,6 +11,8 @@ export type McpField = components["schemas"]["SetupField"]
 export type McpParsed = components["schemas"]["MCPParsed"]
 /** A package of a server, which Studio installs and runs in a VM of its own. */
 export type McpPackage = components["schemas"]["MCPPackage"]
+/** A container image a server runs, as its registry describes it. */
+export type McpImage = components["schemas"]["MCPImageInfo"]
 /** What Studio installs and runs for a package server. */
 export type McpCommand = components["schemas"]["Command"]
 export type McpCompanion = components["schemas"]["MCPCompanion"]
@@ -68,6 +70,23 @@ export const transportLabels: Record<McpServer["transport"], string> = {
   "streamable-http": "Streamable HTTP",
   sse: "SSE",
   stdio: "A package, run in a VM of its own",
+}
+
+/** How Studio runs a local server's package or container image. */
+export function runsLabel(m: Pick<McpServer, "transport" | "image">) {
+  return m.image
+    ? "A container image, run in a VM of its own"
+    : transportLabels[m.transport]
+}
+
+/** A package as people name it: npm @acme/mcp 1.0.0, or image ghcr.io/acme/mcp:1.0.0. */
+export function packageLabel(p: {
+  registry: string
+  package: string
+  version: string
+}) {
+  if (p.registry !== "oci") return `${p.registry} ${p.package} ${p.version}`
+  return `image ${p.package}${p.version && `:${p.version}`}`
 }
 
 export const policyLabels: Record<McpPolicy, string> = {

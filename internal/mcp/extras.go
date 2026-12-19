@@ -106,7 +106,7 @@ func checkExtras(m store.MCPServer, list []store.MCPExtra) error {
 		if err != nil {
 			return err
 		}
-		for _, e := range p.EnvironmentVariables {
+		for _, e := range p.env() {
 			declared = append(declared, e.Name)
 		}
 	} else {
@@ -128,6 +128,9 @@ func checkExtras(m store.MCPServer, list []store.MCPExtra) error {
 		case e.Kind == store.MCPExtraEnv:
 			if err := CheckExtraEnv(e.Name); err != nil {
 				return invalid("variable %s: %v", e.Name, err)
+			}
+			if IsImage(m) && agentproto.CheckMCPImageEnv(e.Name) != nil {
+				return invalid("variable %s: %v", e.Name, agentproto.CheckMCPImageEnv(e.Name))
 			}
 			if slices.Contains(declared, e.Name) {
 				return invalid("variable %s: the server.json declares it, so its field above takes the value", e.Name)

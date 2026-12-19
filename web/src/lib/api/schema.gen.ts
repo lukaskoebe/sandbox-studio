@@ -1410,6 +1410,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Installs the image the server's tag means now in place of the one it runs, as an install: what it keeps stays, and a tool whose definition changed waits for the user. A pull that fails leaves the server the image it has. 409 while an install runs, 422 when the tag moved again. */
+        post: operations["updateMCPImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/image/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Asks the registry what the tag of a server's container image means now, beside the image the server runs. Changes nothing. 422 for a server that runs no image or names it by digest, and when the registry has no image Studio can run, saying why. */
+        post: operations["checkMCPImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}/install": {
         parameters: {
             query?: never;
@@ -7283,7 +7317,7 @@ export interface components {
             json?: string;
             /**
              * Format: int64
-             * @description Which of the packages to use instead of a remote; the first is the default when the JSON has no remotes
+             * @description Which of the packages to use instead of a remote; the first Studio can run is the default when the JSON has no remotes, an npm or PyPI one before a container image
              */
             package?: number;
             /** @description A package's secret fields in placeholder mode, by field, with the hosts the server sends the value to. The broker VM gets a placeholder, which the gateway swaps for the value in requests to these hosts; it fails where the server signs with the value or checks its format. Other secret fields are in value mode: the broker VM gets the value */
@@ -8958,6 +8992,20 @@ export interface components {
             provider: string;
             type: string;
         };
+        ImageInBody: {
+            /** @description The image checkMCPImage found: Studio installs it only while the tag still means it */
+            digest: string;
+        };
+        ImageUpdate: {
+            current: components["schemas"]["MCPImageInfo"];
+            /** @description The image's full name */
+            image: string;
+            latest: components["schemas"]["MCPImageInfo"];
+            /** @description The tag means another image than the server runs */
+            newer: boolean;
+            /** @description The tag Studio looked up */
+            tag: string;
+        };
         ImageUsage: {
             /**
              * Format: int64
@@ -10115,6 +10163,22 @@ export interface components {
             /** @description The value of a field that isn't secret */
             value?: string;
         };
+        MCPImageInfo: {
+            /**
+             * Format: date-time
+             * @description When it was built, as it says
+             */
+            created?: string;
+            /** @description The image Studio pins and runs: the digest of its manifest for this computer's architecture */
+            digest: string;
+            /** @description The folders of the container that outlive it: those the server.json or the image names. Everything else a process writes goes when it ends */
+            keeps?: string[] | null;
+            /**
+             * Format: int64
+             * @description What pulling it downloads, in bytes
+             */
+            size: number;
+        };
         MCPInstall: {
             /**
              * Format: date-time
@@ -10125,19 +10189,32 @@ export interface components {
             bin?: string;
             /** @description The companion programs as the install made them, each with the source it installed and the hash Studio pinned for a download */
             companions?: components["schemas"]["MCPCompanionPin"][] | null;
-            /** @description Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it */
+            /**
+             * Format: date-time
+             * @description When the container image was built, as it says
+             */
+            created?: string;
+            /** @description Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it. A container image's digest, which Studio runs, pinned when it looked the tag up */
             integrity?: string;
+            /** @description The package's name; a container image's full one, such as ghcr.io/acme/mcp */
             package: string;
             /** @description The program in the broker VM, as the install left it */
             path?: string;
             /** @description The CPython the package's venv runs, which uv downloads during the install because the image's Python doesn't satisfy requiresPython; absent for the image's */
             python?: string;
             /** @enum {string} */
-            registry: "npm" | "pypi";
+            registry: "npm" | "pypi" | "oci";
             /** @description A PyPI release's requires-python, as PyPI has it */
             requiresPython?: string;
-            /** @description The exact version, pinned at setup */
+            /**
+             * Format: int64
+             * @description What pulling the container image downloads, in bytes
+             */
+            size?: number;
+            /** @description The exact version, pinned at setup. A container image's tag, which only says where the pinned digest came from; empty for an image named by its digest */
             version: string;
+            /** @description The folders the container image declares it keeps data in */
+            volumes?: string[] | null;
         };
         MCPLimits: {
             /**
@@ -10163,12 +10240,15 @@ export interface components {
             fields: components["schemas"]["SetupField"][] | null;
             /** @description Fields whose value the JSON held, such as a Claude-style entry's literal env value of a secret's name (MAIL_PASSWORD) or shape: they need no value in createMCPServer */
             given: string[] | null;
+            /** @description The container image the tag means now, which Studio pins */
+            image?: components["schemas"]["MCPImageInfo"];
+            /** @description The package's name; a container image's full one, such as ghcr.io/acme/mcp */
             package: string;
-            /** @description npm, pypi, or another registry Studio doesn't install from */
+            /** @description npm, pypi, oci for a container image, or another registry Studio doesn't install from */
             registry: string;
-            /** @description Why Studio can't use the package, such as an OCI image */
+            /** @description Why Studio can't use the package, such as one that serves HTTP itself */
             unusable?: string;
-            /** @description The exact version Studio installs */
+            /** @description The exact version Studio installs; a container image's tag, empty for one named by its digest */
             version: string;
         };
         MCPParsed: {
@@ -10197,7 +10277,7 @@ export interface components {
         };
         MCPRegistryServer: {
             description?: string;
-            /** @description It has an npm or PyPI package Studio can install and run in a VM of its own */
+            /** @description It has an npm or PyPI package or a container image Studio can install and run in a VM of its own */
             local: boolean;
             /** @description Its name in the registry, in reverse-DNS form: io.github.owner/server */
             name: string;
@@ -10264,6 +10344,8 @@ export interface components {
             /** @description The values the server's setup takes: its server.json's fields, then its extra settings' (env:<NAME>, header:<Name>) */
             fields: components["schemas"]["MCPFieldView"][] | null;
             id: string;
+            /** @description The container image a server runs, pinned in its VM; absent for another server */
+            image?: components["schemas"]["MCPImageInfo"];
             /** @description How Studio installs the package in the server's broker VM; absent for a remote server */
             install?: components["schemas"]["MCPInstall"];
             /** @description The server's install runs now; reinstallMCPServer starts one */
@@ -11805,7 +11887,7 @@ export interface components {
             registryType: string;
             /** @description stdio, streamable-http or sse */
             transport?: string;
-            /** @description Why Studio can't run it, such as an OCI image */
+            /** @description Why Studio can't run it, such as one that serves HTTP itself */
             unusable?: string;
             /** @description Studio can install it and run it in a VM of its own */
             usable: boolean;
@@ -18052,6 +18134,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateMCPImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageInBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkMCPImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageUpdate"];
                 };
             };
             /** @description Error */

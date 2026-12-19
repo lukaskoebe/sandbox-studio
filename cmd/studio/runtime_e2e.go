@@ -22,6 +22,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
 	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
+	"github.com/lukaskoebe/sandbox-studio/internal/imageref"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
@@ -208,11 +209,17 @@ const (
 	reminderEvery  = time.Second
 )
 
-// mcpRegistry searches the fake upstream's registry. It follows forgeClient.
 // mcpIndex reads the fake upstream's npm, PyPI and GitHub (internal/e2e/index.go). It follows
 // forgeClient.
 func mcpIndex() *mcp.Index { return &mcp.Index{HTTPClient: fakeUpstream.Client()} }
 
+// mcpImages resolves images at the fake upstream's registry (internal/e2e/images.go), for one
+// architecture, so that a test finds the same on every machine.
+func mcpImages() mcp.Images {
+	return &imageref.Client{Transport: fakeUpstream.Client().Transport, Arch: "amd64"}
+}
+
+// mcpRegistry searches the fake upstream's registry. It follows forgeClient.
 func mcpRegistry() *mcp.Registry {
 	return &mcp.Registry{BaseURL: "https://" + e2e.RegistryHost, HTTPClient: fakeUpstream.Client()}
 }

@@ -15,6 +15,7 @@ import {
   switchable,
   useFieldSecrets,
 } from "@/components/mcp/fields"
+import { ImageFacts } from "@/components/mcp/image"
 import {
   PackageCommand,
   PlaceholderMode,
@@ -70,6 +71,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorMessage, fetchClient } from "@/lib/api/client"
 import {
+  packageLabel,
   policyHints,
   policyLabels,
   type McpField,
@@ -153,10 +155,15 @@ function sourceKey(source: McpSource) {
   return "json"
 }
 
-/** The first way to reach a server: its first remote, else its first package Studio can run. */
+/**
+ * The first way to reach a server: its first remote, else its first package Studio can run, an
+ * npm or PyPI one before a container image, which takes a bigger VM.
+ */
 function firstWay(p: McpParsed) {
   if ((p.remotes?.length ?? 0) > 0) return "r0"
-  const i = (p.packages ?? []).findIndex((x) => !x.unusable)
+  const usable = (p.packages ?? []).map((x) => !x.unusable && x.registry)
+  const pkg = usable.findIndex((x) => x && x !== "oci")
+  const i = pkg >= 0 ? pkg : usable.indexOf("oci")
   return i >= 0 ? `p${i}` : "r0"
 }
 
@@ -230,9 +237,7 @@ function AddServerForm({
   const ways = [
     ...remotes.map((x, i) => ({ value: `r${i}`, label: x.url })),
     ...packages.flatMap((x, i) =>
-      x.unusable
-        ? []
-        : [{ value: `p${i}`, label: `${x.registry} ${x.package} ${x.version}` }]
+      x.unusable ? [] : [{ value: `p${i}`, label: packageLabel(x) }]
     ),
   ]
   const given = new Set((r ?? pkg)?.given ?? [])
@@ -263,7 +268,9 @@ function AddServerForm({
   // A registry entry that declares nothing: its docs may name what it needs.
   const undeclared = !!source && "registry" in source && declared.length === 0
   const noHosts = pkg ? hostless(placeholders) : []
-  const companionGap = pkg ? companionMissing(companions) : undefined
+  // Companions run beside a package's program, not in a container.
+  const companionable = !!pkg && pkg.registry !== "oci"
+  const companionGap = companionable ? companionMissing(companions) : undefined
   const missing = fields.filter(
     (f) =>
       f.required &&
@@ -421,7 +428,7 @@ function AddServerForm({
             ? { ...placeholderBody(placeholders), ...extraPart.placeholders }
             : undefined,
           companions:
-            pkg && companions.length > 0
+            companionable && companions.length > 0
               ? companions.map(fromDraft)
               : undefined,
           extras: extraPart.extras,
@@ -585,8 +592,9 @@ function AddServerForm({
                 <FieldDescription>
                   The link the server answers at, alone; or a server.json with
                   remotes or packages; or a Claude-style mcpServers entry: of
-                  type http or sse with a url, or an npx or uvx command with an
-                  exact version. Studio runs a package in a VM of its own.
+                  type http or sse with a url, an npx or uvx command with an
+                  exact version, or docker run with an image. Studio runs a
+                  package or an image in a VM of its own.
                 </FieldDescription>
               </Field>
               <DialogFooter>
@@ -604,7 +612,7 @@ function AddServerForm({
 
   return (
     <form
-      className="grid min-w-0 gap-4"
+      className="grid min-w-0 grid-cols-1 gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         void create()
@@ -672,15 +680,19 @@ function AddServerForm({
         .map((x) => (
           <p
             key={`${x.registry}:${x.package}`}
-            className="text-xs text-muted-foreground"
+            className="text-xs wrap-anywhere text-muted-foreground"
           >
             Studio can't use{" "}
-            <span className="font-mono">
-              {x.registry} {x.package}
-            </span>
-            : {x.unusable}
+            <span className="font-mono">{packageLabel(x)}</span>: {x.unusable}
           </p>
         ))}
+      {pkg?.image && <ImageFacts image={pkg.image} />}
+      {pkg?.registry === "oci" && !pkg.image && (
+        <p className="text-xs text-muted-foreground">
+          The image's registry didn't answer. Studio looks the image up again
+          when it installs the server, and pins what the tag means then.
+        </p>
+      )}
       {pkg?.command && <PackageCommand command={pkg.command} />}
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <Field>
@@ -773,7 +785,7 @@ function AddServerForm({
           onChange={setAssignment}
         />
       </Field>
-      {pkg && (
+      {companionable && (
         <Collapsible defaultOpen={companions.length > 0}>
           <CollapsibleTrigger className="group inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
             <CaretRightIcon className="size-3 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />

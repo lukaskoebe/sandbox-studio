@@ -30,6 +30,7 @@ import {
   extrasOf,
   extrasProblem,
 } from "@/components/mcp/extras"
+import { ImageRows, ImageUpdate } from "@/components/mcp/image"
 import {
   InstallLog,
   PackageCommand,
@@ -91,8 +92,9 @@ import { $api, errorMessage, errorStatus } from "@/lib/api/client"
 import {
   callStatusLabels,
   decidedByLabels,
+  packageLabel,
+  runsLabel,
   thousands,
-  transportLabels,
   type McpCall,
   type McpField,
   type McpServer,
@@ -198,7 +200,7 @@ export function McpServerSettings({
           <About server={m} />
           {m.install && <Install env={env} server={m} />}
           {m.install && <BrokerVmSection env={env} server={m} />}
-          {m.install && <CompanionsSection env={env} server={m} />}
+          {m.install && !m.image && <CompanionsSection env={env} server={m} />}
           <Setup key={setupKey(m)} env={env} server={m} />
         </TabsContent>
         <TabsContent value="calls" className="grid min-w-0 grid-cols-1 gap-6">
@@ -231,7 +233,11 @@ function Subline({
         : `used by ${ids.length} computers`
   return (
     <span data-testid="server-subline" className="font-mono wrap-anywhere">
-      {m.install ? `${m.install.package}@${m.install.version}` : m.url}
+      {m.image
+        ? packageLabel(m.install!).replace(/^image /, "")
+        : m.install
+          ? `${m.install.package}@${m.install.version}`
+          : m.url}
       {tools !== undefined && ` · ${plural(tools, "tool")}`} · {used}
     </span>
   )
@@ -244,14 +250,18 @@ function About({ server: m }: { server: McpServer }) {
       <SectionHeader title="Server" icon={PlugsConnectedIcon} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-(--radius) border bg-card px-4 py-3 text-xs">
         <dt className="text-muted-foreground">
-          {m.install ? "Package" : "Address"}
+          {m.image ? "Image" : m.install ? "Package" : "Address"}
         </dt>
         <dd className="grid">
           <Ident>
-            {m.install ? `${m.install.package} ${m.install.version}` : m.url}
+            {m.image
+              ? packageLabel(m.install!).replace(/^image /, "")
+              : m.install
+                ? `${m.install.package} ${m.install.version}`
+                : m.url}
           </Ident>
           <span className="text-muted-foreground">
-            {transportLabels[m.transport]}
+            {runsLabel(m)}
             {m.auth === "header" && ", signed in with a header Studio sends"}
             {m.auth === "oauth" && ", with an OAuth sign-in Studio keeps"}
           </span>
@@ -301,11 +311,14 @@ function Install({ env, server: m }: { env: string; server: McpServer }) {
               "Not installed"
             )}
           </dd>
-          <dt className="text-muted-foreground">Package</dt>
+          <dt className="text-muted-foreground">
+            {m.image ? "Image" : "Package"}
+          </dt>
           <dd className="font-mono break-all">
-            {install.registry} {install.package} {install.version}
+            {packageLabel(install).replace(/^image /, "")}
           </dd>
-          {install.integrity && (
+          {m.image && <ImageRows image={m.image} />}
+          {!m.image && install.integrity && (
             <>
               <dt className="text-muted-foreground">Pinned</dt>
               <dd className="grid gap-0.5">
@@ -317,6 +330,7 @@ function Install({ env, server: m }: { env: string; server: McpServer }) {
             </>
           )}
         </dl>
+        {m.image && install.version && <ImageUpdate env={env} server={m} />}
         {m.command && <PackageCommand command={m.command} />}
         <InstallLog env={env} server={m} />
       </div>

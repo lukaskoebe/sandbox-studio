@@ -156,7 +156,9 @@ const (
 	RegistryPyPI = "pypi"
 )
 
-// MCPInstall is the body of a KindMCPInstall stream: one package at an exact version.
+// MCPInstall is the body of a KindMCPInstall stream: one package at an exact version, or a
+// container image at its digest (mcpimage.go). A guest that knows no images refuses it by its
+// Registry.
 type MCPInstall struct {
 	Server   string `json:"server"` // the server's slug, its directory below MCPPrefix
 	Registry string `json:"registry"`
@@ -169,6 +171,8 @@ type MCPInstall struct {
 	// server's directory; empty is ImagePython. Studio picks it from the release's
 	// requires-python.
 	Python string `json:"python,omitempty"`
+	// Size is what pulling an image downloads, as its manifest says.
+	Size int64 `json:"size,omitempty"`
 	// Companions are installed with the package (companion.go).
 	Companions []MCPCompanionInstall `json:"companions,omitempty"`
 }
@@ -182,6 +186,9 @@ type MCPInstalled struct {
 	Integrity string `json:"integrity,omitempty"`
 	Log       string `json:"log"`
 	Failure   string `json:"failure,omitempty"`
+	// Kept is set with Failure when what the server had installed before is still there, as when
+	// a newer image can't be pulled.
+	Kept bool `json:"kept,omitempty"`
 	// Companions are the companions the install made, in the request's order.
 	Companions []MCPCompanionInstalled `json:"companions,omitempty"`
 }
@@ -193,6 +200,8 @@ type MCPRecord struct {
 	Version   string `json:"version"`
 	Program   string `json:"program"`
 	Integrity string `json:"integrity"`
+	// ImageID is Docker's ID of an image, checked before each run.
+	ImageID string `json:"imageId,omitempty"`
 	// Companions are the companions a KindMCPCompanions stream may start.
 	Companions []MCPCompanionInstalled `json:"companions,omitempty"`
 }
@@ -208,6 +217,8 @@ type StartMCP struct {
 	// Env is added to the process's environment. Values may be secrets: they travel in the
 	// process's environment, never on a command line.
 	Env map[string]string `json:"env,omitempty"`
+	// Image is how the container of an image server runs: set for those, and only for those.
+	Image *MCPImage `json:"image,omitempty"`
 }
 
 // MCPLogRequest is the body of a KindMCPLog stream.
@@ -239,13 +250,15 @@ var (
 )
 
 // ExactVersion reports whether version pins one release of registry: a full semver for npm, a
-// release without ranges or wildcards for PyPI.
+// release without ranges or wildcards for PyPI, the digest of an image's manifest for OCI.
 func ExactVersion(registry, version string) bool {
 	switch registry {
 	case RegistryNPM:
 		return npmVersion.MatchString(version)
 	case RegistryPyPI:
 		return pypiVersion.MatchString(strings.ToLower(version))
+	case RegistryOCI:
+		return imageDigest.MatchString(version)
 	}
 	return false
 }
@@ -257,6 +270,8 @@ func ValidPackage(registry, name string) bool {
 		return len(name) <= 214 && npmPackage.MatchString(name)
 	case RegistryPyPI:
 		return len(name) <= 128 && pypiPackage.MatchString(name)
+	case RegistryOCI:
+		return len(name) <= 255 && imageName.MatchString(name)
 	}
 	return false
 }
@@ -266,8 +281,8 @@ func (in MCPInstall) Check() error {
 	switch {
 	case !mcpSlug.MatchString(in.Server):
 		return errors.New("invalid server name")
-	case in.Registry != RegistryNPM && in.Registry != RegistryPyPI:
-		return fmt.Errorf("registry %q isn't supported: use npm or pypi", in.Registry)
+	case in.Registry != RegistryNPM && in.Registry != RegistryPyPI && in.Registry != RegistryOCI:
+		return fmt.Errorf("registry %q isn't supported: use npm, pypi or oci", in.Registry)
 	case !ValidPackage(in.Registry, in.Package):
 		return fmt.Errorf("invalid %s package name %q", in.Registry, in.Package)
 	case !ExactVersion(in.Registry, in.Version):
@@ -276,6 +291,12 @@ func (in MCPInstall) Check() error {
 		return fmt.Errorf("invalid program name %q", in.Bin)
 	case in.Python != "" && (in.Registry != RegistryPyPI || !slices.Contains(UVPythons, in.Python)):
 		return fmt.Errorf("Python %q isn't one uv %s installs", in.Python, UVVersion)
+	case in.Registry == RegistryOCI && in.Bin != "":
+		return errors.New("an image has no program to pick: it runs its own")
+	case in.Registry == RegistryOCI && len(in.Companions) > 0:
+		return errors.New("a server that runs a container image takes no companion programs")
+	case in.Size < 0 || in.Size > MaxMCPImage:
+		return fmt.Errorf("the image is larger than %d GiB to download", MaxMCPImage>>30)
 	}
 	return checkCompanions(in.Companions)
 }
@@ -294,6 +315,9 @@ func MCPInstallSteps(in MCPInstall) []MCPStep {
 // each `mise exec` after finds it installed and looks up no versions; uv then downloads the
 // package's Python when the image's doesn't do.
 func packageSteps(in MCPInstall) []MCPStep {
+	if in.Registry == RegistryOCI {
+		return []MCPStep{{Args: []string{"docker", "pull", MCPImageProgram(in.Package, in.Version)}}}
+	}
 	dir := MCPDir(in.Server)
 	if in.Registry == RegistryNPM {
 		return []MCPStep{{Args: []string{"npm", "install", "--prefix", dir, "--omit=dev", "--save-exact", "--no-fund", "--no-audit",
@@ -330,7 +354,8 @@ func MCPInstallEnv(in MCPInstall) []string {
 }
 
 // MCPInstallHosts are the hosts an install of registry downloads from. Its broker VM reaches
-// them without asking while the install runs, and only then.
+// them without asking while the install runs, and only then. An image's are its registry's,
+// which Studio looks up.
 func MCPInstallHosts(registry string) []string {
 	switch registry {
 	case RegistryNPM:
@@ -391,8 +416,15 @@ func (s StartMCP) Check() error {
 			return errors.New("invalid argument")
 		}
 	}
+	check := CheckMCPEnv
+	if s.Image != nil {
+		if err := s.Image.Check(); err != nil {
+			return err
+		}
+		check = CheckMCPImageEnv
+	}
 	for name, value := range s.Env {
-		if err := CheckMCPEnv(name); err != nil {
+		if err := check(name); err != nil {
 			return err
 		}
 		if len(value) > MaxMCPEnvValue || strings.IndexByte(value, 0) >= 0 {

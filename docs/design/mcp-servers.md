@@ -205,11 +205,12 @@ are unverified). The managed instructions block lists the assigned servers and `
 |---|---|---|---|
 | npm | `npm install --prefix ~/mcp/<version> <id>@<version>` | lockfile integrity | `node` on its bin, never `npx -y` |
 | pypi | `uv venv` + `uv pip install <id>==<version>` | wheel hashes | the venv's entry point |
-| oci (3b) | `docker pull`, then resolve the digest | `sha256:` digest | `docker run -i --rm <image>@<digest>` |
+| oci (3b) | `docker pull <image>@<digest>` | `sha256:` digest | `docker run -i --rm --pull=never <image>@<digest>` |
 | nuget, mcpb, cargo | not supported at first (D9) | | |
 
 During the install job the registry's hosts are `Request.Preapproved`, as in template builds.
-`server.json` versions are exact by schema. OCI tags can move, so the digest is resolved at install.
+`server.json` versions are exact by schema. OCI tags can move, so Studio resolves
+the digest when the form reads the source, and the install pulls that digest (stage 3b, as built).
 
 ### Companion programs in the broker
 
@@ -233,7 +234,7 @@ to 4 companion programs beside its processes, in the same broker. The broker's p
   only, as before.
 - **Lifecycle.** "With the server" companions start and stop with the broker. "Keep running" keeps
   the broker up and starts it again after Studio restarts, for a daemon that must stay connected.
-  Out of scope: OCI images, companions of remote servers and per-computer companions.
+  Out of scope: companions of container images and of remote servers, and per-computer companions.
 
 ### Broker network
 
@@ -537,7 +538,7 @@ image build and a run in a VM are still open.
 **Stage 3: stdio servers in brokers** (about 2 weeks; ~4k lines of Go).
 
 - **Ships:** the `mcp-broker` kind; pinned npm and PyPI installs; `KindMCP` with a process per
-  computer; learned broker rules; the value and placeholder modes. OCI follows in 3b.
+  computer; learned broker rules; the value and placeholder modes. OCI follows in 3b (below).
 - **Reuses:** `provision`, `Preapproved`, the network cards, placeholder swapping.
 - **Tests:** Go for runner command lines, pins, `StartMCP` checks, and levels not applying to brokers;
   e2e with a scripted stdio server in the fake guest; live: install a small npm server, approve its
@@ -561,8 +562,35 @@ image build and a run in a VM are still open.
   - uv comes through mise (0.13.13 since a release needed Python 3.14), whose checksum mise checks;
     a Python the image lacks comes from uv (docs/mcp.md#local-servers).
 - **UI** (with stage 2's Add server): any of its three tabs takes a package, registry entries with npm
-  or PyPI packages included; OCI entries say they can't be set up. The form shows the command and a
-  mode per secret field; the page has an Install section with **Reinstall** and the log.
+  or PyPI packages included. The form shows the command and a mode per secret field; the page has an
+  Install section with **Reinstall** and the log.
+
+**Stage 3b: container images** (built 2026-12-19; [mcp.md](../mcp.md#container-images)). What was
+open, and how it was decided:
+
+  - **Studio writes the `docker run`.** An entry's runtime arguments are read option by option into a
+    small typed struct (`agentproto.MCPImage`), which the guest checks again. An option that widens
+    the container's reach, or that Studio doesn't know, makes the package unusable and says why. It
+    isn't dropped in silence, as the server would then fail in a way nobody can explain. The VM
+    would hold a privileged container too, but the binds, sockets and ports such options name don't
+    exist there, so the server wouldn't work.
+  - **The digest of the architecture's manifest is the pin,** not the index's. The install pulls it
+    by digest, so the registry can't answer with something else, and the guest records Docker's ID.
+  - **Persistence is volumes only.** `-v name:/path` and the image's `VOLUME`s are kept and shared by
+    the server's processes; a host folder is refused, as no path of the user's exists in the VM.
+    Nothing else is kept, and the form says so before the setup.
+  - **The same tag only.** The check for a newer image asks what the recorded tag means now. It
+    doesn't compare version tags, which follow no rule across publishers.
+  - **An update keeps the old image until the new one is there,** unless the disk has no room for
+    both. npm and PyPI servers have no update of this kind; theirs is a new setup.
+  - **npm and PyPI stay the default** when an entry has both: their broker is half the size and their
+    sign-ins reach the card.
+  - **Seen in the registry** (2026-12-18, about 25 000 entries): 140 OCI packages, all with a tag in
+    `identifier`; 119 over stdio, 21 over HTTP, which stay unsupported. Most come from GitHub's
+    registry, then Docker Hub and Quay, whose blob hosts Studio knows; another's are found by asking.
+  - **Not run for real yet:** a pull and a container in a real broker VM, the CA inside images of
+    other publishers, and Docker's image IDs with its containerd store. The live test of the next
+    release's dry run pulls the reference server's image and calls it.
 
 **Stage 4: Studio-side OAuth** (about 1.5 weeks; ~2.5k lines of Go).
 
@@ -694,7 +722,7 @@ Each one has a recommended answer.
 - **D7. Tools only at first.** Resources, prompts and elicitation (as cards) come later; sampling isn't
   planned. *Yes.*
 - **D8. One account per server per environment.** Per-teammate accounts come later. *Yes.*
-- **D9. npm and PyPI first, OCI next;** no NuGet, MCPB or cargo. *Yes.*
+- **D9. npm and PyPI first, OCI next;** no NuGet, MCPB or cargo. *Yes. OCI built 2026-12-19.*
 - **D10. OpenCode moves to 2.x first** (stage 0b), so all three harnesses get a real lock from
   stage 1. *Decided 2026-12-05.*
 - **D11. Outward-facing OAuth steps:** registering Studio as an OAuth app with GitHub, Atlassian and
