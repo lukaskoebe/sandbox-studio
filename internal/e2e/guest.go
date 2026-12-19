@@ -271,6 +271,11 @@ func (g *Guest) handle(st net.Conn) {
 		for _, p := range g.ports {
 			ports = append(ports, agentproto.Port{Port: p})
 		}
+		for _, j := range g.jobs {
+			if j.State == agentproto.JobRunning && j.port > 0 && !slices.Contains(g.ports, j.port) {
+				ports = append(ports, agentproto.Port{Port: j.port})
+			}
+		}
 		g.mu.Unlock()
 		err = agentproto.WriteJSONLine(st, ports)
 	case agentproto.KindStopPort:

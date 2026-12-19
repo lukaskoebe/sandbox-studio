@@ -4,6 +4,10 @@
       "Access": {
         "additionalProperties": false,
         "properties": {
+          "byName": {
+            "description": "Apps are open to devices at this computer's address, so Studio answers by its names only",
+            "type": "boolean"
+          },
           "ca": {
             "$ref": "#/components/schemas/CAView",
             "description": "The CA devices trust; absent before the first is made"
@@ -103,6 +107,7 @@
           "on",
           "offByFlag",
           "names",
+          "byName",
           "urlTrusted",
           "listening",
           "problems",
@@ -321,6 +326,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "devicePort": {
+            "description": "The port devices open it on, its own for good",
+            "format": "int64",
+            "type": "integer"
+          },
+          "devices": {
+            "description": "A served app that paired devices may open too",
+            "type": "boolean"
+          },
           "environmentId": {
             "type": "string"
           },
@@ -383,6 +397,19 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "AppLoginOut": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "Opens the app in a tab of its own; works once, within a minute",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -457,6 +484,19 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "devicePort": {
+            "description": "The port devices open it on, its own for good",
+            "format": "int64",
+            "type": "integer"
+          },
+          "deviceProblem": {
+            "description": "Why paired devices don't reach it though they may open it",
+            "type": "string"
+          },
+          "devices": {
+            "description": "A served app that paired devices may open too",
+            "type": "boolean"
           },
           "environmentId": {
             "type": "string"
@@ -19893,6 +19933,18 @@
         ],
         "type": "object"
       },
+      "SetAppDevicesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "type": "object"
+      },
       "SetCheckpointScheduleInBody": {
         "additionalProperties": false,
         "properties": {
@@ -25382,6 +25434,126 @@
           "apps"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/apps/{id}/device-login": {
+      "post": {
+        "description": "The app has an origin of its own there, with a sign-in of its own for 8 hours. 409 when devices may not open it, and for a request from the computer running Studio, which opens previews (openPreview).",
+        "operationId": "openAppOnDevice",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "App ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "App ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLoginOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the address at which this paired device opens a served app",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/apps/{id}/devices": {
+      "put": {
+        "description": "Off for every app. While one is open to devices, remote access answers by its names only: this computer's address is the apps', each on a port of its own. 409 for a page, which devices open already, and while remote access is off or has no name.",
+        "operationId": "setAppDevices",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "App ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "App ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAppDevicesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let paired devices open a served app, or no longer",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/environments/{env}/apps/{id}/open": {

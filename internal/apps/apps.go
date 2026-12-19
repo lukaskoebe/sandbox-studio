@@ -93,6 +93,8 @@ type Service struct {
 
 	// Programs runs the served apps (run.go). Nil runs none.
 	Programs Programs
+	// Devices opens served apps to paired devices (devices.go). Nil opens none.
+	Devices Devices
 
 	mu       sync.Mutex
 	ctx      context.Context // what Run got, nil before
@@ -161,6 +163,12 @@ func (s *Service) Set(ctx context.Context, a store.App) (store.App, error) {
 	}
 	s.publish(a.EnvironmentID)
 	s.changed(ctx, old, set)
+	if s.Devices != nil && old != nil && old.Devices {
+		if !set.Devices {
+			s.Devices.CloseApp(set.ID)
+		}
+		s.Devices.AppsChanged()
+	}
 	return set, nil
 }
 
@@ -170,6 +178,10 @@ func (s *Service) Drop(ctx context.Context, a store.App) error {
 		return err
 	}
 	s.publish(a.EnvironmentID)
+	if s.Devices != nil && a.DevicePort > 0 {
+		s.Devices.CloseApp(a.ID)
+		s.Devices.AppsChanged()
+	}
 	s.forget(ctx, a)
 	return nil
 }

@@ -74,12 +74,14 @@ func (w *world) Connected(string) bool {
 	return w.on
 }
 
-func (w *world) Dial(_ context.Context, _ string, port int) (net.Conn, error) {
+func (w *world) Listens(_ context.Context, _ string, port int) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !w.ports[port] {
-		return nil, errors.New("refused")
-	}
+	return w.ports[port], nil
+}
+
+// Dial is taken by the computer's agent, also when nothing listens.
+func (w *world) Dial(context.Context, string, int) (net.Conn, error) {
 	a, b := net.Pipe()
 	b.Close()
 	return a, nil

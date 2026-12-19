@@ -70,7 +70,7 @@ var tierLists = map[remote.Tier][]string{
 		// jobs and a chat's background work
 		"stopJob", "restartJob", "endChatBackground",
 		// the apps teammates keep: opening one may start its computer
-		"openApp", "stopApp", "restartApp",
+		"openApp", "stopApp", "restartApp", "openAppOnDevice",
 		// Lead
 		"askLead", "leadSeen", "summarizeLeadDay", "createLeadOrder", "setLeadOrder", "deleteLeadOrder", "runLeadOrder", "createLeadPlan",
 		"messageLeadPlan", "cancelLeadPlan",
@@ -145,6 +145,8 @@ var tierLists = map[remote.Tier][]string{
 		"getSecretValue", "listHostFolders", "getHostLogins", "getHostCodexAccount", "listHostOpencodeKeys", "importOpencodeKey",
 		// what opens the host and the LAN to computers, and commit signing
 		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
+		// what opens a computer's app to devices
+		"setAppDevices",
 		// the environment's settings repository: moving them, and the clone's password
 		"setEnvironmentSettingsStorage", "getEnvironmentRepositoryRemote", "rotateEnvironmentRepositoryPassword",
 		// the Studio process, its log, and its own browser sessions

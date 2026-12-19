@@ -34,6 +34,9 @@ type Programs interface {
 type Computers interface {
 	// Ready starts the computer if it is off, and waits for its agent.
 	Ready(ctx context.Context, envID, id string) error
+	// Listens reports whether something listens on a port of the computer. A Dial doesn't tell:
+	// the computer's agent takes it, and hangs up when nothing does.
+	Listens(ctx context.Context, id string, port int) (bool, error)
 	// Dial connects to a loopback port of the computer.
 	Dial(ctx context.Context, id string, port int) (net.Conn, error)
 	// Connected reports whether the computer's agent is connected.
@@ -70,6 +73,8 @@ type AppState struct {
 	State        string `json:"state" enum:"ready,running,starting,asleep,failed" doc:"ready: a page, which needs nothing to run; asleep: opening it starts it"`
 	Reason       string `json:"reason,omitempty" doc:"Why it failed, or starts again"`
 	JobID        string `json:"jobId,omitempty" doc:"The last run of its program, whose output getJobLog has"`
+	// DeviceProblem is for an app with Devices on.
+	DeviceProblem string `json:"deviceProblem,omitempty" doc:"Why paired devices don't reach it though they may open it"`
 }
 
 // start is a start under way.
@@ -151,6 +156,9 @@ func (s *Service) view(ctx context.Context, a store.App, teammate string, page b
 			v.State, v.Reason = StateFailed, a.Page+" isn't on main of "+teammate+"'s Studio repository."
 		}
 		return v, nil
+	}
+	if a.Devices && s.Devices != nil {
+		v.DeviceProblem = s.Devices.AppProblem(a.ID)
 	}
 	sb, err := s.computer(ctx, a)
 	if errors.Is(err, store.ErrNotFound) {
@@ -372,7 +380,7 @@ func (s *Service) run(ctx context.Context, a store.App, sandboxID string, again 
 	}
 	if !has || !j.Running() && !j.Waiting() {
 		p := a.Serve
-		j, err = s.Programs.StartApp(ctx, store.Job{EnvironmentID: a.EnvironmentID, SandboxID: sandboxID, Command: []string{p.Command}, Dir: p.Dir, Port: p.Port,
+		_, err = s.Programs.StartApp(ctx, store.Job{EnvironmentID: a.EnvironmentID, SandboxID: sandboxID, Command: []string{p.Command}, Dir: p.Dir, Port: p.Port,
 			Restart: p.Restart, MaxRetries: p.MaxRetries, OnDemand: p.Start != store.AppKeep, ChatID: a.ChatID, TeammateID: a.TeammateID}, p.Job)
 		if err != nil {
 			return err
@@ -415,7 +423,7 @@ func waited() string {
 	return portWait.String()
 }
 
-// answers reports whether the computer's port takes a connection.
+// answers reports whether something listens on the computer's port.
 func (s *Service) answers(ctx context.Context, sandboxID string, port int, within time.Duration) bool {
 	vms := s.computers()
 	if vms == nil {
@@ -423,12 +431,8 @@ func (s *Service) answers(ctx context.Context, sandboxID string, port int, withi
 	}
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
-	c, err := vms.Dial(ctx, sandboxID, port)
-	if err != nil {
-		return false
-	}
-	_ = c.Close()
-	return true
+	on, err := vms.Listens(ctx, sandboxID, port)
+	return err == nil && on
 }
 
 // Stop stops a served app's program, by whom (store.JobByUser, JobByAgent or JobByIdle), or

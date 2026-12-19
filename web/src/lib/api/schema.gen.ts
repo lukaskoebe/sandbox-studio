@@ -327,6 +327,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/apps/{id}/device-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the address at which this paired device opens a served app
+         * @description The app has an origin of its own there, with a sign-in of its own for 8 hours. 409 when devices may not open it, and for a request from the computer running Studio, which opens previews (openPreview).
+         */
+        post: operations["openAppOnDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/apps/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let paired devices open a served app, or no longer
+         * @description Off for every app. While one is open to devices, remote access answers by its names only: this computer's address is the apps', each on a port of its own. 409 for a page, which devices open already, and while remote access is off or has no name.
+         */
+        put: operations["setAppDevices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/apps/{id}/open": {
         parameters: {
             query?: never;
@@ -6029,6 +6069,8 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Access: {
+            /** @description Apps are open to devices at this computer's address, so Studio answers by its names only */
+            byName: boolean;
             /** @description The CA devices trust; absent before the first is made */
             ca?: components["schemas"]["CAView"];
             /** @description QR 1 as SVG: the address of the CA's page, for a phone's camera */
@@ -6134,6 +6176,13 @@ export interface components {
             chatId?: string;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: int64
+             * @description The port devices open it on, its own for good
+             */
+            devicePort?: number;
+            /** @description A served app that paired devices may open too */
+            devices?: boolean;
             environmentId: string;
             icon?: string;
             id: string;
@@ -6154,6 +6203,10 @@ export interface components {
             after?: components["schemas"]["AppView"];
             before?: components["schemas"]["AppView"];
             name: string;
+        };
+        AppLoginOut: {
+            /** @description Opens the app in a tab of its own; works once, within a minute */
+            url: string;
         };
         AppServe: {
             /** @description One shell command line */
@@ -6194,6 +6247,15 @@ export interface components {
             chatId?: string;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: int64
+             * @description The port devices open it on, its own for good
+             */
+            devicePort?: number;
+            /** @description Why paired devices don't reach it though they may open it */
+            deviceProblem?: string;
+            /** @description A served app that paired devices may open too */
+            devices?: boolean;
             environmentId: string;
             icon?: string;
             id: string;
@@ -13323,6 +13385,9 @@ export interface components {
             /** @description The sessions that haven't expired: the asking one first, then by last use, latest first */
             sessions: components["schemas"]["WebSession"][];
         };
+        SetAppDevicesRequest: {
+            on: boolean;
+        };
         SetCheckpointScheduleInBody: {
             /** @description Take a checkpoint after every agent turn that changed files instead, with everyHours 0 */
             afterTasks?: boolean;
@@ -15629,6 +15694,78 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    openAppOnDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description App ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppLoginOut"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setAppDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description App ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAppDevicesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppState"];
+                };
             };
             /** @description Error */
             default: {
