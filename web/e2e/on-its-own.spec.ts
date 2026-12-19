@@ -131,6 +131,8 @@ test("Acts: a next step starts by itself, what nothing allows is refused as one 
   api,
   env,
 }) => {
+  // Two turns of eight seconds, and the pictures.
+  test.setTimeout(120_000)
   await api.dismissApprovals()
   const { name, teammate, sb, chat } = await working(api, env, 8000)
   await page.goto(
@@ -203,10 +205,7 @@ test("Acts: a next step starts by itself, what nothing allows is refused as one 
   await expect(refused).toBeVisible()
   await shoot(page, "refused-alone-open", () => line.scrollIntoViewIfNeeded())
   await openRow(refused)
-  await refused
-    .getByRole("button", { name: /^Allow/ })
-    .first()
-    .click()
+  await refused.getByRole("button", { name: "Always allow" }).click()
   await expect(line).toHaveCount(0)
 
   // One click on the teammate's page turns it off and drops the step that waits.
