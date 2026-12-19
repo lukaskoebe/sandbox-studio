@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test"
 import {
   addTeammate,
   approvalsButton,
@@ -5,7 +6,7 @@ import {
   freshHost,
   openRow,
   sandboxName,
-  shoot,
+  shoot as shootTo,
   test,
   type Api,
 } from "./fixtures"
@@ -15,6 +16,10 @@ import {
 // starts by itself, what nothing allows is refused at once while it works alone and shows as
 // one line on Home; and one click turns it off. The fake guest's agents answer in a line after
 // a pause, long enough to call studio next and connect while their turn runs.
+
+/** Pictures of what the test sees, kept with its results. */
+const shoot = (page: Page, name: string, at: () => Promise<void>) =>
+  shootTo(page, name, at, test.info().outputDir)
 
 type Teammate = { onItsOwn: string; ownTurns: number }
 
@@ -134,7 +139,7 @@ test("Acts: a next step starts by itself, what nothing allows is refused as one 
   const own = page.getByRole("group", { name: "On its own" })
   await own.getByRole("radio", { name: "Acts" }).click()
   await page.getByRole("spinbutton", { name: "Own turns a day" }).fill("4")
-  await page.getByRole("button", { name: /^Save/ }).last().click()
+  // The settings save themselves.
   await expect
     .poll(async () => api.json<Teammate>("GET", path(env, teammate)))
     .toMatchObject({ onItsOwn: "acts", ownTurns: 4 })

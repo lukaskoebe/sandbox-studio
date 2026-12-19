@@ -122,18 +122,15 @@ test("a saved template and the model prices as files: the plan of a template's e
   // A new file: the template's setup.sh, which the repository lacks, with its plan first.
   await files.getByRole("button", { name: "New file" }).click()
   const fileForm = files.getByRole("form", { name: "New file" })
-  await expect(
-    fileForm.getByRole("button", { name: "network/rules.yaml" })
-  ).toBeVisible()
-  await shoot(page, "env-repo-new-file", () => files.scrollIntoViewIfNeeded())
+  // The move wrote the others, so only the script is missing.
+  await expect(fileForm).toContainText("Not there yet:")
+  await shoot(page, "env-repo-new-file", () => files.scrollIntoViewIfNeeded(), test.info().outputDir)
   await fileForm.getByRole("button", { name: "templates/web/setup.sh" }).click()
   const setup = files.getByRole("textbox", { name: "templates/web/setup.sh" })
   await setup.fill("set -euo pipefail\nnpm --version\n")
   await files.getByRole("button", { name: "Show the plan" }).click()
   await expect(plan).toContainText("setup.sh")
-  await shoot(page, "env-repo-new-file-plan", () =>
-    files.scrollIntoViewIfNeeded()
-  )
+  await shoot(page, "env-repo-new-file-plan", () => files.scrollIntoViewIfNeeded(), test.info().outputDir)
   await files.getByRole("button", { name: "Commit and apply" }).click()
   await expect(history).toContainText("Add templates/web/setup.sh")
   await expect
@@ -146,9 +143,7 @@ test("a saved template and the model prices as files: the plan of a template's e
   ).toHaveAttribute("aria-pressed", "true")
   await files.getByRole("button", { name: "Delete…" }).click()
   await expect(plan).toContainText("Deleting templates/web/setup.sh")
-  await shoot(page, "env-repo-delete-plan", () =>
-    files.scrollIntoViewIfNeeded()
-  )
+  await shoot(page, "env-repo-delete-plan", () => files.scrollIntoViewIfNeeded(), test.info().outputDir)
   await files.getByRole("button", { name: "Delete and apply" }).click()
   await expect(history).toContainText("Delete templates/web/setup.sh")
   await expect(
