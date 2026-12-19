@@ -55,7 +55,7 @@ them once the teammate's settings live in its repository:
   uses is refused.
 - **`app.yaml` is gated** (operation `app.publish`), so it changes on main only by merging a
   `propose/` branch. The card shows the app, not its YAML (renderer `app`).
-- **On landing**, `configrepo` makes the rows of the table `apps` (migration 129) what the files
+- **On landing**, `configrepo` makes the rows of the table `apps` (migration 127) what the files
   say. The app runs in the computer it was proposed from, unless it names another of the
   teammate's.
 
@@ -128,7 +128,7 @@ tested what keeps a page apart in a phone's browser; this is its second candidat
 
 - **An origin of its own.** Each app has a TLS port on every address the listener binds, from 7900
   to 7999 (`-addr`'s port + 22 on). An app keeps its port for good, and no other app ever gets it
-  (table `app_ports`, migration 130): a page of the old app still open in a tab would be of the new
+  (table `app_ports`, migration 128): a page of the old app still open in a tab would be of the new
   one's origin. When all hundred were used, the switch says so.
 - **Studio by name only.** A browser counts the ports of one host as one site and sends its cookies
   to all of them. So while an app is open to devices, the listener answers as Studio by its names

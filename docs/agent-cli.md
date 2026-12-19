@@ -486,7 +486,7 @@ again only when its [restart policy](#restarting) says so.
 
 ### Restarting
 
-`--restart` says when Studio starts a job again (`internal/jobs/restart.go`, migration 128):
+`--restart` says when Studio starts a job again (`internal/jobs/restart.go`, migration 126):
 `never` (the default), `on-failure` after an exit code other than 0 or a signal, `always` after
 any exit. Both of the latter also start it when its computer starts again, for a listener or a
 server that should always run. `--keep`, from before, means `--restart on-failure`, as do the jobs
