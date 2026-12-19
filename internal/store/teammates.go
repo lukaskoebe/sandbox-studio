@@ -436,6 +436,7 @@ func (s *Store) CreateTeammate(ctx context.Context, p Teammate) (Teammate, error
 	if p.ApprovalScope == "" {
 		p.ApprovalScope = "environment"
 	}
+	p.OwnTurns = ownTurns(p)
 	p.CreatedAt, p.UpdatedAt = time.Unix(t, 0), time.Unix(t, 0)
 	return p, teammateExists(insertTeammate(ctx, s.db, p, t), p.Name)
 }

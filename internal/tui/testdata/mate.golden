@@ -9,9 +9,9 @@ TASKS      none
                                                                                 
 KNOWS      nothing yet                                                          
 NETWORK    Default, the environment's · new rules apply to Iris's comput…       
+ON ITS OWN Off                                                                  
                                                                                 
 enter writes to Iris; the first prompt starts a thread on blub.                 
-                                                                                
                                                                                 
                                                                                 
                                                                                 
