@@ -13,7 +13,10 @@ network connection, git push, browser action and MCP call leaves the sandbox thr
 the host, which applies your rules, keeps secrets out of the VM and asks you about anything
 new. You work with teammates in a chat or a terminal, review their pushes as diffs, watch
 their browser live, and give them memory across sessions, scheduled tasks and MCP servers,
-from the web UI, the desktop app, the terminal UI or the command line. Sandboxes have disk
+from the web UI, the desktop app, the terminal UI or the command line. Teammates build small
+[apps](docs/design/apps.md) for you, and go on by themselves
+[as far as you let them](docs/teammates.md#on-its-own). On a paired phone the web app also opens
+without a connection. An environment's settings can live as files in a git repository. Sandboxes have disk
 checkpoints, suspend and resume, forks, rebases onto a newer base image, and export and
 import. The [documentation](https://lukaskoebe.github.io/sandbox-studio/) covers it all.
 
@@ -23,24 +26,14 @@ import. The [documentation](https://lukaskoebe.github.io/sandbox-studio/) covers
   one, forking from a checkpoint and a full-snapshot suspend wait on one option in
   [microsandbox](https://github.com/superradcompany/microsandbox): a restored VM can have
   Studio's proxy since 0.8.3, but not yet its DNS server
-  ([#2402](https://github.com/superradcompany/microsandbox/issues/2402)). The restore path is
-  built and tested; it is turned on once the runtime supports it.
+  ([#2402](https://github.com/superradcompany/microsandbox/issues/2402); the change is proposed in
+  [#2431](https://github.com/superradcompany/microsandbox/pull/2431)). The restore path is built
+  and tested; it is turned on once the runtime supports it.
 - **Signed macOS and Windows builds.** The release workflow can sign and notarize the macOS
   app and sign the Windows binaries; it needs the certificates and a first exercised release.
-- **The web app on a phone, offline.** The web app has a layout for phones; next it opens
-  without a connection and shows the last state it saw, for use with
-  [remote access](docs/design/remote-access.md).
-- **OCI images for MCP servers.** Studio runs MCP servers from npm and PyPI packages in their
-  own broker VMs; servers published only as container images come next.
-- **Apps your agents build and maintain.** Small internal tools a teammate writes, runs in its
-  sandbox and keeps up to date, reachable from Studio like a preview.
-- **Settings as files.** An environment's rules, teammates and MCP servers as a file you can
-  read, review and apply, and with it, running unattended within rules you wrote down
-  ([gates and grants](docs/design/gates-and-grants.md),
-  [the Studio repository](docs/design/studio-repository.md)).
-- **Checked against the real thing.** Several features are tested with fakes and wait for a
-  live run: SSH clients such as VS Code Remote-SSH and JetBrains Gateway, subscription logins,
-  the browser's pending items, and pull request tools against live forges.
+- **Checked against the real thing.** Some features are tested with fakes and wait for a live run:
+  subscription logins, the browser's pending items, and what came last: apps, the web app offline
+  on a phone, and teammates that go on by themselves.
 
 ## What stays the same
 

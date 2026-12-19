@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- **Studio on your phone without a connection.** The web app on a paired phone opens offline and
+  shows Studio as it last was: Home, what needs you, teammates and the last 20 chats, to read. A
+  message you write stays a draft until you send it. **Settings → Remote access → Offline copies**
+  sets how long devices keep their copies: off, 1, 3 or 7 days. Signing out or revoking a device
+  removes them, and an update starts them anew.
+- **Apps your teammates build for you.** A teammate can write a small tool, such as a price list or
+  a to-do board, and keep it up to date. You add it from a card, and it opens from the new **Apps**
+  page. An app is a page, which needs no computer, or a program in the teammate's computer, which
+  starts when you open it and stops when nobody uses it.
+- **Apps on your phone.** A program's app opens on paired devices once you turn on **Also on paired
+  devices** for it, on the computer running Studio. Each app has a port of its own there, which your
+  firewall must let in. While one is open to devices, they reach Studio by its name only: a device
+  you paired by IP address pairs again.
+- **Teammates that go on by themselves.** **On its own** in a teammate's settings is off, as before,
+  until you choose. With **Suggests** the agent proposes the next step of a thread, and **Apply**
+  starts it. With **Acts** it starts the step itself, up to 6 a day or as many as you set. Nobody is
+  there in such a turn, so what nothing allows yet is refused at once and listed for you, instead of
+  holding the work up.
+- **MCP servers from container images.** Servers published only as an image can be added from the
+  registry, a link or a `docker run` example. Studio pins the image's digest and runs it in a VM of
+  the server's own. **Check for a newer image** shows the old and the new one before anything
+  changes. Options that would widen the container's reach, such as `--privileged` or a folder of
+  your computer, are refused with the reason. Private images don't work yet.
+- **Jobs start again by themselves.** `studio job start --restart on-failure` or `always`, with
+  `--retries`. `--keep` still works and means `on-failure`.
+- **New and deleted files in the environment's repository.** Its **Files** view creates and deletes
+  the files Studio knows, and says first what that changes.
+- **Studio says when it isn't running.** Its page in the browser goes on by itself once Studio is
+  back. After an update, an open page offers to reload.
+- **The Add server form fits a phone** when a computer has a long name.
+
 ## v0.48.0 — 2026-12-18
 
 - **Asked for an artifact, a teammate writes it where you see it.** Its instructions say what an
