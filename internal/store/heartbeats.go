@@ -156,9 +156,10 @@ func (s *Store) RunningHeartbeats(ctx context.Context, envID, teammateID string)
 }
 
 // PendingApprovals counts the approvals of a sandbox that wait for a decision, leaving out
-// those of the kinds in except.
+// those of the kinds in except and those refused while its teammate worked on its own, which no
+// agent waits on.
 func (s *Store) PendingApprovals(ctx context.Context, envID, sandboxID string, except ...string) (int, error) {
-	q := "SELECT COUNT(*) FROM approvals WHERE environment_id = ? AND sandbox_id = ? AND status = 'pending'"
+	q := "SELECT COUNT(*) FROM approvals WHERE environment_id = ? AND sandbox_id = ? AND status = 'pending' AND alone = 0"
 	args := []any{envID, sandboxID}
 	if len(except) > 0 {
 		q += " AND kind NOT IN (?" + strings.Repeat(", ?", len(except)-1) + ")"

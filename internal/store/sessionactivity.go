@@ -128,19 +128,23 @@ const maxFlags = 300
 // flagged, since most are decided by rules without asking.
 var networkKinds = map[string]bool{"network": true, "network.request": true}
 
-// SessionFlags returns the environment's flags from since to until, oldest first.
+// SessionFlags returns the environment's flags from since to until, oldest first. A request refused
+// while its teammate worked on its own reads as denied then, though the user may still allow it.
 func (s *Store) SessionFlags(ctx context.Context, envID string, since, until time.Time) ([]SessionFlag, error) {
 	from, to := since.Unix(), until.Unix()
 	out := []SessionFlag{}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT a.sandbox_id, a.kind, a.subject, a.status, a.attempts, a.created_at, a.decided_at,
+	rows, err := s.db.QueryContext(ctx, `SELECT a.sandbox_id, a.kind, a.subject,
+			CASE WHEN a.status = 'pending' AND a.alone = 1 THEN 'denied' ELSE a.status END, a.attempts, a.created_at,
+			CASE WHEN a.status = 'pending' AND a.alone = 1 THEN a.updated_at ELSE a.decided_at END,
 			IFNULL((SELECT chat_id FROM chat_items WHERE approval_id = a.id LIMIT 1), ''),
 			IFNULL(json_extract(a.payload, '$.decided'), ''), IFNULL(json_extract(a.payload, '$.host'), ''),
 			IFNULL(json_extract(a.payload, '$.title'), '')
 		FROM approvals a
 		WHERE a.environment_id = ? AND a.sandbox_id IS NOT NULL AND a.created_at <= ?
-			AND ((a.status = 'pending' AND a.decided_at IS NULL) OR a.decided_at >= ?)
-		ORDER BY a.created_at DESC LIMIT ?`, envID, to, from, maxFlags)
+			AND ((a.status = 'pending' AND a.decided_at IS NULL AND a.alone = 0) OR a.decided_at >= ?
+				OR (a.status = 'pending' AND a.alone = 1 AND a.updated_at >= ?))
+		ORDER BY a.created_at DESC LIMIT ?`, envID, to, from, from, maxFlags)
 	if err != nil {
 		return nil, err
 	}

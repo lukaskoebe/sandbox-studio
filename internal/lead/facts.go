@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -290,6 +291,10 @@ func (s *Service) gather(ctx context.Context, env string, day time.Time, set sto
 		return f, err
 	}
 	for _, a := range pending {
+		// Nobody waits on a step an agent proposes, or on what was refused while it worked alone.
+		if a.Alone || a.Kind == nextstep.Kind {
+			continue
+		}
 		tm := owner[a.SandboxID]
 		if a.SandboxID != "" && !include(tm) {
 			continue

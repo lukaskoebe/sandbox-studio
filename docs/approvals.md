@@ -173,7 +173,8 @@ for one computer, in an environment that asks: while every turn that runs there 
 without the user, what would be held is refused at once (`approvals.Alone`) and recorded with
 `alone`. As soon as the user is there, by a message or at a terminal, it asks again. How Studio
 tells is in [the design](design/gates-and-grants.md#working-on-its-own). These requests are left
-out of Needs you, the counts and the notifications; Home has them as one line per teammate, where
+out of Needs you, the counts, the notifications and Lead's day, and hold up no later scheduled run
+or check-in; Home has them as one line per teammate, where
 they can be allowed for the next time or dismissed. A chat permission refused this way is recorded
 as denied, in Activity.
 
