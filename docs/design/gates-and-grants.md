@@ -90,6 +90,66 @@ too: their grants carry an expiry.
 With `unknown: deny` for an environment, step 4 is skipped: the request is recorded, the
 action fails at once and says so. That is the unattended mode, the same for every kind.
 
+The same happens for one computer while its teammate works on its own (level Acts): see
+[working on its own](#working-on-its-own).
+
+## Working on its own
+
+*Built 2026-12-19 (migration 131).* How far a teammate goes without the user is one setting of
+it, `teammates.on_its_own`, with three levels. It is a preset over the gates above, not another
+mechanism: no level allows anything a rule, a tool's policy or a review doesn't.
+
+| Level | `studio next "<what>"` | What no rule allows, while it works alone |
+|---|---|---|
+| Off (default) | refused: the user hasn't turned it on | asks and holds, as ever |
+| Suggests | a card marked Proposed (`chat.next`); Apply starts the turn | asks and holds, as ever |
+| Acts | starts the turn in the same chat once the running one ended | refused at once and recorded |
+
+**A next step** (`internal/nextstep`, table `next_steps`) is a title and a short brief. One waits
+per chat; a newer one replaces it. Five cards an hour per teammate, then the call is refused. At
+Acts it starts by itself up to `own_turns` a day (6 unless the user sets another number), each
+also a [turn of the day](scheduled-tasks.md#turn-budget) of the kind `next`. It becomes a card
+instead when the own turns are used up, the turn budget or the week's share is, it repeats the
+step before it, or the turn that set it was stopped, failed or cut off by a restart of Studio. The
+user's queued messages go first. The message in the chat has its own origin and is fenced as the
+agent's words, never the user's.
+
+**Is the user there?** `approvals.Asks` decides it in one place for every kind that holds an
+action. At Acts, and only there, it looks at the computer's running turns (`approvals.Presence`,
+`chat_turns.alone`):
+
+- Every running turn was started without the user: the action is refused at once and recorded with
+  `alone`.
+- Any was started by them, or took a message of theirs while it ran: it asks. So it does while an
+  agent or a program runs in a terminal of the computer, while the user has the browser in hand,
+  while no turn runs, and whenever Studio can't tell.
+- A call that names its chat (an MCP tool, the agent's own permission request) is judged by that
+  chat's turn alone.
+
+| Started by the user | Started without them |
+|---|---|
+| a message, also one sent into a running turn; a review or a note sent to the agent; Run now; a step or a plan of Lead's they applied | a scheduled run, a check-in, a reminder, a watch's or a job's news, Studio's word about a scan, a question from another teammate, Lead by itself, an own step, a turn the harness started |
+
+The rule only ever makes Studio stricter than it was: the one thing it decides is whether to wait
+for someone. Pushes, reviewed MCP drafts and proposals hold nothing and keep their cards. The
+agent hears that the user isn't there, that the request is recorded, and to go on with what is
+allowed or to end and say what it needs. Home has what was refused as one line per teammate
+("Refused while Iris worked on its own: 3 requests"), which neither notifies nor counts; allowing
+one there covers the next try. The same request made again with the user there turns the record
+into an ordinary card.
+
+**Who sets it.** The user, in the teammate's settings. Raising it from a paired device takes a
+passkey check; switching it off doesn't, and drops the steps that wait. In a repository it is
+`on-its-own` in teammate.yaml, a gated file, so a teammate can only propose it, and the change is
+marked as letting more through. The number of own turns isn't in the file. A copy or an import of
+a teammate at Acts starts at Suggests and says so.
+
+**Not built: "acts, but changes nothing".** A level that lets a teammate work on its own without
+changing anything was considered and left out. A teammate works on its real files, in its one
+computer; Studio sees what leaves the computer, not each write inside it. The level's name would
+promise what nothing enforces. It needs a copy of the disk for each such run, thrown away or
+shown as a diff at the end; until a run can have that, Suggests is the level that changes nothing.
+
 ## Quirks the model must keep
 
 These exist for good reasons. Each is a rule of its kind, on top of the common parts.
@@ -152,7 +212,7 @@ These exist for good reasons. Each is a rule of its kind, on top of the common p
    an MCP tool, a browser action or credentials ahead from the CLI, which needs a way to
    create a grant through `approvals.Source` as it lists and revokes one; the setting in the
    environment file, with the manifest; a question an agent asks the user in a chat, which
-   still waits for an answer.
+   still waits for an answer. Per teammate it is [working on its own](#working-on-its-own).
 5. **Proposals as patches.** *Built, ahead of the manifest.* A kind that proposes a change to
    configuration says so in one form (`integrations.ApprovalKind.Proposed`,
    `approvals.ProposedChange`): what it changes, where in the environment file, the change as

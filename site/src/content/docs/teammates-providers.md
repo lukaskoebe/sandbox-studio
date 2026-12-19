@@ -198,9 +198,21 @@ The turn that failed goes on by itself, and a line in the chat says why, with wh
 
 The other provider gets the whole conversation and bills you for it. The terminal doesn't fall back.
 
+### On its own
+
+A turn often ends with your teammate knowing what it would do next. **On its own**, in its settings, says what becomes of that:
+
+- **Off**, as every teammate starts: it starts nothing itself.
+- **Suggests**: it may propose one next step per chat. The step waits on Home, marked **Proposed**, without a notification. **Apply** starts it in that chat; **Decline…** takes a note for your teammate. Nothing runs until you apply it.
+- **Acts**: the next step starts by itself once the turn before it ended, up to a number of own turns a day that you set (6 by default). They also count toward its [turns of the day](#turns-of-the-day). Past them, or when a step repeats the one before, it is proposed to you instead.
+
+At **Acts**, Studio doesn't wait for you while you aren't there. In every turn you didn't start, such as a scheduled run, a reminder or a step of its own, a request that nothing allows is refused at once and kept for you. Home shows them as one line, *Refused while Iris worked on its own: 3 requests*; open it to allow one for the next time. As soon as you write in the chat or work in the computer's terminal, requests wait for you as usual.
+
+Acting on its own gives a teammate no new access: your rules, reviews and proposals stay as they are, and it can't change this setting itself. It does work on its real files, so look at its changes as you would after any turn. **Turn off**, on the teammate's page, ends it at once and drops the steps that wait. A copy or an import of a teammate that acts only suggests, until you turn **Acts** on there.
+
 ### Turns of the day
 
-Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs (for up to an hour) and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
+Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, [next steps](#on-its-own) it starts itself, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs (for up to an hour) and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
 
 For a teammate on a Claude or ChatGPT subscription the same setting takes a **share of the subscription's week**, in percent. Once the teammate has used about that much of the weekly allowance, its agent starts nothing more without you until the week ends, and a card asks whether it may go on. The provider says how much of the week the whole subscription has used; what it rises by while the teammate works counts as the teammate's, so the figure is an estimate and includes what you use at the same moment.
 

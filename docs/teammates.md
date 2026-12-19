@@ -564,7 +564,7 @@ OpenCode teammate needs a model of its own first: without a name its sessions co
 
 A teammate's agent may start 48 turns a day without the user by default: scheduled runs,
 reminders (`studio remind`, [agent-cli](agent-cli.md#reminders)), MCP watch messages, job
-messages, questions and answers of [other teammates](#questions-between-teammates) and its harness's own turns, such as Claude Code waking when a background task ends.
+messages, the next steps it starts [on its own](#on-its-own), questions and answers of [other teammates](#questions-between-teammates) and its harness's own turns, such as Claude Code waking when a background task ends.
 The user's messages, Run now and check-ins don't count. Past the budget Studio raises one card a
 day, "Atlas has used its 48 turns of the day": **Allow 24 more**, or **Not today**. Until the user
 answers, runs wait for an hour past their time (then are missed), reminders wait, watch and job news go to Home and the
@@ -593,6 +593,30 @@ minutes or more counts as nobody's. Nothing is known, and nothing limited, befor
 answer, for a subscription signed in inside a computer (terminal only), and for a provider that
 leaves the headers out. The header names are read from the agents' own programs (Claude Code
 2.1.352); not yet checked live.
+
+### On its own
+
+How far a teammate goes when a turn ends and it knows what it would do next (`onItsOwn`: `""`,
+`suggests` or `acts`), under "Routine and access" in its settings. The agent names the step with
+[`studio next`](agent-cli.md#next-steps).
+
+- **Off**, the default: the command is refused and nothing else changes.
+- **Suggests**: the step waits as a Proposed card, without a notification. **Apply** starts it as a
+  turn of that chat; **Decline…** with a note tells the agent there. One waits per chat, and a
+  newer one replaces it.
+- **Acts**: the step starts by itself once the running turn ended, up to `ownTurns` a day (1 to
+  100, 6 by default), each also a [turn of the day](#turns-of-the-day). Past them, or when a step
+  repeats the one before or follows a turn that was stopped or failed, it waits as a card instead.
+  In every turn the user didn't start, what nothing allows is
+  [refused at once](approvals.md#nobody-to-ask) rather than held.
+
+`PUT .../teammates/{id}/on-its-own` takes `level` and `turns`, a step-up action on a paired
+device; `DELETE` turns it off and drops the steps that wait, which needs no passkey. The
+teammate's page says what it does on its own, with **Turn off** beside it. Own turns used today
+are `kinds.next` of `GET .../teammates/{id}/turns`. In a
+[repository](design/studio-repository.md) the level is `on-its-own` in teammate.yaml, gated; the
+number stays a setting of the user's. The [design](design/gates-and-grants.md#working-on-its-own)
+has the rules, and what is left out.
 
 ### Run now and the run log
 
@@ -753,6 +777,8 @@ the target), role, avatar, soul, harness, model, git identity and approval scope
 is the target's provider of the same kind, preferring one with the same name. With none, the
 copy has no provider (`providerId` is empty and sessions answer 409 until one is chosen).
 Sandboxes, chats, memory, secrets, provider keys, the remembered pattern level, tasks and the check-in schedule stay behind; the copy's check-ins are off.
+The copy keeps what the teammate does [on its own](#on-its-own) at Suggests at most: one that acts
+only suggests there until the user turns Acts on.
 
 ## Default teammate
 

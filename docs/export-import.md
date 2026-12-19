@@ -106,7 +106,8 @@ and imported as a new environment. Settings → Name and file has both buttons.
 
 Included: the name, the providers (name, kind, base URL and model for an OpenAI-compatible
 endpoint), the teammates (role, avatar, approval scope, soul, harness, provider by name,
-model, git identity and whether it uses the host's), the network rules of the environment and of its teammates (with the
+model, git identity and whether it uses the host's, what it does
+[on its own](teammates.md#on-its-own) with its own turns a day), the network rules of the environment and of its teammates (with the
 requests a rule names, `method` and `pathPrefix`), the secret
 names with the hosts they bind to and the teammate they are scoped to, and the template
 specs in YAML.
@@ -117,6 +118,9 @@ Studio's own secrets (forge tokens), memory, approvals, chats, the approval patt
 teammates remember, and built templates (only their specs). The template specs and the
 teammates' soul are free text: they can contain whatever the user wrote, so read the file
 before sharing it.
+
+A teammate that acts on its own in the file only suggests in the new environment, until the user
+turns Acts on there; the reply names them (`suggests`), and the page says so.
 
 On import, the file is untrusted. It is read with a 2 MiB limit, unknown fields and trailing
 data are refused, and every value goes through the same checks as the API: names, hosts,
