@@ -138,6 +138,7 @@ type Server struct {
 	mu         sync.Mutex
 	handler    http.Handler
 	settings   Settings
+	offline    *int // days devices keep offline copies (offline.go); nil before it is loaded
 	ca         *CA
 	leaf       *tls.Certificate
 	own        ownCert  // the owner's own certificate, served for its names (owncert.go)
@@ -282,6 +283,9 @@ func (s *Server) load(ctx context.Context) error {
 	s.mu.Lock()
 	s.settings, s.ca, s.knownNames = set, ca, known
 	s.mu.Unlock()
+	if err := s.loadOffline(ctx); err != nil {
+		return err
+	}
 	return s.loadOwnCert(ctx)
 }
 

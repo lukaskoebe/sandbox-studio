@@ -152,7 +152,7 @@ var tierLists = map[remote.Tier][]string{
 		"openBrowserDevTools", "openPreview",
 		// remote access itself
 		"updateRemoteAccess", "createRemoteCA", "openRemotePairing", "getRemotePairing", "allowRemotePairing", "denyRemotePairing",
-		"cancelRemotePairing", "renameRemoteDevice", "allowRemotePasskey", "setRemoteCertificate", "removeRemoteCertificate",
+		"cancelRemotePairing", "renameRemoteDevice", "allowRemotePasskey", "setRemoteCertificate", "removeRemoteCertificate", "setRemoteOffline",
 	},
 }
 
