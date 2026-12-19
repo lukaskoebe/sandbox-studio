@@ -19,6 +19,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/apps"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
@@ -121,6 +122,9 @@ type Server struct {
 	// Jobs records the jobs agents start (docs/agent-cli.md#jobs); its endpoints answer 503
 	// without it.
 	Jobs *jobs.Service
+	// Apps are the small tools teammates keep for the user (docs/design/apps.md); its endpoints
+	// answer 503 without it.
+	Apps *apps.Service
 	// Reach says why no sandbox can make the connections a rule allows (Rule.Unreachable), or
 	// reach some addresses a local network entry lists (PrivateHost.Unreachable); nil leaves
 	// both without warnings.
@@ -225,6 +229,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerBrowserComputerFiles(api)
 	s.registerChats(api)
 	s.registerJobs(api)
+	s.registerApps(api)
 	s.registerSetup(api)
 	s.registerOnboarding(api)
 	s.registerRemote(api)

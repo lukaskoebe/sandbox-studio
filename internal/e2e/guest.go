@@ -689,7 +689,8 @@ var redirects = map[string]string{
 // redirects under /go.
 func (g *Guest) serveTCP(st net.Conn, br *bufio.Reader, port int) error {
 	g.mu.Lock()
-	listening := slices.Contains(g.ports, port)
+	app := g.servesLocked(port)
+	listening := app || slices.Contains(g.ports, port)
 	answer := g.loopback[port]
 	g.mu.Unlock()
 	if answer != nil {
@@ -737,6 +738,9 @@ func (g *Guest) serveTCP(st net.Conn, br *bufio.Reader, port int) error {
 		}
 		if strings.HasPrefix(req.URL.Path, "/nav") {
 			body, typ = fmt.Sprintf(navPage, html.EscapeString(req.URL.Path)), "text/html"
+		}
+		if app {
+			body, typ = fmt.Sprintf(appPage, port, html.EscapeString(req.URL.Path)), "text/html"
 		}
 		switch req.URL.Path {
 		case "/pwa":

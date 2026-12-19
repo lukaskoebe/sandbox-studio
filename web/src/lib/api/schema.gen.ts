@@ -286,6 +286,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The apps teammates keep for the user
+         * @description Small tools, by title, each with how it stands: a page of the teammate's Studio repository, which getTeammateArtifact serves, or a program in its computer, which openApp starts. An apps event says when one changes, starts or stops.
+         */
+        get: operations["listApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/apps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One app and how it stands */
+        get: operations["getApp"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an app
+         * @description Stops its program and takes it out of Studio; its code and data stay. Where the teammate's settings live in its Studio repository, its files there go with a commit of the user's.
+         */
+        delete: operations["removeApp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/apps/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open an app: start its computer and its program if they don't run
+         * @description Answers at once; an app that has to start is starting, and an apps event says when it runs or failed. Opening one that runs counts as a use of it: one nobody uses for its idleStop stops. One that failed is started again by restartApp only. The page itself is the preview of its port (openPreview).
+         */
+        post: operations["openApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/apps/{id}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an app's program anew, also after it failed
+         * @description 409 for an app that is a page.
+         */
+        post: operations["restartApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/apps/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop an app's program
+         * @description It starts again when opened. 409 for an app that is a page.
+         */
+        post: operations["stopApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/builds": {
         parameters: {
             query?: never;
@@ -6029,6 +6130,117 @@ export interface components {
             /** @description The removals this answers, as listed */
             ids: number[] | null;
         };
+        App: {
+            chatId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            environmentId: string;
+            icon?: string;
+            id: string;
+            /** @description Its folder, apps/<name>/ */
+            name: string;
+            /** @description A static app: the file of the teammate's Studio repository it shows, as main has it */
+            page?: string;
+            /** @description The computer a served app was set up in */
+            sandboxId?: string;
+            /** @description A served app: the program that runs it */
+            serve?: components["schemas"]["AppServe"];
+            teammateId: string;
+            title: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AppChange: {
+            after?: components["schemas"]["AppView"];
+            before?: components["schemas"]["AppView"];
+            name: string;
+        };
+        AppServe: {
+            /** @description One shell command line */
+            command: string;
+            /** @description The computer it runs in, by name; absent for the teammate's latest */
+            computer?: string;
+            /** @description The directory it starts in; absent for the home directory */
+            dir?: string;
+            /**
+             * Format: int64
+             * @description on-open: the minutes without use after which it stops
+             */
+            idleStop?: number;
+            /** @description The name of the job that runs it */
+            job: string;
+            /**
+             * Format: int64
+             * @description How often in a row
+             */
+            maxRetries: number;
+            /**
+             * Format: int64
+             * @description The port it serves on, in the computer
+             */
+            port: number;
+            /**
+             * @description When Studio starts it again after it ends by itself
+             * @enum {string}
+             */
+            restart: "never" | "on-failure" | "always";
+            /**
+             * @description on-open: opening the app starts it, and it stops once unused for idleStop; keep: it runs for as long as its computer does
+             * @enum {string}
+             */
+            start: "on-open" | "keep";
+        };
+        AppState: {
+            chatId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            environmentId: string;
+            icon?: string;
+            id: string;
+            /** @description The last run of its program, whose output getJobLog has */
+            jobId?: string;
+            /** @description Its folder, apps/<name>/ */
+            name: string;
+            /** @description A static app: the file of the teammate's Studio repository it shows, as main has it */
+            page?: string;
+            /** @description Why it failed, or starts again */
+            reason?: string;
+            /** @description The computer a served app was set up in */
+            sandboxId?: string;
+            /** @description The computer a served app runs in */
+            sandboxName?: string;
+            /** @description A served app: the program that runs it */
+            serve?: components["schemas"]["AppServe"];
+            /**
+             * @description ready: a page, which needs nothing to run; asleep: opening it starts it
+             * @enum {string}
+             */
+            state: "ready" | "running" | "starting" | "asleep" | "failed";
+            teammateId: string;
+            teammateName: string;
+            title: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AppView: {
+            /** @description The program that serves it */
+            command?: string;
+            computer?: string;
+            dir?: string;
+            icon?: string;
+            /**
+             * Format: int64
+             * @description The minutes without use after which it stops
+             */
+            idleStop?: number;
+            /** @description The file of the Studio repository it shows */
+            page?: string;
+            /** Format: int64 */
+            port?: number;
+            /** @enum {string} */
+            start?: "on-open" | "keep";
+            title: string;
+        };
         ApprovalTeammate: {
             /**
              * @description The scope the card preselects
@@ -6044,6 +6256,8 @@ export interface components {
             patternLevel?: "exact" | "wildcard";
         };
         ApprovalView: {
+            /** @description A teammate proposes an app it keeps for the user, or a change to one, and what became of it; proposed shows the app */
+            appProposal?: components["schemas"]["PublishPayload"];
             /** Format: int64 */
             attempts: number;
             /** @description An agent's browser action on a new origin */
@@ -9236,6 +9450,8 @@ export interface components {
              * @enum {string}
              */
             news?: "chat" | "home" | "none";
+            /** @description An app's program that starts when the app is opened: it doesn't start again with its computer */
+            onDemand?: boolean;
             /**
              * Format: int64
              * @description The port it serves on, as its agent said
@@ -9262,8 +9478,11 @@ export interface components {
             state: "running" | "exited" | "stopped" | "ended";
             /** @description The news of its end goes into the running turn, where the agent takes messages mid-turn */
             steer?: boolean;
-            /** @enum {string} */
-            stoppedBy?: "user" | "agent";
+            /**
+             * @description idle: Studio stopped it, as the app it runs went unused
+             * @enum {string}
+             */
+            stoppedBy?: "user" | "agent" | "idle";
             teammateId?: string;
             /**
              * @description What an ended job that starts again waits for: its computer to start, or retryAt
@@ -11481,22 +11700,23 @@ export interface components {
         };
         ProposedFile: {
             after?: string;
+            app?: components["schemas"]["AppChange"];
             before?: string;
             /** @description The change as lines of the file */
             patch?: components["schemas"]["PatchLine"][] | null;
             /** @description The file in the teammate's Studio repository */
             path: string;
             /**
-             * @description How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), diff (the lines)
+             * @description How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), app (what the app shows and runs), diff (the lines)
              * @enum {string}
              */
-            renderer: "schedule" | "rules" | "text" | "settings" | "diff";
+            renderer: "schedule" | "rules" | "text" | "settings" | "app" | "diff";
             rules?: components["schemas"]["RuleChange"][] | null;
             schedule?: components["schemas"]["ScheduleChange"];
             settings?: components["schemas"]["SettingChange"][] | null;
             /** @enum {string} */
             verb: "adds" | "changes" | "removes";
-            /** @description What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, File */
+            /** @description What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, App, File */
             what: string;
         };
         ProviderKind: {
@@ -11560,6 +11780,22 @@ export interface components {
             terminalOnly?: boolean;
             /** Format: date-time */
             updatedAt: string;
+        };
+        PublishPayload: {
+            app: components["schemas"]["App"];
+            /** @description The app as it was when proposed; absent for a new one */
+            before?: components["schemas"]["App"];
+            chatId?: string;
+            key: string;
+            /** @description The user's note on declining it */
+            note?: string;
+            /** @description Why, in the teammate's words */
+            reason: string;
+            sandboxName: string;
+            /** @enum {string} */
+            state?: "added" | "declined" | "dismissed" | "replaced";
+            teammateId: string;
+            teammateName: string;
         };
         PullProgress: {
             /** Format: int64 */
@@ -15291,6 +15527,209 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewHead"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listApps: {
+        parameters: {
+            query?: {
+                /** @description Only this teammate's */
+                teammateId?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppState"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description App ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description App ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    openApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description App ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    restartApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description App ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description App ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppState"];
                 };
             };
             /** @description Error */

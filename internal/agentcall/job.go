@@ -370,6 +370,9 @@ func jobEnded(j jobView) string {
 		if j.StoppedBy == "user" {
 			return "was stopped by the user"
 		}
+		if j.StoppedBy == "idle" {
+			return "was stopped, as nobody used its app"
+		}
 		return "was stopped"
 	}
 	end := "ended: the computer's agent no longer knew it"

@@ -45,7 +45,7 @@ var tierLists = map[remote.Tier][]string{
 		"getMemoryUsage", "lintMemory", "listMemoryRemovals",
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listModelPrices", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
-		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "listJobs", "getJobLog", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
+		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "listJobs", "getJobLog", "listApps", "getApp", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
 		"listForges", "listForgeRepositories",
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserCursors", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
@@ -69,6 +69,8 @@ var tierLists = map[remote.Tier][]string{
 		"stopMCPBroker",
 		// jobs and a chat's background work
 		"stopJob", "restartJob", "endChatBackground",
+		// the apps teammates keep: opening one may start its computer
+		"openApp", "stopApp", "restartApp",
 		// Lead
 		"askLead", "leadSeen", "summarizeLeadDay", "createLeadOrder", "setLeadOrder", "deleteLeadOrder", "runLeadOrder", "createLeadPlan",
 		"messageLeadPlan", "cancelLeadPlan",
@@ -110,7 +112,7 @@ var tierLists = map[remote.Tier][]string{
 		"createRule", "updateRule", "deleteRule", "revokeGrant", "editEnvironmentRepositoryFile", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setTeammateSettingsStorage", "setLeadSettings",
-		"setTeammateTurns", "setTeammateFallback", "setTeammateEffort", "setTeammateAlwaysApproveTasks",
+		"setTeammateTurns", "setTeammateFallback", "setTeammateEffort", "setTeammateAlwaysApproveTasks", "removeApp",
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "switchProviderToTerminal", "setStudioModel", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",
 		"sendProviderLoginCode", "pasteProviderLoginToken",

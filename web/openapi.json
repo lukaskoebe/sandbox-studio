@@ -311,6 +311,273 @@
         ],
         "type": "object"
       },
+      "App": {
+        "additionalProperties": false,
+        "properties": {
+          "chatId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Its folder, apps/\u003cname\u003e/",
+            "type": "string"
+          },
+          "page": {
+            "description": "A static app: the file of the teammate's Studio repository it shows, as main has it",
+            "type": "string"
+          },
+          "sandboxId": {
+            "description": "The computer a served app was set up in",
+            "type": "string"
+          },
+          "serve": {
+            "$ref": "#/components/schemas/AppServe",
+            "description": "A served app: the program that runs it"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "environmentId",
+          "teammateId",
+          "name",
+          "title",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AppChange": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AppView"
+          },
+          "before": {
+            "$ref": "#/components/schemas/AppView"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "AppServe": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "One shell command line",
+            "type": "string"
+          },
+          "computer": {
+            "description": "The computer it runs in, by name; absent for the teammate's latest",
+            "type": "string"
+          },
+          "dir": {
+            "description": "The directory it starts in; absent for the home directory",
+            "type": "string"
+          },
+          "idleStop": {
+            "description": "on-open: the minutes without use after which it stops",
+            "format": "int64",
+            "type": "integer"
+          },
+          "job": {
+            "description": "The name of the job that runs it",
+            "type": "string"
+          },
+          "maxRetries": {
+            "description": "How often in a row",
+            "format": "int64",
+            "type": "integer"
+          },
+          "port": {
+            "description": "The port it serves on, in the computer",
+            "format": "int64",
+            "type": "integer"
+          },
+          "restart": {
+            "description": "When Studio starts it again after it ends by itself",
+            "enum": [
+              "never",
+              "on-failure",
+              "always"
+            ],
+            "type": "string"
+          },
+          "start": {
+            "description": "on-open: opening the app starts it, and it stops once unused for idleStop; keep: it runs for as long as its computer does",
+            "enum": [
+              "on-open",
+              "keep"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "job",
+          "command",
+          "port",
+          "restart",
+          "maxRetries",
+          "start"
+        ],
+        "type": "object"
+      },
+      "AppState": {
+        "additionalProperties": false,
+        "properties": {
+          "chatId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "jobId": {
+            "description": "The last run of its program, whose output getJobLog has",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its folder, apps/\u003cname\u003e/",
+            "type": "string"
+          },
+          "page": {
+            "description": "A static app: the file of the teammate's Studio repository it shows, as main has it",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it failed, or starts again",
+            "type": "string"
+          },
+          "sandboxId": {
+            "description": "The computer a served app was set up in",
+            "type": "string"
+          },
+          "sandboxName": {
+            "description": "The computer a served app runs in",
+            "type": "string"
+          },
+          "serve": {
+            "$ref": "#/components/schemas/AppServe",
+            "description": "A served app: the program that runs it"
+          },
+          "state": {
+            "description": "ready: a page, which needs nothing to run; asleep: opening it starts it",
+            "enum": [
+              "ready",
+              "running",
+              "starting",
+              "asleep",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "teammateName",
+          "state",
+          "id",
+          "environmentId",
+          "teammateId",
+          "name",
+          "title",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AppView": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "The program that serves it",
+            "type": "string"
+          },
+          "computer": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "idleStop": {
+            "description": "The minutes without use after which it stops",
+            "format": "int64",
+            "type": "integer"
+          },
+          "page": {
+            "description": "The file of the Studio repository it shows",
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "start": {
+            "enum": [
+              "on-open",
+              "keep"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
       "ApprovalTeammate": {
         "additionalProperties": false,
         "properties": {
@@ -348,6 +615,10 @@
       "ApprovalView": {
         "additionalProperties": false,
         "properties": {
+          "appProposal": {
+            "$ref": "#/components/schemas/PublishPayload",
+            "description": "A teammate proposes an app it keeps for the user, or a change to one, and what became of it; proposed shows the app"
+          },
           "attempts": {
             "format": "int64",
             "type": "integer"
@@ -8934,6 +9205,10 @@
             ],
             "type": "string"
           },
+          "onDemand": {
+            "description": "An app's program that starts when the app is opened: it doesn't start again with its computer",
+            "type": "boolean"
+          },
           "port": {
             "description": "The port it serves on, as its agent said",
             "format": "int64",
@@ -8982,9 +9257,11 @@
             "type": "boolean"
           },
           "stoppedBy": {
+            "description": "idle: Studio stopped it, as the app it runs went unused",
             "enum": [
               "user",
-              "agent"
+              "agent",
+              "idle"
             ],
             "type": "string"
           },
@@ -15315,6 +15592,9 @@
           "after": {
             "type": "string"
           },
+          "app": {
+            "$ref": "#/components/schemas/AppChange"
+          },
           "before": {
             "type": "string"
           },
@@ -15333,12 +15613,13 @@
             "type": "string"
           },
           "renderer": {
-            "description": "How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), diff (the lines)",
+            "description": "How the card shows the change: schedule (sentences and the next runs), rules (the list, added and removed marked), text (a word diff of before and after), settings (the settings it changes), app (what the app shows and runs), diff (the lines)",
             "enum": [
               "schedule",
               "rules",
               "text",
               "settings",
+              "app",
               "diff"
             ],
             "type": "string"
@@ -15373,7 +15654,7 @@
             "type": "string"
           },
           "what": {
-            "description": "What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, File",
+            "description": "What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, App, File",
             "type": "string"
           }
         },
@@ -15577,6 +15858,59 @@
           "kind",
           "createdAt",
           "updatedAt"
+        ],
+        "type": "object"
+      },
+      "PublishPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/App"
+          },
+          "before": {
+            "$ref": "#/components/schemas/App",
+            "description": "The app as it was when proposed; absent for a new one"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on declining it",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, in the teammate's words",
+            "type": "string"
+          },
+          "sandboxName": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "added",
+              "declined",
+              "dismissed",
+              "replaced"
+            ],
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "teammateId",
+          "teammateName",
+          "sandboxName",
+          "reason",
+          "app"
         ],
         "type": "object"
       },
@@ -24890,6 +25224,329 @@
           "git"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/apps": {
+      "get": {
+        "description": "Small tools, by title, each with how it stands: a page of the teammate's Studio repository, which getTeammateArtifact serves, or a program in its computer, which openApp starts. An apps event says when one changes, starts or stops.",
+        "operationId": "listApps",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this teammate's",
+            "explode": false,
+            "in": "query",
+            "name": "teammateId",
+            "schema": {
+              "description": "Only this teammate's",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AppState"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The apps teammates keep for the user",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/apps/{id}": {
+      "delete": {
+        "description": "Stops its program and takes it out of Studio; its code and data stay. Where the teammate's settings live in its Studio repository, its files there go with a commit of the user's.",
+        "operationId": "removeApp",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "App ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "App ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove an app",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "step-up"
+      },
+      "get": {
+        "operationId": "getApp",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "App ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "App ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One app and how it stands",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/apps/{id}/open": {
+      "post": {
+        "description": "Answers at once; an app that has to start is starting, and an apps event says when it runs or failed. Opening one that runs counts as a use of it: one nobody uses for its idleStop stops. One that failed is started again by restartApp only. The page itself is the preview of its port (openPreview).",
+        "operationId": "openApp",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "App ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "App ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Open an app: start its computer and its program if they don't run",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/apps/{id}/restart": {
+      "post": {
+        "description": "409 for an app that is a page.",
+        "operationId": "restartApp",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "App ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "App ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start an app's program anew, also after it failed",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/apps/{id}/stop": {
+      "post": {
+        "description": "It starts again when opened. 409 for an app that is a page.",
+        "operationId": "stopApp",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "App ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "App ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop an app's program",
+        "tags": [
+          "apps"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/builds": {

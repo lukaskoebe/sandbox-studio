@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,11 +18,31 @@ import (
 // Jobs (docs/agent-cli.md#jobs) in the fake guest run nowhere: a started job writes a line or
 // two and runs until Studio stops it or a test ends it (ExitJob). A command whose first word is
 // "false" exits at once with code 1, as a program that doesn't start does. A boot starts with
-// none, as a real VM does.
+// none, as a real VM does. One whose first words are "serve <port>" listens there while it runs,
+// with a page (appPage).
 
 type fakeJob struct {
 	agentproto.JobState
 	output string
+	port   int // where it listens while it runs, 0 for nowhere
+}
+
+// appPage is what a "serve <port>" job answers: a small tool, as a teammate would write one.
+const appPage = `<!doctype html><html><head><title>Desk</title><style>
+body{font:14px system-ui;margin:0;padding:24px;background:#f7f6f2;color:#222}h1{font-size:20px;margin:0 0 12px}
+li{padding:6px 0;border-bottom:1px solid #ddd}ul{list-style:none;padding:0;max-width:420px}
+@media (prefers-color-scheme:dark){body{background:#1c1c1a;color:#eee}li{border-color:#444}}</style></head>
+<body><h1>Desk</h1><ul><li>Two parcels to pick up</li><li>Call the dentist</li><li>Water the plants</li></ul>
+<p>Served on port %d, path %s</p></body></html>`
+
+// servesLocked reports whether a running job listens on port.
+func (g *Guest) servesLocked(port int) bool {
+	for _, j := range g.jobs {
+		if j.State == agentproto.JobRunning && j.port == port {
+			return true
+		}
+	}
+	return false
 }
 
 // JobStarts says what a started job writes first.
@@ -56,7 +77,11 @@ func (g *Guest) serveJobStart(st net.Conn, br *bufio.Reader) error {
 	}
 	now := time.Now().Unix()
 	j := &fakeJob{JobState: agentproto.JobState{ID: req.ID, Name: req.Name, State: agentproto.JobRunning, Started: now}, output: jobStartOutput(req)}
-	if f := strings.Fields(req.Command[0]); len(f) > 0 && f[0] == "false" {
+	f := strings.Fields(strings.Join(req.Command, " "))
+	if len(f) > 1 && f[0] == "serve" {
+		j.port, _ = strconv.Atoi(f[1])
+	}
+	if len(f) > 0 && f[0] == "false" {
 		j.State, j.Code, j.Ended = agentproto.JobExited, 1, now
 		j.output += "Error: it didn't start\n"
 	}
