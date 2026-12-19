@@ -57,9 +57,22 @@ const nothing = { device: 0, queries: [], chats: [] }
 
 const banner = (phone: Page) => phone.getByRole("status", { name: "Offline" })
 
+/** Waits for the colours to have changed over: a picture in between shows faded text. */
+const settled = (page: Page) =>
+  page.evaluate(async () => {
+    await new Promise((next) => requestAnimationFrame(next))
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition)
+        .map((a) => a.finished)
+    )
+  })
+
 const picture = async (phone: Page, info: TestInfo, name: string) => {
   for (const colorScheme of ["light", "dark"] as const) {
     await phone.emulateMedia({ colorScheme })
+    await settled(phone)
     await phone.screenshot({
       path: info.outputPath(`${name}-${colorScheme}.png`),
     })
@@ -220,6 +233,7 @@ test("a phone without a connection opens from what it kept, and a message writte
     await message.press("Enter")
     await expect(message).toHaveValue("Written on the train")
     await expect(phone.getByText("A draft until Studio is back")).toBeVisible()
+    await expect(phone.getByText("Enter steers")).toHaveCount(0)
     await picture(phone, info, "chat-offline")
 
     // The phone ends the app, and it comes back with the draft.
@@ -354,6 +368,7 @@ test("turning the copies off, a sign-out and a revoke each leave nothing on the 
     await section.scrollIntoViewIfNeeded()
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme })
+      await settled(page)
       await page.screenshot({
         path: info.outputPath(`setting-${colorScheme}.png`),
       })

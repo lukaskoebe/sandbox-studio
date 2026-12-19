@@ -761,6 +761,8 @@ function ChatComposer({
     { refetchInterval: 5000 }
   )
   const offline = useOffline()
+  // Offline nothing can steer it, and it may be over by now.
+  const running = chat.state === "running" && !offline
   // Typing to a stopped computer starts it, and the message waits for it.
   const wake = useWakeOnType(env, sandbox.data)
   const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
@@ -899,7 +901,7 @@ function ChatComposer({
       <Composer
         onSend={send}
         onStop={stop}
-        running={chat.state === "running" && !offline}
+        running={running}
         error={error}
         autoFocus
         insert={insert}
@@ -908,7 +910,7 @@ function ChatComposer({
         history={history}
         onInput={wake.wake}
         hint={
-          (teammate || context || chat.state === "running") && (
+          (teammate || context || running) && (
             <span className="flex min-w-0 items-center gap-1">
               {teammate && (
                 <ModelPicker
@@ -923,12 +925,12 @@ function ChatComposer({
                 <ContextMeter
                   context={context}
                   teammateName={teammateName}
-                  running={chat.state === "running"}
+                  running={running}
                   onCompact={() => send({ text: "/compact" }, { after: false })}
                 />
               )}
               {/* While it works, the keys say what sending does. */}
-              {chat.state === "running" && (
+              {running && (
                 <span
                   className="min-w-0 truncate pl-1"
                   title="Enter steers this turn · Alt+Enter waits for the next"
@@ -939,9 +941,7 @@ function ChatComposer({
             </span>
           )
         }
-        placeholder={
-          chat.state === "running" ? `Steer ${teammateName}…` : "Reply…"
-        }
+        placeholder={running ? `Steer ${teammateName}…` : "Reply…"}
       />
     </>
   )

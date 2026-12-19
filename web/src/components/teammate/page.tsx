@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { useRouter } from "@tanstack/react-router"
 import { MonitorIcon, PlusIcon } from "@phosphor-icons/react"
+import { OfflineOff } from "@/components/offline"
 import { ComputerScreen, type ScreenChange } from "@/components/computer/screen"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
 import { opensEnlarged } from "@/components/git-review"
@@ -744,15 +745,17 @@ function NoComputer({
         <p className="max-w-72 text-xs/relaxed text-muted-foreground">
           Give it one to run code, use its browser and show you previews.
         </p>
-        <Button
-          size="sm"
-          variant="outline"
-          className="mt-1"
-          onClick={() => setCreating(true)}
-        >
-          <PlusIcon />
-          Give {teammate.name} a computer
-        </Button>
+        <OfflineOff>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-1"
+            onClick={() => setCreating(true)}
+          >
+            <PlusIcon />
+            Give {teammate.name} a computer
+          </Button>
+        </OfflineOff>
         <CreateSandboxDialog
           env={env}
           teammate={teammate.id}

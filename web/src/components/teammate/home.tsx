@@ -18,6 +18,7 @@ import {
   TerminalWindowIcon,
   type Icon,
 } from "@phosphor-icons/react"
+import { OfflineOff } from "@/components/offline"
 import { BaseMark } from "@/components/base-dialog"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
 import { phase, phaseDot } from "@/components/status-badge"
@@ -540,27 +541,31 @@ function ComputerCards({
         <p className="text-xs/relaxed text-muted-foreground">
           Give it one to run code, use its browser and show you previews.
         </p>
-        <Button size="sm" variant="outline" onClick={() => setGiving(true)}>
-          <PlusIcon />
-          Give {teammate.name} a computer
-        </Button>
+        <OfflineOff>
+          <Button size="sm" variant="outline" onClick={() => setGiving(true)}>
+            <PlusIcon />
+            Give {teammate.name} a computer
+          </Button>
+        </OfflineOff>
         {give}
       </section>
     )
   const byName = new Map(computers.map((c) => [c.id, c.name]))
   const another = (className: string, label?: ReactNode) => (
-    <button
-      type="button"
-      aria-label={`Give ${teammate.name} another computer`}
-      onClick={() => setGiving(true)}
-      className={cn(
-        "flex items-center gap-1.5 justify-self-start rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40",
-        className
-      )}
-    >
-      <PlusIcon className="size-3.5" />
-      {label}
-    </button>
+    <OfflineOff>
+      <button
+        type="button"
+        aria-label={`Give ${teammate.name} another computer`}
+        onClick={() => setGiving(true)}
+        className={cn(
+          "flex items-center gap-1.5 justify-self-start rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-50",
+          className
+        )}
+      >
+        <PlusIcon className="size-3.5" />
+        {label}
+      </button>
+    </OfflineOff>
   )
   return (
     <>
@@ -678,37 +683,39 @@ function ComputerCard({
         </span>
       )}
       <span className="flex flex-wrap gap-1">
-        {(startable || starting) && (
-          <Button
-            size="xs"
-            aria-label={
-              starting
-                ? `${c.name} is starting`
-                : `${action === "resume" ? "Resume" : "Start"} ${c.name}`
-            }
-            disabled={starting}
-            className="border-transparent bg-(--st-running) text-(--st-running-on) hover:bg-(--st-running)/90 disabled:opacity-70"
-            onClick={wake}
-          >
-            {starting ? <Spinner /> : <PowerIcon />}
-            {starting ? "Starting" : action === "resume" ? "Resume" : "Start"}
-          </Button>
-        )}
-        {tabs.map(([tab, I, label]) => (
-          <Button
-            key={tab}
-            size="xs"
-            variant="outline"
-            aria-label={`${label} of ${c.name}`}
-            onClick={() => {
-              wake()
-              onOpen(tab)
-            }}
-          >
-            <I />
-            {label}
-          </Button>
-        ))}
+        <OfflineOff>
+          {(startable || starting) && (
+            <Button
+              size="xs"
+              aria-label={
+                starting
+                  ? `${c.name} is starting`
+                  : `${action === "resume" ? "Resume" : "Start"} ${c.name}`
+              }
+              disabled={starting}
+              className="border-transparent bg-(--st-running) text-(--st-running-on) hover:bg-(--st-running)/90 disabled:opacity-70"
+              onClick={wake}
+            >
+              {starting ? <Spinner /> : <PowerIcon />}
+              {starting ? "Starting" : action === "resume" ? "Resume" : "Start"}
+            </Button>
+          )}
+          {tabs.map(([tab, I, label]) => (
+            <Button
+              key={tab}
+              size="xs"
+              variant="outline"
+              aria-label={`${label} of ${c.name}`}
+              onClick={() => {
+                wake()
+                onOpen(tab)
+              }}
+            >
+              <I />
+              {label}
+            </Button>
+          ))}
+        </OfflineOff>
       </span>
     </div>
   )
@@ -1027,15 +1034,17 @@ function Learned({
       className={cn(forgotten && "opacity-60")}
       action={
         !forgotten && (
-          <Button
-            size="xs"
-            variant="ghost"
-            className="-my-0.5 h-5 shrink-0 px-1.5 text-caption text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
-            disabled={busy}
-            onClick={() => void forget()}
-          >
-            Forget
-          </Button>
+          <OfflineOff>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="-my-0.5 h-5 shrink-0 px-1.5 text-caption text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
+              disabled={busy}
+              onClick={() => void forget()}
+            >
+              Forget
+            </Button>
+          </OfflineOff>
         )
       }
     >
