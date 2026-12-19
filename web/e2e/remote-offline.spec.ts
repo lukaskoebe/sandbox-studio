@@ -53,6 +53,27 @@ function keptOn(phone: Page) {
   })
 }
 
+/** Makes the phone's copies those of another build, as an update of Studio leaves them. */
+function asOfAnotherBuild(phone: Page) {
+  return phone.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("studio-offline")
+      r.onsuccess = () => resolve(r.result)
+      r.onerror = () => reject(r.error)
+    })
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("device", "readwrite")
+      const s = tx.objectStore("device")
+      const r = s.get("here")
+      r.onsuccess = () =>
+        s.put({ ...r.result, build: "/assets/index-before.js" }, "here")
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  })
+}
+
 const nothing = { device: 0, queries: [], chats: [] }
 
 const banner = (phone: Page) => phone.getByRole("status", { name: "Offline" })
@@ -200,6 +221,13 @@ test("a phone without a connection opens from what it kept, and a message writte
       phone.getByRole("button", { name: "New thread" })
     ).toBeDisabled()
     await picture(phone, info, "home-offline")
+    await phone.evaluate(() => {
+      document.documentElement.dataset.style = "quiet"
+    })
+    await picture(phone, info, "home-offline-quiet")
+    await phone.evaluate(() => {
+      delete document.documentElement.dataset.style
+    })
     // Its row still opens, and the choices in it are off too.
     await card.locator('[data-slot="approval-open"]').tap()
     for (const b of await card
@@ -294,7 +322,7 @@ test("an open page goes offline when Studio stops answering, and its copies end 
   const phoneBrowser = await launchPhone({ trusted: true })
   try {
     const port = Number(new URL(studio.url).port) + 3
-    const { chat, origin, context, phone } = await pairedPhone(
+    const { name, chat, origin, context, phone } = await pairedPhone(
       phoneBrowser,
       page,
       api,
@@ -306,8 +334,38 @@ test("an open page goes offline when Studio stops answering, and its copies end 
     // The phone has a network, but not Studio's: away from home without the VPN.
     await api.json("PUT", "/api/e2e/remote/wifi", { away: true })
     await expect(banner(phone)).toBeVisible({ timeout: 20_000 })
+    const nav = phone.getByRole("navigation", { name: "Main" })
+    await nav.getByRole("link", { name: "Threads" }).tap()
+    await phone.getByRole("main").getByText(name).first().tap()
+    const message = phone.getByRole("textbox", { name: "Message" })
+    await message.fill("Half a thought")
+    const thread = phone.url()
     await api.json("PUT", "/api/e2e/remote/wifi", { away: false })
     await expect(banner(phone)).toHaveCount(0, { timeout: 30_000 })
+
+    // Studio was updated, and the phone opens the new version without a connection: it shows
+    // none of what the old one kept.
+    await asOfAnotherBuild(phone)
+    await context.setOffline(true)
+    await phone.reload()
+    await expect(
+      phone.getByRole("heading", { name: "Can't reach Studio" })
+    ).toBeVisible()
+    await expect(phone.getByRole("main")).toContainText(
+      "Studio was updated, and this device has kept nothing from the new version yet."
+    )
+    await expect
+      .poll(() => keptOn(phone))
+      .toMatchObject({ device: 1, queries: [], chats: [] })
+    await picture(phone, info, "updated-offline")
+    // Once Studio answers, it keeps them anew by itself, and the draft is still there.
+    await context.setOffline(false)
+    await phone.goto(`${origin}/e/${env}`)
+    await keptAll(phone, chat)
+    await phone.goto(thread)
+    await expect(message).toHaveValue("Half a thought")
+    await phone.goto(`${origin}/e/${env}`)
+    await expect(nav).toBeVisible()
 
     // Three days later there is nothing to read any more.
     await context.setOffline(true)
@@ -505,8 +563,8 @@ test("on the host, the page opens while Studio isn't running and goes on by itse
     }, entry)
     const updated = page.getByText("Studio was updated.")
     await expect(updated).toBeVisible({ timeout: 20_000 })
-    await page.screenshot({ path: info.outputPath("updated.png") })
     await page.waitForTimeout(1000)
+    await page.screenshot({ path: info.outputPath("updated.png") })
     const mark = page.locator("html[data-mark]")
     await expect(mark).toHaveCount(1)
     await page.getByRole("button", { name: "Reload" }).click()

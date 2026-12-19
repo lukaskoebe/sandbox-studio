@@ -728,6 +728,12 @@ device last saw it, read-only. Artifacts offline are left for later.
   it in the same transaction. A tab from before the browser was paired again, or still open after
   another tab signed out, can't write into it; the tabs tell each other, and the old one closes
   what it shows. Every copy is under its environment's ID.
+- **Only the build that wrote them reads them.** The database also holds the page's build, by its
+  entry script's hashed name, as an update may change the shape of an answer. A page of another
+  build shows and writes none. Opened without Studio, it drops them and says "Can't reach Studio",
+  with the last contact; once Studio answers, it takes the database over and keeps copies anew,
+  as after pairing. A page takes it over only as it opens, so a tab left open from before the
+  update can't take it back. Drafts stay.
 
 **Offline on the page.**
 
@@ -755,7 +761,8 @@ trusted: a phone that only clicked the warning away has no offline mode.
 
 **Tests:** `web/src/lib/offline/*.test.ts` with `node --test`, `internal/remote/offline_test.go`,
 and the e2e spec `remote-offline` (offline with a reload, an approval that can't be answered, a
-draft across the app's end and its Send, Studio out of reach on a working network, the expiry,
+draft across the app's end and its Send, Studio out of reach on a working network, copies of
+another build, the expiry,
 the setting, a sign-out and a revoke). **Not verified:** a real iPhone or Android phone.
 
 ## UI sketch

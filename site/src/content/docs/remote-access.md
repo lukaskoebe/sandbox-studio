@@ -101,7 +101,7 @@ Install Studio on the phone for this: **Add to Home Screen** in Safari, **Instal
 
 The copies can be read for 3 days after the phone last reached Studio. On the computer running Studio, **Settings → Remote access → Offline copies** changes that to 1 or 7 days, or turns them off. They hold no secret values, but Studio doesn't encrypt them: they are as safe as the phone's lock. They go when you revoke the phone and it next reaches Studio, when it signs out, and when you turn them off. A phone you lost and revoked keeps them on its disk until it reaches Studio or the app opens after their days, so use a screen lock.
 
-When Studio was updated, the page says so and offers **Reload**. It never reloads by itself.
+When Studio was updated, the page says so and offers **Reload**. It never reloads by itself. The new version starts with no copies and keeps new ones once it reaches Studio. Your drafts stay.
 
 ### Tell me elsewhere
 
