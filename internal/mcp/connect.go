@@ -209,8 +209,9 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 	}
 	// An identical request while one waits counts an attempt of it: the card the user may be
 	// reading doesn't change.
+	asks := s.asks(ctx, sb)
 	a, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindConnect,
-		Subject: subject, Payload: raw})
+		Subject: subject, Payload: raw, Alone: asks == approvals.Alone})
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +220,7 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	wait := s.heldFor(ctx, sb.EnvironmentID, s.connectHold())
+	wait := asks.Hold(s.connectHold())
 	defer s.held(sb, a.ID, wait)()
 	hold := time.NewTimer(wait)
 	defer hold.Stop()
@@ -236,7 +237,7 @@ func (s *Service) requestMCP(ctx context.Context, sb store.Sandbox, params json.
 			stop()
 			done, stop = s.waits().Watch(a.ID)
 		case <-hold.C:
-			if msg := s.notAsked(ctx, sb.EnvironmentID, "Another MCP server for this computer", a.ID); msg != "" {
+			if msg := refusal(asks, "Another MCP server for this computer", a.ID, false); msg != "" {
 				return ConnectAnswer{Status: "awaiting approval", Approval: a.ID, Message: msg}, nil
 			}
 			return ConnectAnswer{Status: "awaiting approval", Approval: a.ID,

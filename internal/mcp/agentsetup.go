@@ -894,7 +894,7 @@ func (s *Service) raiseProposal(ctx context.Context, sb store.Sandbox, note stri
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
 	}
-	if msg := s.notAsked(ctx, sb.EnvironmentID, "Setting up an MCP server", a.ID); msg != "" {
+	if msg := refusal(s.asks(ctx, sb), "Setting up an MCP server", a.ID, true); msg != "" {
 		return ConnectAnswer{Status: "awaiting approval", Approval: a.ID, Message: msg}, nil
 	}
 	msg := fmt.Sprintf("The user sees your proposal to set up %s on Home, with the Add form prefilled: they fill in the secret fields, may change anything, "+

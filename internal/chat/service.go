@@ -134,6 +134,8 @@ type Service struct {
 	// Waiters is where an agent's permission request is noted as held, with what the other
 	// gates hold (approvals.Waiters). Nil notes nothing.
 	Waiters *approvals.Waiters
+	// Presence tells whether the user is there while a teammate works on its own (approvals.Asks).
+	Presence *approvals.Presence
 	// PromptNote, when set, returns what a chat's next prompt starts with besides the undo
 	// note: what an integration must tell the agent, such as a rejected push. sent is called
 	// once the prompt went out, so a note that didn't go out is given again.
@@ -506,6 +508,8 @@ type Prompt struct {
 	Review *FromReview
 	// Run is set on a scheduled run's or a check-in's message, which Studio sends into its thread.
 	Run *FromRun
+	// Next is set on the agent's own next step, which Studio or the user starts.
+	Next *FromNext
 	// First puts the prompt at the head of the chat's queue, where it waits: Studio's /compact
 	// right after a run.
 	First bool
@@ -516,13 +520,29 @@ type Prompt struct {
 
 // studio reports whether the prompt is no message the user wrote into the chat.
 func (p Prompt) studio() bool {
-	return p.Lead != nil || p.Watch != nil || p.Job != nil || p.Reminder != nil || p.Suggestion != nil || p.Scan != nil || p.Peer != nil || p.Review != nil || p.Run != nil
+	return p.Lead != nil || p.Watch != nil || p.Job != nil || p.Reminder != nil || p.Suggestion != nil || p.Scan != nil || p.Peer != nil || p.Review != nil || p.Run != nil || p.Next != nil
+}
+
+// alone reports whether nobody is behind the prompt: a scheduled run or a check-in, the news of a
+// watch or a job, a reminder, another teammate's message, Lead's own follow-up, or a step the
+// agent set itself. The user is behind one of theirs, Run now, the plan and the step they
+// approved, and what their review or their note says (approvals.Asks).
+func (p Prompt) alone() bool {
+	switch {
+	case p.Run != nil:
+		return p.Run.CheckIn || p.Run.DueAt != nil
+	case p.Lead != nil:
+		return p.Lead.Auto
+	case p.Next != nil:
+		return !p.Next.Applied
+	}
+	return p.Watch != nil || p.Job != nil || p.Reminder != nil || p.Scan != nil || p.Peer != nil
 }
 
 // body is the prompt as the chat's user message.
 func (p Prompt) body(atts []Attachment) UserBody {
 	return UserBody{Text: p.Text, Attachments: atts, Mentions: p.Mentions, Lead: p.Lead, Watch: p.Watch, Job: p.Job,
-		Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Peer: p.Peer, Review: p.Review, Run: p.Run}
+		Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Peer: p.Peer, Review: p.Review, Run: p.Run, Next: p.Next}
 }
 
 // Send starts a turn with p, starting the chat's agent first if it isn't running. The
@@ -573,7 +593,7 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 			var t store.ChatTurn
 			user := p.body(atts)
 			s.keepAttached(&user, p.Attachments)
-			if t, err = l.start(ctx, c, user, blocks, launch.ModelName); err == nil {
+			if t, err = l.start(ctx, c, user, blocks, launch.ModelName, p.alone()); err == nil {
 				return t, nil
 			}
 			s.forgetKept(&user)
@@ -733,7 +753,11 @@ func (s *Service) Queue(ctx context.Context, envID, chatID string, launch Launch
 // Enqueue is Queue that also returns the waiting prompt as the chat shows it, when it waits.
 func (s *Service) Enqueue(ctx context.Context, envID, chatID string, launch Launch, p Prompt, sent func()) (QueuedPrompt, bool, error) {
 	s.retryQueue(envID, chatID)
-	if _, err := s.Send(ctx, envID, chatID, launch, p); !errors.Is(err, ErrBusy) {
+	// A step the agent set itself never goes before what already waits, such as the user's message.
+	behind := p.Next != nil && !p.Next.Applied && len(s.Queued(chatID)) > 0
+	if behind {
+		s.log().Debug("chat: a next step waits behind the queue", "chat", chatID)
+	} else if _, err := s.Send(ctx, envID, chatID, launch, p); !errors.Is(err, ErrBusy) {
 		if err == nil && sent != nil {
 			sent()
 		}
@@ -857,6 +881,12 @@ func (l *live) steer(ctx context.Context, p Prompt) (bool, error) {
 		l.mu.Unlock()
 	}()
 	<-r.promptSent
+	if !p.alone() {
+		// Before the agent has it: what it asks for next, it asks with the user there.
+		if err := l.s.Store.JoinChatTurn(ctx, l.chatID, r.turn.ID); err != nil {
+			return false, err
+		}
+	}
 	l.s.keepAttached(&user, p.Attachments)
 	if !l.steers {
 		// The joined prompt's answer comes once the turn is done, so the message shows now.
@@ -962,6 +992,35 @@ func (s *Service) Unqueue(envID, chatID, id string) error {
 	}
 	s.changed(envID, chatID, false)
 	return nil
+}
+
+// UnqueueNext takes the steps a teammate's agents set themselves, and nobody started, off the
+// queues of its chats, so they never go.
+func (s *Service) UnqueueNext(ctx context.Context, envID, teammateID string) []FromNext {
+	chats, err := s.Store.Chats(ctx, envID, "")
+	if err != nil {
+		s.log().Warn("chat: take a teammate's next steps off the queues", "teammate", teammateID, "err", err)
+		return nil
+	}
+	var out []FromNext
+	for _, c := range chats {
+		if c.TeammateID != teammateID {
+			continue
+		}
+		var ids []string
+		s.mu.Lock()
+		for _, q := range s.queue[c.ID] {
+			if q.p.Next != nil && !q.p.Next.Applied {
+				ids = append(ids, q.view.ID)
+				out = append(out, *q.p.Next)
+			}
+		}
+		s.mu.Unlock()
+		for _, id := range ids {
+			_ = s.Unqueue(envID, c.ID, id)
+		}
+	}
+	return out
 }
 
 // SteerQueued sends a waiting prompt into the running turn now, instead of after it. Where the
@@ -1840,7 +1899,7 @@ func (l *live) claim(task string) {
 			c, err = l.s.lock(ctx, c, store.ChatRunning)
 		}
 		if err == nil {
-			if t, err = l.s.Store.StartChatTurnOn(ctx, c.ID, store.OriginChat, "", ""); err != nil {
+			if t, err = l.s.Store.StartChatTurnAlone(ctx, c.ID, store.OriginChat, "", ""); err != nil {
 				l.s.unlock(c, store.ChatRunning)
 			}
 		}
@@ -2006,7 +2065,7 @@ func (s *Service) promptNotes(ctx context.Context, c store.Chat) (string, func()
 func isCommand(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), "/") }
 
 // start opens a turn with the user's item and runs the prompt in the background.
-func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []acp.ContentBlock, model string) (store.ChatTurn, error) {
+func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []acp.ContentBlock, model string, alone bool) (store.ChatTurn, error) {
 	sent := func() {}
 	if !isCommand(user.Text) {
 		note, s, err := l.s.promptNotes(ctx, c)
@@ -2019,7 +2078,11 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 		blocks = studioNotes(&user, blocks)
 		sent = s
 	}
-	t, err := l.s.Store.StartChatTurnOn(ctx, c.ID, store.OriginChat, "", model)
+	start := l.s.Store.StartChatTurnOn
+	if alone {
+		start = l.s.Store.StartChatTurnAlone
+	}
+	t, err := start(ctx, c.ID, store.OriginChat, "", model)
 	if err != nil {
 		return t, err
 	}
@@ -2355,6 +2418,9 @@ func studioNotes(user *UserBody, blocks []acp.ContentBlock) []acp.ContentBlock {
 	}
 	if user.Peer != nil {
 		add(peerNote(user.Peer))
+	}
+	if user.Next != nil {
+		add(nextNote(user.Next))
 	}
 	return blocks
 }

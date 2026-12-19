@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 )
 
 // ErrTerminalTitle is returned for a name that can't name a terminal.
@@ -381,4 +382,33 @@ func (m *Manager) watchTerminals(ctx context.Context) {
 	for _, id := range gone {
 		m.forgetTerminals(id)
 	}
+}
+
+// Attended reports whether someone works in a terminal of a computer, for approvals.Presence: an
+// agent runs in one, which a person started there, or a program does in one that is open now. An
+// error means it can't be told.
+func (m *Manager) Attended(ctx context.Context, id string) (bool, error) {
+	if _, ok := m.Hub.Connected(id); !ok {
+		sb, err := m.Store.LookupSandbox(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		// Off, it has no terminals; on and not connected, it can't say.
+		switch st, err := m.Runtime.Status(ctx, VMName(sb)); {
+		case err != nil:
+			return false, err
+		case st == runtime.StatusStopped || st == runtime.StatusCrashed:
+			return false, nil
+		}
+		return false, errors.New("the computer doesn't answer")
+	}
+	list, err := m.Hub.Sessions(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return attended(describeTerminals(list, time.Now())), nil
+}
+
+func attended(list []Terminal) bool {
+	return slices.ContainsFunc(list, func(t Terminal) bool { return t.Agent || t.Attached > 0 && t.Program != "" })
 }

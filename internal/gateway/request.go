@@ -35,7 +35,7 @@ func (g *Gateway) decideRequest(r *http.Request, decider store.Sandbox, host str
 	case err == nil:
 		return ""
 	case errors.Is(err, policy.ErrNotAsked):
-		return approvals.NotAsked("A request to "+where) + "."
+		return notAsked(err).Refusal("A request to "+where) + "."
 	case errors.Is(err, policy.ErrUndecided):
 		return fmt.Sprintf("Requests to %s are waiting for approval in Sandbox Studio. Retry once the user has allowed them.", where)
 	case errors.Is(err, policy.ErrDismissed):
@@ -51,6 +51,14 @@ func (g *Gateway) decideRequest(r *http.Request, decider store.Sandbox, host str
 	}
 	g.Log.Error("network policy", "sandbox", decider.ID, "host", host, "err", err)
 	return fmt.Sprintf("Sandbox Studio could not decide the request to %s: %v", where, err)
+}
+
+// notAsked is why nobody was asked about a request that ended with policy.ErrNotAsked.
+func notAsked(err error) approvals.Answer {
+	if errors.Is(err, policy.ErrAlone) {
+		return approvals.Alone
+	}
+	return approvals.Deny
 }
 
 // tooManyAsks is the refusal of a request Studio didn't ask the user about, because the sandbox

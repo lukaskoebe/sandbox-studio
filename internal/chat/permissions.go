@@ -174,7 +174,8 @@ func (l *live) RequestPermission(ctx context.Context, req acp.RequestPermissionR
 		l.mu.Unlock()
 		return acp.Cancelled(), nil
 	}
-	asked, err := l.s.raise(ctx, l, r, e, req)
+	asks := approvals.Asks(ctx, l.s.Store, l.s.Presence, approvals.From{Environment: l.envID, Sandbox: l.sandboxID, Chat: l.chatID})
+	asked, err := l.s.raise(ctx, l, r, e, req, asks == approvals.Alone)
 	if err != nil {
 		_, settleErr := l.settleLocked(context.Background(), a, StatusCancelled, "", acp.ElicitCancel, nil, "")
 		l.mu.Unlock()
@@ -190,7 +191,7 @@ func (l *live) RequestPermission(ctx context.Context, req acp.RequestPermissionR
 	defer l.s.Waiters.Hold(asked.ID, time.Time{})()
 	l.s.changed(l.envID, l.chatID, false)
 	l.s.notifyApprovals(l.envID)
-	if !approvals.Asks(ctx, l.s.Store, l.envID) {
+	if asks != approvals.Ask {
 		// Nobody to ask, and the agent would wait for good: it hears its own "no, this once",
 		// or that the request was cancelled if it offered none. The request stays on record
 		// as denied.
@@ -222,7 +223,7 @@ func (l *live) RequestPermission(ctx context.Context, req acp.RequestPermissionR
 }
 
 // raise stores the approval of a permission request.
-func (s *Service) raise(ctx context.Context, l *live, r *run, e *entry, req acp.RequestPermissionRequest) (store.Approval, error) {
+func (s *Service) raise(ctx context.Context, l *live, r *run, e *entry, req acp.RequestPermissionRequest, alone bool) (store.Approval, error) {
 	c, err := s.Store.Chat(ctx, l.envID, l.chatID)
 	if err != nil {
 		return store.Approval{}, err
@@ -252,7 +253,7 @@ func (s *Service) raise(ctx context.Context, l *live, r *run, e *entry, req acp.
 	it := store.ChatItem{ID: e.id, ChatID: c.ID, TurnID: r.turn.ID, Kind: e.kind, ToolCallID: e.toolCallID,
 		Status: e.status, ApprovalID: e.approvalID, Body: encodeBody(e.body)}
 	a, updated, _, err := s.Store.RequestApprovalAndUpdateChatItem(ctx, store.Approval{EnvironmentID: c.EnvironmentID, SandboxID: c.SandboxID,
-		Kind: ApprovalKind, Subject: "chat/" + c.ID + "/" + e.id, Payload: payload}, it)
+		Kind: ApprovalKind, Subject: "chat/" + c.ID + "/" + e.id, Payload: payload, Alone: alone}, it)
 	if err == nil {
 		e.approvalID, e.saved, e.dirty = updated.ApprovalID, true, false
 	}

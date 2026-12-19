@@ -81,13 +81,14 @@ func argsHash(args json.RawMessage) (string, json.RawMessage, error) {
 }
 
 // review raises an mcp.call card for a call and holds it for up to Hold. Decided in time,
-// the agent gets what became of it, with the user's edit if they made one; otherwise queued is
-// the card's ID, which the agent waits on for the result. A draft's card asks the user to fill
+// the agent gets what became of it, with the user's edit if they made one; otherwise waits names
+// the card, which the agent waits on for the result, and says why nobody was asked if nobody was.
+// A draft's card asks the user to fill
 // the call in and send it, whatever the tool's policy.
-func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage, draft bool) (_ *sdk.CallToolResult, _ *CallEdit, queued string, _ error) {
+func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage, draft bool) (_ *sdk.CallToolResult, _ *CallEdit, waits *gated, _ error) {
 	hash, canon, err := argsHash(args)
 	if err != nil {
-		return nil, nil, "", invalidParams("the arguments aren't JSON: %v", err)
+		return nil, nil, nil, invalidParams("the arguments aren't JSON: %v", err)
 	}
 	var def struct {
 		Description string          `json:"description"`
@@ -112,37 +113,39 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, err
 	}
 	// The tool's first review has the utility model write its sentence, in the background: the
 	// card shows the form until it is there (views.go).
 	s.writeViewSoon(ctx, sb.EnvironmentID, m, t)
+	// A draft is for the user to send: it waits for them as ever, also while nobody is there.
+	asks := s.asks(ctx, sb)
 	a, created, err := s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindCall,
-		Subject: subject, Payload: raw})
+		Subject: subject, Payload: raw, Alone: asks == approvals.Alone && !draft})
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, err
 	}
 	if created {
 		s.publishApproval(sb.EnvironmentID, a.ID, sb.ID)
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	wait := s.heldFor(ctx, sb.EnvironmentID, s.hold())
+	wait := asks.Hold(s.hold())
 	defer s.held(sb, a.ID, wait)()
 	hold := time.NewTimer(wait)
 	defer hold.Stop()
 	for {
 		if res, edit, ok := s.callOutcome(ctx, sb.EnvironmentID, a.ID); ok {
-			return res, edit, "", nil
+			return res, edit, nil, nil
 		}
 		select {
 		case <-done:
 			stop()
 			done, stop = s.waits().Watch(a.ID) // it may still be running: look, then wait again
 		case <-hold.C:
-			return nil, nil, a.ID, nil
+			return nil, nil, &gated{kind: gateWaiting, approval: a.ID, message: refusal(asks, "A call of "+t.Name+" on "+m.Slug, a.ID, draft)}, nil
 		case <-ctx.Done():
-			return nil, nil, "", ctx.Err()
+			return nil, nil, nil, ctx.Err()
 		}
 	}
 }
@@ -199,22 +202,19 @@ func (s *Service) sendDeniedNote(a store.Approval, p CallPayload) {
 	}()
 }
 
-// heldFor is how long a request waits for a person: hold, or not at all in an environment
-// that asks nobody (approvals.Asks). The request is recorded either way.
-func (s *Service) heldFor(ctx context.Context, envID string, hold time.Duration) time.Duration {
-	if !approvals.Asks(ctx, s.Store, envID) {
-		return 0
-	}
-	return hold
+// asks reports whether the user is asked about a request of sb's agent (approvals.Asks).
+func (s *Service) asks(ctx context.Context, sb store.Sandbox) approvals.Answer {
+	return approvals.Asks(ctx, s.Store, s.Presence, approvals.From{Environment: sb.EnvironmentID, Sandbox: sb.ID, Chat: agentproto.CallerChat(ctx)})
 }
 
-// notAsked words a request that waits in an environment that asks nobody, or is empty in one
-// that asks: what wasn't allowed, and that `studio wait` has the answer if one comes.
-func (s *Service) notAsked(ctx context.Context, envID, what, approval string) string {
-	if approvals.Asks(ctx, s.Store, envID) {
+// refusal words a request that nobody is asked about, or is empty when somebody is: what wasn't
+// allowed, and that `studio wait` has the answer if one comes. proposal is a request nothing is
+// held for, which a teammate that works on its own makes as any other.
+func refusal(asks approvals.Answer, what, approval string, proposal bool) string {
+	if asks == approvals.Ask || asks == approvals.Alone && proposal {
 		return ""
 	}
-	return approvals.NotAsked(what) + fmt.Sprintf(" (approval %s; `studio wait %s` has the answer if one comes).", approval, approval)
+	return asks.Refusal(what) + fmt.Sprintf(" (approval %s; `studio wait %s` has the answer if one comes).", approval, approval)
 }
 
 func (s *Service) hold() time.Duration {

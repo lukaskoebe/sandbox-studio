@@ -121,7 +121,9 @@ type Service struct {
 
 	// Waiters wakes the tool calls held for an approval when it is decided: the one Studio
 	// shares. Nil uses the service's own.
-	Waiters    *approvals.Waiters
+	Waiters *approvals.Waiters
+	// Presence tells whether the user is there while a teammate works on its own (approvals.Asks).
+	Presence   *approvals.Presence
 	ownWaiters approvals.Waiters
 
 	// Bounds; zero means the default.
@@ -342,6 +344,14 @@ func (st *state) anyTakeover() bool {
 		}
 	}
 	return false
+}
+
+// Drives reports whether the user has the teammate's browser in hand (approvals.Presence).
+func (s *Service) Drives(envID, teammateID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.states[teammateID]
+	return st != nil && st.env == envID && st.vm != "" && st.anyTakeover()
 }
 
 // acquire waits for the teammate's browser to be free and for pg not to be driven by the
