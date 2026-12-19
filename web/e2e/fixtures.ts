@@ -673,10 +673,16 @@ export function terminal(page: Page) {
 
 /**
  * Screenshots of what at() brings into view, at 1280 and 390 wide, light and dark, into
- * STUDIO_E2E_SHOTS when it is set: name-<width>-<scheme>.png.
+ * STUDIO_E2E_SHOTS when it is set, or into dir, such as the test's own folder, whose pictures CI
+ * keeps: name-<width>-<scheme>.png.
  */
-export async function shoot(page: Page, name: string, at: () => Promise<void>) {
-  const shots = process.env.STUDIO_E2E_SHOTS
+export async function shoot(
+  page: Page,
+  name: string,
+  at: () => Promise<void>,
+  dir?: string
+) {
+  const shots = process.env.STUDIO_E2E_SHOTS ?? dir
   if (!shots) return
   for (const scheme of ["light", "dark"] as const)
     for (const width of [1280, 390]) {

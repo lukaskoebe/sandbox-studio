@@ -76,6 +76,9 @@ type ChatTurn struct {
 	StartedAt  time.Time       `json:"startedAt"`
 	EndedAt    *time.Time      `json:"endedAt,omitempty"`
 	Rev        int64           `json:"rev"`
+	// Alone marks a turn nobody started, and which no message of the user's joined since
+	// (internal/approvals.Asks).
+	Alone bool `json:"-"`
 }
 
 // ChatItem is one thing shown in a chat: a message, a tool call, a plan, a question.
@@ -106,14 +109,14 @@ func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
 	return c, err
 }
 
-const chatTurnCols = "id, chat_id, seq, snapshot, stop_reason, usage, changes, origin, undone_at, started_at, ended_at, rev, model"
+const chatTurnCols = "id, chat_id, seq, snapshot, stop_reason, usage, changes, origin, undone_at, started_at, ended_at, rev, model, alone"
 
 func scanChatTurn(row interface{ Scan(...any) error }) (ChatTurn, error) {
 	var t ChatTurn
 	var usage, changes []byte
 	var undone, ended sql.NullInt64
 	var started int64
-	err := row.Scan(&t.ID, &t.ChatID, &t.Seq, &t.Snapshot, &t.StopReason, &usage, &changes, &t.Origin, &undone, &started, &ended, &t.Rev, &t.Model)
+	err := row.Scan(&t.ID, &t.ChatID, &t.Seq, &t.Snapshot, &t.StopReason, &usage, &changes, &t.Origin, &undone, &started, &ended, &t.Rev, &t.Model, &t.Alone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -374,12 +377,62 @@ func (s *Store) StartChatTurn(ctx context.Context, chatID, origin, snapshot stri
 
 // StartChatTurnOn opens the chat's next turn, sent with model.
 func (s *Store) StartChatTurnOn(ctx context.Context, chatID, origin, snapshot, model string) (ChatTurn, error) {
+	return s.startChatTurn(ctx, chatID, origin, snapshot, model, false)
+}
+
+// StartChatTurnAlone opens the chat's next turn, one that nobody started (ChatTurn.Alone).
+func (s *Store) StartChatTurnAlone(ctx context.Context, chatID, origin, snapshot, model string) (ChatTurn, error) {
+	return s.startChatTurn(ctx, chatID, origin, snapshot, model, true)
+}
+
+// JoinChatTurn notes that a message of the user's went into a turn: it is no longer one that
+// nobody started.
+func (s *Store) JoinChatTurn(ctx context.Context, chatID, turnID string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE chat_turns SET alone = 0 WHERE chat_id = ? AND id = ?", chatID, turnID)
+	return err
+}
+
+// WorkingChat is a chat whose agent works now, or that is in the terminal.
+type WorkingChat struct {
+	ID    string
+	State string // ChatRunning or ChatTerminal
+	// Known says that the chat has an open turn: one whose agent still starts has none.
+	// Alone is ChatTurn.Alone of it, false when any of several is the user's.
+	Known, Alone bool
+}
+
+// WorksAlone reports whether the chat runs turns nobody started, and no other.
+func (c WorkingChat) WorksAlone() bool { return c.State == ChatRunning && c.Known && c.Alone }
+
+// WorkingChats lists the chats of a computer, or with teammateID of all of a teammate's, that
+// run a turn now or are in the terminal.
+func (s *Store) WorkingChats(ctx context.Context, envID, sandboxID, teammateID string) ([]WorkingChat, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id, c.state, COUNT(t.id) > 0, IFNULL(MIN(t.alone), 0)
+		FROM chats c LEFT JOIN chat_turns t ON t.chat_id = c.id AND t.ended_at IS NULL
+		WHERE c.environment_id = ? AND (c.sandbox_id = ? OR ? <> '' AND c.teammate_id = ?) AND c.state IN ('running', 'terminal')
+		GROUP BY c.id, c.state`, envID, sandboxID, teammateID, teammateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []WorkingChat
+	for rows.Next() {
+		var c WorkingChat
+		if err := rows.Scan(&c.ID, &c.State, &c.Known, &c.Alone); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) startChatTurn(ctx context.Context, chatID, origin, snapshot, model string, alone bool) (ChatTurn, error) {
 	var t ChatTurn
 	err := s.inChatTx(ctx, chatID, func(tx *sql.Tx, rev int64) error {
 		var err error
-		t, err = scanChatTurn(tx.QueryRowContext(ctx, `INSERT INTO chat_turns (id, chat_id, seq, snapshot, origin, model, started_at, rev)
-			VALUES (?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM chat_turns WHERE chat_id = ?), ?, ?, ?, ?, ?) RETURNING `+chatTurnCols,
-			NewID(), chatID, chatID, snapshot, origin, model, now(), rev))
+		t, err = scanChatTurn(tx.QueryRowContext(ctx, `INSERT INTO chat_turns (id, chat_id, seq, snapshot, origin, model, started_at, rev, alone)
+			VALUES (?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM chat_turns WHERE chat_id = ?), ?, ?, ?, ?, ?, ?) RETURNING `+chatTurnCols,
+			NewID(), chatID, chatID, snapshot, origin, model, now(), rev, alone))
 		return err
 	})
 	return t, err

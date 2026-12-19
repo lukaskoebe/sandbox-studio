@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -125,6 +126,82 @@ func TestEnvironmentSettingsRepository(t *testing.T) {
 	}
 	if got := file(studiorepo.EnvSecretsFile).Text; strings.Contains(got, "hunter3") {
 		t.Fatal("a secret's value reached main")
+	}
+
+	// A file the layout knows and that isn't there is created, and one is deleted, each with its
+	// plan first.
+	planOf := func(body string) EnvPlan {
+		t.Helper()
+		rec := do(h, "POST", repo+"/plan", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("plan: %d %s", rec.Code, rec.Body)
+		}
+		return decode[EnvPlan](t, rec)
+	}
+	put := func(p, text, base string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"path": p, "text": text, "base": base})
+		return do(h, "PUT", repo+"/file", string(body))
+	}
+	const spec, setup = "templates/web/template.yaml", "templates/web/setup.sh"
+	if p := planOf(`{"path":"` + setup + `","text":"echo hi\n"}`); studiorepo.Errors(p.Problems) != 1 || !strings.Contains(p.Problems[0].Message, "template.yaml beside it") {
+		t.Fatalf("a setup.sh alone: %+v", p)
+	}
+	if p := planOf(`{"path":"notes.yaml","text":"a: 1\n"}`); studiorepo.Errors(p.Problems) == 0 {
+		t.Fatalf("a file outside the layout: %+v", p)
+	}
+	if rec := put("notes.yaml", "a: 1\n", ""); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a file outside the layout: %d %s", rec.Code, rec.Body)
+	}
+	ok(put(spec, "tools:\n  node: \"22\"\n", ""), "a new template", http.StatusOK)
+	if p := planOf(`{"path":"` + setup + `","text":"echo hi\n"}`); len(p.Problems) != 0 || !p.Relaxes || len(p.Items) != 2 {
+		t.Fatalf("a new setup.sh: %+v", p)
+	}
+	ok(put(setup, "echo hi\n", ""), "a new setup.sh", http.StatusOK)
+	if rec := put(setup, "echo ho\n", ""); rec.Code != http.StatusConflict {
+		t.Fatalf("a new file that is there: %d %s", rec.Code, rec.Body)
+	}
+	if log := decode[RepoLog](t, do(h, "GET", repo+"/log", "")); log.Commits[0].Subject != "Add "+setup || log.Commits[0].By != "you" {
+		t.Fatalf("log: %+v", log.Commits[0])
+	}
+	del := func(p, base string) *httptest.ResponseRecorder {
+		return do(h, "DELETE", repo+"/file?path="+url.QueryEscape(p)+"&base="+base, "")
+	}
+	specBlob, setupBlob := file(spec).Blob, file(setup).Blob
+	if p := planOf(`{"path":"` + spec + `","remove":true}`); studiorepo.Errors(p.Problems) == 0 {
+		t.Fatalf("deleting a template.yaml beside its setup.sh: %+v", p)
+	}
+	if rec := del(spec, specBlob); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("deleting a template.yaml beside its setup.sh: %d %s", rec.Code, rec.Body)
+	}
+	if rec := del(setup, specBlob); rec.Code != http.StatusConflict {
+		t.Fatalf("a stale delete: %d %s", rec.Code, rec.Body)
+	}
+	ok(del(setup, setupBlob), "delete setup.sh", http.StatusOK)
+	if p := planOf(`{"path":"` + spec + `","remove":true}`); len(p.Problems) != 0 || len(p.Items) != 1 || p.Relaxes {
+		t.Fatalf("plan of the delete: %+v", p)
+	}
+	ok(del(spec, specBlob), "delete template.yaml", http.StatusOK)
+	if list, err := s.Store.TemplateSources(ctx, env.ID); err != nil || len(list) != 0 {
+		t.Fatalf("sources after the delete: %+v %v", list, err)
+	}
+	if rec := do(h, "POST", repo+"/plan", `{"path":"`+spec+`","remove":true}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("deleting what isn't there: %d %s", rec.Code, rec.Body)
+	}
+	if rec := del("README.md", file("README.md").Blob); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("deleting README.md: %d %s", rec.Code, rec.Body)
+	}
+	// The network's level stays without its file, and the next change writes it again.
+	if p := planOf(`{"path":"` + studiorepo.EnvNetworkFile + `","remove":true}`); len(p.Items) != 1 || !strings.Contains(p.Items[0].Text, "stay as they are") || p.Relaxes {
+		t.Fatalf("deleting the network settings: %+v", p)
+	}
+	ok(del(studiorepo.EnvNetworkFile, file(studiorepo.EnvNetworkFile).Blob), "delete network/settings.yaml", http.StatusOK)
+	if e, _ := s.Store.Environment(ctx, env.ID); e.Unknown != store.UnknownDeny {
+		t.Fatalf("unknown after the delete: %q", e.Unknown)
+	}
+	ok(do(h, "PUT", base+"/unknown", `{"unknown":"ask"}`), "unknown", http.StatusOK)
+	ok(do(h, "PUT", base+"/unknown", `{"unknown":"deny"}`), "unknown", http.StatusOK)
+	if got := file(studiorepo.EnvNetworkFile).Text; !strings.Contains(got, "unknown: deny") {
+		t.Fatalf("settings.yaml after a change:\n%s", got)
 	}
 
 	// A file Studio writes isn't edited.

@@ -81,6 +81,8 @@ type Service struct {
 	// Waiters wakes the calls held for an approval when it changes: the one Studio shares, so
 	// an answer from anywhere wakes them. Nil uses the service's own.
 	Waiters *approvals.Waiters
+	// Presence tells whether the user is there while a teammate works on its own (approvals.Asks).
+	Presence *approvals.Presence
 	// Registry searches the MCP Registry; nil has no registry.
 	Registry *Registry
 	// Index reads npm and PyPI releases and GitHub repositories: a release's requirements, and

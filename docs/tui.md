@@ -135,6 +135,9 @@ it.
 | **Settings** (from `,`) | the web's Settings sections in their three groups, each with what it is set to | `↑/↓` move · `enter` Activity opens here, the others print their address in the browser · `l` Activity · `/` search · `esc` back |
 | **Environments** (from `e`) | the environments; `enter` switches | `↑/↓` · `enter` choose · `esc` cancel |
 
+What was refused while a teammate worked on its own ([approvals](approvals.md#nobody-to-ask)) isn't
+listed here: nobody waits on it, and Home in the browser has it.
+
 What waits counts the requests of every environment, so requests that arrived together count
 once. When a new request arrives, the terminal rings its bell once.
 
@@ -307,7 +310,8 @@ A teammate's home shows it as its web page does: its role and how it is (waiting
 working, done or idle), its COMPUTERS with each one's template, resources and uptime (`◂` marks
 the one shown beside it), its TASKS (`GET .../teammates/{id}/tasks`, the open ones first), what
 it KNOWS (`GET .../memory/facts?scope=teammate:{id}`, the newest fact and the count) and its
-NETWORK level, its own or the environment's, and what its new rules apply to. They are read
+NETWORK level, its own or the environment's, and what its new rules apply to, and what it does
+[ON ITS OWN](teammates.md#on-its-own), which its settings in the browser change. They are read
 every 10 seconds while the home is on show.
 
 Under them is a composer, `› Write to Iris…`. `enter` opens it, and the first prompt starts a

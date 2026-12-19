@@ -34,6 +34,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/peers"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
@@ -128,6 +129,8 @@ type ApprovalView struct {
 	TurnBudget *budget.TurnCard `json:"turnBudget,omitempty" doc:"A teammate used its turns of the day and asks for more, and what became of it"`
 	// TeammateAsk is set for teammate.ask approvals.
 	TeammateAsk *peers.AskPayload `json:"teammateAsk,omitempty" doc:"A teammate wants to ask another a question (studio ask)"`
+	// NextStep is set for chat.next approvals.
+	NextStep *nextstep.ProposedStep `json:"nextStep,omitempty" doc:"An agent proposes the next step of its chat (studio next): allow starts it as a turn there, deny declines it with a note"`
 	// ChatReminder is set for chat.reminder records.
 	ChatReminder *reminders.Record `json:"chatReminder,omitempty" doc:"A reminder an agent set with studio remind, and what became of it"`
 	// Suggestion is set for suggest.* approvals.
@@ -271,6 +274,10 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		v.TurnBudget, _ = budget.ReadCard(a)
 	case peers.KindAsk:
 		v.TeammateAsk, _ = peers.ReadAsk(a)
+	case nextstep.Kind:
+		if p, err := nextstep.Read(a); err == nil {
+			v.NextStep = &p
+		}
 	case reminders.Kind:
 		v.ChatReminder, _ = reminders.ReadRecord(a)
 	}

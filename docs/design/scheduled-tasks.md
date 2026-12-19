@@ -322,6 +322,8 @@ check-ins don't count. The day is Studio's local date.
   `Verdict` is `OK` (the turn is counted), a `Card` to wait for, `Until` a time while the card
   the user closed holds the turns, or `Refused` after Not today, each with a `Reason` for logs,
   the agent and the user.
+- **Next steps** an agent starts itself at level Acts are the kind `next`, with a limit of their
+  own a day besides ([working on its own](gates-and-grants.md#working-on-its-own)).
 - **Past the budget** Spend raises one `teammate.budget` card a day per teammate: "Atlas has
   used its 48 turns of the day", with the turns of each kind. **Allow 24 more** adds 24 to that
   day; **Not today** refuses the rest of the day. Closing the card holds the turns for an hour,

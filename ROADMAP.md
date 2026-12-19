@@ -11,13 +11,13 @@ Coding agents (OpenCode, Claude Code and Codex) work as persistent teammates, ea
 microVM with Docker inside, on Linux, macOS (Apple Silicon) and, as a preview, Windows. Every
 network connection, git push, browser action and MCP call leaves the sandbox through Studio on
 the host, which applies your rules, keeps secrets out of the VM and asks you about anything
-new. You work with teammates in a chat or a terminal, review their pushes as diffs, watch
-their browser live, and give them memory across sessions, scheduled tasks and MCP servers,
-from the web UI, the desktop app, the terminal UI or the command line. Teammates build small
-[apps](docs/design/apps.md) for you, and go on by themselves
-[as far as you let them](docs/teammates.md#on-its-own). On a paired phone the web app also opens
-without a connection. An environment's settings can live as files in a git repository. Sandboxes have disk
-checkpoints, suspend and resume, forks, rebases onto a newer base image, and export and
+new. You work with teammates in a chat or a terminal, review their pushes as diffs, watch their
+browser live, and give them memory across sessions, scheduled tasks and MCP servers, from the
+web UI, the desktop app, the terminal UI or the command line. Teammates build small
+[apps](docs/design/apps.md) for you, and go on by themselves [as far as you let
+them](docs/teammates.md#on-its-own). On a paired phone the web app also opens without a
+connection. An environment's settings can live as files in a git repository. Sandboxes have
+disk checkpoints, suspend and resume, forks, rebases onto a newer base image, and export and
 import. The [documentation](https://lukaskoebe.github.io/sandbox-studio/) covers it all.
 
 ## Next

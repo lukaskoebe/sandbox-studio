@@ -45,6 +45,8 @@ import {
 } from "@/hooks/use-teammate-presence"
 import { InTopBar } from "@/components/top-bar-slot"
 import { PresenceDot } from "@/components/teammate-avatar"
+import { RefusedAlone } from "@/components/refused-alone"
+import { OnItsOwnLine } from "@/components/teammate-on-its-own"
 import { Readiness } from "@/components/teammate-readiness"
 import { Button } from "@/components/ui/button"
 import {
@@ -299,6 +301,8 @@ function FullHome({
             chats={chats}
             quiet={inTerminals.length > 0 || !!browsing}
           />
+          <OnItsOwnLine env={env} teammate={teammate} />
+          <RefusedAlone env={env} teammate={id} />
           {cardGroups.map(
             (g) =>
               g.approvals.length > 0 && (
@@ -778,6 +782,8 @@ function DeskHome({
         </h2>
       </header>
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-3 pb-3">
+        <OnItsOwnLine env={env} teammate={teammate} />
+        <RefusedAlone env={env} teammate={teammate.id} />
         {cardGroups.map(
           (g) =>
             g.approvals.length > 0 && (

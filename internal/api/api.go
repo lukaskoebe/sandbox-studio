@@ -39,6 +39,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/notify"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
@@ -110,6 +111,9 @@ type Server struct {
 	// Reminders keeps the reminders agents set with `studio remind` (internal/reminders); nil
 	// answers 503 to Cancel.
 	Reminders *reminders.Service
+	// NextSteps settles the steps agents set with `studio next` (internal/nextstep) as their
+	// teammate's level changes; nil has none.
+	NextSteps *nextstep.Service
 	// ModelsClient lists the models of OpenAI-compatible endpoints; nil dials public addresses
 	// only.
 	ModelsClient *http.Client
@@ -213,6 +217,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerTurns(api)
 	s.registerFallback(api)
 	s.registerReminders(api)
+	s.registerOnItsOwn(api)
 	s.registerTimeline(api)
 	s.registerLogins(api)
 	s.registerSessions(api)

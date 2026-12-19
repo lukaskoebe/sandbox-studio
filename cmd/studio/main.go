@@ -77,6 +77,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/memrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/msbdb"
 	"github.com/lukaskoebe/sandbox-studio/internal/netreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/notify"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/peers"
@@ -578,7 +579,17 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	brw.Waiters = waits
 	// live/approvals says what is held.
 	gitRemote.Waiters = waits
-	creds := &credentials.Service{Store: st, Secrets: vault, Bus: bus, Log: log, Waiters: waits} // settles credential.issue approvals
+	var installs atomic.Pointer[sandboxes.Manager] // the manager, which comes later
+	// Whether the user is there, for what no rule allows while a teammate works on its own:
+	// every gate asks the same way (docs/approvals.md#nobody-to-ask).
+	presence := &approvals.Presence{Drives: brw.Drives, Agent: func(ctx context.Context, sandboxID string) (bool, error) {
+		if m := installs.Load(); m != nil {
+			return m.Attended(ctx, sandboxID)
+		}
+		return false, errors.New("Studio is still starting")
+	}}
+	engine.Presence, brw.Presence = presence, presence
+	creds := &credentials.Service{Store: st, Secrets: vault, Bus: bus, Log: log, Waiters: waits, Presence: presence} // settles credential.issue approvals
 	integs = append(integs, creds)
 	integs = append(integs, &reports.Service{Store: st, Bus: bus, Log: log, Host: func() []reports.Name { // settles studio.report approvals
 		id := api.HostGitIdentity(ctx)
@@ -588,7 +599,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	integs = append(integs, &souls.Service{Store: st, Bus: bus, Log: log, Proposer: gitRemote})
 	// Serves the MCP servers Studio owns at mcp.studio.internal; settles mcp.call, mcp.tools and mcp.connect approvals.
 	mcpServers := &mcp.Service{Store: st, Vault: vault, Bus: bus, Log: log, HTTPClient: mcpClient(), Hold: mcpHold,
-		ConnectHold: mcpConnectHold, Waiters: waits, Registry: mcpRegistry(), Index: mcpIndex(), Images: mcpImages(), ExtraTemplates: mcpTemplates()}
+		ConnectHold: mcpConnectHold, Waiters: waits, Presence: presence, Registry: mcpRegistry(), Index: mcpIndex(), Images: mcpImages(), ExtraTemplates: mcpTemplates()}
 	defer mcpServers.Close()
 	if err := mcp.UseOwnJQChild(); err != nil {
 		log.Warn("MCP watches can't run --select or --until", "err", err)
@@ -621,9 +632,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Claude Code's install and a terminal-only teammate's sign-in (docs/network.md, Claude Code).
 	claudeKinds := &sandboxes.ClaudeKinds{Store: st}
 	gw.ClaudeCode = claudeKinds.Of
-	// npm's registry while Claude Code's install runs, for its chat adapter; the manager that
-	// runs installs comes later.
-	var installs atomic.Pointer[sandboxes.Manager]
+	// npm's registry while Claude Code's install runs, for its chat adapter.
 	gw.ClaudeInstalling = func(id string) bool {
 		m := installs.Load()
 		return m != nil && m.ClaudeInstalling(id)
@@ -745,7 +754,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	integs = append(integs, &sandboxinfo.Service{Store: st, Ports: hub.Ports, Level: engine.Level,
 		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }})
 	// A teammate's chats see each other's work, and teammates ask each other; settles teammate.ask.
-	mates := &peers.Service{Store: st, Bus: bus, Log: log, Waiters: waits, Level: engine.Level}
+	mates := &peers.Service{Store: st, Bus: bus, Log: log, Waiters: waits, Presence: presence, Level: engine.Level}
 	integs = append(integs, mates)
 	// Every integration that serves MCP tools is in integs by now; the chat service serves none.
 	tsk := &tasks.Service{Store: st, Bus: bus, Log: log}
@@ -765,6 +774,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Changes to settings agents suggest with `studio suggest`, which the user applies or declines.
 	sug := &suggest.Service{Store: st, Bus: bus, Log: log, Proposer: gitRemote}
 	integs = append(integs, sug) // serves the suggest calls and settles suggest.* cards
+	// The next steps agents set with `studio next`: proposed, or started at acts.
+	nexts := &nextstep.Service{Store: st, Bus: bus, Log: log, Budget: turns}
+	integs = append(integs, nexts) // serves next_step and settles chat.next cards
 	// A teammate's settings can live in its Studio repository too: the files on main are the
 	// truth, the rows what Studio applies when they land, and an edit in Studio a commit
 	// (internal/configrepo). A propose/ branch is a proposal the user merges (gitreview).
@@ -773,6 +785,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 			for _, topic := range []string{events.TopicTeammates, events.TopicTasks, events.TopicRules, events.TopicApps} {
 				bus.Publish(events.Event{Topic: topic, EnvironmentID: envID})
 			}
+			go nexts.ChangedIn(context.WithoutCancel(ctx), envID) // teammate.yaml may have changed on-its-own
 		}}
 	settingsRepo.Apps = appSvc
 	gitRemote.Signature = memRepo.Signature
@@ -837,10 +850,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// (docs/notifications.md#also-tell-me-in); it is told of finished turns as they end, and the
 	// rest is set up with the API below.
 	notifier := &notify.Service{Store: st, Bus: bus, Log: log.With("component", "notify")}
-	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled, StopCause: mgr.StopCause,
+	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, Presence: presence, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled, StopCause: mgr.StopCause,
 		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent,
 		OnTurnEnd: func(c store.Chat, t store.ChatTurn, changed bool) {
 			mates.TurnEnded(c) // it may have answered another teammate's question
+			nexts.TurnEnded(c, t)
 			// A quiet scheduled run, and Studio's /compact in a task's thread, aren't news.
 			if beats.TurnEnded(c, t, changed) {
 				notifier.TurnEnded(c, t, changed)
@@ -958,7 +972,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, MemRepo: memRepo, SettingsRepo: settingsRepo, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
-		Budget: turns, Reminders: rem, Notify: notifier}
+		Budget: turns, Reminders: rem, NextSteps: nexts, Notify: notifier}
 	notifier.Call, notifier.Describe, notifier.Who = apiServer.NotifyCaller(), apiServer.NotifyApproval, apiServer.NotifyWho
 	// An environment's settings can live in a repository of its own, which the user clones on
 	// this computer: the files on main are the truth, applied as they land (internal/envrepo).
@@ -1013,6 +1027,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		appSvc.Connected(id)
 	}
 	rem.SetMessenger(apiServer.ReminderMessenger())
+	nexts.SetMessenger(apiServer.StepMessenger())
 	mates.SetMessenger(apiServer.PeerMessenger())
 	// A network scan the gateway refused is told to the computer's running chat, once.
 	engine.SetScanNews(apiServer.ScanNews)

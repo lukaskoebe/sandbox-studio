@@ -17,6 +17,10 @@ The channel only tells. Nothing that comes back from it is read: no reply is par
 is taken from it, so anybody who can write into the channel can't approve anything. The user
 decides in Studio or on a paired device, where the link leads.
 
+Two things are told nowhere, in no place: a [next step](teammates.md#on-its-own) an agent proposes,
+and what was refused while a teammate worked on its own. If the latter is asked again with the user
+there, it is told as any request.
+
 ### Settings
 
 Per environment, in the `settings` table under `notify.elsewhere.<env>`

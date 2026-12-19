@@ -8,6 +8,7 @@ import {
   CheckSquareIcon,
   ClockIcon,
   CopyIcon,
+  FastForwardIcon,
   GitBranchIcon,
   GlobeIcon,
   HourglassMediumIcon,
@@ -46,6 +47,10 @@ import {
 } from "@/components/teammate-fallback"
 import { TeammateForm } from "@/components/teammate-form"
 import { TeammateHeartbeat } from "@/components/teammate-heartbeat"
+import {
+  OnItsOwnSummary,
+  TeammateOnItsOwn,
+} from "@/components/teammate-on-its-own"
 import { TeammateTurns, TurnsSummary } from "@/components/teammate-turns"
 import { TeammateSecrets } from "@/components/teammate-secrets"
 import {
@@ -238,6 +243,18 @@ export function TeammateSettings({
               <TeammateHeartbeat env={env} teammate={teammate} />
             )}
           </DisclosureRow>
+          {!terminal && (
+            <DisclosureRow
+              {...row(
+                "on-its-own",
+                FastForwardIcon,
+                "On its own",
+                <OnItsOwnSummary env={env} teammate={teammate} />
+              )}
+            >
+              <TeammateOnItsOwn env={env} teammate={teammate} />
+            </DisclosureRow>
+          )}
           {!terminal && (
             <DisclosureRow
               {...row(

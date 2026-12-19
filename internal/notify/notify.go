@@ -28,6 +28,9 @@ const (
 	WhatFinished  = "finished"  // and a chat's turn that ended with its answer
 )
 
+// kindNext is the card of a step an agent proposed with `studio next` (internal/nextstep).
+const kindNext = "chat.next"
+
 // Item kinds.
 const (
 	KindRequest  = "request"
@@ -425,9 +428,15 @@ func (s *Service) approvalsChanged(ctx context.Context, env string) {
 		if _, ok := s.seen[a.ID]; ok {
 			continue
 		}
+		if a.Alone {
+			continue // refused while its teammate worked alone: Home's line, until an attempt with the user there
+		}
 		s.seen[a.ID] = time.Now()
 		if a.CreatedAt.Before(since.Add(-time.Second)) {
 			continue // it waited before Studio started, or before the settings were kept
+		}
+		if a.Kind == kindNext {
+			continue // nobody waits on a proposed next step
 		}
 		fresh = append(fresh, a)
 	}

@@ -82,8 +82,9 @@ func acpTurns(n int) []acptest.Turn {
 }
 
 // acpQuietTurns is the script of a quiet guest's agents: each prompt gets one line, and the
-// agent runs nothing. With context, each answer says that many tokens are in use.
-func acpQuietTurns(n int, context int64) []acptest.Turn {
+// agent runs nothing. With context, each answer says that many tokens are in use; with pause, each
+// turn runs at least that long before its line.
+func acpQuietTurns(n int, context int64, pause time.Duration) []acptest.Turn {
 	b, err := json.Marshal(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": ACPQuiet}})
 	if err != nil {
 		panic(err)
@@ -94,7 +95,7 @@ func acpQuietTurns(n int, context int64) []acptest.Turn {
 	}
 	turns := make([]acptest.Turn, n)
 	for i := range turns {
-		turns[i] = acptest.Turn{Steps: []acptest.Step{{Pause: 300 * time.Millisecond}, {Update: b}}}
+		turns[i] = acptest.Turn{Steps: []acptest.Step{{Pause: max(pause, 300*time.Millisecond)}, {Update: b}}}
 		if context > 0 {
 			turns[i].Steps = append(turns[i].Steps, acptest.Step{Update: usage})
 		}
@@ -165,7 +166,7 @@ func (g *Guest) serveACP(st net.Conn, br *bufio.Reader) error {
 		a.Init = acpInitWithoutImages
 	}
 	if g.quiet {
-		a.Turns = acpQuietTurns(20, g.quietContext)
+		a.Turns = acpQuietTurns(20, g.quietContext, g.quietPause)
 		if g.quietFail != "" {
 			a.Turns = append([]acptest.Turn{{Fail: g.quietFail}}, a.Turns...)
 		}

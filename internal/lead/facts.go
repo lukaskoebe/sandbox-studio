@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -290,6 +291,12 @@ func (s *Service) gather(ctx context.Context, env string, day time.Time, set sto
 		return f, err
 	}
 	for _, a := range pending {
+		// As the needs-you counter has it (isSuggestion, web/src/lib/approval-kinds.ts): nobody waits
+		// on what an agent suggests or proposes as its next step, or on what was refused while it
+		// worked on its own.
+		if a.Alone || a.Kind == nextstep.Kind || strings.HasPrefix(a.Kind, "suggest.") {
+			continue
+		}
 		tm := owner[a.SandboxID]
 		if a.SandboxID != "" && !include(tm) {
 			continue

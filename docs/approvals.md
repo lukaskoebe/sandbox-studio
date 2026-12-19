@@ -169,6 +169,16 @@ the user has allowed it. The recorded requests wait under Needs you and in `stud
 as any others; answering one covers the next try. To allow ahead, make a
 [standing answer](#standing-answers): `studio allow <host> --for 1h` makes a rule for a time.
 
+**While a teammate works on its own.** A teammate at [Acts](teammates.md#on-its-own) gets the same
+for one computer, in an environment that asks: while every turn that runs there was started
+without the user, what would be held is refused at once (`approvals.Alone`) and recorded with
+`alone`. As soon as the user is there, by a message or at a terminal, it asks again. How Studio
+tells is in [the design](design/gates-and-grants.md#working-on-its-own). These requests are left
+out of Needs you, the counts, the notifications and Lead's day, and hold up no later scheduled run
+or check-in; Home has them as one line per teammate, where
+they can be allowed for the next time or dismissed. A chat permission refused this way is recorded
+as denied, in Activity.
+
 The setting is on Settings → Standing answers ("Requests nothing answers"), `studio unknown
 [ask|deny]` and `PUT /api/environments/{env}/unknown`. It isn't in the environment file yet:
 that file carries no environment-wide setting, and the manifest will.
@@ -234,6 +244,10 @@ change to the environment file" with the lines, "Proposed against the file as of
 Decline…, Edit first, Apply. On a stale proposal Apply gives way to See both, which opens the
 lines (not on new instructions, whose word diff is already against the instructions now), and
 Ask *name* again. `mcp.connect` has the path and the lines above its own answers.
+`chat.next`, the [next step](teammates.md#on-its-own) an agent proposes with `studio next`, has the
+same mark and answers but changes no setting: Apply starts it as a turn of its chat, and a decline
+note goes there. It waits beside the suggestions.
+
 Suggestions still wait in their own section without a notification, now headed **Proposed**;
 the others wait under Needs you.
 

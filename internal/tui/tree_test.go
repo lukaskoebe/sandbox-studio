@@ -157,7 +157,7 @@ func TestTheTeammatePane(t *testing.T) {
 	m.here = place{kind: placeMate, mate: "t1"}
 	m.mates = mateState{mate: "t1", loaded: true, tasks: []store.Task{{Title: "Ship the login", Status: "in_progress"}, {Title: "Write docs", Status: "done"}}}
 	out := ansi.Strip(strings.Join(m.matePane(90, 40), "\n"))
-	for _, want := range []string{"Iris · frontend", "COMPUTERS", "blub", "docs-site", "TASKS", "◐ Ship the login", "KNOWS", "nothing yet", "NETWORK", "Default, the environment's"} {
+	for _, want := range []string{"Iris · frontend", "COMPUTERS", "blub", "docs-site", "TASKS", "◐ Ship the login", "KNOWS", "nothing yet", "NETWORK", "Default, the environment's", "ON ITS OWN", "Off"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the teammate's pane lacks %q:\n%s", want, out)
 		}

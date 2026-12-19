@@ -61,6 +61,12 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	}
 	createReadyAPITemplate(t, s.Store, work.ID)
 
+	for id, level := range map[string]string{ada.ID: store.OwnActs, bob.ID: store.OwnSuggests} {
+		if _, err := s.Store.SetTeammateOnItsOwn(ctx, work.ID, id, &level, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// The export has the configuration and none of the values, keys or sandboxes.
 	rec := do(h, "GET", testOrigin+"/api/environments/"+work.ID+"/export", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Disposition"), "work.studio-environment") {
@@ -135,6 +141,11 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	if newAda.ProviderID != newAnthropic.ID || newAda.Avatar != "🦊" || newAda.ApprovalScope != "teammate" || newAda.Soul != ada.Soul ||
 		newAda.Model != ada.Model || newAda.GitEmail != ada.GitEmail || newAda.Role != ada.Role || !newAda.UseHostGitIdentity {
 		t.Fatalf("imported Ada: %+v", newAda)
+	}
+	// What acted on its own only suggests here, and the import says whose that is.
+	if file.Teammates[0].OnItsOwn != store.OwnActs || newAda.OnItsOwn != store.OwnSuggests || newAda.OwnTurns != store.DefaultOwnTurns ||
+		!slices.Equal(imported.Suggests, []string{"Ada"}) {
+		t.Fatalf("on its own: %q in the file, %+v, said %v", file.Teammates[0].OnItsOwn, newAda, imported.Suggests)
 	}
 	rules := decode[[]store.Rule](t, do(h, "GET", base+"/rules", ""))
 	if len(rules) != 4 {

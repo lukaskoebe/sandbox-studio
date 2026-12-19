@@ -330,13 +330,16 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 		Env  string `path:"env" doc:"Environment ID"`
 		Body struct {
 			Path string `json:"path" minLength:"1" maxLength:"4096" doc:"The file's path in the repository"`
-			Text string `json:"text" maxLength:"1048576" doc:"Its new contents"`
+			Text string `json:"text,omitempty" maxLength:"1048576" doc:"Its new contents"`
+			// Remove plans the file's deletion.
+			Remove bool `json:"remove,omitempty" doc:"What deleting the file would do; text is ignored"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "planEnvironmentRepositoryFile", Method: http.MethodPost, Path: "/api/environments/{env}/settings/repository/plan", Tags: tags,
-		Summary:     "What an edit of an environment file would do",
-		Description: "Checks new contents of a file of the environment's repository against main's, and says what would change in Studio. Changes nothing.",
+		Summary: "What an edit of an environment file would do",
+		Description: "Checks new contents of a file of the environment's repository against main's, a file that isn't there yet or the deletion of one " +
+			"among them, as the commit will be checked, and says what would change in Studio. Changes nothing.",
 	}, func(ctx context.Context, in *planIn) (*struct{ Body EnvPlan }, error) {
 		file := strings.Trim(in.Body.Path, "/")
 		out := EnvPlan{Problems: []studiorepo.Diagnostic{}, Items: []studiorepo.PlanItem{}}
@@ -346,11 +349,24 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 				return err
 			}
 			old, _, _ := studiorepo.ReadFile(c, file, studiorepo.MaxFileSize)
-			if _, ds := studiorepo.ParseEnvFile(file, []byte(in.Body.Text)); len(ds) > 0 {
-				out.Problems = ds
+			text := []byte(in.Body.Text)
+			if in.Body.Remove {
+				if old == nil {
+					return studiorepo.ErrNotFound
+				}
+				text = nil
 			}
-			items, ds := studiorepo.PlanFile(file, old, []byte(in.Body.Text))
-			out.Problems = append(out.Problems, ds...)
+			if t, ok := studiorepo.EnvTypeOf(file); ok && (t.Class == studiorepo.Generated || t.Class == studiorepo.Ignored) {
+				return huma.Error422UnprocessableEntity(fmt.Sprintf("Studio writes %s (%s); it isn't edited by hand", file, t.About))
+			}
+			if (old == nil) != (text == nil) || !bytes.Equal(old, text) {
+				ds, err := studiorepo.CheckEnvEdit(c, file, old, text)
+				if err != nil {
+					return err
+				}
+				out.Problems = append(out.Problems, ds...)
+			}
+			items, _ := studiorepo.PlanFile(file, old, text)
 			if file == studiorepo.EnvPricingFile {
 				used, err := agentmem.PricedModels(ctx, s.Store, in.Env)
 				if err != nil {
@@ -376,14 +392,10 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 			Message string `json:"message,omitempty" maxLength:"2000" doc:"The commit message; Studio writes one when empty"`
 		}
 	}
-	type envEditOut struct {
-		Commit  string                `json:"commit" doc:"The commit on main, empty when nothing changed"`
-		Applied store.SettingsApplied `json:"applied" doc:"What Studio applied, and the files that didn't apply, with why"`
-	}
 	huma.Register(api, huma.Operation{
 		OperationID: "editEnvironmentRepositoryFile", Method: http.MethodPut, Path: "/api/environments/{env}/settings/repository/file", Tags: tags,
-		Summary: "Edit a file of the environment's repository",
-		Description: "Commits your edit of a file on main, by you, through the checks a push gets, and applies it. A secret's value is refused: " +
+		Summary: "Create or edit a file of the environment's repository",
+		Description: "Commits your edit of a file on main, or a new file of the layout with an empty base, by you, through the checks a push gets, and applies it. A secret's value is refused: " +
 			"secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. " +
 			"409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.",
 	}, func(ctx context.Context, in *editIn) (*struct{ Body envEditOut }, error) {
@@ -393,36 +405,37 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 		if !utf8.ValidString(in.Body.Text) {
 			return nil, huma.Error422UnprocessableEntity("the text is not UTF-8")
 		}
-		file := strings.Trim(in.Body.Path, "/")
-		if file == "" || path.Clean(file) != file || strings.HasPrefix(file, "../") || strings.Contains(file, "\\") {
-			return nil, huma.Error422UnprocessableEntity("give the file's path in the repository, such as network/settings.yaml")
-		}
-		if t, ok := studiorepo.EnvTypeOf(file); ok && (t.Class == studiorepo.Generated || t.Class == studiorepo.Ignored) {
-			return nil, huma.Error422UnprocessableEntity(fmt.Sprintf("Studio writes %s (%s); it isn't edited by hand", file, t.About))
-		}
-		// The file is the settings it stands for: a device may edit it only where it may change
-		// them through their own routes.
-		switch envFileTier(file) {
-		case remote.Local:
-			if _, device := remote.DeviceFrom(ctx); device {
-				return nil, huma.Error403Forbidden(file + " opens this computer or its network to computers: edit it on this computer")
-			}
-		default:
-			if pr := remote.StepUpProblem(ctx); pr != nil {
-				return nil, &huma.ErrorModel{Type: pr.Type, Status: pr.Status, Title: pr.Title, Detail: pr.Detail}
-			}
+		file, err := mayEditEnvFile(ctx, in.Body.Path)
+		if err != nil {
+			return nil, err
 		}
 		commit, applied, err := s.EnvRepo.EditFile(ctx, in.Env, file, []byte(in.Body.Text), in.Body.Base, in.Body.Message)
-		switch {
-		case errors.Is(err, envrepo.ErrNotInRepository):
-			return nil, huma.Error409Conflict(err.Error())
-		case err != nil:
-			return nil, storageError(apiError(err))
+		return envEdited(commit, applied, err)
+	})
+
+	type deleteIn struct {
+		Env     string `path:"env" doc:"Environment ID"`
+		Path    string `query:"path" required:"true" minLength:"1" maxLength:"4096" doc:"The file's path in the repository"`
+		Base    string `query:"base" required:"true" minLength:"1" maxLength:"64" doc:"The blob you saw (RepoFile.blob)"`
+		Message string `query:"message" maxLength:"2000" doc:"The commit message; Studio writes one when empty"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "deleteEnvironmentRepositoryFile", Method: http.MethodDelete, Path: "/api/environments/{env}/settings/repository/file", Tags: tags,
+		Summary: "Delete a file of the environment's repository",
+		Description: "Commits the file's deletion on main, by you, through the checks a push gets, and applies it: what the file held goes from Studio, " +
+			"such as a server, a template's source or a secret with its value, as planEnvironmentRepositoryFile says with remove. The network's level " +
+			"and switches stay. A paired device needs what editing the file needs. 409 when the file changed since base; 422 when the checks refuse it, " +
+			"as for a template.yaml whose setup.sh stays.",
+	}, func(ctx context.Context, in *deleteIn) (*struct{ Body envEditOut }, error) {
+		if s.EnvRepo == nil {
+			return nil, huma.Error503ServiceUnavailable("this Studio keeps no repositories")
 		}
-		if applied.Pending == nil {
-			applied.Pending = []string{}
+		file, err := mayEditEnvFile(ctx, in.Path)
+		if err != nil {
+			return nil, err
 		}
-		return &struct{ Body envEditOut }{envEditOut{Commit: commit, Applied: applied}}, nil
+		commit, applied, err := s.EnvRepo.EditFile(ctx, in.Env, file, nil, in.Base, in.Message)
+		return envEdited(commit, applied, err)
 	})
 
 	// The user's clone pulls and pushes here: on Studio's own address, never the computers'
@@ -430,6 +443,51 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 	// It has no tier, so a paired device never reaches it (RouteTiers).
 	mux.HandleFunc("GET /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
 	mux.HandleFunc("POST /git/environments/{env}/environment.git/{rest...}", s.serveEnvironmentGit)
+}
+
+// envEditOut is what a commit of a file of the environment's repository did.
+type envEditOut struct {
+	Commit  string                `json:"commit" doc:"The commit on main, empty when nothing changed"`
+	Applied store.SettingsApplied `json:"applied" doc:"What Studio applied, and the files that didn't apply, with why"`
+}
+
+func envEdited(commit string, applied store.SettingsApplied, err error) (*struct{ Body envEditOut }, error) {
+	switch {
+	case errors.Is(err, envrepo.ErrNotInRepository):
+		return nil, huma.Error409Conflict(err.Error())
+	case err != nil:
+		return nil, storageError(apiError(err))
+	}
+	if applied.Pending == nil {
+		applied.Pending = []string{}
+	}
+	return &struct{ Body envEditOut }{envEditOut{Commit: commit, Applied: applied}}, nil
+}
+
+// mayEditEnvFile says whether the caller may create, edit or delete p in the environment's
+// repository, and returns its clean path: never a file Studio writes, and from a paired device
+// only what it may change through the settings' own routes.
+func mayEditEnvFile(ctx context.Context, p string) (string, error) {
+	file := strings.Trim(p, "/")
+	if file == "" || path.Clean(file) != file || strings.HasPrefix(file, "../") || strings.Contains(file, "\\") {
+		return "", huma.Error422UnprocessableEntity("give the file's path in the repository, such as network/settings.yaml")
+	}
+	if t, ok := studiorepo.EnvTypeOf(file); ok && (t.Class == studiorepo.Generated || t.Class == studiorepo.Ignored) {
+		return "", huma.Error422UnprocessableEntity(fmt.Sprintf("Studio writes %s (%s); it isn't edited by hand", file, t.About))
+	}
+	// The file is the settings it stands for: a device may edit it only where it may change
+	// them through their own routes.
+	switch envFileTier(file) {
+	case remote.Local:
+		if _, device := remote.DeviceFrom(ctx); device {
+			return "", huma.Error403Forbidden(file + " opens this computer or its network to computers: edit it on this computer")
+		}
+	default:
+		if pr := remote.StepUpProblem(ctx); pr != nil {
+			return "", &huma.ErrorModel{Type: pr.Type, Status: pr.Status, Title: pr.Title, Detail: pr.Detail}
+		}
+	}
+	return file, nil
 }
 
 // envFileOps are the routes that change what each file of the environment's repository holds.

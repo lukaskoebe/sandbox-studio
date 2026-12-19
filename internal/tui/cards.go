@@ -24,7 +24,7 @@ func cardArea(a api.ApprovalView) area {
 		return areaBrowser
 	case strings.HasPrefix(a.Kind, "memory."):
 		return areaMemory
-	case a.Kind == "chat.permission":
+	case a.Kind == "chat.permission", a.Kind == "chat.next":
 		return areaChat
 	}
 	return areaNone

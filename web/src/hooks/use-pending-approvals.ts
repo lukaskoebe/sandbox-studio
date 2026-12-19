@@ -5,7 +5,8 @@ const pendingInit = { params: { query: { status: "pending" as const } } }
 const polling = { refetchInterval: 15000, refetchIntervalInBackground: true }
 
 const asking = (list: Approval[] | null) =>
-  (list ?? []).filter((a) => !isSuggestion(a))
+  (list ?? []).filter((a) => !isSuggestion(a) && !a.alone)
+const refused = (list: Approval[] | null) => (list ?? []).filter((a) => a.alone)
 const suggested = (list: Approval[] | null) => (list ?? []).filter(isSuggestion)
 
 /**
@@ -14,7 +15,8 @@ const suggested = (list: Approval[] | null) => (list ?? []).filter(isSuggestion)
  * tab in the background, which is when a new one should notify.
  *
  * Suggested changes are left out (usePendingSuggestions has them): nobody waits on one, so it
- * neither counts, notifies nor holds up a thread (docs/design/agent-work-and-review.md#7).
+ * neither counts, notifies nor holds up a thread (docs/design/agent-work-and-review.md#7). So is
+ * what was refused while a teammate worked on its own (usePendingRefused).
  */
 export function usePendingApprovals() {
   return $api.useQuery("get", "/api/approvals", pendingInit, {
@@ -28,5 +30,16 @@ export function usePendingSuggestions() {
   return $api.useQuery("get", "/api/approvals", pendingInit, {
     ...polling,
     select: suggested,
+  })
+}
+
+/**
+ * What was refused while a teammate worked on its own (docs/approvals.md#nobody-to-ask), from
+ * the same request: Home has a line of them.
+ */
+export function usePendingRefused() {
+  return $api.useQuery("get", "/api/approvals", pendingInit, {
+    ...polling,
+    select: refused,
   })
 }

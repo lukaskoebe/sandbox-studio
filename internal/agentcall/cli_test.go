@@ -131,6 +131,20 @@ func TestCLIRemindCancel(t *testing.T) {
 	}
 }
 
+// `studio next` takes the step in words, and says what it is for on demand.
+func TestCLINext(t *testing.T) {
+	f := &fakeCaller{reply: func(string, json.RawMessage) (any, error) { return "ok", nil }}
+	if r := runCLI(t, f, "", nil, "next", "Look at the import", "--brief", "Profile it."); r.code != ExitOK {
+		t.Fatalf("code %d, stderr %q", r.code, r.stderr)
+	}
+	if got := params(t, f.calls[0]); f.calls[0].Method != agentproto.MethodNextStep || got["title"] != "Look at the import" || got["brief"] != "Profile it." {
+		t.Fatalf("%+v", f.calls)
+	}
+	if r := runCLI(t, f, "", nil, "next", "--help"); r.code != ExitOK || !strings.Contains(r.stdout, "--brief") {
+		t.Fatalf("help: %d %q", r.code, r.stdout)
+	}
+}
+
 func TestCLIUnknownFlagAndMissingArgument(t *testing.T) {
 	f := &fakeCaller{}
 	if r := runCLI(t, f, "", nil, "memory", "search", "x", "--nope", "1"); r.code != ExitUsage || !strings.Contains(r.stderr, "unknown flag --nope") {

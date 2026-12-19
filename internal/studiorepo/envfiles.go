@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
@@ -742,6 +743,10 @@ func PlanFile(p string, old, new []byte) ([]PlanItem, []Diagnostic) {
 	}
 	switch p {
 	case EnvNetworkFile:
+		if new == nil {
+			add(false, "the level and the switches stay as they are; the next change of one in Studio writes the file again")
+			break
+		}
 		o, _ := ParseEnvNetwork(old)
 		n, _ := ParseEnvNetwork(new)
 		if old == nil {
@@ -1119,12 +1124,27 @@ func renderEnvMCP(r RenderInput) *approvals.ProposedFile {
 		// The card names the file, and so the server.
 		label = strings.TrimPrefix(label, MCPSlugOf(src)+": ")
 		if it.Relaxes {
-			label += " (lets more through)"
+			label += RelaxedMark
 		}
 		out.Settings = append(out.Settings, approvals.SettingChange{Key: fmt.Sprintf("%s#%d", src, i), Label: label, Before: before, After: after})
 	}
 	return out
 }
+
+// CheckEnvEdit checks a change of one file of the environment's repository at c as its commit
+// will be: the file itself, its place in the layout and what it needs beside it. nil removes it.
+func CheckEnvEdit(c *object.Commit, p string, old, new []byte) ([]Diagnostic, error) {
+	tree, err := c.Tree()
+	if err != nil {
+		return nil, err
+	}
+	ch := []Change{{Path: p, Old: old, New: new, Deleted: new == nil, Size: int64(len(new))}}
+	return Check(Input{Branch: Branch, Commits: []Commit{{Changes: ch}}, Final: ch, Tip: Overlay(TreeOf(tree), ch),
+		MarkStale: true, Studio: true, Gated: true, Environment: true}), nil
+}
+
+// RelaxedMark follows what lets more through than before, in a proposal's and a push's words.
+const RelaxedMark = " (lets more through)"
 
 // StripComments is a YAML file without its comments, as Studio writes the environment's files:
 // a teammate's comments in its copy never reach the environment. Nil stays nil; a file that

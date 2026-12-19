@@ -22,6 +22,7 @@ import { SuggestionNotice } from "@/components/suggestion-notice"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
 import { OfflineOff } from "@/components/offline"
 import { NeedsYouList } from "@/components/needs-you"
+import { RefusedAlone } from "@/components/refused-alone"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
 import { RebaseAllDialog } from "@/components/rebase-sandbox-dialog"
 import { Ident } from "@/components/ident"
@@ -122,6 +123,7 @@ function Home() {
             sandboxes={sandboxes.data ?? undefined}
           />
           <NeedsYou approvals={waiting} />
+          <RefusedAlone env={env} />
           <Suggested approvals={suggested} />
           <OfflineOff>
             <LeadTodayCard env={env} />

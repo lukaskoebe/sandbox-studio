@@ -13,6 +13,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentcall"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -93,8 +94,9 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 	if err != nil {
 		return nil, err
 	}
+	asks := s.asks(ctx, sb)
 	a, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindScripting,
-		Subject: subject, Payload: raw})
+		Subject: subject, Payload: raw, Alone: asks == approvals.Alone})
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +105,7 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 	}
 	done, stop := s.waits().Watch(a.ID)
 	defer func() { stop() }()
-	wait := s.heldFor(ctx, sb.EnvironmentID, s.connectHold())
+	wait := asks.Hold(s.connectHold())
 	defer s.held(sb, a.ID, wait)()
 	hold := time.NewTimer(wait)
 	defer hold.Stop()
@@ -126,7 +128,7 @@ func (s *Service) requestScripting(ctx context.Context, sb store.Sandbox, m stor
 			stop()
 			done, stop = s.waits().Watch(a.ID)
 		case <-hold.C:
-			if msg := s.notAsked(ctx, sb.EnvironmentID, "CLI usage of "+m.Slug+" from this computer", a.ID); msg != "" {
+			if msg := refusal(asks, "CLI usage of "+m.Slug+" from this computer", a.ID, false); msg != "" {
 				return &gated{kind: gateWaiting, approval: a.ID, message: msg + " Your MCP client reaches its tools meanwhile."}, nil
 			}
 			return &gated{kind: gateWaiting, approval: a.ID, message: fmt.Sprintf("Waiting for the user: CLI usage is off for %s, so Studio "+

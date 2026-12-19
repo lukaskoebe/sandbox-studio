@@ -53,6 +53,30 @@ func TestDescribeTerminals(t *testing.T) {
 	}
 }
 
+// Someone is at a terminal while an agent runs in one, or a program in one that is open now; a
+// shell at its prompt, or a server left in a closed terminal, says nothing.
+func TestAttended(t *testing.T) {
+	agent := []string{"node", "/usr/local/bin/opencode"}
+	for _, c := range []struct {
+		name string
+		s    agentproto.Session
+		want bool
+	}{
+		{"a shell", agentproto.Session{Name: "a", Command: "bash", Attached: 1}, false},
+		{"a server in a closed terminal", agentproto.Session{Name: "a", Command: "npm", Foreground: []string{"npm run dev"}}, false},
+		{"a program in an open one", agentproto.Session{Name: "a", Command: "vim", Foreground: []string{"vim"}, Attached: 1}, true},
+		{"an agent", agentproto.Session{Name: "a", Command: "node", Foreground: agent}, true},
+		{"a harness session", agentproto.Session{Name: "claude", Harness: "claude", Command: "claude"}, true},
+	} {
+		if got := attended(describeTerminals([]agentproto.Session{c.s}, time.Now())); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	if attended(nil) {
+		t.Error("no terminals")
+	}
+}
+
 func TestDescribeTerminalsNumbersInCreationOrder(t *testing.T) {
 	// tmux lists sessions by name; the older one keeps the plain label.
 	got := describeTerminals([]agentproto.Session{

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -224,6 +225,22 @@ func TestTeammateSandboxAndPendingApprovals(t *testing.T) {
 	}
 	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID, "mcp.watched", "studio.report"); err != nil || n != 2 {
 		t.Fatalf("pending approvals but news: %d (%v)", n, err)
+	}
+	// What was refused while the teammate worked on its own holds nothing up.
+	if _, _, err := s.RequestApproval(ctx, Approval{EnvironmentID: work.ID, SandboxID: newer.ID, Kind: "network", Subject: "alone.example:443", Alone: true, Payload: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID, "mcp.watched", "studio.report"); err != nil || n != 2 {
+		t.Fatalf("with one refused alone: %d %v", n, err)
+	}
+	flags, err := s.SessionFlags(ctx, work.ID, time.Now().Add(-time.Hour), time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(flags, func(f SessionFlag) bool {
+		return f.Label == "alone.example:443" && f.Kind == FlagBlocked && f.State == StatusDenied
+	}) {
+		t.Fatalf("flags %+v", flags)
 	}
 }
 

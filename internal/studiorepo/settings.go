@@ -52,7 +52,13 @@ type Settings struct {
 	Tasks struct {
 		AlwaysApprove bool `yaml:"always-approve,omitempty"`
 	} `yaml:"tasks,omitempty"`
+	// OnItsOwn is how far it goes without the user, store.OwnSuggests or store.OwnActs; left out
+	// while off. How many steps of its own a day it starts stays the user's setting in Studio.
+	OnItsOwn string `yaml:"on-its-own,omitempty"`
 }
+
+// OwnLevels are the values of on-its-own, the lower first; left out is off.
+var OwnLevels = []string{store.OwnSuggests, store.OwnActs}
 
 // SettingsOf are a teammate's settings as teammate.yaml has them.
 func SettingsOf(tm store.Teammate) Settings {
@@ -63,6 +69,7 @@ func SettingsOf(tm store.Teammate) Settings {
 	s.Memory.Learn, s.Memory.Dream = tm.MemoryLearn, tm.MemoryDream
 	s.Git.Name, s.Git.Email, s.Git.HostIdentity = tm.GitName, tm.GitEmail, tm.UseHostGitIdentity
 	s.Tasks.AlwaysApprove = tm.AlwaysApproveTasks
+	s.OnItsOwn = tm.OnItsOwn
 	return s
 }
 
@@ -82,13 +89,15 @@ func (s Settings) Apply(tm *store.Teammate) {
 	tm.MemoryLearn, tm.MemoryDream = s.Memory.Learn, s.Memory.Dream
 	tm.GitName, tm.GitEmail, tm.UseHostGitIdentity = s.Git.Name, s.Git.Email, s.Git.HostIdentity
 	tm.AlwaysApproveTasks = s.Tasks.AlwaysApprove
+	tm.OnItsOwn = s.OnItsOwn
 }
 
 // settingsHeader opens teammate.yaml.
 const settingsHeader = "# Your settings in Studio. A change reaches main through a proposal the user approves:\n" +
 	"# push it to a branch propose/<name>. security is locked, guarded, assisted or open; left out, the\n" +
 	"# environment's. models are offered in chats besides model, the default. effort is how long you\n" +
-	"# think: low, medium, high, xhigh or max; left out, the model's own default.\n"
+	"# think: low, medium, high, xhigh or max; left out, the model's own default. on-its-own is how\n" +
+	"# far you go without the user: suggests or acts; left out, off.\n"
 
 // FormatSettings writes teammate.yaml.
 func FormatSettings(s Settings) []byte {
@@ -118,6 +127,9 @@ func ParseSettings(b []byte) (Settings, []Diagnostic) {
 	}
 	if s.Effort != "" && !slices.Contains(harness.Efforts, s.Effort) {
 		bad("effort", "%q is not a thinking level: low, medium, high, xhigh or max, or leave it out for the model's own", s.Effort)
+	}
+	if s.OnItsOwn != store.OwnOff && !slices.Contains(OwnLevels, s.OnItsOwn) {
+		bad("on-its-own", "%q is neither suggests nor acts; leave it out for off", s.OnItsOwn)
 	}
 	for key, err := range map[string]error{"role": teammates.CheckRole(s.Role), "name": checkIfSet(s.Git.Name, teammates.CheckGitName),
 		"email": checkIfSet(s.Git.Email, teammates.CheckGitEmail), "model": checkIfSet(s.Model, teammates.CheckModel)} {
@@ -240,6 +252,11 @@ func renderSettings(r RenderInput) *approvals.ProposedFile {
 	add("git.email", "Git email", before.Git.Email, after.Git.Email)
 	add("git.host-identity", "Commit as you", onOff(before.Git.HostIdentity), onOff(after.Git.HostIdentity))
 	add("tasks.always-approve", "Always approve changes to your tasks", onOff(before.Tasks.AlwaysApprove), onOff(after.Tasks.AlwaysApprove))
+	own, ownLevel := "On its own", func(l string) string { return cmp.Or(l, "off") }
+	if slices.Index(OwnLevels, after.OnItsOwn) > slices.Index(OwnLevels, before.OnItsOwn) {
+		own += RelaxedMark
+	}
+	add("on-its-own", own, ownLevel(before.OnItsOwn), ownLevel(after.OnItsOwn))
 	if len(out) == 0 {
 		return nil
 	}

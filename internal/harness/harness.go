@@ -40,6 +40,8 @@ type Teammate struct {
 	StudioRepo bool
 	// SettingsInRepo: its settings live in that repository, as files it proposes changes to.
 	SettingsInRepo bool
+	// NextSteps: the user lets it set the next step of a chat, so `studio next` works.
+	NextSteps bool
 }
 
 // NoKey is the key a harness sends to a provider that takes none, such as a local model server:
@@ -385,9 +387,16 @@ func instructions(p Teammate, s Sandbox) GuestFile {
 	b.WriteString(soulInstructions)
 	b.WriteString(memoryInstructions)
 	b.WriteString(tasksInstructions)
+	if p.NextSteps {
+		b.WriteString(nextInstructions)
+	}
 	b.WriteString(agentproto.BlockEnd + "\n")
 	return GuestFile{Content: defuseMarkers(b.String()), Mode: 0o644, Block: true}
 }
+
+// nextInstructions is for a teammate the user lets suggest, or take, its own next step
+// (docs/teammates.md#on-its-own); the details are in the command's help and answers.
+const nextInstructions = "\nWhen a turn's work leaves one clear next step, run `studio next \"<what>\"` at its end: the user starts it, or Studio does if they allow that (`studio next --help`).\n"
 
 // whereInstructions tells the agent which sandbox it is in, which others it has, and that
 // nothing on one sandbox's disks is on another's: a teammate works in several, but each

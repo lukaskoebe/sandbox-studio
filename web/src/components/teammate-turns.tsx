@@ -112,10 +112,10 @@ export function TeammateTurns({
       />
       <p className="text-xs text-muted-foreground">
         The turns {teammate.name}&apos;s agent may start in a day without you:
-        runs of scheduled tasks, reminders it set, watch news, job messages and
-        turns it starts on its own. Past them, a card on Home asks you for more;
-        until you answer, they wait. Your messages, Run now and check-ins
-        don&apos;t count.
+        runs of scheduled tasks, reminders it set, watch news, job messages,
+        next steps it set itself and turns its agent starts by itself. Past
+        them, a card on Home asks you for more; until you answer, they wait.
+        Your messages, Run now and check-ins don&apos;t count.
       </p>
       <form
         className="grid gap-3"

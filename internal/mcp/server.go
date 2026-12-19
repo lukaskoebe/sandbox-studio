@@ -213,14 +213,11 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 			}
 		}
 		if t.Policy == store.MCPReview || draft {
-			res, edit, queued, err := s.review(ctx, sb, m, t, args, draft)
-			if queued != "" {
-				g := &gated{kind: gateWaiting, approval: queued}
-				if msg := s.notAsked(ctx, sb.EnvironmentID, "A call of "+t.Name+" on "+m.Slug, queued); msg != "" {
-					g.message = msg
-				} else if draft {
+			res, edit, g, err := s.review(ctx, sb, m, t, args, draft)
+			if g != nil {
+				if g.message == "" && draft {
 					g.message = fmt.Sprintf("Your draft of %s waits on Studio's Home (approval %s) for the user to fill in and send. "+
-						"`studio wait %s` prints the result once it has run, with what they changed; don't make the call again.", t.Name, queued, queued)
+						"`studio wait %s` prints the result once it has run, with what they changed; don't make the call again.", t.Name, g.approval, g.approval)
 				}
 				return nil, nil, g, nil
 			}

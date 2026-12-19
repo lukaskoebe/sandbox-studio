@@ -804,6 +804,13 @@ func (m *app) layItem(it chat.Item, live, ask bool, w int) []string {
 			}
 			lines = append(lines, mark+styleBold.Render(line))
 		}
+		if n := it.User.Next; n != nil {
+			from := "Next step it set itself"
+			if n.Applied {
+				from = "Next step you applied"
+			}
+			lines = append(lines, "  "+styleDim.Render(from))
+		}
 	case chat.KindAgent:
 		if it.Text == nil {
 			return nil

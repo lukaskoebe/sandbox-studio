@@ -474,6 +474,20 @@ func TestInstructionsStayShort(t *testing.T) {
 	}
 }
 
+// Only a teammate the user lets set its own next steps hears of `studio next`, in one line.
+func TestNextStepLine(t *testing.T) {
+	p := teammate
+	off := instructions(p, Sandbox{Name: "api"}).Content
+	p.NextSteps = true
+	on := instructions(p, Sandbox{Name: "api"}).Content
+	if strings.Contains(off, "studio next") || !strings.Contains(on, "studio next") {
+		t.Errorf("studio next in the instructions: off %t, on %t", strings.Contains(off, "studio next"), strings.Contains(on, "studio next"))
+	}
+	if n := len(on) - len(off); n > 200 {
+		t.Errorf("the line is %d bytes", n)
+	}
+}
+
 // OpenCode takes a model it doesn't know as text only, and swaps the images of a prompt for a
 // note to the model. An OpenAI-compatible model that takes images says so in its entry.
 func TestOpenCodeCompatibleModelImages(t *testing.T) {

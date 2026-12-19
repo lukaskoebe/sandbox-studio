@@ -192,6 +192,23 @@ Asking again, as after a timeout, doesn't make a second card:
   `outdated`, and the agent proposes again if it still needs a change. See
   [scheduled-tasks](design/scheduled-tasks.md#schedules-agents-propose).
 
+### Next steps
+
+`studio next "<what>" [--brief "<how>"]` names the one thing the agent would do next in its chat:
+a title of up to 120 characters and a brief of up to 2,000. What comes of it is the user's choice
+([on its own](teammates.md#on-its-own)), which the answer says:
+
+- **Off**: refused, "the user hasn't turned this on".
+- **Suggests**: `proposed`. The user gets a card; the agent ends its turn and doesn't wait.
+- **Acts**: `queued`. Studio starts it in the same chat once the turn ended, as a message marked
+  as the agent's own step, not the user's words. Once the day's own turns are used, or when the
+  step repeats the one before, the answer is `proposed`, and says why.
+
+A chat has one step at a time: a newer one replaces it. It works only in a chat Studio runs, not
+from a terminal. Only a teammate at Suggests or Acts reads about the command in its instructions,
+in one line; `studio next --help` has the rest. A computer whose guest is older than the command
+says it doesn't know it, until it is restarted.
+
 ### Reminders
 
 `studio remind [--in 20m | --at 14:30 | --at <RFC 3339>] "<note>"` has Studio write the note

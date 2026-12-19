@@ -234,7 +234,8 @@ it and on the approvals and chats topics.
   written day, `/lead/settings` its settings, saved one after another. A day:
   the caption (written when, on request or not, the model, the cost), the summary, four
   numbers (today's waiting count is the live one), what waits for you (today: the live count
-  and a link to Home's Needs you, which answers them; a past day's snapshot), each
+  and a link to Home's Needs you, which answers them; a past day's snapshot; as there, without
+  what an agent suggests and what was refused while it worked on its own), each
   teammate's lines with links to its threads, and under them what shipped (only pushes that
   went out), blockers, costs and suggestions for tomorrow. **Copy as Markdown** copies the day.
   A day with no turns, pushes, blockers or prose, and nothing waiting, is one note instead:

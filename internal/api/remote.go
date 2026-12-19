@@ -12,6 +12,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -400,6 +401,8 @@ func deviceMayDecide(ctx context.Context, a ApprovalView, action string, lifetim
 		return nil
 	case "browser.action", "browser.control", "browser.show":
 		return nil
+	case nextstep.Kind:
+		return nil // a message in a chat, which a device may send
 	}
 	if stepUpKinds[a.Kind] {
 		return stepUp()

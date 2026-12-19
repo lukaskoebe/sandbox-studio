@@ -1036,6 +1036,8 @@ export function CopyTeammate({
         The copy keeps its name, role, avatar, instructions, agent, model, who
         it commits as and its approval setting. Its computers, chats, memory,
         secrets and keys stay here.
+        {teammate.onItsOwn === "acts" &&
+          ` ${teammate.name} acts on its own here; the copy only suggests its next steps until you turn Acts on there.`}
       </p>
       <div>
         <Button size="sm" variant="outline" onClick={() => setOpen(true)}>

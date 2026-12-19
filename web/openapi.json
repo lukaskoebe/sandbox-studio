@@ -661,6 +661,10 @@
       "ApprovalView": {
         "additionalProperties": false,
         "properties": {
+          "alone": {
+            "description": "Refused at once, as the teammate worked on its own and nobody was there to ask: it waits for you without a notification",
+            "type": "boolean"
+          },
           "appProposal": {
             "$ref": "#/components/schemas/PublishPayload",
             "description": "A teammate proposes an app it keeps for the user, or a change to one, and what became of it; proposed shows the app"
@@ -807,6 +811,10 @@
           },
           "network": {
             "$ref": "#/components/schemas/NetworkRequest"
+          },
+          "nextStep": {
+            "$ref": "#/components/schemas/ProposedStep",
+            "description": "An agent proposes the next step of its chat (studio next): allow starts it as a turn there, deny declines it with a note"
           },
           "once": {
             "description": "Set when a network request was decided for its one connection, without a rule",
@@ -6796,6 +6804,21 @@
             "minLength": 1,
             "type": "string"
           },
+          "onItsOwn": {
+            "description": "How far it goes without the user, left out while off; acts is imported as suggests",
+            "enum": [
+              "suggests",
+              "acts"
+            ],
+            "type": "string"
+          },
+          "ownTurns": {
+            "description": "At acts, how many steps of its own it starts in a day; left out for 6",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
           "provider": {
             "description": "The name of a provider of this file; empty if the teammate has none",
             "maxLength": 64,
@@ -7312,6 +7335,26 @@
         ],
         "type": "object"
       },
+      "FromNext": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "description": "The user applied the step; absent when Studio started it by itself",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
       "FromPeer": {
         "additionalProperties": false,
         "properties": {
@@ -7487,6 +7530,10 @@
           "id": {
             "description": "The suggestion's approval, or the call's",
             "type": "string"
+          },
+          "next": {
+            "description": "The note is on a next step the agent proposed, not on a suggested change",
+            "type": "boolean"
           },
           "title": {
             "description": "What the agent suggested, such as Allow api.example.com:443 for web-app; for a call, its tool and server",
@@ -8741,6 +8788,16 @@
           "environment": {
             "$ref": "#/components/schemas/Environment"
           },
+          "suggests": {
+            "description": "The names of the teammates that acted on their own in the file and only suggest here, until the user turns acts on",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "templates": {
             "description": "Template specifications of the file, in YAML, to build",
             "items": {
@@ -8765,6 +8822,7 @@
         "required": [
           "environment",
           "toAdd",
+          "suggests",
           "templates"
         ],
         "type": "object"
@@ -15017,6 +15075,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "remove": {
+            "description": "What deleting the file would do; text is ignored",
+            "type": "boolean"
+          },
           "text": {
             "description": "Its new contents",
             "maxLength": 1048576,
@@ -15024,8 +15086,7 @@
           }
         },
         "required": [
-          "path",
-          "text"
+          "path"
         ],
         "type": "object"
       },
@@ -15840,6 +15901,70 @@
           "what",
           "verb",
           "renderer"
+        ],
+        "type": "object"
+      },
+      "ProposedStep": {
+        "additionalProperties": false,
+        "properties": {
+          "brief": {
+            "description": "What to do and when it is done, in the agent's words",
+            "type": "string"
+          },
+          "chatId": {
+            "description": "The chat the step is a turn of",
+            "type": "string"
+          },
+          "chatTitle": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The user's note on declining it",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "sandboxName": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty while it waits; off: the user turned working on its own off",
+            "enum": [
+              "applied",
+              "declined",
+              "dismissed",
+              "off",
+              "replaced"
+            ],
+            "type": "string"
+          },
+          "stepId": {
+            "type": "string"
+          },
+          "teammateId": {
+            "type": "string"
+          },
+          "teammateName": {
+            "type": "string"
+          },
+          "title": {
+            "description": "The step in a line, in the agent's words",
+            "type": "string"
+          },
+          "why": {
+            "description": "At acts: why it is proposed instead of started, such as the own turns of the day being used up",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepId",
+          "teammateId",
+          "teammateName",
+          "sandboxId",
+          "sandboxName",
+          "chatId",
+          "title"
         ],
         "type": "object"
       },
@@ -20183,6 +20308,28 @@
         ],
         "type": "object"
       },
+      "SetInBody2": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "description": "How far it goes without you: empty for off, suggests or acts; left out to keep it",
+            "enum": [
+              "",
+              "suggests",
+              "acts"
+            ],
+            "type": "string"
+          },
+          "turns": {
+            "description": "At acts, how many steps of its own it starts in a day; left out to keep it",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "SetLevelInBody": {
         "additionalProperties": false,
         "properties": {
@@ -22022,6 +22169,20 @@
           "name": {
             "type": "string"
           },
+          "onItsOwn": {
+            "description": "What its agents may do without you: empty, nothing on their own; suggests, propose their next step, which you apply; acts, start it themselves, up to ownTurns a day, and what no rule allows while nobody is there is refused at once",
+            "enum": [
+              "",
+              "suggests",
+              "acts"
+            ],
+            "type": "string"
+          },
+          "ownTurns": {
+            "description": "At acts: how many next steps it starts by itself in a day; the ones after it are proposed",
+            "format": "int64",
+            "type": "integer"
+          },
           "providerId": {
             "description": "Empty while a copied teammate has no provider of its kind in this environment",
             "type": "string"
@@ -22093,7 +22254,9 @@
           "studioRepo",
           "memoryStorage",
           "settingsStorage",
-          "alwaysApproveTasks"
+          "alwaysApproveTasks",
+          "onItsOwn",
+          "ownTurns"
         ],
         "type": "object"
       },
@@ -23295,7 +23458,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, own",
+            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own",
             "type": "object"
           },
           "perDay": {
@@ -23351,7 +23514,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, own",
+            "description": "Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own",
             "type": "object"
           },
           "limit": {
@@ -23825,6 +23988,9 @@
               "array",
               "null"
             ]
+          },
+          "next": {
+            "$ref": "#/components/schemas/FromNext"
           },
           "peer": {
             "$ref": "#/components/schemas/FromPeer"
@@ -39807,6 +39973,86 @@
       }
     },
     "/api/environments/{env}/settings/repository/file": {
+      "delete": {
+        "description": "Commits the file's deletion on main, by you, through the checks a push gets, and applies it: what the file held goes from Studio, such as a server, a template's source or a secret with its value, as planEnvironmentRepositoryFile says with remove. The network's level and switches stay. A paired device needs what editing the file needs. 409 when the file changed since base; 422 when the checks refuse it, as for a template.yaml whose setup.sh stays.",
+        "operationId": "deleteEnvironmentRepositoryFile",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file's path in the repository",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file's path in the repository",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The blob you saw (RepoFile.blob)",
+            "explode": false,
+            "in": "query",
+            "name": "base",
+            "required": true,
+            "schema": {
+              "description": "The blob you saw (RepoFile.blob)",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The commit message; Studio writes one when empty",
+            "explode": false,
+            "in": "query",
+            "name": "message",
+            "schema": {
+              "description": "The commit message; Studio writes one when empty",
+              "maxLength": 2000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvEditOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a file of the environment's repository",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "step-up"
+      },
       "get": {
         "operationId": "readEnvironmentRepositoryFile",
         "parameters": [
@@ -39874,7 +40120,7 @@
         "x-studio-tier": "read"
       },
       "put": {
-        "description": "Commits your edit of a file on main, by you, through the checks a push gets, and applies it. A secret's value is refused: secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. 409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.",
+        "description": "Commits your edit of a file on main, or a new file of the layout with an empty base, by you, through the checks a push gets, and applies it. A secret's value is refused: secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. 409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.",
         "operationId": "editEnvironmentRepositoryFile",
         "parameters": [
           {
@@ -39920,7 +40166,7 @@
             "description": "Error"
           }
         },
-        "summary": "Edit a file of the environment's repository",
+        "summary": "Create or edit a file of the environment's repository",
         "tags": [
           "environments"
         ],
@@ -40010,7 +40256,7 @@
     },
     "/api/environments/{env}/settings/repository/plan": {
       "post": {
-        "description": "Checks new contents of a file of the environment's repository against main's, and says what would change in Studio. Changes nothing.",
+        "description": "Checks new contents of a file of the environment's repository against main's, a file that isn't there yet or the deletion of one among them, as the commit will be checked, and says what would change in Studio. Changes nothing.",
         "operationId": "planEnvironmentRepositoryFile",
         "parameters": [
           {
@@ -40958,7 +41204,7 @@
     },
     "/api/environments/{env}/teammates/{id}/copy": {
       "post": {
-        "description": "Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied.",
+        "description": "Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied.",
         "operationId": "copyTeammate",
         "parameters": [
           {
@@ -41654,6 +41900,122 @@
           }
         },
         "summary": "Check a move of a teammate's memory into its repository",
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/teammates/{id}/on-its-own": {
+      "delete": {
+        "description": "Turns off that the teammate goes on without the user, and drops the steps that wait, queued or proposed. The turn that runs goes on: cancelChat stops it. It only makes Studio stricter about what the agent starts, so a paired device needs no passkey check for it.",
+        "operationId": "stopTeammateOnItsOwn",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "teammates"
+        ],
+        "x-studio-tier": "steer"
+      },
+      "put": {
+        "description": "Sets how far the teammate goes without the user. Off, the default: it starts nothing itself. suggests: its agent may propose the next step of a chat with `studio next`, a card whose Apply starts it. acts: that step starts once the running turn ended, up to `turns` a day, which also count toward its turns of the day and its share of the week; and in turns nobody started, what nothing allows is refused at once and recorded, instead of waiting for an answer. Off drops the steps that wait. teammate.yaml carries the level, as on-its-own:, a gated setting the teammate can't change itself; `turns` stays in Studio.",
+        "operationId": "setTeammateOnItsOwn",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetInBody2"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
         "tags": [
           "teammates"
         ],

@@ -432,17 +432,20 @@ type Approval struct {
 	RuleID        string          `json:"ruleId,omitempty"`
 	Once          bool            `json:"once,omitempty" doc:"Set when a network request was decided for its one connection, without a rule"`
 	Reverted      bool            `json:"reverted,omitempty" doc:"Set when the user undid an AI reviewer's decision and its rule was deleted"`
-	CreatedAt     time.Time       `json:"createdAt"`
-	UpdatedAt     time.Time       `json:"updatedAt"`
+	// Alone marks a request Studio refused at once, as its teammate worked on its own with nobody
+	// there to ask (internal/approvals.Asks). A later attempt with the user there clears it.
+	Alone     bool      `json:"alone,omitempty" doc:"Refused at once, as the teammate worked on its own and nobody was there to ask: it waits for you without a notification"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-const approvalCols = "id, environment_id, IFNULL(sandbox_id, ''), kind, subject, payload, attempts, status, IFNULL(rule_id, ''), created_at, updated_at, once, reverted"
+const approvalCols = "id, environment_id, IFNULL(sandbox_id, ''), kind, subject, payload, attempts, status, IFNULL(rule_id, ''), created_at, updated_at, once, reverted, alone"
 
 func scanApproval(row interface{ Scan(...any) error }) (Approval, error) {
 	var a Approval
 	var payload string
 	var created, updated int64
-	err := row.Scan(&a.ID, &a.EnvironmentID, &a.SandboxID, &a.Kind, &a.Subject, &payload, &a.Attempts, &a.Status, &a.RuleID, &created, &updated, &a.Once, &a.Reverted)
+	err := row.Scan(&a.ID, &a.EnvironmentID, &a.SandboxID, &a.Kind, &a.Subject, &payload, &a.Attempts, &a.Status, &a.RuleID, &created, &updated, &a.Once, &a.Reverted, &a.Alone)
 	a.Payload = json.RawMessage(payload)
 	a.CreatedAt, a.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
 	return a, err
@@ -652,8 +655,8 @@ var ErrTooManyAsks = errors.New("too many network requests are waiting for appro
 func requestApprovalTx(ctx context.Context, tx approvalQuerier, a Approval) (out Approval, created bool, err error) {
 	t := now()
 	const match = "environment_id = ? AND IFNULL(sandbox_id, '') = ? AND kind = ? AND subject = ? AND status = 'pending'"
-	res, err := tx.ExecContext(ctx, "UPDATE approvals SET attempts = attempts + 1, updated_at = ? WHERE "+match,
-		t, a.EnvironmentID, a.SandboxID, a.Kind, a.Subject)
+	res, err := tx.ExecContext(ctx, "UPDATE approvals SET attempts = attempts + 1, alone = MIN(alone, ?), updated_at = ? WHERE "+match,
+		a.Alone, t, a.EnvironmentID, a.SandboxID, a.Kind, a.Subject)
 	if err != nil {
 		return a, false, err
 	}
@@ -669,8 +672,8 @@ func requestApprovalTx(ctx context.Context, tx approvalQuerier, a Approval) (out
 				return a, false, ErrTooManyAsks
 			}
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO approvals (id, environment_id, sandbox_id, kind, subject, payload, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			NewID(), a.EnvironmentID, nullable(a.SandboxID), a.Kind, a.Subject, string(a.Payload), t, t)
+		_, err = tx.ExecContext(ctx, "INSERT INTO approvals (id, environment_id, sandbox_id, kind, subject, payload, alone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			NewID(), a.EnvironmentID, nullable(a.SandboxID), a.Kind, a.Subject, string(a.Payload), a.Alone, t, t)
 		if err != nil {
 			return a, false, err
 		}

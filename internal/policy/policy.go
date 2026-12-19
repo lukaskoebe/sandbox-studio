@@ -49,7 +49,9 @@ var (
 	ErrUndecided = errors.New("the request is waiting for approval")
 	// ErrNotAsked is ErrUndecided in an environment that asks nobody (approvals.Asks): the
 	// request is recorded, and wasn't held.
-	ErrNotAsked     = fmt.Errorf("%w, and this environment asks nobody", ErrUndecided)
+	ErrNotAsked = fmt.Errorf("%w, and this environment asks nobody", ErrUndecided)
+	// ErrAlone is ErrNotAsked for a teammate that works on its own with nobody there.
+	ErrAlone        = fmt.Errorf("%w: the teammate works on its own", ErrNotAsked)
 	ErrDismissed    = errors.New("the request was dismissed")
 	ErrDenied       = errors.New("the request was denied for this connection")
 	ErrDecided      = errors.New("the request was already decided")
@@ -184,8 +186,10 @@ type Engine struct {
 	// Waiters is where the held connections are noted, shared with the other gates so one
 	// place says what waits on an approval. Nil keeps them in the engine.
 	Waiters *approvals.Waiters
-	Now     func() time.Time // the clock rules expire by; nil uses time.Now
-	Log     *slog.Logger     // for housekeeping errors; nil uses slog.Default
+	// Presence tells whether the user is there while a teammate works on its own (approvals.Asks).
+	Presence *approvals.Presence
+	Now      func() time.Time // the clock rules expire by; nil uses time.Now
+	Log      *slog.Logger     // for housekeeping errors; nil uses slog.Default
 
 	// Browsers, if set, tells which page a browser's requests belong to.
 	Browsers Browsers
@@ -341,7 +345,9 @@ func (e *Engine) decide(ctx context.Context, req Request, teammate string) (r st
 func (e *Engine) ask(ctx context.Context, req Request, host, teammate string, wake <-chan struct{}) (r store.Rule, chosen, again bool, err error) {
 	kind, subject, n := e.approvalOf(ctx, req, host, teammate)
 	payload, _ := json.Marshal(n)
+	asks := approvals.Asks(ctx, e.Store, e.Presence, approvals.From{Environment: req.EnvironmentID, Sandbox: req.SandboxID})
 	a, _, err := e.Store.RequestApproval(ctx, store.Approval{
+		Alone:         asks == approvals.Alone,
 		EnvironmentID: req.EnvironmentID,
 		SandboxID:     req.SandboxID,
 		Kind:          kind,
@@ -354,9 +360,12 @@ func (e *Engine) ask(ctx context.Context, req Request, host, teammate string, wa
 	if err != nil {
 		return store.Rule{}, false, false, err
 	}
-	if !approvals.Asks(ctx, e.Store, req.EnvironmentID) {
+	if asks != approvals.Ask {
 		// Recorded, not held: the request waits in the inbox, the connection doesn't.
 		e.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: req.EnvironmentID, ID: a.ID})
+		if asks == approvals.Alone {
+			return store.Rule{}, false, false, ErrAlone
+		}
 		return store.Rule{}, false, false, ErrNotAsked
 	}
 	// Noted before the event, so what a page loads for it says the connection is held.

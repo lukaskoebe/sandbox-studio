@@ -164,21 +164,24 @@ export function AutoSave({
       <div
         role="status"
         aria-live="polite"
-        className="sticky bottom-0 flex min-h-8 items-center justify-end gap-1.5 py-2 text-xs text-muted-foreground"
+        className="sticky bottom-0 flex min-h-8 items-center justify-end py-2 text-xs text-muted-foreground"
       >
-        {incomplete ? (
-          "Not saved until the form is complete"
-        ) : saving > 0 || pending.length > 0 ? (
-          <>
-            <Spinner className="size-3" />
-            Saving…
-          </>
-        ) : saved ? (
-          <>
-            <CheckIcon className="size-3" />
-            Saved
-          </>
-        ) : null}
+        {/* It floats over the settings, which must not show through. */}
+        <span className="flex items-center gap-1.5 bg-background px-1.5 py-0.5 empty:hidden">
+          {incomplete ? (
+            "Not saved until the form is complete"
+          ) : saving > 0 || pending.length > 0 ? (
+            <>
+              <Spinner className="size-3" />
+              Saving…
+            </>
+          ) : saved ? (
+            <>
+              <CheckIcon className="size-3" />
+              Saved
+            </>
+          ) : null}
+        </span>
       </div>
       <AlertDialog
         open={blocker.status === "blocked"}

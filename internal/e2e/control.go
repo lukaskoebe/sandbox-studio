@@ -115,7 +115,8 @@ func HostDiskFree() (uint64, bool) {
 //	                                    now on answer each prompt in a line, without a tool call;
 //	                                    with context, each answer says that many tokens of
 //	                                    ACPContextSize are in use; with fail, each agent's first
-//	                                    prompt fails with that error
+//	                                    prompt fails with that error; with pause, each turn
+//	                                    runs that many milliseconds first
 //	PUT  /api/e2e/sandboxes/{id}/asks     {"on": true}: the chat agents it starts from now on
 //	                                    ask a question in each turn (acpAskingTurns)
 //	POST /api/e2e/environments/{env}/due/{kind}/{id} a task's next run (task) or pending
@@ -829,12 +830,13 @@ func (r *Runtime) Control() http.Handler {
 			On      bool   `json:"on"`
 			Context int64  `json:"context"`
 			Fail    string `json:"fail"`
+			Pause   int    `json:"pause"`
 		}
 		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
-			http.Error(w, "want {on, context, fail}", http.StatusBadRequest)
+			http.Error(w, "want {on, context, fail, pause}", http.StatusBadRequest)
 			return
 		}
-		g.SetQuiet(body.On, body.Context, body.Fail)
+		g.SetQuiet(body.On, body.Context, body.Fail, time.Duration(body.Pause)*time.Millisecond)
 		writeJSON(w, http.StatusOK, g.State())
 	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/asks", func(w http.ResponseWriter, req *http.Request) {

@@ -220,7 +220,9 @@ func (s *Service) ask(ctx context.Context, sb store.Sandbox, params json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	card, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: env, SandboxID: sb.ID, Kind: KindAsk, Subject: "question " + a.ID, Payload: raw})
+	asks := approvals.Asks(ctx, s.Store, s.Presence, approvals.From{Environment: env, Sandbox: sb.ID, Chat: c.ID})
+	card, created, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: env, SandboxID: sb.ID, Kind: KindAsk, Subject: "question " + a.ID, Payload: raw,
+		Alone: asks == approvals.Alone})
 	if err != nil {
 		return nil, err
 	}
@@ -234,8 +236,8 @@ func (s *Service) ask(ctx context.Context, sb store.Sandbox, params json.RawMess
 	s.later(a.ID) // the card may be decided by now
 	msg := fmt.Sprintf("The user is asked whether you may ask %s. Once they say yes, %s gets your question, and Studio writes the answer into this chat as a message; "+
 		"it says so too if they say no. Go on with other work or end your turn, and don't ask again.", to.Name, to.Name)
-	if !approvals.Asks(ctx, s.Store, env) {
-		msg = approvals.NotAsked("Asking " + to.Name)
+	if asks != approvals.Ask {
+		msg = asks.Refusal("Asking " + to.Name)
 	}
 	return askOut{Status: "awaiting approval", Approval: card.ID, Message: msg}, nil
 }

@@ -399,7 +399,9 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 		Session: c.pg.id, Action: r.Action, Origin: r.Origin, URL: url, Role: r.Role, Label: r.Label, Text: clip(text, 500), Digest: r.Digest}
 	raw, _ := json.Marshal(p)
 	subject := fmt.Sprintf("%s: %s %s on %s%s", teammate.Name, r.Action, target(r.Role, r.Label), r.Origin, sessionNote(c.pg.id))
-	a, created, err := c.s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: c.st.env, SandboxID: c.sb.ID, Kind: KindAction, Subject: clip(subject, 500), Payload: raw})
+	asks := c.asks(ctx)
+	a, created, err := c.s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: c.st.env, SandboxID: c.sb.ID, Kind: KindAction, Subject: clip(subject, 500), Payload: raw,
+		Alone: asks == approvals.Alone})
 	if err != nil {
 		return err
 	}
@@ -407,8 +409,8 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 		c.s.notify(c.st.env)
 		c.s.record(ctx, c.st, c.pg, entry{actor: "agent", sandbox: c.sb.ID, action: r.Action, target: target(r.Role, r.Label), url: url, outcome: "pending", detail: "asked the user"})
 	}
-	if !approvals.Asks(ctx, c.s.Store, c.st.env) {
-		return refuse("%s", approvals.NotAsked(fmt.Sprintf("To %s on %s", r.Action, r.Origin)))
+	if asks != approvals.Ask {
+		return refuse("%s", asks.Refusal(fmt.Sprintf("To %s on %s", r.Action, r.Origin)))
 	}
 	defer c.s.held(c.st.env, a.ID)()
 	status, err := c.s.awaitApproval(ctx, c.st.env, a.ID)
@@ -432,6 +434,11 @@ func (c *call) authorizeOn(ctx context.Context, r Request, url, text string, onP
 		c.waitOn(r, a.ID, what, true)
 	}
 	return refuse("the user did not allow %s on %s", what, r.Origin)
+}
+
+// asks reports whether the user is asked about what the call does.
+func (c *call) asks(ctx context.Context) approvals.Answer {
+	return approvals.Asks(ctx, c.s.Store, c.s.Presence, approvals.From{Environment: c.st.env, Sandbox: c.sb.ID, Chat: agentproto.CallerChat(ctx)})
 }
 
 // stillThere checks, once the user allowed an action, that the page is still on the site the

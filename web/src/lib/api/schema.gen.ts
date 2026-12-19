@@ -3841,12 +3841,16 @@ export interface paths {
         /** A file of the environment's repository */
         get: operations["readEnvironmentRepositoryFile"];
         /**
-         * Edit a file of the environment's repository
-         * @description Commits your edit of a file on main, by you, through the checks a push gets, and applies it. A secret's value is refused: secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. 409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.
+         * Create or edit a file of the environment's repository
+         * @description Commits your edit of a file on main, or a new file of the layout with an empty base, by you, through the checks a push gets, and applies it. A secret's value is refused: secrets.yaml names secrets, and their values stay in Studio. A paired device needs a passkey check, as the settings do. 409 when the file changed since base or the settings live in the database; 422 with the checks' findings when they refuse it.
          */
         put: operations["editEnvironmentRepositoryFile"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a file of the environment's repository
+         * @description Commits the file's deletion on main, by you, through the checks a push gets, and applies it: what the file held goes from Studio, such as a server, a template's source or a secret with its value, as planEnvironmentRepositoryFile says with remove. The network's level and switches stay. A paired device needs what editing the file needs. 409 when the file changed since base; 422 when the checks refuse it, as for a template.yaml whose setup.sh stays.
+         */
+        delete: operations["deleteEnvironmentRepositoryFile"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3880,7 +3884,7 @@ export interface paths {
         put?: never;
         /**
          * What an edit of an environment file would do
-         * @description Checks new contents of a file of the environment's repository against main's, and says what would change in Studio. Changes nothing.
+         * @description Checks new contents of a file of the environment's repository against main's, a file that isn't there yet or the deletion of one among them, as the commit will be checked, and says what would change in Studio. Changes nothing.
          */
         post: operations["planEnvironmentRepositoryFile"];
         delete?: never;
@@ -4132,7 +4136,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied. */
+        /** @description Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied. */
         post: operations["copyTeammate"];
         delete?: never;
         options?: never;
@@ -4283,6 +4287,24 @@ export interface paths {
          */
         post: operations["checkTeammateMemoryStorage"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{id}/on-its-own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets how far the teammate goes without the user. Off, the default: it starts nothing itself. suggests: its agent may propose the next step of a chat with `studio next`, a card whose Apply starts it. acts: that step starts once the running turn ended, up to `turns` a day, which also count toward its turns of the day and its share of the week; and in turns nobody started, what nothing allows is refused at once and recorded, instead of waiting for an answer. Off drops the steps that wait. teammate.yaml carries the level, as on-its-own:, a gated setting the teammate can't change itself; `turns` stays in Studio. */
+        put: operations["setTeammateOnItsOwn"];
+        post?: never;
+        /** @description Turns off that the teammate goes on without the user, and drops the steps that wait, queued or proposed. The turn that runs goes on: cancelChat stops it. It only makes Studio stricter about what the agent starts, so a paired device needs no passkey check for it. */
+        delete: operations["stopTeammateOnItsOwn"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6377,6 +6399,8 @@ export interface components {
             patternLevel?: "exact" | "wildcard";
         };
         ApprovalView: {
+            /** @description Refused at once, as the teammate worked on its own and nobody was there to ask: it waits for you without a notification */
+            alone?: boolean;
             /** @description A teammate proposes an app it keeps for the user, or a change to one, and what became of it; proposed shows the app */
             appProposal?: components["schemas"]["PublishPayload"];
             /** Format: int64 */
@@ -6448,6 +6472,8 @@ export interface components {
             /** @description A teammate's proposal for shared memory */
             memoryShare?: components["schemas"]["SharePayload"];
             network?: components["schemas"]["NetworkRequest"];
+            /** @description An agent proposes the next step of its chat (studio next): allow starts it as a turn there, deny declines it with a note */
+            nextStep?: components["schemas"]["ProposedStep"];
             /** @description Set when a network request was decided for its one connection, without a rule */
             once?: boolean;
             /** @description For a kind with which an agent proposes a change to configuration (a suggested rule or tool policy, a teammate's instructions, a task's schedule, an MCP server, shared memory): what it changes, where in the environment file, the change as lines of that file, and why it can't be applied once what it was proposed against changed */
@@ -8648,6 +8674,16 @@ export interface components {
             /** @description Models also offered in chats */
             models?: string[] | null;
             name: string;
+            /**
+             * @description How far it goes without the user, left out while off; acts is imported as suggests
+             * @enum {string}
+             */
+            onItsOwn?: "suggests" | "acts";
+            /**
+             * Format: int64
+             * @description At acts, how many steps of its own it starts in a day; left out for 6
+             */
+            ownTurns?: number;
             /** @description The name of a provider of this file; empty if the teammate has none */
             provider?: string;
             role?: string;
@@ -8839,6 +8875,12 @@ export interface components {
             plan: string;
             planId: string;
         };
+        FromNext: {
+            /** @description The user applied the step; absent when Studio started it by itself */
+            applied?: boolean;
+            id: string;
+            title: string;
+        };
         FromPeer: {
             /** @description The other teammate's chat, once it has one */
             chatId?: string;
@@ -8913,6 +8955,8 @@ export interface components {
             call?: boolean;
             /** @description The suggestion's approval, or the call's */
             id: string;
+            /** @description The note is on a next step the agent proposed, not on a suggested change */
+            next?: boolean;
             /** @description What the agent suggested, such as Allow api.example.com:443 for web-app; for a call, its tool and server */
             title: string;
         };
@@ -9374,6 +9418,8 @@ export interface components {
         };
         ImportedEnvironment: {
             environment: components["schemas"]["Environment"];
+            /** @description The names of the teammates that acted on their own in the file and only suggest here, until the user turns acts on */
+            suggests: string[] | null;
             /** @description Template specifications of the file, in YAML, to build */
             templates: string[] | null;
             /** @description Provider keys and secret values to add */
@@ -11619,8 +11665,10 @@ export interface components {
         PlanInBody: {
             /** @description The file's path in the repository */
             path: string;
+            /** @description What deleting the file would do; text is ignored */
+            remove?: boolean;
             /** @description Its new contents */
-            text: string;
+            text?: string;
         };
         PlanItem: {
             path: string;
@@ -11895,6 +11943,29 @@ export interface components {
             verb: "adds" | "changes" | "removes";
             /** @description What the file is, in a word or two: Schedule, Instructions, Settings, Network rules, Task, App, File */
             what: string;
+        };
+        ProposedStep: {
+            /** @description What to do and when it is done, in the agent's words */
+            brief?: string;
+            /** @description The chat the step is a turn of */
+            chatId: string;
+            chatTitle?: string;
+            /** @description The user's note on declining it */
+            note?: string;
+            sandboxId: string;
+            sandboxName: string;
+            /**
+             * @description Empty while it waits; off: the user turned working on its own off
+             * @enum {string}
+             */
+            state?: "applied" | "declined" | "dismissed" | "off" | "replaced";
+            stepId: string;
+            teammateId: string;
+            teammateName: string;
+            /** @description The step in a line, in the agent's words */
+            title: string;
+            /** @description At acts: why it is proposed instead of started, such as the own turns of the day being used up */
+            why?: string;
         };
         ProviderKind: {
             /** @description Whether the provider is an API key; otherwise it is a subscription login */
@@ -13531,6 +13602,18 @@ export interface components {
             /** @description A provider that runs the teammate's harness, its own included; empty for no fallback */
             providerId: string;
         };
+        SetInBody2: {
+            /**
+             * @description How far it goes without you: empty for off, suggests or acts; left out to keep it
+             * @enum {string}
+             */
+            level?: "" | "suggests" | "acts";
+            /**
+             * Format: int64
+             * @description At acts, how many steps of its own it starts in a day; left out to keep it
+             */
+            turns?: number;
+        };
         SetLevelInBody: {
             /**
              * @description What happens when no rule matches: locked asks, guarded allows the curated list and asks, assisted also asks an AI reviewer, open allows public addresses
@@ -14220,6 +14303,16 @@ export interface components {
             /** @description The models also offered in chats, besides the default */
             models: string[] | null;
             name: string;
+            /**
+             * @description What its agents may do without you: empty, nothing on their own; suggests, propose their next step, which you apply; acts, start it themselves, up to ownTurns a day, and what no rule allows while nobody is there is refused at once
+             * @enum {string}
+             */
+            onItsOwn: "" | "suggests" | "acts";
+            /**
+             * Format: int64
+             * @description At acts: how many next steps it starts by itself in a day; the ones after it are proposed
+             */
+            ownTurns: number;
             /** @description Empty while a copied teammate has no provider of its kind in this environment */
             providerId: string;
             role: string;
@@ -14645,7 +14738,7 @@ export interface components {
              * @description The turns you allowed past the budget today
              */
             extra: number;
-            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, own */
+            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own */
             kinds: {
                 [key: string]: number;
             };
@@ -14673,7 +14766,7 @@ export interface components {
         TurnCard: {
             /** @description Studio's local date */
             day: string;
-            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, own */
+            /** @description Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own */
             kinds: {
                 [key: string]: number;
             };
@@ -14862,6 +14955,7 @@ export interface components {
             job?: components["schemas"]["FromJob"];
             lead?: components["schemas"]["FromLead"];
             mentions?: components["schemas"]["Mention"][] | null;
+            next?: components["schemas"]["FromNext"];
             peer?: components["schemas"]["FromPeer"];
             reminder?: components["schemas"]["FromReminder"];
             review?: components["schemas"]["FromReview"];
@@ -24527,6 +24621,45 @@ export interface operations {
             };
         };
     };
+    deleteEnvironmentRepositoryFile: {
+        parameters: {
+            query: {
+                /** @description The file's path in the repository */
+                path: string;
+                /** @description The blob you saw (RepoFile.blob) */
+                base: string;
+                /** @description The commit message; Studio writes one when empty */
+                message?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvEditOut"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getEnvironmentRepositoryLog: {
         parameters: {
             query?: {
@@ -25582,6 +25715,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTeammateOnItsOwn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetInBody2"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopTeammateOnItsOwn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
                 };
             };
             /** @description Error */

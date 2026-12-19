@@ -293,3 +293,35 @@ func TestUserTasksOnMain(t *testing.T) {
 		t.Fatalf("render %+v", r)
 	}
 }
+
+// teammate.yaml carries how far the teammate goes on its own only while it isn't off, and a
+// proposal that raises it says that it lets more through.
+func TestOnItsOwnInSettings(t *testing.T) {
+	file := func(level string) []byte { return FormatSettings(SettingsOf(store.Teammate{OnItsOwn: level})) }
+	if strings.Contains(string(file(store.OwnOff)), "\non-its-own:") {
+		t.Fatalf("off is written:\n%s", file(store.OwnOff))
+	}
+	for _, level := range OwnLevels {
+		s, ds := ParseSettings(file(level))
+		var back store.Teammate
+		s.Apply(&back)
+		if len(ds) > 0 || back.OnItsOwn != level {
+			t.Errorf("%s read back as %q %s", level, back.OnItsOwn, lines(ds))
+		}
+	}
+	for _, bad := range []string{"always", "off", "Acts"} {
+		if _, ds := ParseSettings([]byte("on-its-own: \"" + bad + "\"\n")); Errors(ds) != 1 {
+			t.Errorf("%q: %s", bad, lines(ds))
+		}
+	}
+	for _, c := range []struct {
+		from, to string
+		more     bool
+	}{{"", store.OwnSuggests, true}, {"", store.OwnActs, true}, {store.OwnSuggests, store.OwnActs, true},
+		{store.OwnActs, store.OwnSuggests, false}, {store.OwnActs, "", false}} {
+		r := renderSettings(RenderInput{Old: file(c.from), New: file(c.to)})
+		if r == nil || len(r.Settings) != 1 || strings.HasSuffix(r.Settings[0].Label, RelaxedMark) != c.more {
+			t.Errorf("%q to %q: %+v", c.from, c.to, r)
+		}
+	}
+}

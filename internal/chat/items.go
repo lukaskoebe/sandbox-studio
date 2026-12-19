@@ -71,6 +71,9 @@ type UserBody struct {
 	// Run is set on the message of a task's scheduled run or a teammate's check-in, which Studio
 	// writes into the task's or the check-ins' thread.
 	Run *FromRun `json:"run,omitempty"`
+	// Next is set on a step the chat's agent set itself with `studio next`, which Studio started
+	// after the turn before, or the user did.
+	Next *FromNext `json:"next,omitempty"`
 	// kept are the attached pictures Studio copied into its chat-images folder for the thread,
 	// recorded once the message is (Service.keepAttached).
 	kept []store.ChatImage

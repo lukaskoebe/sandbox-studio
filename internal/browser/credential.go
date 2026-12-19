@@ -192,7 +192,9 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 	}
 	payload.Field = c.s.fieldPrint(ctx, c.st, c.pg, ref)
 	raw, _ := json.Marshal(payload)
-	a, created, err := c.s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: c.st.env, SandboxID: c.sb.ID, Kind: KindCredential, Subject: subject, Payload: raw})
+	asks := c.asks(ctx)
+	a, created, err := c.s.Store.RequestExactApproval(ctx, store.Approval{EnvironmentID: c.st.env, SandboxID: c.sb.ID, Kind: KindCredential, Subject: subject, Payload: raw,
+		Alone: asks == approvals.Alone})
 	if err != nil {
 		return nil, err
 	}
@@ -201,8 +203,8 @@ func (c *call) fillCredential(ctx context.Context, params json.RawMessage) (any,
 		c.s.notify(c.st.env)
 		c.s.record(ctx, c.st, c.pg, entry{actor: "agent", sandbox: c.sb.ID, action: r.Action, target: target(info.Role, info.Name), url: pageURL, outcome: "pending", detail: "credential " + in.Name})
 	}
-	if !approvals.Asks(ctx, c.s.Store, c.st.env) {
-		return nil, refuse("%s", approvals.NotAsked("Filling in the credential "+in.Name))
+	if asks != approvals.Ask {
+		return nil, refuse("%s", asks.Refusal("Filling in the credential "+in.Name))
 	}
 	// Studio fills the field when the user approves (decideCredential); this call holds
 	// the browser meanwhile, so the decision must not wait for it.

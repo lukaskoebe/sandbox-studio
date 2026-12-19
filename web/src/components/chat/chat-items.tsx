@@ -1,5 +1,6 @@
 import {
   AlarmIcon,
+  FastForwardIcon,
   ArrowCounterClockwiseIcon,
   ArrowsInSimpleIcon,
   ArrowsLeftRightIcon,
@@ -197,7 +198,7 @@ function AgentText({
 
 function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
   if (!item.user) return null
-  const { lead, watch, job, reminder, suggestion, scan, peer, review } =
+  const { lead, watch, job, reminder, suggestion, scan, peer, review, next } =
     item.user
   const files = sentFiles(item, ctx)
   // The user's note declining a suggestion is theirs: their bubble, with what it answers.
@@ -205,10 +206,19 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
     return (
       <div className="grid justify-items-end gap-1">
         <UserBubble u={item.user} files={files} />
-        <FromSuggestion title={suggestion.title} call={suggestion.call} />
+        <FromSuggestion {...suggestion} />
       </div>
     )
-  if (!lead && !watch && !job && !reminder && !scan && !peer && !review)
+  if (
+    !lead &&
+    !watch &&
+    !job &&
+    !reminder &&
+    !scan &&
+    !peer &&
+    !review &&
+    !next
+  )
     return <UserBubble u={item.user} files={files} />
   return (
     <div className="grid justify-items-end gap-1">
@@ -217,6 +227,7 @@ function UserMessage({ item, ctx }: { item: ChatItem; ctx: ItemContext }) {
       {watch && <FromWatch watch={watch} />}
       {job && <FromJob env={ctx.env} job={job} />}
       {reminder && <FromReminder />}
+      {next && <FromNext applied={next.applied} />}
       {scan && <FromScan what={scan.what} />}
       {peer && <FromPeer env={ctx.env} peer={peer} />}
       {review && <FromReview env={ctx.env} review={review} />}
@@ -357,6 +368,21 @@ function FromReminder() {
 }
 
 /**
+ * Who started a next step the chat's agent set with `studio next` (docs/teammates.md#on-its-own):
+ * Studio for the agent, or the user, who applied it. The words are the agent's either way.
+ */
+function FromNext({ applied }: { applied?: boolean }) {
+  return (
+    <span className="flex items-center gap-1 text-meta text-muted-foreground">
+      <FastForwardIcon className="size-3" aria-hidden />
+      <span>
+        {applied ? "Next step you applied" : "Next step it set itself"}
+      </span>
+    </span>
+  )
+}
+
+/**
  * Who sent a scan's word: Studio, which refused connections of the computer as a network scan
  * and shows the user the scan as one request (docs/network.md#scans). The agent is told the same.
  */
@@ -376,13 +402,25 @@ function FromScan({ what }: { what: string }) {
  * What a note of the user's answers: a suggested change of the agent's they declined
  * (docs/agent-cli.md#suggested-changes). The agent is told the same.
  */
-function FromSuggestion({ title, call }: { title: string; call?: boolean }) {
+function FromSuggestion({
+  title,
+  call,
+  next,
+}: {
+  title: string
+  call?: boolean
+  next?: boolean
+}) {
   return (
     <span className="flex items-center gap-1 text-meta text-muted-foreground">
       <LightbulbIcon className="size-3" aria-hidden />
       <span>
-        {call ? "You denied the call" : "You declined the suggestion"}:{" "}
-        <span className="italic">{title}</span>
+        {call
+          ? "You denied the call"
+          : next
+            ? "You declined the next step"
+            : "You declined the suggestion"}
+        : <span className="italic">{title}</span>
       </span>
     </span>
   )

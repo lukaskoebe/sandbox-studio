@@ -45,6 +45,8 @@ type Service struct {
 	Log   *slog.Logger
 	// Waiters wakes what waits for a card's answer.
 	Waiters *approvals.Waiters
+	// Presence tells whether the user is there while a teammate works on its own (approvals.Asks).
+	Presence *approvals.Presence
 	// Level is the network level that decides a teammate's requests (policy.Engine.Level); nil
 	// takes them for the same.
 	Level func(ctx context.Context, envID, teammateID string) (string, error)

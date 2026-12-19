@@ -717,7 +717,7 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 | File | Holds |
 |---|---|
 | `soul.md` | the instructions, as written |
-| `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`), `tasks` (`always-approve`, only while on) |
+| `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`), `tasks` (`always-approve`, only while on), `on-its-own` (`suggests` or `acts`, left out while off) |
 | `tasks/<name>/task.md` | front matter `title`, `status` (open, in_progress, done), `due`, `model` (the scheduled runs' model), then the brief |
 | `tasks/<name>/schedule` | line 1 a cron line (minute hour day month weekday, names and ranges and steps; no `@daily`); line 2 options: `until=YYYY-MM-DD`, `runs=N` (1–1000), `jitter=Nm` (0–60), `thread=same` (the default: every run continues the task's one thread) or `thread=new` (every run opens its own), `quiet`, `paused`. `#` lines are comments |
 | `tasks/check-ins/schedule` | `0 <from>-<to>/<every> * * *` (or one hour); options `model=`, `thread=same` (the default: every check-in continues the check-in thread) or `thread=new` (every check-in opens its own), and `quiet`; absent: check-ins off |
@@ -1042,8 +1042,12 @@ OpenAI-compatible endpoint's model (`agentmem.Priced`), in memory's budget and L
   hangs doesn't hold every other edit up. A lasting answer to a card (network, MCP tool,
   credential) commits with `Approval: <id>`; one whose commit doesn't happen puts the card back
   as it was, pending (`store.ReopenApproval`), and answers 422 or 500.
-- **The user, in the Files view**: `editEnvironmentRepositoryFile`, checked as a push, 409 on a
-  stale base. A file needs the tier of the routes that change what it holds (`envFileOps`):
+- **The user, in the Files view**: `editEnvironmentRepositoryFile` (an empty base creates the file)
+  and `deleteEnvironmentRepositoryFile`, checked as a push, 409 on a stale base. **New file** offers
+  the files the layout knows that aren't there, such as `pricing.yaml` or a template's `setup.sh`,
+  and takes any other path; **Delete…** shows what goes away. Both show the plan before the commit.
+  A path the layout doesn't know is refused, and so is deleting README.md. Deleting
+  `network/settings.yaml` leaves the level and the switches as they are. A file needs the tier of the routes that change what it holds (`envFileOps`):
   `network/private-hosts.yaml` is local only, as `setPrivateHosts` and `setHostPorts` are; the
   others step-up on a paired device (`setCurated` is step-up too now; `templates/` as
   `setTemplateSource` and `deleteTemplateSource`, `pricing.yaml` as `setModelPrices`).
@@ -1125,9 +1129,7 @@ the move, a template's edit in Files with its plan, the prices saved as a commit
 ### Not built yet
 
 - Phase 5: MCP companions and extras, forge tokens and SSH host keys from a file; moving the
-  environment's settings back retired after a release. The Files view edits the files there
-  are: a new one, such as a template's `setup.sh`, comes from a clone (or
-  `editEnvironmentRepositoryFile` with an empty base).
+  environment's settings back retired after a release.
 - A browser site's lasting answer that isn't an environment rule stays in the database.
 - `thread:` in task.md's front matter (L3).
 - Retiring the memory tools after their wrapper release, and the database rows of moved

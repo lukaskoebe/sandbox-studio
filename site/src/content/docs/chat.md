@@ -89,6 +89,10 @@ Your teammate can set itself a reminder in a chat, such as to look at a deploy a
 
 While any are set, they are listed above the message box, each with its time, its note and **Cancel**. The computer's **Details** list them under **Reminders**, and **Activity** keeps it. Reminders count toward the teammate's [turns of the day](../teammates-providers/#turns-of-the-day).
 
+## Next steps
+
+A teammate you let work [on its own](../teammates-providers/#on-its-own) can name the next step of a chat. It shows on your side of the chat, as a message your teammate wrote: **Next step it set itself** when Studio started it, **Next step you applied** when you did.
+
 ## Context and compacting
 
 Once your teammate has answered, a small ring beside the message box shows how full its context is: how much of this thread it keeps in mind. When the context runs full, your teammate summarizes the conversation on its own to make room. To choose when, select the ring and **Compact now**; this sends `/compact` to the agent, which summarizes the thread so far. Compacting waits while your teammate works.

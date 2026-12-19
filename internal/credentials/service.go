@@ -74,7 +74,9 @@ type Service struct {
 
 	// Waiters wakes the helper calls waiting for an approval: the one Studio shares. Nil uses
 	// the service's own.
-	Waiters    *approvals.Waiters
+	Waiters *approvals.Waiters
+	// Presence tells whether the user is there while a teammate works on its own (approvals.Asks).
+	Presence   *approvals.Presence
 	ownWaiters approvals.Waiters
 
 	mu      sync.Mutex
@@ -321,7 +323,9 @@ func (s *Service) allowed(ctx context.Context, sb store.Sandbox, sec store.Secre
 	if err != nil {
 		return err
 	}
+	asks := approvals.Asks(ctx, s.Store, s.Presence, approvals.From{Environment: sb.EnvironmentID, Sandbox: sb.ID, Chat: agentproto.CallerChat(ctx)})
 	a, created, err := s.Store.RequestApproval(ctx, store.Approval{
+		Alone:         asks == approvals.Alone,
 		EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: Kind,
 		Subject: fmt.Sprintf("%s asks for credentials from %s", who, sec.Name), Payload: raw,
 	})
@@ -331,8 +335,8 @@ func (s *Service) allowed(ctx context.Context, sb store.Sandbox, sec store.Secre
 	if created && s.Bus != nil {
 		s.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: sb.EnvironmentID, ID: a.ID})
 	}
-	if !approvals.Asks(ctx, s.Store, sb.EnvironmentID) {
-		return integrations.ToolError("%s", approvals.NotAsked("Credentials from "+sec.Name))
+	if asks != approvals.Ask {
+		return integrations.ToolError("%s", asks.Refusal("Credentials from "+sec.Name))
 	}
 	hold := s.Hold
 	if hold == 0 {
