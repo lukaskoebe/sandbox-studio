@@ -306,9 +306,8 @@ test("a page opened while Studio is down connects by itself once it answers", as
   await page.route("**/api/auth/status", (route) => route.abort())
   await page.goto(`/e/${env}`)
   await expect(
-    page.getByRole("heading", { name: "Connect to Studio" })
+    page.getByRole("heading", { name: "Studio isn't running" })
   ).toBeVisible()
-  await expect(page.getByText("Could not reach Studio")).toBeVisible()
 
   await page.unroute("**/api/auth/status")
   await expect(

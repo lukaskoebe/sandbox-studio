@@ -479,6 +479,24 @@ The page reaches under a phone's rounded corners (`viewport-fit=cover`): the bod
 and a strip under the bars keeps them off the home indicator. `e2e/phone.spec.ts` walks through
 it with touches. A finger in a teammate's browser is under [browser](browser.md).
 
+### Without Studio
+
+The service worker (`public/sw.js`) keeps the build's files, from the list `shell-files.ts` writes
+into it, so the app opens while nothing answers. On the host it then says that Studio isn't
+running. A paired device also keeps copies of what it showed, in `lib/offline/`:
+
+- `connection.ts` decides when the page is offline and when it is back; `state.ts` is what the
+  rest reads (`useOffline`, `isOffline`).
+- `kept-queries.ts` lists the only queries whose answers are kept. A new one is a decision about
+  what lies on a phone's disk; its test has the list again.
+- `components/offline.tsx` has the bar, `OfflineOff`, which turns off the controls in it, and the
+  pages that have copies. A control that sends something on one of those pages goes inside
+  `OfflineOff`, or uses `useStepUpBlock`, which covers being offline too.
+
+Nothing waits for the connection: the API client refuses requests while offline. The
+[design](design/remote-access.md#as-built-offline-on-a-device) has the rest. Unit tests run with
+`node --import ./ts-hooks.mjs --test 'src/lib/offline/*.test.ts'`.
+
 ## Onboarding
 
 Once the setup is over, Home shows **Get to know Studio** under the setup card

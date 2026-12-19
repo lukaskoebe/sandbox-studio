@@ -450,8 +450,8 @@ Built on 2026-12-06, with these choices and differences:
   paste dialog: a tab opened first would hide the passkey check. Finding 5: the redirect's and
   the callback's scheme come from the request. Studio's callback is plain HTTP on loopback, so
   a sign-in that came in over TLS and wasn't a device's is refused, not built wrong.
-- **Notifications:** a service worker (`web/public/sw.js`), registered on the remote origin
-  only, shows the page's notifications, as Chrome on Android shows none without one, and brings
+- **Notifications:** a service worker (`web/public/sw.js`; since "Offline on a device" below it
+  also keeps the app's files, and on the host's own page does only that) shows the page's notifications, as Chrome on Android shows none without one, and brings
   the page forward on a tap. No web push: it needs the browser maker's push service, an outside
   party, so a phone hears from Studio only while a Studio page is open. iOS shows notifications
   only for web apps on the Home Screen.
@@ -665,6 +665,105 @@ Built on 2026-12-07, beside the client half above.
   pairs by that name without the "First time?" step).
 - **Still unverified:** a real `tailscale cert` file pair, and a phone opening the tailnet
   name. Both need a tailnet.
+
+#### As built (offline on a device)
+
+Built on 2026-12-19. The installed web app opens without a connection and shows Studio as the
+device last saw it, read-only. Artifacts offline are left for later.
+
+**The app's files.**
+
+- The build writes a list into `sw.js` (`web/shell-files.ts`, a Vite step): its version, the
+  SHA-256 of its `index.html` and the hashed assets, icons and manifest. The worker fetches them
+  when it installs, compares the index with its hash, and puts the index in the cache last, so a
+  cache with an index is whole. Left out are the syntax highlighter's grammars and the workers'
+  own files, two thirds of the build: 350 files, 7 MB uncompressed, remain. A failed fill doesn't
+  stop the worker, which notifications need; it tries again after a page loads.
+- **Nothing else is ever cached.** The worker answers page loads and the listed files; `/api`,
+  `/git`, artifacts (`/a/`), the CA's downloads and MCP callbacks go to the browser untouched.
+  The index is safe to cache: it is the same embedded file for everyone, with no session in it,
+  and the CSP on it has no nonce. It keeps its headers in the cache.
+- **Page loads** go to the network first, and open from the cache when it fails or hasn't
+  answered after 3 seconds. Listed files come from the cache, as their names are their content.
+- **A new version** installs beside the old one and waits. The page says "Studio was updated.
+  Reload to use the new version." and reloads only on **Reload**; a page that came from Studio
+  after the update already runs it, and lets it take over without a word. The old version's
+  cache goes when the new one takes over. The page asks for updates when its socket opens again.
+- **On loopback** the worker keeps the files too, 10 seconds after the page loaded, and nothing
+  else: with Studio down, the page opens and says "Studio isn't running", and goes on by itself.
+  Previews and DevTools are other origins (`*.localhost`), and so is the dev server, which
+  registers none. The desktop app doesn't either: it has its own way to start Studio.
+
+**The copies.**
+
+- They are in IndexedDB (`studio-offline`), on the remote origin only: the answers of an explicit
+  list of queries (`web/src/lib/offline/kept-queries.ts`), and the last 200 items, 1 MB at most,
+  of the 20 last changed chats. The list: environments, pending approvals, and each environment's
+  teammates, computers, chats, terminal sessions and Lead, and each teammate's timeline and list
+  of artifacts. All are in the read tier. An MCP sign-in's address and code are taken out of its
+  approval. Pictures, files, diffs, terminals and settings aren't kept.
+- A test asks every GET path of the API through the same code and fails if one that isn't on the
+  list reaches the disk, or one on it isn't in the read tier.
+- The query library's own persister (`@tanstack/query-persist-client-core`) writes and restores
+  them. Changed answers are written together every 5 seconds, and a chat that streams every 10,
+  not on every token; also when the page is hidden. The rest of the 20 chats are read in the
+  background after the chat list arrives, one at a time and each at most once a minute.
+- Chats that ended up deleted are dropped with the next list.
+
+**Their lifetime.**
+
+- The host sets it in **Settings → Remote access → Offline copies**: off, 1, 3 (the default) or
+  7 days (`PUT /api/remote/offline`, local only; the global setting `remote-offline`).
+  `/api/auth/status` tells a signed-in device as `offlineDays`, and that answer is the only thing
+  that lets a browser keep anything. They count from the device's last contact, which the page
+  notes every 30 seconds.
+- **Off** wipes them: at once on a connected device, on the next contact on others.
+- **A clock set back** by more than 10 minutes from the latest time the page saw ends them, as
+  it can't say any more how long ago the contact was. The check runs when the page opens and
+  every 30 seconds.
+- **A revoked device** gets `Clear-Site-Data: "cache", "storage"` with the answer that clears its
+  cookie, on any path, and the page wipes the copies itself too. So does signing out or pairing
+  again. One that only has to sign in with its passkey loses the copies and keeps its drafts.
+- **No crossing over:** the database holds the ID of the device it is for, and each write checks
+  it in the same transaction. A tab from before the browser was paired again, or still open after
+  another tab signed out, can't write into it; the tabs tell each other, and the old one closes
+  what it shows. Every copy is under its environment's ID.
+- **Only the build that wrote them reads them.** The database also holds the page's build, by its
+  entry script's hashed name, as an update may change the shape of an answer. A page of another
+  build shows and writes none. Opened without Studio, it drops them and says "Can't reach Studio",
+  with the last contact; once Studio answers, it takes the database over and keeps copies anew,
+  as after pairing. A page takes it over only as it opens, so a tab left open from before the
+  update can't take it back. Drafts stay.
+
+**Offline on the page.**
+
+- The page is offline when Studio doesn't answer, whatever the phone says about its network:
+  after a failed or slow request, or when the live socket drops, it asks `/api/auth/status`. It
+  then asks again every 5 seconds while in view. A page that opens waits 1.5 seconds for Studio.
+- A bar says "Offline: as of 14:02". Marks of work going on stand still and fade, and a turn that
+  ran "was working". Approvals, questions, queued messages and everything else that answers or
+  changes is off, with why, like the host's own controls. No request is sent while offline, and
+  **none is queued**: the API client refuses them, and changes don't wait for the network as the
+  query library would have them do.
+- Pages without copies say "This page needs Studio". One that was open already stays, with its
+  controls off, so nothing half written is lost.
+- **A message written offline** stays a draft in its chat. It is kept past the end of the app
+  (`localStorage`, under the device's ID), not its attached files, and goes only when the user
+  taps Send.
+- Back online, everything is read again and the bar goes.
+
+**What it costs.** The copies aren't encrypted by Studio: whoever can open the phone's browser
+can read them, as they can an open session. They are bounded by the read tier, the days and the
+phone's own lock and encryption. A lost phone that never reaches Studio again keeps them on its
+disk past their days, though the page no longer shows them and wipes them when it opens. iOS
+clears a web app's storage after some weeks without use. The worker needs the certificate to be
+trusted: a phone that only clicked the warning away has no offline mode.
+
+**Tests:** `web/src/lib/offline/*.test.ts` with `node --test`, `internal/remote/offline_test.go`,
+and the e2e spec `remote-offline` (offline with a reload, an approval that can't be answered, a
+draft across the app's end and its Send, Studio out of reach on a working network, copies of
+another build, the expiry,
+the setting, a sign-out and a revoke). **Not verified:** a real iPhone or Android phone.
 
 ## UI sketch
 

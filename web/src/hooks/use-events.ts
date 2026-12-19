@@ -1,7 +1,9 @@
 import { useEffect } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { listen, stopLive } from "@/lib/live"
+import { ask } from "@/lib/offline/connection"
 import { studioQuit } from "@/lib/power"
+import { onDevice } from "@/lib/remote"
 
 /** The API queries each change topic makes stale. */
 const stale: Record<string, string[]> = {
@@ -181,6 +183,8 @@ export function useEvents() {
           studioQuit()
           return
         }
+        // How long a device may keep its offline copies is in Studio's word on the device.
+        if (change.topic === "remote" && onDevice()) void ask()
         for (const path of stale[change.topic] ?? []) {
           void queryClient.invalidateQueries({ queryKey: ["get", path] })
         }

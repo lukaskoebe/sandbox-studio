@@ -53,7 +53,7 @@ func TestEveryOperationHasATier(t *testing.T) {
 		"getSecretValue": remote.Local, "setHostPorts": remote.Local, "setPrivateHosts": remote.Local, "setGitSigning": remote.Local,
 		"listHostFolders": remote.Local, "getHostLogins": remote.Local, "restart": remote.Local, "shutdown": remote.Local,
 		"openBrowserDevTools": remote.Local, "openPreview": remote.Local, "updateRemoteAccess": remote.Local, "openRemotePairing": remote.Local,
-		"allowRemotePairing": remote.Local, "getRemotePairing": remote.Local, "createRemoteCA": remote.Local,
+		"allowRemotePairing": remote.Local, "getRemotePairing": remote.Local, "createRemoteCA": remote.Local, "setRemoteOffline": remote.Local,
 		"createSecret": remote.StepUp, "updateSecret": remote.StepUp, "openPullRequest": remote.StepUp, "pushAgain": remote.StepUp,
 		"createRule": remote.StepUp, "deleteRule": remote.StepUp, "setSecurityLevel": remote.StepUp, "installUpdate": remote.StepUp,
 		"deleteSandbox": remote.StepUp, "restoreCheckpoint": remote.StepUp, "exportEnvironment": remote.StepUp,

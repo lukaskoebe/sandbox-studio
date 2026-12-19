@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { ChatCircleIcon, PlusIcon } from "@phosphor-icons/react"
 import { ChatTable } from "@/components/chat/chat-table"
+import { OfflineOff } from "@/components/offline"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/empty-state"
@@ -27,10 +28,14 @@ function ChatsPage() {
         <h1 className="text-sm font-medium">Chats</h1>
         {/* While there are none, the empty list has the one button. */}
         {list.length > 0 && (
-          <Button size="sm" className="ml-auto" onClick={startNewChat}>
-            <PlusIcon />
-            New chat
-          </Button>
+          <div className="ml-auto">
+            <OfflineOff>
+              <Button size="sm" onClick={startNewChat}>
+                <PlusIcon />
+                New chat
+              </Button>
+            </OfflineOff>
+          </div>
         )}
       </PageHeader>
       <ScrollArea

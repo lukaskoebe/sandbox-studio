@@ -43,6 +43,7 @@ func remoteHooks(s *remote.Server) {
 			Networks: []remote.InterfaceNetwork{{Subnet: "198.18.0.0/16", Addrs: []string{"198.18.0.1"}}}}
 		return []remote.Interface{bridge, lan}, nil
 	}
+	s.PairRequests = 1000 // the specs' phones pair one after the other, all from 127.0.0.1
 	s.Discover = func(context.Context) (string, []string) { return "studio-e2e", []string{"lan"} }
 	// The router answers at home only. The tailnet's name, which the tests have a certificate
 	// for, leads to the fake Wi-Fi too.

@@ -11,6 +11,7 @@ import { useSidebar } from "@/components/ui/sidebar"
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import { useStartNewChat } from "@/lib/new-chat"
+import { offlineShort, useOffline } from "@/lib/offline/state"
 import { cn } from "@/lib/utils"
 
 /** A button of a bar for the thumb: an icon over its name, 56px high. */
@@ -30,6 +31,7 @@ export function PhoneBar({ env }: { env: string }) {
   const { setOpenMobile } = useSidebar()
   const startNewChat = useStartNewChat(env)
   const typing = useKeyboardOpen()
+  const offline = useOffline()
   const waiting = (usePendingApprovals().data ?? []).filter(
     (a) => a.environmentId === env
   ).length
@@ -81,7 +83,9 @@ export function PhoneBar({ env }: { env: string }) {
             type="button"
             aria-label="New thread"
             onClick={startNewChat}
-            className="grid size-11 place-items-center justify-self-center rounded-(--radius) bg-primary text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            disabled={offline}
+            title={offline ? offlineShort : undefined}
+            className="grid size-11 place-items-center justify-self-center rounded-(--radius) bg-primary text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
           >
             <PlusIcon className="size-5" weight="bold" />
           </button>

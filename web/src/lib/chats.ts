@@ -3,6 +3,8 @@ import { errorMessage, fetchClient } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { markChatSeen } from "@/lib/chat-seen"
 import { followChat } from "@/lib/live"
+import { keepChat, keptChat } from "@/lib/offline/chats"
+import { isOffline, onConnection } from "@/lib/offline/state"
 
 export type Chat = components["schemas"]["Chat"]
 export type ChatItem = components["schemas"]["Item"]
@@ -267,15 +269,48 @@ export function useChat(env: string, chatId: string | undefined) {
       connect()
     }
 
+    // On a paired device that is offline: the chat as it was kept, or that it wasn't. Its rev
+    // stays 0, so the log loads once Studio is back.
+    const loadKept = async () => {
+      const copy = await keptChat(env, chatId)
+      if (done.closed || !isOffline()) return
+      if (copy)
+        dispatch({
+          type: "loaded",
+          chat: copy.chat,
+          turns: copy.turns,
+          items: copy.items,
+          queued: copy.queued,
+          from: copy.from,
+        })
+      else
+        dispatch({
+          type: "failed",
+          error: "This thread isn't kept on this device.",
+          gone: false,
+        })
+    }
+
     // Studio unreachable: say so and keep trying.
     const reload = () => {
       retry = undefined
+      if (isOffline()) {
+        void loadKept()
+        return
+      }
       void load().catch((err: unknown) => {
         if (done.closed) return
+        if (isOffline()) return reload()
         dispatch({ type: "failed", error: errorMessage(err), gone: false })
         retry = setTimeout(reload, 5000)
       })
     }
+    // Gone offline before the log loaded, or back: read it from where it is now.
+    const stopConnection = onConnection(() => {
+      if (done.closed || rev !== 0) return
+      clearTimeout(retry)
+      reload()
+    })
     // Hidden: stop following. Back in view: follow again from the rev, or load the log if it
     // never loaded. A retry already waiting does either by itself.
     const visibility = () => {
@@ -284,7 +319,7 @@ export function useChat(env: string, chatId: string | undefined) {
         disconnect()
         return
       }
-      if (unfollow || retry !== undefined) return
+      if (unfollow || retry !== undefined || isOffline()) return
       if (rev === 0) reload()
       else connect()
     }
@@ -293,6 +328,7 @@ export function useChat(env: string, chatId: string | undefined) {
     return () => {
       done.closed = true
       clearTimeout(retry)
+      stopConnection()
       disconnect()
       document.removeEventListener("visibilitychange", visibility)
     }
@@ -309,6 +345,28 @@ export function useChat(env: string, chatId: string | undefined) {
     document.addEventListener("visibilitychange", mark)
     return () => document.removeEventListener("visibilitychange", mark)
   }, [chatId, seenRev])
+
+  // A paired device keeps the chats it showed, to read offline (lib/offline).
+  useEffect(() => {
+    const chat = state.chat
+    if (!state.live || !chat) return
+    keepChat(chat.id, () => ({
+      env,
+      chat,
+      turns: [...state.turns.values()],
+      items: [...state.items.values()],
+      queued: state.queued,
+      from: state.from,
+    }))
+  }, [
+    env,
+    state.live,
+    state.chat,
+    state.turns,
+    state.items,
+    state.queued,
+    state.from,
+  ])
 
   // Loads the turns before the first loaded one, once at a time.
   const from = state.from

@@ -212,6 +212,10 @@ Off by default. The host's own browser or app turns it on in Settings → Remote
   again when they change; a pair that doesn't read keeps the last good one serving.
   `/api/pair/info` says `trusted` for a name it covers, and the remote access view has
   `ownCert` and `urlTrusted`.
+- **Offline copies:** `PUT /api/remote/offline {days}` (host only; 0, 1, 3 or 7) sets how many
+  days after its last contact a device may show what it kept. `/api/auth/status` tells a
+  signed-in device as `offlineDays`. The answer that ends a pairing (revoked, expired, signed
+  out) carries `Clear-Site-Data: "cache", "storage"`.
 - **Its chain:** `remote.Guard` → device check → `remote.Tiers` → the API. It serves the API,
   the web app and the pairing endpoints, and nothing else: no previews, DevTools, launch, quit,
   login exchange or MCP callback. It never reads `studio_session` or the control token.

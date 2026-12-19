@@ -5314,6 +5314,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/remote/offline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set how long devices keep offline copies
+         * @description A paired browser keeps what it last showed of Studio, to read without a connection, for this many days after its last contact. 0 turns that off: each device drops its copies on its next contact. Only on the host.
+         */
+        put: operations["setRemoteOffline"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/remote/pairings": {
         parameters: {
             query?: never;
@@ -5986,6 +6006,11 @@ export interface components {
             names: string[];
             /** @description Studio was started with -remote=off: the listener stays closed whatever the settings say */
             offByFlag: boolean;
+            /**
+             * Format: int64
+             * @description How many days after its last contact a paired device can show what it kept of Studio without a connection; 0 keeps nothing
+             */
+            offlineDays: number;
             /** @description The listener is listening on at least one address */
             on: boolean;
             /** @description Your own certificate, such as tailscale cert's for a tailnet name; absent without one */
@@ -10832,6 +10857,14 @@ export interface components {
             perMinute: number;
             /** @description The last call was a test */
             test?: boolean;
+        };
+        OfflineInBody: {
+            /**
+             * Format: int64
+             * @description How many days after its last contact a device can show what it kept; 0 keeps nothing
+             * @enum {integer}
+             */
+            days: 0 | 1 | 3 | 7;
         };
         Onboarding: {
             /** @description The user put the card away with Not now */
@@ -27674,6 +27707,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RemoteLogEntry"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setRemoteOffline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfflineInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
                 };
             };
             /** @description Error */

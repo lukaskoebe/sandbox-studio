@@ -42,6 +42,7 @@ import type { ScreenSearch } from "@/lib/computer"
 import { useTerminalTheme } from "@/lib/theme"
 import { cn, formatAge } from "@/lib/utils"
 import { ErrorBoundary } from "@/components/error-boundary"
+import { NeedsStudio, OfflineOff, useOpenedOffline } from "@/components/offline"
 import { FeatureTip } from "@/components/feature-tip"
 import { useOnboarding } from "@/lib/onboarding"
 
@@ -109,6 +110,8 @@ export function ComputerScreen({
   const { on, shown, tab, counts, dots, reviews, git, previewSetting } =
     useScreenTabs(env, sb, owner, search.tab)
   const previews = previewSetting.enabled
+  // Offline, only the artifacts' list has a copy here. What was open already stays.
+  const needsStudio = useOpenedOffline() && tab !== "artifacts"
   // A browser replay and its activity stay while the tab is switched away and back.
   const [replay, setReplay] = useState<BrowserReplay | null>(null)
   const [rail, setRail] = useState<RailTab>()
@@ -238,13 +241,15 @@ export function ComputerScreen({
             />
           )}
           <div className="flex items-center gap-px">
-            <Power env={env} sandbox={sb} />
-            <ComputerMenu
-              env={env}
-              sandbox={sb}
-              owner={owner}
-              onDetails={() => onChange({ tab: "details" })}
-            />
+            <OfflineOff>
+              <Power env={env} sandbox={sb} />
+              <ComputerMenu
+                env={env}
+                sandbox={sb}
+                owner={owner}
+                onDetails={() => onChange({ tab: "details" })}
+              />
+            </OfflineOff>
           </div>
         </div>
         {chatComputer && (
@@ -273,11 +278,17 @@ export function ComputerScreen({
         <RebaseFailedAlert env={env} sandbox={sb} />
         <Display
           off={
-            !on && tab !== "browser" && tab !== "details" && tab !== "artifacts"
+            !on &&
+            !needsStudio &&
+            tab !== "browser" &&
+            tab !== "details" &&
+            tab !== "artifacts"
           }
           terminal={on && tab === "terminal"}
         >
-          {tab === "details" ? (
+          {needsStudio ? (
+            <NeedsStudio title="The computer needs Studio" />
+          ) : tab === "details" ? (
             <ErrorBoundary label="the details" resetKey={sb.id}>
               <ComputerDetails
                 env={env}

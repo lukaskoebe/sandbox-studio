@@ -367,7 +367,8 @@ docs/                 developer documentation
 - End-to-end tests: the Playwright suite in `web/e2e` runs against Studio built with `-tags e2e`,
   where `internal/e2e` replaces the VM runtime and the guest agent with fakes. See
   [frontend](frontend.md#end-to-end-tests).
-- `internal/harness/opencode-plugin.test.mjs` tests the OpenCode plugin with `node --test`.
+- `internal/harness/opencode-plugin.test.mjs` tests the OpenCode plugin with `node --test`, and
+  `web/src/lib/offline/*.test.ts` what a paired device keeps to read offline.
 - Live qualifications were programs under `spikes/`, now archived but for `template-jobs`;
   results are in [spikes](spikes.md).
 - CI (`.github/workflows/ci.yml`): on Linux, macOS and Windows, `go vet`, `go test`,

@@ -91,6 +91,18 @@ A passkey belongs to the name the phone opens Studio by, such as `my-pc.lan`. A 
 
 While a Studio page is open on the phone, it notifies you of new approvals, as on the computer: allow notifications when Studio asks, or in **Settings → Notifications**. On an iPhone, add Studio to the Home Screen first: Safari notifies only for Home Screen apps. Studio doesn't send push notifications to a closed page, since those go through Apple's or Google's push service.
 
+### Without a connection
+
+A paired phone keeps what it last showed, so Studio still opens when the phone has no network or the computer is off. A bar at the top says **Offline: as of 14:02**. You can read Home, what needs you, your teammates and their artifact lists, and the last 200 entries of the 20 most recent chats. Pictures, files, changes, terminals and settings need Studio.
+
+Nothing can be answered or changed while you're offline, and nothing waits to be sent: **Allow**, **Deny** and the rest are greyed out. A message you write stays in its chat as a draft. Once Studio answers again, the bar goes, and you tap **Send** yourself. Files you attached to a draft are gone if the phone closes the app.
+
+Install Studio on the phone for this: **Add to Home Screen** in Safari, **Install app** in Chrome. The phone has to trust Studio's certificate, as in the first step of adding it.
+
+The copies can be read for 3 days after the phone last reached Studio. On the computer running Studio, **Settings → Remote access → Offline copies** changes that to 1 or 7 days, or turns them off. They hold no secret values, but Studio doesn't encrypt them: they are as safe as the phone's lock. They go when you revoke the phone and it next reaches Studio, when it signs out, and when you turn them off. A phone you lost and revoked keeps them on its disk until it reaches Studio or the app opens after their days, so use a screen lock.
+
+When Studio was updated, the page says so and offers **Reload**. It never reloads by itself. The new version starts with no copies and keeps new ones once it reaches Studio. Your drafts stay.
+
 ### Tell me elsewhere
 
 To hear of a request while no Studio page is open, let Studio tell you in a channel you already read, such as a messenger, mail or a webhook. Set that channel up as an [MCP server](../mcp-servers/) of the environment, then open **Settings → Notifications** and, under **Also tell me in**:

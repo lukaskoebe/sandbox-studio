@@ -42,6 +42,7 @@ type Access struct {
 	CAQR            string       `json:"caQr,omitempty" doc:"QR 1 as SVG: the address of the CA's page, for a phone's camera"`
 	OwnCert         *OwnCertView `json:"ownCert,omitempty" doc:"Your own certificate, such as tailscale cert's for a tailnet name; absent without one"`
 	Devices         int          `json:"devices"`
+	OfflineDays     int          `json:"offlineDays" doc:"How many days after its last contact a paired device can show what it kept of Studio without a connection; 0 keeps nothing"`
 }
 
 // CAView is the CA as Settings shows it.
@@ -70,7 +71,7 @@ func (s *Server) View(ctx context.Context) (Access, error) {
 	v := Access{
 		On: len(s.listeners) > 0, OffByFlag: s.Off, URL: s.urlLocked(), Names: slices.Clone(s.names), Listening: []string{}, Problems: []string{},
 		Settings: s.settings, DefaultPort: s.DefaultPort, Interfaces: ifs, Hostname: d.host, RouterName: s.routerName,
-		Domains: d.domains, Devices: len(devices),
+		Domains: d.domains, Devices: len(devices), OfflineDays: s.offlineLocked(),
 	}
 	// Settings reads these lists' lengths: never null, even on a network without a DNS domain
 	// (always on Windows) or a host with no network.

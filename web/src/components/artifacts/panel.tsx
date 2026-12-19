@@ -18,6 +18,7 @@ import {
 } from "@phosphor-icons/react"
 import { ArtifactCompare } from "@/components/artifacts/compare"
 import { ArtifactView, useArtifactFile } from "@/components/artifacts/viewer"
+import { NeedsStudio } from "@/components/offline"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -47,6 +48,7 @@ import {
   type ArtifactVersion,
 } from "@/lib/artifacts"
 import type { ScreenSearch } from "@/lib/computer"
+import { useOffline } from "@/lib/offline/state"
 import { useResolvedTheme, useStyleName } from "@/lib/theme"
 import { ago } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -118,6 +120,9 @@ export function ArtifactsPanel({
   const scope = search.artifacts === "all" || !chatId ? "all" : "chat"
   const all = useArtifacts(env, teammate.id)
   const mine = useArtifacts(env, teammate.id, chatId, !!chatId)
+  const offline = useOffline()
+  if (search.artifact && offline)
+    return <NeedsStudio title="This artifact needs Studio" />
   if (search.artifact)
     return (
       <OpenArtifact

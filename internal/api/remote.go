@@ -114,6 +114,23 @@ func (s *Server) registerRemote(api huma.API) {
 		return &struct{ Body remote.Access }{v}, remoteError(err)
 	})
 
+	type offlineIn struct {
+		Body struct {
+			Days int `json:"days" enum:"0,1,3,7" doc:"How many days after its last contact a device can show what it kept; 0 keeps nothing"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setRemoteOffline", Method: http.MethodPut, Path: "/api/remote/offline", Tags: []string{"remote"},
+		Summary:     "Set how long devices keep offline copies",
+		Description: "A paired browser keeps what it last showed of Studio, to read without a connection, for this many days after its last contact. 0 turns that off: each device drops its copies on its next contact. Only on the host.",
+	}, func(ctx context.Context, in *offlineIn) (*struct{ Body remote.Access }, error) {
+		if err := s.remoteOn(); err != nil {
+			return nil, err
+		}
+		v, err := s.Remote.SetOffline(ctx, in.Body.Days)
+		return &struct{ Body remote.Access }{v}, remoteError(err)
+	})
+
 	type caIn struct {
 		Body struct {
 			Suffix string `json:"suffix" maxLength:"253" doc:"Your DNS suffix, such as lan; empty allows .local and home.arpa only"`

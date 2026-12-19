@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,7 +116,8 @@ func (s *Server) deviceCheck(next http.Handler) http.Handler {
 // paired one. A cookie that names no device, or has the wrong secret, counts as a failed check
 // on the API only: a browser that kept a revoked device's cookie sends it with the page and
 // each of its files, and that mustn't block its address. The answer clears such a cookie, and
-// an expired one, so the browser stops sending it and can pair again.
+// an expired one, so the browser stops sending it and can pair again, and has the browser drop
+// the offline copies the device kept.
 func (ds *Devices) fromCookieLocked(w http.ResponseWriter, r *http.Request, ip string) (*device, cookieState) {
 	value, present := singleCookie(r, DeviceCookie)
 	if !present {
@@ -127,9 +129,9 @@ func (ds *Devices) fromCookieLocked(w http.ResponseWriter, r *http.Request, ip s
 		if isAPIPath(r.URL.Path) {
 			ds.failedLocked(r.Context(), ip, "a device cookie that isn't valid")
 		}
-		clearDeviceCookie(w)
+		endDevice(w)
 	case cookieExpired:
-		clearDeviceCookie(w)
+		endDevice(w)
 	case cookieOK, cookieStale:
 		ds.seenLocked(r.Context(), d, ip)
 	}
@@ -141,6 +143,12 @@ func (ds *Devices) fromCookieLocked(w http.ResponseWriter, r *http.Request, ip s
 func clearDeviceCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: DeviceCookie, Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(1, 0),
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+}
+
+// endDevice tells a browser that its pairing is over: its cookie goes, and what it kept.
+func endDevice(w http.ResponseWriter) {
+	clearDeviceCookie(w)
+	clearSite(w)
 }
 
 func singleCookie(r *http.Request, name string) (string, bool) {
@@ -202,6 +210,9 @@ type statusView struct {
 	PasskeyName string `json:"passkeyName,omitempty"`
 	// URL is the address devices should open, by the listener's name.
 	URL string `json:"url,omitempty"`
+	// OfflineDays is how many days after this answer the device may show what it kept of Studio
+	// without a connection; 0, also for a device that isn't signed in, is not at all.
+	OfflineDays int `json:"offlineDays"`
 }
 
 func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) {
@@ -211,6 +222,7 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) 
 	}
 	rpID, _, _ := relyingParty(r)
 	out := statusView{Remote: true, Tier: Steer, PasskeyName: rpID, URL: s.URL()}
+	offlineDays := s.OfflineDays()
 	ds := &s.Devices
 	ds.mu.Lock()
 	d, state := ds.fromCookieLocked(w, r, ip)
@@ -218,6 +230,9 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) 
 		v := d.requestView(ds.clock(), state)
 		out.Device = &v
 		out.Authenticated, out.SignIn = state != cookieSignedOut, state == cookieSignedOut
+		if out.Authenticated {
+			out.OfflineDays = offlineDays
+		}
 		if rpID != "" && d.usable(rpID) {
 			out.Tier = StepUp
 		}
@@ -246,7 +261,7 @@ func (s *Server) serveLogout(w http.ResponseWriter, r *http.Request, ip string) 
 		writeProblem(w, http.StatusUnauthorized, "Pair this device", "This device isn't paired.")
 		return
 	}
-	clearDeviceCookie(w)
+	endDevice(w)
 	w.WriteHeader(http.StatusNoContent)
 	// After the answer: the revoke ends this very request.
 	go func() {
@@ -288,7 +303,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request, ip string) {
 			_, state := ds.check(r.Context(), value)
 			info.Paired = state == cookieOK
 			if state == cookieWrong || state == cookieExpired {
-				clearDeviceCookie(w) // not counted: the pairing page asks this before it pairs again
+				endDevice(w) // not counted: the pairing page asks this before it pairs again
 			}
 		}
 		ds.mu.Unlock()
@@ -379,7 +394,7 @@ func (s *Server) pairLimit() *limiter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pairs == nil {
-		s.pairs = newLimiter(time.Minute, pairRequests, 0)
+		s.pairs = newLimiter(time.Minute, cmp.Or(s.PairRequests, pairRequests), 0)
 	}
 	return s.pairs
 }

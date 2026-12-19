@@ -4,6 +4,7 @@ import { defineConfig } from "vite"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import viteReact from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
+import { shellFiles } from "./shell-files.ts"
 
 // STUDIO_URL points the dev server at another Studio, such as an e2e build on its own port.
 const studio = process.env.STUDIO_URL ?? "http://127.0.0.1:7878"
@@ -26,6 +27,7 @@ export default defineConfig({
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     tailwindcss(),
     viteReact(),
+    shellFiles(),
   ],
   build: { outDir: "../internal/webui/static/app", emptyOutDir: true },
   // The highlighting worker loads each language's parser when it needs it.

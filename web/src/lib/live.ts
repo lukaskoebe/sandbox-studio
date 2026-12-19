@@ -1,3 +1,5 @@
+import { isOffline, onConnection, studioSilent } from "@/lib/offline/state"
+
 /**
  * The tab's one socket to Studio (GET /api/live, internal/api/live.go): the change notices of
  * /api/events, and the chats the tab follows, with the events of their streams.
@@ -110,6 +112,7 @@ function connect() {
     open = false
     if (was) for (const f of [...follows.values()]) f.lost()
     if (!wanted()) return
+    studioSilent()
     retry = setTimeout(connect, backoff)
     backoff = Math.min(backoff * 2, maxBackoff)
   }
@@ -139,6 +142,9 @@ function wakeUp() {
   }
   window.addEventListener("online", now)
   document.addEventListener("visibilitychange", now)
+  onConnection(() => {
+    if (!isOffline()) now()
+  })
 }
 
 /** Listens for change notices. Returns what stops listening. */

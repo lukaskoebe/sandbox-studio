@@ -60,6 +60,11 @@
             "description": "Studio was started with -remote=off: the listener stays closed whatever the settings say",
             "type": "boolean"
           },
+          "offlineDays": {
+            "description": "How many days after its last contact a paired device can show what it kept of Studio without a connection; 0 keeps nothing",
+            "format": "int64",
+            "type": "integer"
+          },
           "on": {
             "description": "The listener is listening on at least one address",
             "type": "boolean"
@@ -112,7 +117,8 @@
           "hostname",
           "domains",
           "suggestedSuffix",
-          "devices"
+          "devices",
+          "offlineDays"
         ],
         "type": "object"
       },
@@ -13319,6 +13325,26 @@
         "required": [
           "ok",
           "perMinute"
+        ],
+        "type": "object"
+      },
+      "OfflineInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "How many days after its last contact a device can show what it kept; 0 keeps nothing",
+            "enum": [
+              0,
+              1,
+              3,
+              7
+            ],
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days"
         ],
         "type": "object"
       },
@@ -45258,6 +45284,49 @@
           "remote"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/remote/offline": {
+      "put": {
+        "description": "A paired browser keeps what it last showed of Studio, to read without a connection, for this many days after its last contact. 0 turns that off: each device drops its copies on its next contact. Only on the host.",
+        "operationId": "setRemoteOffline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set how long devices keep offline copies",
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/remote/pairings": {

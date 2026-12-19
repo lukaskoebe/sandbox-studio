@@ -1,3 +1,4 @@
+import { takeStatus } from "./offline/copies"
 import { remoteStateOf, setRemoteState } from "./remote"
 
 export type AuthBootstrapResult = {
@@ -147,7 +148,11 @@ export type LoginState = { authenticated: boolean; ended?: LoginEnded }
 // rather than greet it as new. Per origin: the host's and the remote listener's are apart.
 const loggedInKey = "studio-logged-in"
 
+/** The same for this page: the answer that ends a device's pairing clears its storage too. */
+let loggedIn = false
+
 function rememberLogin(on: boolean) {
+  loggedIn = on
   try {
     if (on) window.localStorage.setItem(loggedInKey, "1")
     else window.localStorage.removeItem(loggedInKey)
@@ -157,6 +162,7 @@ function rememberLogin(on: boolean) {
 }
 
 function hadLogin() {
+  if (loggedIn) return true
   try {
     return window.localStorage.getItem(loggedInKey) === "1"
   } catch {
@@ -171,16 +177,24 @@ export function forgetLogin() {
 
 const endedReasons: readonly string[] = ["update", "expired", "signed-out"]
 
-export async function readAuthStatus(): Promise<boolean> {
-  return (await readLoginState()).authenticated
+export async function readAuthStatus(signal?: AbortSignal): Promise<boolean> {
+  return (await readLoginState(signal)).authenticated
 }
 
-/** Whether this browser is logged in to Studio, and if not, why its login ended. */
-export async function readLoginState(): Promise<LoginState> {
+/**
+ * Whether this browser is logged in to Studio, and if not, why its login ended. Without an answer
+ * before signal aborts, Studio counts as unreachable.
+ */
+export async function readLoginState(
+  signal?: AbortSignal
+): Promise<LoginState> {
+  // Asked first: the answer may clear the browser's storage.
+  const had = hadLogin()
   let response: Response
   try {
     response = await fetch("/api/auth/status", {
       credentials: "same-origin",
+      signal,
       headers: { Accept: "application/json" },
     })
   } catch {
@@ -217,7 +231,10 @@ export async function readLoginState(): Promise<LoginState> {
   }
 
   // A paired phone on the remote listener, or the host itself (lib/remote.ts).
-  setRemoteState(remoteStateOf(result))
+  const remote = remoteStateOf(result)
+  setRemoteState(remote)
+  // What a device keeps to read offline lasts as long as this answer says.
+  takeStatus(result, remote)
   const { authenticated, ended, signIn } = result as {
     authenticated: boolean
     ended?: unknown
@@ -229,8 +246,10 @@ export async function readLoginState(): Promise<LoginState> {
   }
   if (typeof ended === "string" && endedReasons.includes(ended))
     return { authenticated, ended: ended as LoginEnded }
+  // Kept for a reload of the page, past the storage the answer may have cleared.
+  if (had) rememberLogin(true)
   // A device whose passkey signs it in again has its own page (remote-pair.tsx).
-  return { authenticated, ended: hadLogin() && !signIn ? "gone" : undefined }
+  return { authenticated, ended: had && !signIn ? "gone" : undefined }
 }
 
 export function tokenFromLoginInput(value: string): string {

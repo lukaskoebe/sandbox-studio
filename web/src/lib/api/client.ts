@@ -1,6 +1,12 @@
 import createFetchClient from "openapi-fetch"
 import createClient from "openapi-react-query"
 import type { components, paths } from "./schema.gen"
+import {
+  isOffline,
+  OfflineError,
+  studioAnswered,
+  studioSilent,
+} from "@/lib/offline/state"
 import { onDevice } from "@/lib/remote"
 import { askStepUp, isStepUpProblem } from "@/lib/step-up"
 
@@ -17,6 +23,33 @@ fetchClient.use({
     if (response.headers.get("X-Studio-Waiting") === "keychain")
       window.dispatchEvent(new Event("studio-keychain-locked"))
     return response
+  },
+})
+
+/** A read without an answer for this long has the page ask whether Studio is still there. */
+const slowRead = 6000
+
+// On a paired device, requests tell whether Studio answers (lib/offline/connection.ts). While it
+// doesn't, none is sent, and none waits to be sent later: what a tap answered may have changed
+// by the time Studio is back.
+const slow = new WeakMap<Request, ReturnType<typeof setTimeout>>()
+fetchClient.use({
+  onRequest({ request }) {
+    if (!onDevice()) return
+    const read = request.method === "GET" || request.method === "HEAD"
+    if (isOffline()) throw new OfflineError(!read)
+    if (read) slow.set(request, setTimeout(studioSilent, slowRead))
+  },
+  onResponse({ request, response }) {
+    clearTimeout(slow.get(request))
+    if (onDevice()) studioAnswered()
+    return response
+  },
+  onError({ request, error }) {
+    clearTimeout(slow.get(request))
+    // A read its page gave up on says nothing about Studio.
+    const aborted = error instanceof Error && error.name === "AbortError"
+    if (onDevice() && !aborted) studioSilent()
   },
 })
 

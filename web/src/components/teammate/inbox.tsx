@@ -6,6 +6,7 @@ import {
 } from "react"
 import { toast } from "sonner"
 import { ClockIcon, StopIcon, type Icon } from "@phosphor-icons/react"
+import { OfflineOff } from "@/components/offline"
 import { ChatContextMenu } from "@/components/chat/chat-actions"
 import { toolKind } from "@/components/chat/tool-call-card"
 import { ThreadDot } from "@/components/thread-status"
@@ -548,10 +549,12 @@ function LiveLines({
         <Button size="xs" variant="outline" onClick={onOpen}>
           Open thread
         </Button>
-        <Button size="xs" variant="outline" onClick={stop}>
-          <StopIcon weight="fill" />
-          Stop
-        </Button>
+        <OfflineOff>
+          <Button size="xs" variant="outline" onClick={stop}>
+            <StopIcon weight="fill" />
+            Stop
+          </Button>
+        </OfflineOff>
       </span>
     </div>
   )
