@@ -13,7 +13,7 @@ code, its page and its program are the teammate's to improve at any time.
 | Where it runs | Studio serves the file; no computer | the teammate's work computer |
 | Network | none (the artifacts' sandbox and policy) | the computer's rules |
 | Keeps data | no: its data is a file beside it, which the teammate pushes | in the computer's files |
-| On a paired device | yes, through the artifact's address | [no](#on-paired-devices) |
+| On a paired device | yes, through the artifact's address | once the user [says so](#on-paired-devices), per app |
 
 A page is the better choice for anything the teammate can compute ahead: it opens at once, with
 the computer off.
@@ -116,8 +116,54 @@ page that says Starting… and loads again until the port answers.
 A page works on a paired device as it does on the computer: its artifact address is of the
 `read` tier.
 
-A program doesn't yet: it needs an origin of its own on the remote listener. Until then the app's
-page on a device says to open it on the computer that runs Studio.
+A program needs the switch **Also on paired devices**, in the app's options on the computer
+running Studio. It is off for every app. No file, proposal or agent sets it, and it is the host's
+alone (`setAppDevices` is `local`). An app that is removed and added again, or turned into a page,
+has it off again.
+
+The app's page is written by an agent and counts as hostile. It must not reach Studio's API or
+cookies, or another app. [Spike S16](../spikes.md#s16--app-previews-on-a-paired-phone-2026-12-07)
+tested what keeps a page apart in a phone's browser; this is its second candidate
+(`internal/remote/apps.go`):
+
+- **An origin of its own.** Each app has a TLS port on every address the listener binds, from 7900
+  to 7999 (`-addr`'s port + 22 on). An app keeps its port for good, and no other app ever gets it
+  (table `app_ports`, migration 130): a page of the old app still open in a tab would be of the new
+  one's origin. When all hundred were used, the switch says so.
+- **Studio by name only.** A browser counts the ports of one host as one site and sends its cookies
+  to all of them. So while an app is open to devices, the listener answers as Studio by its names
+  only, and the address, another site, is the apps'. By the address it says where Studio is (421).
+  Without a name to answer by, the switch is refused, and if the name is lost later the apps close.
+- **The way in.** On the device, **Open** asks `openAppOnDevice` for a ticket: 256 bits, one use, a
+  minute, for this device and this app. A new tab goes to `/__studio/app-login` with it, gets a
+  `__Host-` cookie (HttpOnly, Secure, SameSite=Strict, named by the port, 8 hours) and goes on by a
+  meta refresh, as a Strict cookie isn't sent on a redirect that another site began.
+- **The gate**, before anything reaches the program: the exact Host; `Sec-Fetch-Site` must be
+  `same-origin` or `none`, so other apps (`same-site`), other sites and browsers that don't say get
+  403; upgrades and unsafe methods need the app's own Origin; service workers are refused; the
+  session's device is checked on every request. A revoke, the switch and the session's end close
+  what is open, WebSockets too. Streams count toward the device's 32.
+- **No cookie crosses.** Nothing in the browser's `Cookie` header reaches the program. The cookies it
+  sets stay in Studio, in a jar for this device and app of at most 100, and go back to it on the
+  next request. A script empties `document.cookie`, so an app can't leave one where another reads it.
+- **Its headers.** Studio sets `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`,
+  `Origin-Agent-Cluster`, `X-Frame-Options`, `frame-ancestors 'self'` and `no-store`, and drops
+  `Clear-Site-Data`, `Alt-Svc`, `Strict-Transport-Security`, `Service-Worker-Allowed`, reporting,
+  CORS grants and interim (1xx) answers.
+- **The program** sees `localhost:<port>` as Host and Origin, and nothing of the device. Redirects to
+  that address lead back to the app's.
+
+What it doesn't keep apart: other web services of this computer, such as a home automation server
+at `http://192.168.178.20:8123`, are on the same address, so a script that gets around the one
+above can read cookies they set for scripts, and remove cookies at that address. Their HttpOnly
+cookies it can't read. The switch's dialog says so. Apps that need `document.cookie` or a service
+worker don't work on devices; local storage does.
+
+The apps' own certificate is the listener's, for the address, signed by Studio's CA. A device that
+opens Studio by a name of the owner's own certificate still needs the CA for apps.
+
+There is no name per app (`prices.apps.example.home`): each would need a DNS server of the user's
+with a wildcard, and flat names in one domain are one site again.
 
 ## The API
 
@@ -125,6 +171,8 @@ page on a device says to open it on the computer that runs Studio.
 |---|---|---|
 | `listApps`, `getApp` | read | with the state, the reason and the last job |
 | `openApp`, `stopApp`, `restartApp` | steer | open answers at once; an `apps` event says what became of it |
+| `openAppOnDevice` | steer | a paired device's ticket into an app it may open |
+| `setAppDevices` | local | [on paired devices](#on-paired-devices) |
 | `removeApp` | step-up | a commit of the user's where the files are in the repository |
 
 Adding one is an approval of the kind `app.publish`, or a `studio.proposal`; a device answers both

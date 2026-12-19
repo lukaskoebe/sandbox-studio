@@ -16,7 +16,7 @@ Your teammate can improve the app at any time without asking: its page, its code
 ## Two kinds of apps
 
 - **A page.** It is a file of the teammate's Studio repository, and the app shows the newest one. It opens at once, with the teammate's computer off, and also on a [paired phone](../remote-access/). It can't reach the internet or anything else in Studio. The teammate updates its numbers by pushing them.
-- **A program.** It runs on the teammate's computer, under that computer's [network rules](../network/), and can save what you enter. Opening it starts the computer if it is off, then the program; that takes a moment, and the app says **Starting…**. It opens on the machine that runs Studio only.
+- **A program.** It runs on the teammate's computer, under that computer's [network rules](../network/), and can save what you enter. Opening it starts the computer if it is off, then the program; that takes a moment, and the app says **Starting…**. It opens on the machine that runs Studio; [let your devices open it too](#on-your-phone) if you want.
 
 Either way Studio's own bar above it says **App by** your teammate, so you always know whose page you are looking at.
 
@@ -31,6 +31,21 @@ Under **⋯** in the bar are **Restart**, **Stop** and **Logs**, and the line th
 If a program fails, the app says why, such as *It exited with code 1 before it answered on port 8000*, with **Restart** and **Logs**. Studio starts one that crashes again by itself, a few times in a row, and then tells your teammate in the chat it was made in, so it can mend it.
 
 The program opens as a [preview](../sandboxes/#open-a-preview), so previews have to be on under **Settings → General**. If they are off, the app's page offers to turn them on.
+
+## On your phone
+
+An app that is a page opens on a [paired device](../remote-access/) like anything else in Studio.
+
+An app with a program opens there once you allow it: on the computer running Studio, open the app and tick **Also on paired devices** under **⋯**. [Remote access](../remote-access/) has to be on, with a name such as `my-pc.lan`. On the phone, the app's page then has **Open**, which opens it in a tab of its own.
+
+- Each app gets its own port, from 7900 on. If the computer has a firewall, let that port in on your home network.
+- While an app is open to your devices, they reach Studio by its name only, no longer by an address such as `192.168.178.20`. A phone paired by the address pairs again by the name.
+- The phone needs Studio's certificate, also if Studio itself uses [your own](../remote-access/#your-own-certificate-such-as-tailscales).
+- After eight hours, open the app from Studio again.
+
+Your teammate wrote that page, so treat it like any other website: it can't reach Studio or your other apps, but don't type a password of yours into it. If you open other services at the same address, such as a home automation server on this computer, the page may be able to read cookies they leave for scripts. Open those by their name, or leave the switch off.
+
+Untick it to close the app to all devices at once.
 
 ## Remove one
 
