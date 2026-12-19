@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/secrets"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -78,6 +79,9 @@ type FileTeammate struct {
 	// UseHostGitIdentity is the teammate's choice to commit as the user. The identity itself
 	// is read on the host that imports the file.
 	UseHostGitIdentity bool `json:"useHostGitIdentity,omitempty"`
+	// OnItsOwn is how far it went without the user. An import sets suggests at most.
+	OnItsOwn string `json:"onItsOwn,omitempty" enum:"suggests,acts" doc:"How far it goes without the user, left out while off; acts is imported as suggests"`
+	OwnTurns int    `json:"ownTurns,omitempty" minimum:"0" maximum:"100" doc:"At acts, how many steps of its own it starts in a day; left out for 6"`
 }
 
 // FileRule is a network rule. Teammate names a teammate of the file; empty means the whole
@@ -129,6 +133,7 @@ type FileTemplate struct {
 type ImportedEnvironment struct {
 	Environment store.Environment `json:"environment"`
 	ToAdd       []ToAdd           `json:"toAdd" doc:"Provider keys and secret values to add"`
+	Suggests    []string          `json:"suggests" doc:"The names of the teammates that acted on their own in the file and only suggest here, until the user turns acts on"`
 	Templates   []string          `json:"templates" doc:"Template specifications of the file, in YAML, to build"`
 }
 
@@ -190,8 +195,11 @@ func (s *Server) buildEnvironmentFile(ctx context.Context, envID string) (Enviro
 		f.Teammates = append(f.Teammates, FileTeammate{
 			Name: t.Name, Role: t.Role, Avatar: t.Avatar, ApprovalScope: t.ApprovalScope, Soul: t.Soul, Harness: t.Harness,
 			Provider: providerName[t.ProviderID], Model: t.Model, Models: t.Models, Effort: t.Effort, GitName: t.GitName, GitEmail: t.GitEmail,
-			UseHostGitIdentity: t.UseHostGitIdentity,
+			UseHostGitIdentity: t.UseHostGitIdentity, OnItsOwn: t.OnItsOwn,
 		})
+		if t.OwnTurns != store.DefaultOwnTurns {
+			f.Teammates[len(f.Teammates)-1].OwnTurns = t.OwnTurns
+		}
 	}
 	for _, r := range rules {
 		// A rule for a time (an hour's allow, the reviewer's day) is a decision, not
@@ -335,6 +343,7 @@ type importPlan struct {
 	teammates []store.Teammate
 	rules     []store.Rule
 	toAdd     []ToAdd
+	suggests  []string
 	templates []string
 }
 
@@ -355,7 +364,7 @@ func (s *Server) createEnvironmentFrom(ctx context.Context, f EnvironmentFile) (
 	if err != nil {
 		return ImportedEnvironment{}, apiError(err)
 	}
-	return ImportedEnvironment{Environment: env, ToAdd: plan.toAdd, Templates: plan.templates}, nil
+	return ImportedEnvironment{Environment: env, ToAdd: plan.toAdd, Suggests: plan.suggests, Templates: plan.templates}, nil
 }
 
 // checkEnvironmentFile validates every part of f and assigns the IDs of the records it makes.
@@ -364,7 +373,7 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 	bad := func(format string, args ...any) error {
 		return huma.Error422UnprocessableEntity(fmt.Sprintf(format, args...))
 	}
-	plan := importPlan{name: f.Name, toAdd: []ToAdd{}, templates: []string{}}
+	plan := importPlan{name: f.Name, toAdd: []ToAdd{}, suggests: []string{}, templates: []string{}}
 	if err := teammates.CheckName("environment", f.Name); err != nil {
 		return plan, apiError(err)
 	}
@@ -423,7 +432,16 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 			ID: store.NewID(), Name: ft.Name, Role: strings.TrimSpace(ft.Role), Avatar: ft.Avatar,
 			ApprovalScope: ft.ApprovalScope, Soul: ft.Soul, Harness: ft.Harness, Model: strings.TrimSpace(ft.Model), Effort: ft.Effort,
 			GitName: strings.TrimSpace(ft.GitName), GitEmail: strings.TrimSpace(ft.GitEmail),
-			UseHostGitIdentity: ft.UseHostGitIdentity,
+			UseHostGitIdentity: ft.UseHostGitIdentity, OnItsOwn: atMostSuggests(ft.OnItsOwn), OwnTurns: ft.OwnTurns,
+		}
+		if !slices.Contains([]string{store.OwnOff, store.OwnSuggests, store.OwnActs}, ft.OnItsOwn) {
+			return plan, bad("teammate %q has an unknown onItsOwn", p.Name)
+		}
+		if ft.OwnTurns < 0 || ft.OwnTurns > nextstep.MaxOwnTurns {
+			return plan, bad("teammate %q has own turns out of range: at most %d a day", p.Name, nextstep.MaxOwnTurns)
+		}
+		if ft.OnItsOwn != p.OnItsOwn {
+			plan.suggests = append(plan.suggests, p.Name)
 		}
 		if p.ApprovalScope == "" {
 			p.ApprovalScope = teammates.ScopeEnvironment

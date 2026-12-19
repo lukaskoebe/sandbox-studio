@@ -400,6 +400,9 @@ func TestCopyTeammate(t *testing.T) {
 		t.Fatalf("taken name: %d %s", rec.Code, rec.Body)
 	}
 	copyURL := base + "/" + ada.ID + "/copy"
+	if _, err := s.Store.SetTeammateOnItsOwn(ctx, work.ID, ada.ID, new(store.OwnActs), new(3)); err != nil {
+		t.Fatal(err)
+	}
 	ch, unsubscribe := s.Bus.Subscribe()
 	defer unsubscribe()
 
@@ -416,6 +419,10 @@ func TestCopyTeammate(t *testing.T) {
 		t.Fatalf("copied settings differ: %+v", copied)
 	}
 	expectEvent(t, ch, events.Event{Topic: events.TopicTeammates, EnvironmentID: private.ID})
+	// A teammate that acts on its own only suggests in its copy.
+	if copied.OnItsOwn != store.OwnSuggests || copied.OwnTurns != 3 {
+		t.Fatalf("the copy is on its own: %q, %d", copied.OnItsOwn, copied.OwnTurns)
+	}
 	// The remembered pattern level, sandboxes and secrets stay behind.
 	if got, _ := s.Store.Teammate(ctx, private.ID, copied.ID); got.ApprovalPattern != "" {
 		t.Fatalf("the pattern level was copied: %q", got.ApprovalPattern)

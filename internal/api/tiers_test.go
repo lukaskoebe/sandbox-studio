@@ -236,6 +236,7 @@ func TestDeviceMayDecide(t *testing.T) {
 		{"a credential", kind("browser.credential"), "allow", "", nil, "", false, false, true},
 		{"an MCP call", kind("mcp.call"), "allow", "", nil, "", false, false, true},
 		{"a soul", kind("teammate.soul"), "allow", "", nil, "", false, false, true},
+		{"a proposed next step", kind("chat.next"), "allow", "", nil, "", false, true, true},
 		{"a suggested rule", kind("suggest.createRule"), "allow", "", nil, "", false, false, true},
 		{"a suggested tool policy", kind("suggest.setMCPToolPolicy"), "allow", "", nil, "", false, false, true},
 		{"a suggested tool note", kind("suggest.setMCPToolNote"), "allow", "", nil, "", false, false, true},

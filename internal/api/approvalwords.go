@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 )
 
 // The words for an approval that the TUI's lists and cards and Studio's notifications
@@ -39,6 +40,8 @@ func ApprovalKindTitle(kind string) string {
 		return "Agent permission"
 	case "teammate.ask":
 		return "Question to a teammate"
+	case nextstep.Kind:
+		return "Next step"
 	}
 	return "Request"
 }
@@ -58,6 +61,8 @@ func ApprovalSource(a ApprovalView) string {
 		return firstOf(a.ForgeResolve.Teammate, a.ForgeResolve.Sandbox)
 	case a.TeammateAsk != nil:
 		return a.TeammateAsk.From
+	case a.NextStep != nil:
+		return firstOf(a.NextStep.TeammateName, a.NextStep.SandboxName)
 	case a.MemoryShare != nil:
 		return a.MemoryShare.TeammateName
 	case a.BrowserAction != nil:
@@ -76,6 +81,8 @@ func ApprovalSource(a ApprovalView) string {
 // value: a credential approval names the vault secret.
 func ApprovalSummary(a ApprovalView) string {
 	switch {
+	case a.NextStep != nil:
+		return "Proposes a next step: " + a.NextStep.Title
 	case a.Git != nil:
 		return GitApprovalSummary(a)
 	case a.ForgeReview != nil:

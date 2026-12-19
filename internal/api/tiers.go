@@ -65,6 +65,8 @@ var tierLists = map[remote.Tier][]string{
 		"stopMCPWatch",
 		// reminders agents set
 		"cancelReminder", "endTeammateFallback",
+		// a teammate that goes on by itself: off needs no passkey check, on does
+		"stopTeammateOnItsOwn",
 		// a local MCP server's VM, as a computer's
 		"stopMCPBroker",
 		// jobs and a chat's background work
@@ -107,10 +109,10 @@ var tierLists = map[remote.Tier][]string{
 		// pushes and pull requests
 		"openPullRequest", "pushAgain", "revertApproval",
 		// rules and security levels
-		"createRule", "updateRule", "deleteRule", "revokeGrant", "editEnvironmentRepositoryFile", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
+		"createRule", "updateRule", "deleteRule", "revokeGrant", "editEnvironmentRepositoryFile", "deleteEnvironmentRepositoryFile", "setSecurityLevel", "setUnknown", "setTeammateSecurityLevel",
 		// teammates
 		"createTeammate", "updateTeammate", "deleteTeammate", "copyTeammate", "createDefaultTeammate", "setTeammateMemory", "setTeammateRepository", "checkTeammateMemoryStorage", "setTeammateMemoryStorage", "setTeammateSettingsStorage", "setLeadSettings",
-		"setTeammateTurns", "setTeammateFallback", "setTeammateEffort", "setTeammateAlwaysApproveTasks",
+		"setTeammateTurns", "setTeammateFallback", "setTeammateEffort", "setTeammateAlwaysApproveTasks", "setTeammateOnItsOwn",
 		// providers and their sign-ins
 		"createProvider", "updateProvider", "deleteProvider", "switchProviderToTerminal", "setStudioModel", "listProviderModels", "getProviderLogin", "startProviderLogin", "cancelProviderLogin",
 		"sendProviderLoginCode", "pasteProviderLoginToken",

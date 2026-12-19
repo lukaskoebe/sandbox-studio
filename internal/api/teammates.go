@@ -535,7 +535,8 @@ func (s *Server) registerTeammates(api huma.API) {
 		OperationID: "copyTeammate", Method: http.MethodPost, Path: "/api/environments/{env}/teammates/{id}/copy", Tags: []string{"teammates"},
 		DefaultStatus: http.StatusCreated,
 		Description: "Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, " +
-			"harness, model, git identity and approval scope. The copy uses the target environment's provider of the same kind, preferring one with the same name; " +
+			"harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own " +
+			"only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; " +
 			"without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied.",
 	}, func(ctx context.Context, in *copyTeammateIn) (*struct{ Body store.Teammate }, error) {
 		src, err := s.Store.Teammate(ctx, in.Env, in.ID)
@@ -554,7 +555,7 @@ func (s *Server) registerTeammates(api huma.API) {
 		p := store.Teammate{
 			ID: store.NewID(), EnvironmentID: target, Role: src.Role, Avatar: src.Avatar, ApprovalScope: src.ApprovalScope,
 			Soul: src.Soul, Harness: src.Harness, Model: src.Model, Models: src.Models, Effort: src.Effort, GitName: src.GitName, GitEmail: src.GitEmail,
-			UseHostGitIdentity: src.UseHostGitIdentity,
+			UseHostGitIdentity: src.UseHostGitIdentity, OnItsOwn: atMostSuggests(src.OnItsOwn), OwnTurns: src.OwnTurns,
 		}
 		if p.ProviderID, err = s.matchingProvider(ctx, in.Env, target, src.ProviderID); err != nil {
 			return nil, err
