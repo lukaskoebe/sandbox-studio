@@ -115,7 +115,11 @@ func companionInstall(c store.MCPCompanion, pin *store.MCPCompanionPin) (agentpr
 
 // checkCompanions checks a package server's companions and fills in their defaults. Their
 // secrets must be of the environment, as a field's.
-func (s *Service) checkCompanions(ctx context.Context, envID string, list []store.MCPCompanion) ([]store.MCPCompanion, error) {
+func (s *Service) checkCompanions(ctx context.Context, m store.MCPServer, list []store.MCPCompanion) ([]store.MCPCompanion, error) {
+	envID := m.EnvironmentID
+	if len(list) > 0 && IsImage(m) {
+		return nil, invalid("a server that runs a container image takes no companion programs: they run beside a package's program, not in a container")
+	}
 	if len(list) > agentproto.MaxCompanions {
 		return nil, invalid("a server has at most %d companion programs", agentproto.MaxCompanions)
 	}

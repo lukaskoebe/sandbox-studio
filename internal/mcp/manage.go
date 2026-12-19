@@ -127,7 +127,7 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 		if !IsPackage(m) {
 			return m, invalid("companion programs run next to a package server's processes: a remote server has none")
 		}
-		list, err := s.checkCompanions(ctx, m.EnvironmentID, *c.Companions)
+		list, err := s.checkCompanions(ctx, m, *c.Companions)
 		if err != nil {
 			return m, err
 		}

@@ -85,13 +85,15 @@ type MCPParsed struct {
 
 // MCPPackage is a package of a server.json, or the one a Claude-style stdio entry names.
 type MCPPackage struct {
-	Registry string       `json:"registry" doc:"npm, pypi, or another registry Studio doesn't install from"`
-	Package  string       `json:"package"`
-	Version  string       `json:"version" doc:"The exact version Studio installs"`
+	Registry string       `json:"registry" doc:"npm, pypi, oci for a container image, or another registry Studio doesn't install from"`
+	Package  string       `json:"package" doc:"The package's name; a container image's full one, such as ghcr.io/acme/mcp"`
+	Version  string       `json:"version" doc:"The exact version Studio installs; a container image's tag, empty for one named by its digest"`
 	Fields   []SetupField `json:"fields" doc:"Secret fields can be in placeholder mode: see createMCPServer's placeholders"`
 	Given    []string     `json:"given" doc:"Fields whose value the JSON held, such as a Claude-style entry's literal env value of a secret's name (MAIL_PASSWORD) or shape: they need no value in createMCPServer"`
 	Command  *Command     `json:"command,omitempty" doc:"What Studio will install and run, fields as {name}; absent for a package it can't use"`
-	Unusable string       `json:"unusable,omitempty" doc:"Why Studio can't use the package, such as an OCI image"`
+	// Image is absent for another package, and for an image whose registry didn't answer.
+	Image    *MCPImageInfo `json:"image,omitempty" doc:"The container image the tag means now, which Studio pins"`
+	Unusable string        `json:"unusable,omitempty" doc:"Why Studio can't use the package, such as one that serves HTTP itself"`
 }
 
 // MCPRemote is one way to reach a server, of a server.json's remotes.
@@ -124,12 +126,20 @@ func FormView(p Parsed) MCPParsed {
 		out.Remotes = append(out.Remotes, mr)
 	}
 	for i, pkg := range p.Server.Packages {
-		mp := MCPPackage{Registry: pkg.RegistryType, Package: pkg.Identifier, Version: pkg.Version, Fields: pkg.Fields()}
+		mp := MCPPackage{Registry: pkg.RegistryType, Fields: pkg.Fields()}
+		mp.Package, mp.Version = pkg.named()
 		if i < len(p.Unusable) && p.Unusable[i] != "" {
 			mp.Unusable = p.Unusable[i]
 		} else {
 			c := ParsedCommand(p, i)
 			mp.Command = &c
+			if i < len(p.Images) && p.Images[i] != nil {
+				img := p.Images[i]
+				mp.Image = &MCPImageInfo{Digest: img.Digest, Size: img.Size, Created: img.Created}
+				if run, err := startImage(pkg, p.install(i)); err == nil && run != nil {
+					mp.Image.Keeps = run.Volumes
+				}
+			}
 		}
 		if mp.Fields == nil {
 			mp.Fields = []SetupField{}

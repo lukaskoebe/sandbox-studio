@@ -515,6 +515,14 @@ func (d *drafter) fail(err error) {
 
 // finish is the lookup's answer: its drafts and what it skipped, or why it found nothing.
 func (d *drafter) finish(out LinkLookup, found bool) (LinkLookup, error) {
+	// A package before a container image of the same server, which takes a bigger VM.
+	image := func(dr LinkDraft) int {
+		if strings.HasPrefix(dr.Title, "docker ") || strings.HasPrefix(dr.Title, "podman ") {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(d.drafts, func(a, b LinkDraft) int { return image(a) - image(b) })
 	out.Drafts, out.Skipped = d.drafts, d.skipped
 	switch {
 	case len(out.Drafts) > 0 || len(out.Skipped) > 0:
@@ -894,7 +902,7 @@ func asField(name, value string) (string, bool) {
 }
 
 // draftEntry drafts one mcpServers entry of a document: a remote it reaches, or npx or uvx
-// with its package pinned. Other commands are skipped, saying why; a package lookup keeps only
+// with its package pinned, or a container image. Other commands are skipped, saying why; a package lookup keeps only
 // the entries that run its package.
 func (d *drafter) draftEntry(ctx context.Context, de docEntry, from string) {
 	var command, rawURL, serverURL, typ string
@@ -945,17 +953,19 @@ func (d *drafter) draftEntry(ctx context.Context, de docEntry, from string) {
 			args, notes, err = d.pinNpx(ctx, args)
 		case "uvx":
 			args, notes, err = d.pinUvx(ctx, args)
+		case "docker", "podman":
+			if d.only != nil {
+				return
+			}
+			// The digest is pinned as the setup form reads the draft.
+			args, env, err = splitDockerEnv(args, env)
 		default:
 			if d.only != nil {
 				return
 			}
-			if base == "docker" || base == "podman" {
-				skip("it runs a container image, which Studio doesn't run")
-				return
-			}
 			// node, python, uv run…: a program of the repository's checkout.
 			d.skip(LinkSkipped{Title: cmp.Or(rawURL, title), Label: de.label, From: from, FromSource: true,
-				Why: "it runs " + base + ": Studio installs npm and PyPI packages, run with npx or uvx", JSON: sourceEntry(de)})
+				Why: "it runs " + base + ": Studio installs npm and PyPI packages, run with npx or uvx, and container images", JSON: sourceEntry(de)})
 			return
 		}
 		switch {

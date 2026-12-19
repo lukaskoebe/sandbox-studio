@@ -15,13 +15,14 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
-// Package is a server.json entry for a server Studio installs from npm or PyPI and runs in a
-// broker VM of its own, speaking MCP over stdio (docs/mcp.md#local-servers).
+// Package is a server.json entry for a server Studio installs from npm or PyPI, or as a
+// container image (image.go), and runs in a broker VM of its own, speaking MCP over stdio
+// (docs/mcp.md#local-servers).
 type Package struct {
 	RegistryType         string     `json:"registryType"`
 	RegistryBaseURL      string     `json:"registryBaseUrl,omitempty"`
 	Identifier           string     `json:"identifier"`
-	Version              string     `json:"version"`
+	Version              string     `json:"version,omitempty"`
 	RuntimeHint          string     `json:"runtimeHint,omitempty"`
 	Transport            *Transport `json:"transport,omitempty"`
 	RuntimeArguments     []Argument `json:"runtimeArguments,omitempty"`
@@ -67,31 +68,23 @@ var programName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 var fieldName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
 // checkPackage accepts a package Studio can install and run: npm or PyPI from the default
-// registry, at an exact version, over stdio, with secrets in its environment only.
+// registry, at an exact version, or a container image, over stdio, with secrets in its
+// environment only.
 func checkPackage(p Package) error {
 	switch p.RegistryType {
 	case agentproto.RegistryNPM, agentproto.RegistryPyPI:
-	case "oci":
-		return errors.New("Studio doesn't run OCI images yet: use the server's npm or PyPI package")
+		if err := checkRelease(p); err != nil {
+			return err
+		}
+	case agentproto.RegistryOCI:
+		if err := checkImagePackage(p); err != nil {
+			return err
+		}
 	default:
-		return fmt.Errorf("registry type %q: Studio installs npm and PyPI packages only", p.RegistryType)
-	}
-	if b := strings.TrimSuffix(p.RegistryBaseURL, "/"); b != "" && b != defaultRegistry[p.RegistryType] {
-		return fmt.Errorf("registry %s: Studio installs from %s only", p.RegistryBaseURL, defaultRegistry[p.RegistryType])
-	}
-	if !agentproto.ValidPackage(p.RegistryType, p.Identifier) {
-		return fmt.Errorf("%q isn't a valid %s package name", p.Identifier, p.RegistryType)
-	}
-	if !agentproto.ExactVersion(p.RegistryType, p.Version) {
-		return fmt.Errorf("version %q of %s isn't one exact release: pin one, such as %s", p.Version, p.Identifier, pinExample(p.RegistryType, p.Identifier))
+		return fmt.Errorf("registry type %q: Studio installs npm and PyPI packages and container images only", p.RegistryType)
 	}
 	if p.Transport != nil && p.Transport.Type != "" && p.Transport.Type != "stdio" {
 		return fmt.Errorf("transport %s: Studio runs packages that speak stdio; one that serves HTTP itself isn't supported yet", p.Transport.Type)
-	}
-	for _, a := range p.RuntimeArguments {
-		if !isYes(a) {
-			return fmt.Errorf("runtime argument %q: Studio runs the installed program itself, without npx or uvx, so it takes no runtime arguments", argText(a))
-		}
 	}
 	for i, a := range p.PackageArguments {
 		if err := checkArgument(a); err != nil {
@@ -108,6 +101,25 @@ func checkPackage(p Package) error {
 	}
 	if fields := p.Fields(); len(fields) > agentproto.MaxMCPEnv {
 		return fmt.Errorf("the package takes %d fields, more than %d", len(fields), agentproto.MaxMCPEnv)
+	}
+	return nil
+}
+
+// checkRelease accepts one exact release of the default npm or PyPI registry.
+func checkRelease(p Package) error {
+	if b := strings.TrimSuffix(p.RegistryBaseURL, "/"); b != "" && b != defaultRegistry[p.RegistryType] {
+		return fmt.Errorf("registry %s: Studio installs from %s only", p.RegistryBaseURL, defaultRegistry[p.RegistryType])
+	}
+	if !agentproto.ValidPackage(p.RegistryType, p.Identifier) {
+		return fmt.Errorf("%q isn't a valid %s package name", p.Identifier, p.RegistryType)
+	}
+	if !agentproto.ExactVersion(p.RegistryType, p.Version) {
+		return fmt.Errorf("version %q of %s isn't one exact release: pin one, such as %s", p.Version, p.Identifier, pinExample(p.RegistryType, p.Identifier))
+	}
+	for _, a := range p.RuntimeArguments {
+		if !isYes(a) {
+			return fmt.Errorf("runtime argument %q: Studio runs the installed program itself, without npx or uvx, so it takes no runtime arguments", argText(a))
+		}
 	}
 	return nil
 }
@@ -201,7 +213,7 @@ func (p Package) Fields() []SetupField {
 		vars(a.Value, a.Variables)
 	}
 	where = "env"
-	for _, e := range p.EnvironmentVariables {
+	for _, e := range p.env() {
 		if e.Value == "" {
 			add(e.Name, e.Input)
 			continue
@@ -243,7 +255,7 @@ func (p Package) run(values map[string]string) ([]string, map[string]string) {
 		}
 	}
 	env := map[string]string{}
-	for _, e := range p.EnvironmentVariables {
+	for _, e := range p.env() {
 		v, ok := fill(e.Value)
 		if e.Value == "" {
 			v = values[e.Name]
@@ -279,6 +291,9 @@ func PackageOf(m store.MCPServer) (Package, error) {
 // companions, each download pinned to the hash an earlier install of its source found.
 func installRequest(slug string, in store.MCPInstall, companions []store.MCPCompanion) (agentproto.MCPInstall, error) {
 	req := agentproto.MCPInstall{Server: slug, Registry: in.Registry, Package: in.Package, Version: in.Version, Bin: in.Bin, Python: in.Python}
+	if in.Registry == agentproto.RegistryOCI {
+		req.Version, req.Size = in.Integrity, in.Size // the digest: a tag may move
+	}
 	m := store.MCPServer{Install: &in}
 	for _, c := range companions {
 		ci, err := companionInstall(c, pinOf(m, c))
@@ -310,7 +325,18 @@ func CommandOf(slug string, p Package, in store.MCPInstall, values map[string]st
 		req.Companions = nil
 	}
 	c := Command{Install: []string{}, Hosts: append(agentproto.MCPInstallHosts(in.Registry), agentproto.CompanionHosts(req)...), Env: map[string]string{}}
-	for _, step := range agentproto.MCPInstallSteps(req) {
+	image := in.Registry == agentproto.RegistryOCI
+	steps := agentproto.MCPInstallSteps(req)
+	if image {
+		if r, err := p.imageRef(); err == nil {
+			c.Hosts = r.Hosts()
+		}
+		if req.Version == "" {
+			// The registry didn't say yet: the install pins the tag's digest.
+			steps = []agentproto.MCPStep{{Args: []string{"docker", "pull", strings.TrimSuffix(in.Package+":"+in.Version, ":")}}}
+		}
+	}
+	for _, step := range steps {
 		line := shellLine(step.Args)
 		if step.Stdin != "" {
 			line = "printf '%s\\n' " + shellQuote(strings.TrimSuffix(step.Stdin, "\n")) + " | " + line
@@ -319,10 +345,13 @@ func CommandOf(slug string, p Package, in store.MCPInstall, values map[string]st
 	}
 	program := in.Path
 	if program == "" {
-		program = expectedProgram(req)
+		program = expectedProgram(req, in.Version)
 	}
 	args, env := p.run(values)
 	c.Run = shellLine(append([]string{program}, args...))
+	if run, err := startImage(p, in); err == nil && image {
+		c.Run = shellLine(agentproto.MCPImageCommand(agentproto.StartMCP{Server: slug, Command: append([]string{program}, args...), Env: env, Image: run}, ""))
+	}
 	maps.Copy(c.Env, env)
 	if len(companions) > 0 {
 		c.Companions = companionCommands(slug, companions, &in)
@@ -332,7 +361,13 @@ func CommandOf(slug string, p Package, in store.MCPInstall, values map[string]st
 
 // expectedProgram is where an install of in will most likely put its program, for showing
 // before it ran: the guest picks it as npx or uvx would.
-func expectedProgram(in agentproto.MCPInstall) string {
+func expectedProgram(in agentproto.MCPInstall, tag string) string {
+	switch {
+	case in.Registry == agentproto.RegistryOCI && in.Version == "": // not resolved yet
+		return strings.TrimSuffix(in.Package+":"+tag, ":")
+	case in.Registry == agentproto.RegistryOCI:
+		return agentproto.MCPImageProgram(in.Package, in.Version)
+	}
 	name := in.Bin
 	if name == "" {
 		name = in.Package[strings.LastIndex(in.Package, "/")+1:]
@@ -387,7 +422,11 @@ func ParsedCommand(p Parsed, i int) Command {
 // install is what an install of package i of p starts from.
 func (p Parsed) install(i int) store.MCPInstall {
 	pkg := p.Server.Packages[i]
-	in := store.MCPInstall{Registry: pkg.RegistryType, Package: pkg.Identifier, Version: pkg.Version}
+	in := store.MCPInstall{Registry: pkg.RegistryType}
+	in.Package, in.Version = pkg.named()
+	if i < len(p.Images) && p.Images[i] != nil {
+		pin(&in, *p.Images[i])
+	}
 	if i == 0 {
 		in.Bin = p.Bin
 	}
@@ -431,7 +470,8 @@ func shellQuote(s string) string {
 
 // parseStdio converts a Claude-style stdio entry into a server.json with one package. Studio
 // installs the package at setup and runs its program, so the command must be npx or uvx with
-// an exact version: `npx -y pkg@1.2.3`, `uvx pkg==1.2.3` or `uvx --from pkg==1.2.3 tool`. The
+// an exact version: `npx -y pkg@1.2.3`, `uvx pkg==1.2.3` or `uvx --from pkg==1.2.3 tool`; or
+// docker or podman with `run` and an image. The
 // rest of args are the program's, each ${NAME} in them a field. An environment value is the
 // variable's own when it is written out, and each ${NAME} in it a field (claudeValue).
 func parseStdio(name, command string, args []string, env map[string]string) (Parsed, error) {
@@ -443,10 +483,12 @@ func parseStdio(name, command string, args []string, env map[string]string) (Par
 		p, bin, args, err = parseNpx(args)
 	case "uvx":
 		p, bin, args, err = parseUvx(args)
+	case "docker", "podman":
+		p, args, env, err = parseDocker(args, env)
 	case "":
 		return Parsed{}, invalid("the stdio entry has no command")
 	default:
-		return Parsed{}, invalid("command %q: Studio installs servers run with npx or uvx, at an exact version, such as npx -y pkg@1.2.3 or uvx pkg==1.2.3", command)
+		return Parsed{}, invalid("command %q: Studio installs servers run with npx or uvx, at an exact version, such as npx -y pkg@1.2.3 or uvx pkg==1.2.3, or a container image with docker run", command)
 	}
 	if err != nil {
 		return Parsed{}, invalid("%v", err)
@@ -475,7 +517,8 @@ func parseStdio(name, command string, args []string, env map[string]string) (Par
 		return Parsed{}, invalid("%v", err)
 	}
 	if name == "" {
-		name = p.Identifier[strings.LastIndex(p.Identifier, "/")+1:]
+		name, _ = p.named()
+		name = name[strings.LastIndex(name, "/")+1:]
 	}
 	sj := ServerJSON{Name: "custom/" + slugFrom(name), Title: name, Packages: []Package{p}}
 	b, err := json.Marshal(sj)

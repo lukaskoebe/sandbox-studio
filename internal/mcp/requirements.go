@@ -21,8 +21,8 @@ import (
 // checkReleasesFor bounds the lookups of one setup form.
 const checkReleasesFor = 10 * time.Second
 
-// CheckReleases reads each usable PyPI package of p from PyPI and picks the Python it runs on.
-// A release no Python satisfies, or one PyPI doesn't have, becomes unusable, saying why. One
+// CheckReleases reads each usable PyPI package of p from PyPI and picks the Python it runs on,
+// and resolves its container images (checkImages). A release no Python satisfies, or one PyPI doesn't have, becomes unusable, saying why. One
 // Studio can't look up stays as it is: the install looks again.
 func (s *Service) CheckReleases(ctx context.Context, p *Parsed) {
 	n := len(p.Server.Packages)
@@ -30,11 +30,12 @@ func (s *Service) CheckReleases(ctx context.Context, p *Parsed) {
 		p.Unusable = append(p.Unusable, "")
 	}
 	p.Pythons, p.RequiresPython = make([]string, n), make([]string, n)
+	ctx, cancel := context.WithTimeout(ctx, checkReleasesFor)
+	defer cancel()
+	s.checkImages(ctx, p)
 	if s.Index == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, checkReleasesFor)
-	defer cancel()
 	for i, pkg := range p.Server.Packages {
 		if p.Unusable[i] != "" || pkg.RegistryType != agentproto.RegistryPyPI {
 			continue

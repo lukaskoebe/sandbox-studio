@@ -337,13 +337,13 @@ func registryFound(e RegistryServer) FoundServer {
 	f := FoundServer{Ref: "registry:" + e.Name + "@" + e.Version, Kind: "registry", Title: cmpOr(e.Title, e.Name), Description: e.Description, Version: e.Version}
 	switch {
 	case e.Remote && e.Local:
-		f.Runs = "a remote server, or a package Studio runs in a VM of its own"
+		f.Runs = "a remote server, or a package or image Studio runs in a VM of its own"
 	case e.Remote:
 		f.Runs = "a remote server"
 	case e.Local:
-		f.Runs = "a package Studio runs in a VM of its own"
+		f.Runs = "a package or image Studio runs in a VM of its own"
 	default:
-		f.Runs = "Studio can't run it: it has no remote Studio reaches and no npm or PyPI package"
+		f.Runs = "Studio can't run it: it has no remote Studio reaches and no package or image Studio can run"
 	}
 	if e.Status != "" && e.Status != "active" {
 		f.Notes = append(f.Notes, "The registry marks it "+e.Status+".")

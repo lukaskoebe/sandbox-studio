@@ -86,7 +86,7 @@ type RegistryServer struct {
 	// Remote and Local say whether Studio can set it up: it has a remote Studio reaches, or a
 	// package Studio can run.
 	Remote    bool       `json:"remote" doc:"It has a remote Studio reaches"`
-	Local     bool       `json:"local" doc:"It has an npm or PyPI package Studio can install and run in a VM of its own"`
+	Local     bool       `json:"local" doc:"It has an npm or PyPI package or a container image Studio can install and run in a VM of its own"`
 	Status    string     `json:"status,omitempty" doc:"The registry's status: active, deprecated or deleted"`
 	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
@@ -106,7 +106,7 @@ type RegistryPkg struct {
 	Version      string `json:"version,omitempty"`
 	Transport    string `json:"transport,omitempty" doc:"stdio, streamable-http or sse"`
 	Usable       bool   `json:"usable" doc:"Studio can install it and run it in a VM of its own"`
-	Unusable     string `json:"unusable,omitempty" doc:"Why Studio can't run it, such as an OCI image"`
+	Unusable     string `json:"unusable,omitempty" doc:"Why Studio can't run it, such as one that serves HTTP itself"`
 }
 
 // registryEntry is one entry of the registry's answers: a server.json and the registry's own

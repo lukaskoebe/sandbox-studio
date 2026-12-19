@@ -18,6 +18,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/imageref"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -116,6 +117,9 @@ type Parsed struct {
 	Pythons []string
 	// RequiresPython are, by index, the PyPI releases' requires-python CheckReleases read.
 	RequiresPython []string
+	// Images are, by index, the container images CheckReleases resolved; nil for another package,
+	// or an image whose registry didn't answer.
+	Images []*imageref.Image
 	// Bin is the program a Claude-style entry runs when it isn't the package's own, as in
 	// `uvx --from pkg==1.0 tool`.
 	Bin string
@@ -128,7 +132,8 @@ var claudeVariable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)
 
 // ParseCustom reads custom JSON: a server.json with remotes or packages, a Claude-style
 // {"mcpServers": {"name": {...}}} with one server, or one such entry alone. An entry is of type
-// http or sse with a url and headers, or a stdio command: npx or uvx with a pinned package.
+// http or sse with a url and headers, or a stdio command: npx or uvx with a pinned package, or
+// docker run with an image.
 // A link alone, such as https://mcp.example.com/mcp, is an entry of type http with that url.
 func ParseCustom(raw []byte) (Parsed, error) {
 	if link := strings.TrimSpace(string(raw)); !strings.ContainsAny(link, " \t\r\n{\"") &&
@@ -181,7 +186,7 @@ func parseServerJSON(raw []byte) (Parsed, error) {
 			return Parsed{}, invalid("remote %d: %v", i, err)
 		}
 	}
-	// A package Studio can't run, such as an OCI image, doesn't spoil the others.
+	// A package Studio can't run, such as a NuGet one, doesn't spoil the others.
 	unusable := make([]string, len(sj.Packages))
 	usable := len(sj.Remotes)
 	for i, p := range sj.Packages {

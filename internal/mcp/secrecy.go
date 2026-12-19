@@ -36,6 +36,16 @@ func switchSecret(raw json.RawMessage, target string, set map[string]bool) (json
 	}
 	item, _ := items[i].(map[string]any)
 	ents, _ := item[entries].([]any)
+	if kind == "package" {
+		more, err := declareRuntimeEnv(raw, i, set)
+		if err != nil {
+			return nil, err
+		}
+		if len(more) > 0 {
+			ents = append(ents, more...)
+			item[entries] = ents
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(set)) {
 		found := false
 		for _, e := range ents {
@@ -116,6 +126,36 @@ func switchSecret(raw json.RawMessage, target string, set map[string]bool) (json
 		if f, ok := findField(fields, name); !ok || f.Secret != secret {
 			return nil, invalid("%s also goes on the server's command line or in its URL, where Studio puts no secrets: it stays a value", name)
 		}
+	}
+	return out, nil
+}
+
+// declareRuntimeEnv is package i's variables that only its docker options name and whose field
+// set switches, as entries of environmentVariables, which win over the options.
+func declareRuntimeEnv(raw json.RawMessage, i int, set map[string]bool) ([]any, error) {
+	var sj ServerJSON
+	if err := json.Unmarshal(raw, &sj); err != nil || i >= len(sj.Packages) {
+		return nil, err
+	}
+	p := sj.Packages[i]
+	var out []any
+	for _, e := range p.env()[len(p.EnvironmentVariables):] {
+		names := []string{e.Name}
+		for _, m := range variable.FindAllStringSubmatch(e.Value, -1) {
+			names = append(names, m[1])
+		}
+		if !slices.ContainsFunc(names, func(n string) bool { _, ok := set[n]; return ok }) {
+			continue
+		}
+		b, err := json.Marshal(e)
+		if err != nil {
+			return nil, err
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
 	}
 	return out, nil
 }

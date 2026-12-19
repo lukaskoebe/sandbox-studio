@@ -656,6 +656,9 @@ func (s *Service) deviceSeen(ctx context.Context, m store.MCPServer, brokerID, c
 // SignInFiles are where a local server's program keeps its sign-in, when its server.json says
 // (signInMeta); nil when Studio doesn't know.
 func SignInFiles(m store.MCPServer) []string {
+	if IsImage(m) {
+		return nil // they would be in its containers, which keep volumes only (ForgetSignIn)
+	}
 	var sj struct {
 		Meta map[string]json.RawMessage `json:"_meta"`
 	}
@@ -706,7 +709,7 @@ func (s *Service) BrokerLoginOf(ctx context.Context, m store.MCPServer) (*Broker
 
 // ForgetSignIn removes a local server's sign-in from its broker VM's home: the files its
 // program keeps it in, when Studio knows them (Sign out), or with reset the whole home, seeded
-// again as the image left it (Forget the sign-in). The server's processes stop first; the
+// again as the image left it (Forget the sign-in), and an image server's volumes with it. The server's processes stop first; the
 // install and the VM's network rules stay.
 func (s *Service) ForgetSignIn(ctx context.Context, m store.MCPServer, reset bool) (store.MCPServer, error) {
 	if !IsPackage(m) {
