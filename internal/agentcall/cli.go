@@ -113,6 +113,7 @@ var commandNames = map[string]struct {
 	agentproto.MethodTaskAddNote:                {"task note", []string{"task_id", "note"}},
 	agentproto.MethodTaskSchedule:               {"task schedule", []string{"task_id"}},
 	agentproto.MethodRemind:                     {"remind", []string{"note"}},
+	agentproto.MethodNextStep:                   {"next", []string{"title"}},
 	agentproto.MethodGitPushStatus:              {"git pushes", nil},
 	agentproto.MethodGitRepositories:            {"git repos", []string{"query"}},
 	agentproto.MethodGitPullRequestStatus:       {"pr status", []string{"branch"}},

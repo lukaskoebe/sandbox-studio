@@ -351,6 +351,9 @@ const (
 	// MethodRemind adds, replaces, cancels or lists the reminders of the agent's chat
 	// (docs/design/scheduled-tasks.md#reminders).
 	MethodRemind = "remind"
+	// MethodNextStep sets the next step of the agent's chat: a turn Studio starts once the running
+	// one ends, or proposes to the user (docs/teammates.md#on-its-own).
+	MethodNextStep = "next_step"
 
 	// MethodChatsList and MethodChatRead show an agent its teammate's other chats: what they
 	// work on, and what they said (docs/agent-cli.md#other-chats).

@@ -52,6 +52,8 @@ const (
 	// Ask is a question another teammate asked with `studio ask`, or the answer to the agent's
 	// own (internal/peers).
 	Ask = "ask"
+	// Next is a next step the agent set itself with `studio next`, at Acts (internal/nextstep).
+	Next = "next"
 	// Own is a turn the harness started by itself, such as Claude Code's once a command it
 	// ran in the background ended (internal/chat claim).
 	Own = "own"
@@ -74,7 +76,7 @@ type TurnCard struct {
 	Day          string         `json:"day" doc:"Studio's local date"`
 	Limit        int            `json:"limit" doc:"The teammate's turns a day"`
 	Used         int            `json:"used" doc:"The turns it started that day when the card was raised, with the ones the user allowed past the budget"`
-	Kinds        map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, scan, own"`
+	Kinds        map[string]int `json:"kinds" doc:"Of those, how many of each kind: schedule, reminder, watch, job, scan, ask, next, own"`
 	More         int            `json:"more" doc:"How many more turns Allow gives that day"`
 	Week         *WeekUse       `json:"week,omitempty" doc:"Set when it used its share of the subscription's week rather than its turns"`
 	State        string         `json:"state,omitempty" enum:"allowed,refused,dismissed,expired,raised" doc:"Empty while it waits"`

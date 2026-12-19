@@ -191,6 +191,11 @@ func TestApprovalsAreToldBatchedAndLimited(t *testing.T) {
 	raise("c.example:443", "network")
 	// A proposal isn't told with "What needs me".
 	raise("rule", "suggest.createRule")
+	// Neither are a next step an agent proposed, nor what was refused while it worked alone.
+	raise("step", "chat.next")
+	if _, _, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: env, Kind: "network", Subject: "alone.example:443", Alone: true, Payload: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "the first message", func() bool { return len(f.messages()) == 1 })
 	// Raised within a second, they come in any order.
 	if got := f.messages()[0]; !regexp.MustCompile(`^web-app wants to reach [abc]\.example:443\. 2 more requests wait\. Open: https://studio\.example:7881/e/` + env + `$`).MatchString(got) {
@@ -198,9 +203,10 @@ func TestApprovalsAreToldBatchedAndLimited(t *testing.T) {
 	}
 	// The same approval announced again isn't told again.
 	s.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: env})
-	raise("d.example:443", "network")
+	// Asked again with the user there, it is told.
+	raise("alone.example:443", "network")
 	waitFor(t, "the second message", func() bool { return len(f.messages()) == 2 })
-	if got := f.messages()[1]; !strings.HasPrefix(got, "web-app wants to reach d.example:443.") || strings.Contains(got, "more") {
+	if got := f.messages()[1]; !strings.HasPrefix(got, "web-app wants to reach alone.example:443.") || strings.Contains(got, "more") {
 		t.Errorf("second: %q", got)
 	}
 	// Two a minute: the third waits for room, and goes with what came meanwhile.
