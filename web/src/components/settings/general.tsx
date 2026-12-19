@@ -454,6 +454,7 @@ function ImportReport({
   const env = result.environment.id
   const toAdd = result.toAdd ?? []
   const templates = result.templates ?? []
+  const suggests = result.suggests ?? []
   const keys = toAdd.filter((item) => item.kind === "providerKey")
   const secrets = toAdd.filter((item) => item.kind === "secret")
   return (
@@ -514,6 +515,14 @@ function ImportReport({
             <li className="text-muted-foreground">Nothing else is needed.</li>
           )}
         </ul>
+        {suggests.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {listNames(suggests)} acted on{" "}
+            {suggests.length === 1 ? "its" : "their"} own in the file. Here{" "}
+            {suggests.length === 1 ? "it suggests" : "they suggest"} the next
+            step, until you turn Acts on in the teammate&apos;s settings.
+          </p>
+        )}
         <DialogFooter>
           <Button onClick={onOpen}>Open {result.environment.name}</Button>
         </DialogFooter>

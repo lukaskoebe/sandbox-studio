@@ -241,6 +241,7 @@ const turnKinds: [string, string][] = [
   ["job", "job message"],
   ["scan", "scan message"],
   ["ask", "message between teammates"],
+  ["next", "next step"],
   ["own", "turn of its own"],
 ]
 

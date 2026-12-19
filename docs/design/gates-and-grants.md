@@ -105,8 +105,8 @@ mechanism: no level allows anything a rule, a tool's policy or a review doesn't.
 | Suggests | a card marked Proposed (`chat.next`); Apply starts the turn | asks and holds, as ever |
 | Acts | starts the turn in the same chat once the running one ended | refused at once and recorded |
 
-**A next step** (`internal/nextstep`, table `next_steps`) is a title and a short brief. One waits
-per chat; a newer one replaces it. Five cards an hour per teammate, then the call is refused. At
+**A next step** (`internal/nextstep`, table `chat_next_steps`) is a title and a short brief. One waits
+per chat; a newer one replaces it. A chat's agent sets five an hour at Suggests and 30 at Acts, then the call is refused. At
 Acts it starts by itself up to `own_turns` a day (6 unless the user sets another number), each
 also a [turn of the day](scheduled-tasks.md#turn-budget) of the kind `next`. It becomes a card
 instead when the own turns are used up, the turn budget or the week's share is, it repeats the

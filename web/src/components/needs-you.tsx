@@ -37,6 +37,7 @@ import {
 import { CredentialIssueDecision } from "@/components/credential-issue"
 import { ApprovalTip } from "@/components/feature-tip"
 import { GitCredentialDecision } from "@/components/git-credential"
+import { NextStepActions, NextStepDecision } from "@/components/next-step"
 import { ReportDecision } from "@/components/studio-report"
 import { ProposedChip } from "@/components/proposal"
 import { RepoProposalDecision } from "@/components/repo-proposal"
@@ -120,6 +121,7 @@ import {
   approvalSource,
   approvalTeammateId,
   isNetworkApproval,
+  isNextStep,
   isProposal,
   isSuggestion,
   type ApprovalKind,
@@ -322,7 +324,7 @@ function NeedsYouRow({
   const permission = a.chatPermission
   const chatTitle = permission
     ? permission.chatTitle || "New chat"
-    : a.suggestion?.chatTitle
+    : (a.suggestion?.chatTitle ?? a.nextStep?.chatTitle)
   const source = chatTitle && !who ? `in “${chatTitle}”` : approvalSource(a)
   const from = [
     site,
@@ -558,6 +560,7 @@ function RowActions({
       />
     )
   const a = card.approval
+  if (isNextStep(a) && a.nextStep) return <NextStepActions approval={a} />
   if (isSuggestion(a) && a.suggestion)
     return <SuggestionActions approval={a} onOpen={onOpen} />
   if (a.kind === "chat.permission" && a.chatPermission)
@@ -953,6 +956,7 @@ export function ApprovalBody({
 }) {
   if (isGitApproval(approval))
     return <GitApprovalSummary approval={approval} onReview={onReview} />
+  if (isNextStep(approval)) return <NextStepDecision approval={approval} />
   if (isSuggestion(approval)) return <SuggestionDecision approval={approval} />
   switch (approval.kind) {
     case "memory.share":

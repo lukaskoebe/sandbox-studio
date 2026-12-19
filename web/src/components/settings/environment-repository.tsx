@@ -1,7 +1,12 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { CopyIcon, GitBranchIcon, WarningIcon } from "@phosphor-icons/react"
+import {
+  CopyIcon,
+  GitBranchIcon,
+  PlusIcon,
+  WarningIcon,
+} from "@phosphor-icons/react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,6 +24,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { SettingRow } from "@/components/setting-row"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
+import type { components } from "@/lib/api/schema.gen"
 import { useOnDevice } from "@/lib/remote"
 import { ago } from "@/lib/time"
 
@@ -246,9 +252,12 @@ function CloneCommand({ env }: { env: string }) {
 function EnvironmentFiles({ env }: { env: string }) {
   const tree = $api.useQuery("get", treePath, { params: { path: { env } } })
   const [open, setOpen] = useState<string>()
+  const [creating, setCreating] = useState(false)
+  const [fresh, setFresh] = useState<string>()
   const files = (tree.data?.files ?? []).filter(
     (f) => !f.path.startsWith(".studio/") && !f.path.endsWith("README.md")
   )
+  const paths = files.map((f) => f.path)
   return (
     <section aria-label="Environment files" className="grid gap-1">
       <h4 className="font-medium">Files</h4>
@@ -260,32 +269,201 @@ function EnvironmentFiles({ env }: { env: string }) {
               variant={open === f.path ? "secondary" : "ghost"}
               className="font-mono"
               aria-pressed={open === f.path}
-              onClick={() => setOpen(open === f.path ? undefined : f.path)}
+              onClick={() => {
+                setFresh(undefined)
+                setCreating(false)
+                setOpen(open === f.path ? undefined : f.path)
+              }}
             >
               {f.path}
             </Button>
           </li>
         ))}
+        <li>
+          <Button
+            size="sm"
+            variant={creating || fresh ? "secondary" : "outline"}
+            aria-expanded={creating}
+            disabled={!tree.data}
+            onClick={() => {
+              setOpen(undefined)
+              setFresh(undefined)
+              setCreating(!creating && !fresh)
+            }}
+          >
+            <PlusIcon />
+            New file
+          </Button>
+        </li>
       </ul>
-      {open && <EnvironmentFile key={open} env={env} path={open} />}
+      {creating && (
+        <NewFile
+          paths={paths}
+          onPick={(path) => {
+            setCreating(false)
+            setFresh(path)
+          }}
+        />
+      )}
+      {fresh && (
+        <EnvironmentFile
+          key={`new:${fresh}`}
+          env={env}
+          path={fresh}
+          fresh
+          onDone={(committed) => {
+            setFresh(undefined)
+            if (committed) setOpen(fresh)
+          }}
+        />
+      )}
+      {open && (
+        <EnvironmentFile
+          key={open}
+          env={env}
+          path={open}
+          onDone={() => setOpen(undefined)}
+        />
+      )}
     </section>
   )
 }
 
-/** A file of the repository, edited in place: its plan first, then the commit. */
-function EnvironmentFile({ env, path }: { env: string; path: string }) {
+/** The files the layout has one of, which a repository may lack. */
+const singleFiles = [
+  "network/settings.yaml",
+  "network/rules.yaml",
+  "network/private-hosts.yaml",
+  "forges.yaml",
+  "secrets.yaml",
+  "notify.yaml",
+  "pricing.yaml",
+]
+
+/** What a new file starts as, so its keys don't have to be looked up. */
+function starter(path: string) {
+  if (path.endsWith("/setup.sh"))
+    return "# Runs once as the agent user while the template is built.\nset -euo pipefail\n\n"
+  if (path.endsWith("/template.yaml"))
+    return 'resources:\n  cpus: 2\n  memory: 4GiB\ntools:\n  node: "22"\n'
+  if (path === "pricing.yaml")
+    return "# US dollars per million tokens, by model.\ncurrency: USD\nmodels:\n  my-model:\n    input-per-million: 1\n    output-per-million: 5\n"
+  return ""
+}
+
+/**
+ * Picks the file to create: one the layout knows and the repository lacks, the setup.sh of a
+ * template that has none, or any path typed. The plan says when the layout has no such file.
+ */
+function NewFile({
+  paths,
+  onPick,
+}: {
+  paths: string[]
+  onPick: (path: string) => void
+}) {
+  const [path, setPath] = useState("")
+  const missing = [
+    ...singleFiles.filter((p) => !paths.includes(p)),
+    ...paths
+      .filter((p) => /^templates\/[^/]+\/template\.yaml$/.test(p))
+      .map((p) => p.replace(/template\.yaml$/, "setup.sh"))
+      .filter((p) => !paths.includes(p)),
+  ]
+  const clean = path.trim().replace(/^\/+|\/+$/g, "")
+  const taken = paths.includes(clean)
+  return (
+    <form
+      aria-label="New file"
+      className="grid gap-2 rounded-md border p-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (clean && !taken) onPick(clean)
+      }}
+    >
+      {missing.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-muted-foreground">Not there yet:</span>
+          {missing.map((p) => (
+            <Button
+              key={p}
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="font-mono"
+              onClick={() => onPick(p)}
+            >
+              {p}
+            </Button>
+          ))}
+        </div>
+      )}
+      <label className="grid gap-1">
+        <span className="text-muted-foreground">
+          Or its path, such as templates/web/template.yaml or mcp/tickets.yaml
+        </span>
+        <span className="flex gap-2">
+          <Input
+            aria-label="Path of the new file"
+            className="font-mono"
+            maxLength={200}
+            value={path}
+            aria-invalid={taken || undefined}
+            onChange={(e) => setPath(e.target.value)}
+          />
+          <Button type="submit" size="sm" disabled={!clean || taken}>
+            Write it
+          </Button>
+        </span>
+      </label>
+      {taken && (
+        <p role="alert" className="text-destructive">
+          {clean} is there already: open it above.
+        </p>
+      )}
+    </form>
+  )
+}
+
+/**
+ * A file of the repository, created, edited or deleted in place: its plan first, then the commit.
+ */
+function EnvironmentFile({
+  env,
+  path,
+  fresh = false,
+  onDone,
+}: {
+  env: string
+  path: string
+  /** The repository doesn't have it yet. */
+  fresh?: boolean
+  /** The file was created or deleted, or a new one given up. */
+  onDone: (committed: boolean) => void
+}) {
   const queryClient = useQueryClient()
-  const file = $api.useQuery("get", filePath, {
-    params: { path: { env }, query: { path } },
-  })
-  const [draft, setDraft] = useState<string>()
+  const file = $api.useQuery(
+    "get",
+    filePath,
+    { params: { path: { env }, query: { path } } },
+    { enabled: !fresh }
+  )
+  const [draft, setDraft] = useState<string | undefined>(
+    fresh ? starter(path) : undefined
+  )
+  // The plan shown is of deleting the file, which its own button then does.
+  const [removing, setRemoving] = useState(false)
   const text = draft ?? file.data?.text ?? ""
-  const changed = draft !== undefined && draft !== file.data?.text
+  const changed = fresh || (draft !== undefined && draft !== file.data?.text)
   const plan = $api.useMutation("post", planPath)
-  const save = $api.useMutation("put", filePath, {
-    onSuccess: (out) => {
+  const reset = () => {
+    setRemoving(false)
+    plan.reset()
+  }
+  const committed = (verb: "save" | "delete") => ({
+    onSuccess: (out: components["schemas"]["EnvEditOut"]) => {
       setDraft(undefined)
-      plan.reset()
+      reset()
       if (!out.commit) {
         toast.info("Nothing changed")
       } else if ((out.applied.pending ?? []).length > 0) {
@@ -295,14 +473,20 @@ function EnvironmentFile({ env, path }: { env: string; path: string }) {
       } else {
         toast.success("Committed and applied")
       }
+      if (fresh || verb === "delete") onDone(true)
     },
-    onError: (err) =>
-      toast.error("Could not commit the file", {
-        description: errorMessage(err),
-      }),
+    onError: (err: unknown) =>
+      toast.error(
+        verb === "delete"
+          ? "Could not delete the file"
+          : "Could not commit the file",
+        { description: errorMessage(err) }
+      ),
     onSettled: () => queryClient.invalidateQueries(),
   })
-  if (file.isPending) return <Spinner />
+  const save = $api.useMutation("put", filePath, committed("save"))
+  const remove = $api.useMutation("delete", filePath, committed("delete"))
+  if (!fresh && file.isPending) return <Spinner />
   const problems = plan.data?.problems ?? []
   return (
     <div className="grid min-w-0 gap-2 rounded-md border p-2">
@@ -313,11 +497,12 @@ function EnvironmentFile({ env, path }: { env: string; path: string }) {
         value={text}
         onChange={(e) => {
           setDraft(e.target.value)
-          plan.reset()
+          reset()
         }}
       />
       {plan.data && (
         <div role="status" aria-label="Plan" className="grid gap-1">
+          {removing && <p className="font-medium">Deleting {path}:</p>}
           {problems.map((p, i) => (
             <p key={i} className="text-destructive">
               {p.line ? `Line ${p.line}: ` : ""}
@@ -340,17 +525,19 @@ function EnvironmentFile({ env, path }: { env: string; path: string }) {
           size="sm"
           variant="outline"
           disabled={!changed || plan.isPending}
-          onClick={() =>
+          onClick={() => {
+            setRemoving(false)
             plan.mutate({ params: { path: { env } }, body: { path, text } })
-          }
+          }}
         >
-          {plan.isPending && <Spinner />}
+          {plan.isPending && !removing && <Spinner />}
           Show the plan
         </Button>
         <Button
           size="sm"
           disabled={
             !changed ||
+            removing ||
             !plan.data ||
             problems.some((p) => p.severity === "error") ||
             save.isPending
@@ -365,18 +552,61 @@ function EnvironmentFile({ env, path }: { env: string; path: string }) {
           {save.isPending && <Spinner />}
           Commit and apply
         </Button>
-        {changed && (
+        {(changed || removing) && (
           <Button
             size="sm"
             variant="ghost"
             onClick={() => {
-              setDraft(undefined)
-              plan.reset()
+              if (fresh) onDone(false)
+              else {
+                if (!removing) setDraft(undefined)
+                reset()
+              }
             }}
           >
-            Discard
+            {removing ? "Keep it" : "Discard"}
           </Button>
         )}
+        {!fresh &&
+          (removing && plan.data ? (
+            <Button
+              size="sm"
+              variant="destructive"
+              className="ml-auto"
+              disabled={
+                problems.some((p) => p.severity === "error") || remove.isPending
+              }
+              onClick={() =>
+                remove.mutate({
+                  params: {
+                    path: { env },
+                    query: { path, base: file.data?.blob ?? "" },
+                  },
+                })
+              }
+            >
+              {remove.isPending && <Spinner />}
+              Delete and apply
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              disabled={plan.isPending}
+              title="Shows what deleting it does first"
+              onClick={() => {
+                setRemoving(true)
+                plan.mutate({
+                  params: { path: { env } },
+                  body: { path, remove: true },
+                })
+              }}
+            >
+              {plan.isPending && removing && <Spinner />}
+              Delete…
+            </Button>
+          ))}
       </div>
     </div>
   )

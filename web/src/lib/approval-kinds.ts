@@ -10,6 +10,7 @@ import {
   CompassIcon,
   CursorClickIcon,
   EyeIcon,
+  FastForwardIcon,
   GaugeIcon,
   GitBranchIcon,
   GitPullRequestIcon,
@@ -52,13 +53,18 @@ export type ApprovalKind = {
   mono?: boolean
 }
 
+/** Whether an approval is a next step an agent proposed with `studio next`. */
+export function isNextStep(a: Approval): boolean {
+  return a.kind === "chat.next"
+}
+
 /**
- * Whether an approval is a change to a setting an agent suggested with `studio suggest`
- * (docs/agent-cli.md#suggested-changes): marked Suggested, it waits without a notification, and
- * the agent doesn't wait on it.
+ * Whether an approval is something an agent suggested and doesn't wait on: a change to a setting,
+ * with `studio suggest` (docs/agent-cli.md#suggested-changes), or the next step of its chat, with
+ * `studio next`. It waits without a notification.
  */
 export function isSuggestion(a: Approval): boolean {
-  return a.kind.startsWith("suggest.")
+  return a.kind.startsWith("suggest.") || isNextStep(a)
 }
 
 /**
@@ -368,6 +374,13 @@ const kinds: Record<string, ApprovalKind> = {
     icon: HourglassMediumIcon,
     area: "chat",
   },
+  // The next step of its chat an agent proposes with `studio next`.
+  "chat.next": {
+    title: "Next step",
+    summary: (a) => a.nextStep?.title ?? a.subject,
+    icon: FastForwardIcon,
+    area: "chat",
+  },
   // What became of a reminder an agent set with `studio remind`, in Activity; never a card.
   "chat.reminder": {
     title: "Reminder",
@@ -674,6 +687,7 @@ export function approvalSource(a: Approval): string | undefined {
     a.teammateAsk?.computer ??
     a.chatReminder?.computer ??
     a.suggestion?.sandboxName ??
+    a.nextStep?.sandboxName ??
     a.leadPlan?.lead
   )
 }
@@ -719,6 +733,12 @@ export function approvalDecision(a: Approval): string {
     if (c?.state === "failed" || resultFailed(c?.result))
       return `${word} · failed`
     return `${word} · ran`
+  }
+  if (isNextStep(a)) {
+    if (a.status === "approved") return "Started"
+    if (a.status === "denied") return "Declined"
+    if (a.nextStep?.state === "replaced") return "Replaced by a newer one"
+    return a.nextStep?.state === "off" ? "Turned off" : "Dismissed"
   }
   if (isSuggestion(a)) {
     if (a.status === "approved") return "Applied"

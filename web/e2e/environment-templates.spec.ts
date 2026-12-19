@@ -16,7 +16,7 @@ apt:
 // (docs/design/studio-repository.md, phase 5): kept under a name on Settings → Templates,
 // moved as templates/<name>/template.yaml and pricing.yaml, and a template's edit in the Files
 // view shown as its plan (more CPUs let more through, it needs a build) and committed, which
-// marks it as needing a build and builds nothing.
+// marks it as needing a build and builds nothing; its setup.sh created and deleted there too.
 test("a saved template and the model prices as files: the plan of a template's edit", async ({
   page,
   api,
@@ -118,6 +118,45 @@ test("a saved template and the model prices as files: the plan of a template's e
   expect(builds).toHaveLength(0)
   const history = row.getByRole("region", { name: "Environment history" })
   await expect(history).toContainText("Edit templates/web/template.yaml")
+
+  // A new file: the template's setup.sh, which the repository lacks, with its plan first.
+  await files.getByRole("button", { name: "New file" }).click()
+  const fileForm = files.getByRole("form", { name: "New file" })
+  await expect(
+    fileForm.getByRole("button", { name: "network/rules.yaml" })
+  ).toBeVisible()
+  await shoot(page, "env-repo-new-file", () => files.scrollIntoViewIfNeeded())
+  await fileForm.getByRole("button", { name: "templates/web/setup.sh" }).click()
+  const setup = files.getByRole("textbox", { name: "templates/web/setup.sh" })
+  await setup.fill("set -euo pipefail\nnpm --version\n")
+  await files.getByRole("button", { name: "Show the plan" }).click()
+  await expect(plan).toContainText("setup.sh")
+  await shoot(page, "env-repo-new-file-plan", () =>
+    files.scrollIntoViewIfNeeded()
+  )
+  await files.getByRole("button", { name: "Commit and apply" }).click()
+  await expect(history).toContainText("Add templates/web/setup.sh")
+  await expect
+    .poll(async () => (await source())?.spec)
+    .toContain("npm --version")
+
+  // Deleting it shows its plan first too.
+  await expect(
+    files.getByRole("button", { name: "templates/web/setup.sh" })
+  ).toHaveAttribute("aria-pressed", "true")
+  await files.getByRole("button", { name: "Delete…" }).click()
+  await expect(plan).toContainText("Deleting templates/web/setup.sh")
+  await shoot(page, "env-repo-delete-plan", () =>
+    files.scrollIntoViewIfNeeded()
+  )
+  await files.getByRole("button", { name: "Delete and apply" }).click()
+  await expect(history).toContainText("Delete templates/web/setup.sh")
+  await expect(
+    files.getByRole("button", { name: "templates/web/setup.sh" })
+  ).toHaveCount(0)
+  await expect
+    .poll(async () => (await source())?.spec)
+    .not.toContain("npm --version")
 
   // A page's change is a commit by you: the prices, saved on Settings → AI providers.
   await page.goto(`/e/${env}/settings/providers`)

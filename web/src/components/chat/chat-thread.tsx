@@ -704,6 +704,7 @@ function sentBefore(items: ChatItem[], turns: ChatTurn[]) {
           !u?.scan &&
           !u?.review &&
           !u?.run &&
+          !u?.next &&
           !u?.peer
       )
       .map((i) => i.user?.text ?? "")
