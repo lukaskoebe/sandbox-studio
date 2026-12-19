@@ -25,9 +25,12 @@ func isNavigation(r *http.Request) bool {
 	return r != nil && r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate"
 }
 
-// patchPage streams a page with workerPatchTag inserted, when the response is a whole HTML
-// document; anything else passes unchanged.
-func patchPage(resp *http.Response) {
+// patchPage puts workerPatchTag into a page.
+func patchPage(resp *http.Response) { InsertInPage(resp, workerPatchTag) }
+
+// InsertInPage streams a page with tag inserted as the first thing in its head, when the response
+// is a whole HTML document; anything else passes unchanged.
+func InsertInPage(resp *http.Response, tag []byte) {
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Encoding") != "" {
 		return
 	}
@@ -44,9 +47,9 @@ func patchPage(resp *http.Response) {
 		}{body, resp.Body}
 		return
 	}
-	prefix := make([]byte, 0, at+len(workerPatchTag))
+	prefix := make([]byte, 0, at+len(tag))
 	prefix = append(prefix, head[:at]...)
-	prefix = append(prefix, workerPatchTag...)
+	prefix = append(prefix, tag...)
 	_, _ = body.Discard(at)
 	resp.Body = struct {
 		io.Reader
