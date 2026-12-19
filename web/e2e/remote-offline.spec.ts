@@ -222,10 +222,14 @@ test("a phone without a connection opens from what it kept, and a message writte
     ).toBeDisabled()
     await picture(phone, info, "home-offline")
     await phone.evaluate(() => {
+      // As Settings → Appearance does; the page reads it again as the scheme changes.
+      localStorage.setItem("studio.style", "quiet")
       document.documentElement.dataset.style = "quiet"
     })
     await picture(phone, info, "home-offline-quiet")
+    await expect(phone.locator('html[data-style="quiet"]')).toHaveCount(1)
     await phone.evaluate(() => {
+      localStorage.removeItem("studio.style")
       delete document.documentElement.dataset.style
     })
     // Its row still opens, and the choices in it are off too.
