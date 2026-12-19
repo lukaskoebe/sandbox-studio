@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import { appNotifies } from "@/lib/desktop"
+import { registerShell } from "@/lib/offline/shell"
 
 export type Permission = NotificationPermission | "unsupported"
 
@@ -108,14 +109,10 @@ export function registerWorker() {
     clicks.delete(data.tag)
     click?.()
   })
-  navigator.serviceWorker.register("/sw.js").then(
-    (r) => {
-      worker = r
-    },
-    () => {
-      // A certificate the browser doesn't trust refuses a worker; the page notifies by itself.
-    }
-  )
+  // Where the browser refuses a worker, the page notifies by itself.
+  void registerShell().then((r) => {
+    worker = r
+  })
 }
 
 /**

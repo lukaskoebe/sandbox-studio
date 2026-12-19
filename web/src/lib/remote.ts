@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { isOffline, offlineShort, useOffline } from "@/lib/offline/state"
 
 /**
  * Where this page talks to Studio from (docs/design/remote-access.md): the host's own browser
@@ -140,6 +141,19 @@ export function useOnDevice(): boolean {
   return useRemote().remote
 }
 
+/** The page's remote state, outside React. */
+export function remoteState(): RemoteState {
+  return state
+}
+
+/**
+ * Whether the page came from the remote listener, before Studio said so: it is TLS only, and
+ * the host's own pages are plain HTTP on loopback.
+ */
+export function remoteOrigin(): boolean {
+  return window.location.protocol === "https:"
+}
+
 /** Whether the page runs on a paired device, outside React. */
 export function onDevice(): boolean {
   return state.remote
@@ -154,15 +168,17 @@ function stepUpBlock(s: RemoteState): string | undefined {
 /**
  * Why step-up controls (pushes, rules, writing secrets, …) are off on this page, or undefined
  * when they work: off on a device without a passkey for this name. With one, they work after
- * a passkey check.
+ * a passkey check. Offline they are off too.
  */
 export function useStepUpBlock(): string | undefined {
-  return stepUpBlock(useRemote())
+  const offline = useOffline()
+  const block = stepUpBlock(useRemote())
+  return offline ? offlineShort : block
 }
 
 /** Whether step-up controls are off on this page, outside React. */
 export function stepUpBlocked(): boolean {
-  return stepUpBlock(state) !== undefined
+  return isOffline() || stepUpBlock(state) !== undefined
 }
 
 /** Where a browser runs, from its user agent: "iPhone · Safari". */

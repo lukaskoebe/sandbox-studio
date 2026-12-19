@@ -10,6 +10,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { forgetLogin, readAuthStatus } from "@/lib/auth"
+import { forgetCopies } from "@/lib/offline/copies"
 import { passkeysAvailable, runPasskey } from "@/lib/passkey"
 import { holdAuthGate, useRemote } from "@/lib/remote"
 
@@ -111,6 +112,29 @@ function Screen({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+/** What a device shows while Studio doesn't answer and it has no copies to show. */
+export function AwayPage({
+  checking,
+  onRetry,
+}: {
+  checking: boolean
+  onRetry: () => void
+}) {
+  return (
+    <Screen title="Can't reach Studio">
+      <p className="text-sm text-muted-foreground">
+        Check that this device is on your home network or VPN, and that the
+        computer running Studio is on. This page goes on by itself once Studio
+        answers.
+      </p>
+      <Button className="w-full" disabled={checking} onClick={onRetry}>
+        {checking && <Spinner />}
+        Try again
+      </Button>
+    </Screen>
+  )
+}
+
 function Words({ words, label }: { words: string[]; label: string }) {
   return (
     <p
@@ -179,6 +203,7 @@ export function SignInPage() {
     setBusy(true)
     // Ends the old pairing, so the page shows pairing afresh.
     forgetLogin()
+    await forgetCopies()
     await fetch("/api/auth/logout", {
       method: "POST",
       credentials: "same-origin",

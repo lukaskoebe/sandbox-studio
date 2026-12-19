@@ -9,6 +9,7 @@ import { ApprovalNotices } from "@/components/approval-stack"
 import { LoginWindowHost } from "@/components/mcp/login-window"
 import { StepUpDialog } from "@/components/step-up-dialog"
 import { registerWorker } from "@/lib/notifications"
+import { registerHostShell } from "@/lib/offline/shell"
 import { onDevice } from "@/lib/remote"
 import { WindowBar, WindowEdges } from "@/components/window-bar"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -43,9 +44,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootLayout() {
   useEvents()
   useHistoryKeys()
-  // A paired device's notifications go through a service worker (lib/notifications.ts).
+  // The service worker keeps the app's files, to open without Studio. A paired device's
+  // notifications go through it too (lib/notifications.ts).
   useEffect(() => {
     if (onDevice()) registerWorker()
+    else return registerHostShell()
   }, [])
   return (
     <TooltipProvider>

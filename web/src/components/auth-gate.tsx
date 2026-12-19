@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { RemoteGate } from "@/components/remote-pair"
+import { AwayPage, RemoteGate } from "@/components/remote-pair"
 import {
   exchangeToken,
   KeychainLockedError,
@@ -29,7 +29,7 @@ import {
   type LoginEnded,
 } from "@/lib/auth"
 import { inApp, loginAgain } from "@/lib/desktop"
-import { authGateHeld, useRemote } from "@/lib/remote"
+import { authGateHeld, remoteOrigin, useRemote } from "@/lib/remote"
 
 /** Why a login ended, as the login page says it. */
 const endedWhy: Record<LoginEnded, string> = {
@@ -48,8 +48,8 @@ export function AuthGate({
 }) {
   const queryClient = useQueryClient()
   const expired = useRef(false)
-  // Whether the last check found Studio down, so the next answer clears that error.
-  const unreachable = useRef(false)
+  // Whether the last check found Studio down.
+  const [unreachable, setUnreachable] = useState(false)
   const [authenticated, setAuthenticated] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -68,7 +68,7 @@ export function AuthGate({
     let mounted = true
     bootstrap.then((result) => {
       if (!mounted || expired.current) return
-      unreachable.current = !!result.unreachable
+      setUnreachable(!!result.unreachable)
       setAuthenticated(result.authenticated)
       setKeychain(result.keychain ?? null)
       setEnded(result.ended ? endedWhy[result.ended] : null)
@@ -110,11 +110,15 @@ export function AuthGate({
       askedWhy.current = true
       readLoginState().then(
         (state) => {
+          setUnreachable(false)
           if (!state.ended) return
           studioSaid.current = endedWhy[state.ended]
           if (!endedBecause.current) setEnded(studioSaid.current)
         },
-        () => {}
+        (cause: unknown) => {
+          askedWhy.current = false
+          setUnreachable(cause instanceof UnreachableError)
+        }
       )
     }
     window.addEventListener("studio-auth-expired", onExpired)
@@ -150,17 +154,19 @@ export function AuthGate({
         (ok) => {
           setKeychain(null)
           if (ok && !authGateHeld()) setAuthenticated(true)
-          else if (unreachable.current) setError(null)
-          unreachable.current = false
+          else if (unreachable) setError(null)
+          setUnreachable(false)
         },
         (cause: unknown) => {
           if (cause instanceof KeychainLockedError) setKeychain(cause.wait)
-          else if (cause instanceof UnreachableError) unreachable.current = true
+          // The pairing page stays, with the code half typed.
+          else if (cause instanceof UnreachableError && !remote)
+            setUnreachable(true)
         }
       )
     }, 3000)
     return () => window.clearInterval(id)
-  }, [authenticated, loading])
+  }, [authenticated, loading, unreachable, remote])
 
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -210,6 +216,7 @@ export function AuthGate({
     setBusy(true)
     try {
       const state = await readLoginState()
+      setUnreachable(false)
       if (state.authenticated) {
         setValue("")
         setAuthenticated(true)
@@ -223,7 +230,7 @@ export function AuthGate({
         )
       }
     } catch (cause) {
-      unreachable.current = cause instanceof UnreachableError
+      setUnreachable(cause instanceof UnreachableError)
       if (cause instanceof KeychainLockedError) {
         setKeychain(cause.wait)
         return
@@ -239,6 +246,37 @@ export function AuthGate({
   }
 
   if (authenticated) return children
+
+  if (unreachable && !loading && !keychain) {
+    if (remoteOrigin())
+      return <AwayPage checking={busy} onRetry={() => void retryStatus()} />
+    // The app has its own way to start Studio and log in again.
+    if (!inApp)
+      return (
+        <main className="flex min-h-svh items-center justify-center bg-background p-6 text-foreground">
+          <section className="w-full max-w-sm space-y-5 rounded-lg border bg-card p-6 shadow-sm">
+            <div className="space-y-2">
+              <h1 className="font-heading text-lg font-semibold">
+                Studio isn&apos;t running
+              </h1>
+              <p className="text-sm text-muted-foreground">
+                It may be restarting, as after an update. This page goes on by
+                itself once Studio runs again.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void retryStatus()}
+            >
+              {busy && <Spinner />}
+              Try again
+            </Button>
+          </section>
+        </main>
+      )
+  }
 
   if (remote && !loading)
     return <RemoteGate expired={expired.current || ended !== null} />

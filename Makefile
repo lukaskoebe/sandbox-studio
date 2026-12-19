@@ -62,7 +62,7 @@ check: lint test
 	go run ./cmd/studio openapi | diff -u web/openapi.json -
 	go run ./scripts/notices -check
 	t=$$(mktemp -d) && cd web && pnpm exec openapi-typescript openapi.json -o "$$t/schema.gen.ts" >/dev/null && diff -u src/lib/api/schema.gen.ts "$$t/schema.gen.ts"; s=$$?; rm -rf "$$t"; exit $$s
-	cd web && node --test ../internal/harness/opencode-plugin.test.mjs
+	cd web && node --import ./ts-hooks.mjs --test ../internal/harness/opencode-plugin.test.mjs 'src/lib/offline/*.test.ts'
 	sh scripts/test-install.sh
 	if command -v shellcheck >/dev/null; then shellcheck install.sh scripts/test-install.sh scripts/macos-app.sh scripts/upgrade-test.sh scripts/govulncheck.sh; else echo "shellcheck isn't installed: ci runs it"; fi
 

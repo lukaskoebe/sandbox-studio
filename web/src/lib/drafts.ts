@@ -1,4 +1,6 @@
 import type { Mention } from "@/lib/mentions"
+import { isOffline } from "@/lib/offline/state"
+import { remoteState } from "@/lib/remote"
 
 /**
  * What a composer holds but hasn't sent. feedbackFor is the approval of a push whose outcome
@@ -20,24 +22,76 @@ const drafts = new Map<string, Draft>()
 
 const storageKey = (key: string) => `studio.draft.${key}`
 
+/**
+ * A draft written while a paired device is offline (docs/design/remote-access.md, "Offline on a
+ * device") also goes to localStorage: the phone may end the app before Studio is back. It stays
+ * there until it is sent or emptied, and is only ever read by the device that wrote it.
+ */
+const keptPrefix = "studio.kept-draft."
+
+type StoredDraft = Partial<Draft> & { device?: string }
+
+/** The draft a stored value holds, if it is one. */
+function parseDraft(raw: string | null): (Draft & StoredDraft) | undefined {
+  if (!raw) return undefined
+  const d = JSON.parse(raw) as StoredDraft
+  if (typeof d.text !== "string") return undefined
+  return {
+    text: d.text,
+    files: [],
+    mentions: Array.isArray(d.mentions) ? d.mentions : [],
+    feedbackFor: typeof d.feedbackFor === "string" ? d.feedbackFor : undefined,
+    device: typeof d.device === "string" ? d.device : undefined,
+  }
+}
+
+/** Keeps the draft under key past the end of the app, or lets go of it. */
+function keepDraft(key: string, stored: string | undefined) {
+  const device = remoteState().device?.id
+  if (!device) return
+  const at = keptPrefix + key
+  if (stored === undefined) localStorage.removeItem(at)
+  // Back online, a draft that was kept is kept until it is sent.
+  else if (isOffline() || localStorage.getItem(at) !== null)
+    localStorage.setItem(at, stored)
+}
+
+/**
+ * Lets go of the drafts written offline, but for those of device, such as when the browser is
+ * paired again. Without one, on a sign-out or a revoke, this tab's drafts and sent messages go
+ * as well.
+ */
+export function forgetKeptDrafts(device?: string) {
+  try {
+    if (!device) {
+      drafts.clear()
+      sent.clear()
+      for (const at of Object.keys(sessionStorage))
+        if (at.startsWith(storageKey("")) || at.startsWith(sentKey("")))
+          sessionStorage.removeItem(at)
+    }
+    for (const at of Object.keys(localStorage)) {
+      if (!at.startsWith(keptPrefix)) continue
+      if (device && parseDraft(localStorage.getItem(at))?.device === device)
+        continue
+      localStorage.removeItem(at)
+    }
+  } catch {
+    // No storage, so none were kept.
+  }
+}
+
 /** The unsent draft of the composer under key, or an empty one. */
 export function loadDraft(key: string | undefined): Draft {
   if (!key) return empty
   const kept = drafts.get(key)
   if (kept) return kept
   try {
-    const raw = sessionStorage.getItem(storageKey(key))
-    if (raw) {
-      const d = JSON.parse(raw) as Partial<Draft>
-      if (typeof d.text === "string")
-        return {
-          text: d.text,
-          files: [],
-          mentions: Array.isArray(d.mentions) ? d.mentions : [],
-          feedbackFor:
-            typeof d.feedbackFor === "string" ? d.feedbackFor : undefined,
-        }
-    }
+    const here = parseDraft(sessionStorage.getItem(storageKey(key)))
+    if (here) return here
+    const offline = parseDraft(localStorage.getItem(keptPrefix + key))
+    if (offline?.device && offline.device === remoteState().device?.id)
+      return offline
   } catch {
     // No storage, or something else's value: the draft starts empty.
   }
@@ -51,16 +105,21 @@ export function saveDraft(key: string | undefined, d: Draft) {
   if (blank) drafts.delete(key)
   else drafts.set(key, d)
   try {
-    if (!d.text) sessionStorage.removeItem(storageKey(key))
-    else
-      sessionStorage.setItem(
-        storageKey(key),
-        JSON.stringify({
-          text: d.text,
-          mentions: d.mentions,
-          feedbackFor: d.feedbackFor,
-        })
+    if (!d.text) {
+      sessionStorage.removeItem(storageKey(key))
+      keepDraft(key, undefined)
+    } else {
+      const stored: StoredDraft = {
+        text: d.text,
+        mentions: d.mentions,
+        feedbackFor: d.feedbackFor,
+      }
+      sessionStorage.setItem(storageKey(key), JSON.stringify(stored))
+      keepDraft(
+        key,
+        JSON.stringify({ ...stored, device: remoteState().device?.id })
       )
+    }
   } catch {
     // The in-memory draft still comes back when the user returns.
   }

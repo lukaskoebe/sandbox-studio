@@ -10334,6 +10334,7 @@ theirs).
   @shikijs/vscode-textmate 10.1.0                              MIT
   @tanstack/history 1.162.5                                    MIT
   @tanstack/query-core 5.107.1                                 MIT
+  @tanstack/query-persist-client-core 5.107.1                  MIT
   @tanstack/react-query 5.107.1                                MIT
   @tanstack/react-router 1.170.46                              MIT
   @tanstack/react-store 0.11.2                                 MIT
@@ -11110,6 +11111,7 @@ MIT
 
   @tanstack/history 1.162.5
   @tanstack/query-core 5.107.1
+  @tanstack/query-persist-client-core 5.107.1
   @tanstack/react-query 5.107.1
   @tanstack/react-router 1.170.46
   @tanstack/router-core 1.171.39

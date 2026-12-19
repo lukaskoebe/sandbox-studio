@@ -2,10 +2,12 @@ import {
   QueryClient,
   type DefaultError,
   type DefaultedQueryObserverOptions,
+  type FetchQueryOptions,
   type Query,
   type QueryKey,
   type QueryObserverOptions,
 } from "@tanstack/react-query"
+import { isOffline } from "@/lib/offline/state"
 
 declare global {
   interface Window {
@@ -40,8 +42,32 @@ type Interval = (
 /** The scaled stand-in of each interval function, so a query's options stay equal between renders. */
 const scaledFns = new WeakMap<Interval, Interval>()
 
-/** Studio's QueryClient: TanStack's, with every refetchInterval scaled by pollScale. */
+/**
+ * Studio's QueryClient: TanStack's, with every refetchInterval scaled by pollScale. On a paired
+ * device that is offline, what it has stays and isn't fetched, and what it doesn't have says so
+ * at once rather than wait for Studio.
+ */
 export class StudioQueryClient extends QueryClient {
+  override fetchQuery<
+    TQueryFnData,
+    TError = DefaultError,
+    TData = TQueryFnData,
+    TQueryKey extends QueryKey = QueryKey,
+    TPageParam = never,
+  >(
+    options: FetchQueryOptions<
+      TQueryFnData,
+      TError,
+      TData,
+      TQueryKey,
+      TPageParam
+    >
+  ): Promise<TData> {
+    // A fetch would wait until Studio is back, and the page that asks for it with it.
+    const has = isOffline() && this.getQueryData<TData>(options.queryKey)
+    return has ? Promise.resolve(has) : super.fetchQuery(options)
+  }
+
   override defaultQueryOptions<
     TQueryFnData = unknown,
     TError = DefaultError,
@@ -73,7 +99,12 @@ export class StudioQueryClient extends QueryClient {
     TQueryData,
     TQueryKey
   > {
-    const o = super.defaultQueryOptions(options)
+    let o = super.defaultQueryOptions(options)
+    if (isOffline()) {
+      const has =
+        this.getQueryCache().get(o.queryHash)?.state.data !== undefined
+      o = { ...o, gcTime: Infinity, networkMode: has ? "online" : "always" }
+    }
     const every = o.refetchInterval
     if (pollScale === 1 || !every) return o
     if (typeof every !== "function")

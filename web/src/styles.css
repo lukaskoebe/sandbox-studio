@@ -480,6 +480,12 @@
   height: round(down, 100%, 16px);
 }
 
+/* Offline, what was going on may be over by now: its marks fade and stand still. */
+[data-offline] :is(.animate-pulse, .shimmer) {
+  animation: none;
+  opacity: 0.5;
+}
+
 /*
  * The diff view renders in a Shadow DOM. Rules on its host outrank the library's own, and
  * custom properties cross into it, so Pixel and Quiet reach it from here.
