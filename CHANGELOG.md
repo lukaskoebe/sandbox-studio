@@ -19,7 +19,7 @@
   until you choose. With **Suggests** the agent proposes the next step of a thread, and **Apply**
   starts it. With **Acts** it starts the step itself, up to 6 a day or as many as you set. Nobody is
   there in such a turn, so what nothing allows yet is refused at once and listed for you, instead of
-  holding the work up.
+  holding the work up. Running computers get this when they restart.
 - **MCP servers from container images.** Servers published only as an image can be added from the
   registry, a link or a `docker run` example. Studio pins the image's digest and runs it in a VM of
   the server's own. **Check for a newer image** shows the old and the new one before anything
@@ -31,6 +31,7 @@
   the files Studio knows, and says first what that changes.
 - **Studio says when it isn't running.** Its page in the browser goes on by itself once Studio is
   back. After an update, an open page offers to reload.
+- **Lead counts what needs you as Home does.** Suggestions no longer count as waiting in its day.
 - **The Add server form fits a phone** when a computer has a long name.
 
 ## v0.48.0 — 2026-12-18
