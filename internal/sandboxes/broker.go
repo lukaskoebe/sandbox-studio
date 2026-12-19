@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/resources"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -18,6 +19,11 @@ import (
 // brokerResources size a broker VM: a server process or a few want little, and it runs no
 // Docker.
 var brokerResources = resources.Resources{CPUs: 1, MemoryMiB: 1024, MaxMemoryMiB: 1024, WorkspaceMiB: 1024, DockerMiB: 256}
+
+// imageBrokerResources size the broker VM of a server that runs a container image: Docker and
+// the container want the memory, and the image, packed and unpacked, the disk.
+// agentproto.MaxMCPImage fits it.
+var imageBrokerResources = resources.Resources{CPUs: 1, MemoryMiB: 2048, MaxMemoryMiB: 2048, WorkspaceMiB: 1024, DockerMiB: 10 << 10}
 
 // brokerReady bounds the wait for a booting broker VM's guest agent.
 const brokerReady = 90 * time.Second
@@ -43,6 +49,11 @@ func (m *Manager) EnsureBroker(ctx context.Context, envID, mcpID, slug string) (
 func (m *Manager) createBroker(ctx context.Context, envID, mcpID, slug string) (store.Sandbox, error) {
 	m.lowDisk("creating an MCP server's VM")
 	r := brokerResources
+	if srv, err := m.Store.MCPServer(ctx, envID, mcpID); err != nil {
+		return store.Sandbox{}, err
+	} else if srv.Install != nil && srv.Install.Registry == agentproto.RegistryOCI {
+		r = imageBrokerResources
+	}
 	row := store.Sandbox{
 		EnvironmentID: envID, Name: BrokerName(slug),
 		CPUs: int(r.CPUs), MemoryMiB: int(r.MemoryMiB), MaxMemoryMiB: int(r.MaxMemoryMiB),

@@ -100,9 +100,9 @@ type MCPLimits struct {
 // MCPInstall is a package server's install: the package pinned at setup, and what installing it
 // in the broker VM left (docs/mcp.md#local-servers).
 type MCPInstall struct {
-	Registry string `json:"registry" enum:"npm,pypi"`
-	Package  string `json:"package"`
-	Version  string `json:"version" doc:"The exact version, pinned at setup"`
+	Registry string `json:"registry" enum:"npm,pypi,oci"`
+	Package  string `json:"package" doc:"The package's name; a container image's full one, such as ghcr.io/acme/mcp"`
+	Version  string `json:"version" doc:"The exact version, pinned at setup. A container image's tag, which only says where the pinned digest came from; empty for an image named by its digest"`
 	// Bin is the program of the package that runs; empty is the package's own.
 	Bin string `json:"bin,omitempty" doc:"The program of the package Studio runs; absent for the one named like the package"`
 	// RequiresPython and Python are a PyPI release's requires-python and the CPython Studio
@@ -111,8 +111,12 @@ type MCPInstall struct {
 	Python         string `json:"python,omitempty" doc:"The CPython the package's venv runs, which uv downloads during the install because the image's Python doesn't satisfy requiresPython; absent for the image's"`
 	// Path, Integrity and At are empty until the first install worked.
 	Path      string    `json:"path,omitempty" doc:"The program in the broker VM, as the install left it"`
-	Integrity string    `json:"integrity,omitempty" doc:"Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it"`
+	Integrity string    `json:"integrity,omitempty" doc:"Pinned at the first install: npm's integrity of the package, or the SHA-256 hashes of its PyPI files. A reinstall must match it. A container image's digest, which Studio runs, pinned when it looked the tag up"`
 	At        time.Time `json:"at,omitzero" doc:"When the last install finished"`
+	// Size, Created and Volumes are a container image's, as its registry described it.
+	Size    int64     `json:"size,omitempty" doc:"What pulling the container image downloads, in bytes"`
+	Created time.Time `json:"created,omitzero" doc:"When the container image was built, as it says"`
+	Volumes []string  `json:"volumes,omitempty" doc:"The folders the container image declares it keeps data in"`
 	// Companions are the companions the last install made, with the hashes Studio pinned.
 	Companions []MCPCompanionPin `json:"companions,omitempty" doc:"The companion programs as the install made them, each with the source it installed and the hash Studio pinned for a download"`
 }
