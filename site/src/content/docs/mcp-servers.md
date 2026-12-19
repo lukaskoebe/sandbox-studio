@@ -68,7 +68,7 @@ Studio never registers itself with a provider on its own: only your **Sign in** 
 
 ## Local servers
 
-A local server is an npm or PyPI package at an exact version, such as one its docs run with `npx -y some-mcp@1.2.3`. Studio never runs it on a computer: it installs the package in a VM of its own, which runs only that server, and starts one process there for each computer that calls it.
+A local server is an npm or PyPI package at an exact version, such as one its docs run with `npx -y some-mcp@1.2.3`, or a [container image](#container-images). Studio never runs it on a computer: it installs the package in a VM of its own, which runs only that server, and starts one process there for each computer that calls it.
 
 Before you add one, the form shows exactly what Studio will run: the install, the hosts it reaches while it installs, and the program with its arguments and variables. When the JSON names several packages, pick one. A PyPI package that needs a newer Python than the VM's own (3.13) gets one from uv during the install, which the form shows as its own step; one that no Python Studio offers fits says what it needs, such as "needs Python >=3.16", and can't be added. For each key, choose where the server's VM gets it:
 
@@ -80,6 +80,20 @@ Before you add one, the form shows exactly what Studio will run: the install, th
 A host the server's VM reaches, other than the package registry during the install, asks on Home like a computer's connection, naming the server: "Tracker MCP server", for example. What you allow there is for that server only.
 
 The server's VM starts at the first call that needs it; listing the tools doesn't. A process has 5 minutes to answer Studio after it starts, as some servers load data first; one still silent then is stopped, and the call fails saying it ran that long without answering, with the last lines it wrote. Its **VM** section shows whether it's running, with how many processes, and when it stops unless a call comes first. **Stop when idle for** sets how long it may sit idle first: 2 minutes, 10 (the default), 30, an hour, or **Never**, which keeps it running until Studio stops. A shorter time frees the host's memory sooner; a longer one spares the next call the few seconds the VM takes to start. Idle means no call, no install and no companion terminal open, and a companion set to **Keep running** holds the VM up however long it's idle. **Stop now** stops the VM and its processes at once; the next call starts it again.
+
+### Container images
+
+Some servers are published only as a container image, and their docs run them with `docker run -i --rm …`. Add one like any other server: from **Registry**, by its link, or by pasting its JSON. Studio runs it in a container inside the server's own VM, which has 2 GB of memory. When a server has both a package and an image, the form starts with the package.
+
+The form shows the image's digest, its size and the folders it keeps. Studio runs exactly that image, even if its publisher later moves the tag to another one. Studio downloads it once, during the install, and never asks the registry when the server runs.
+
+- **What it keeps:** only the folders listed under **Keeps**, which an update keeps too. Everything else a process writes goes when it ends.
+- **Options:** Studio writes the `docker run` command itself. It takes the variables, the named volumes and the options that limit the container. A server that asks for more, such as `--privileged`, a folder of your computer or the Docker socket, can't be added, and the form says which option is the reason.
+- **Placeholders:** some programs trust only the certificates they bring, such as many Java ones. They can't connect when a key is a placeholder; keep the real value in the server's VM for those.
+
+To look for a newer image, open the server's **Runtime** tab and choose **Check for a newer image**. Studio asks the registry what the tag means now and shows the old and the new digest. **Update** installs the new one and lists the tools again: those whose definition changed wait for you, as always. If the new image can't be downloaded, the server usually keeps the one it has. A newer version under another tag is a new setup.
+
+Studio can't run private images, images over 2 GB to download, images with no build for this machine's kind of processor, or servers that answer over HTTP inside the container. [Companion programs](#companion-programs) and a browser sign-in don't work with an image either.
 
 ### Sign in to a local server
 

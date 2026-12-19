@@ -10,7 +10,7 @@ decisions are in [design/mcp-servers.md](design/mcp-servers.md).
 Stages 1 to 5 are built:
 
 - Remote servers, which Studio reaches over HTTPS, and [local servers](#local-servers): npm and
-  PyPI packages that run in a broker VM of their own.
+  PyPI packages and [container images](#container-images) that run in a broker VM of their own.
 - Settings → MCP servers (`web/src/components/settings/mcp*.tsx`) sets either kind up from one
   of Studio's templates, an entry of the MCP Registry, or custom JSON.
 - The `mcp.call` and `mcp.tools` cards on Home, and a **Restart to apply** chip on a
@@ -26,7 +26,7 @@ Stages 1 to 5 are built:
 - [Limits](#limits) on every computer's calls, and a [CLI usage switch](#cli-usage-and-watches)
   that lets agents run a server's tools as `studio mcp` commands and have Studio watch them.
 
-The user guide is `site/src/content/docs/mcp-servers.md`. OCI images are a later stage.
+The user guide is `site/src/content/docs/mcp-servers.md`.
 
 ## Setting a server up
 
@@ -195,7 +195,7 @@ side (`mcp.Registry`), through the public dialer:
   the reason). `remote` and `local` say whether Studio can set the entry up at all. An entry
   that also has a template says so (`template`), as the template says what key it takes.
 - Setting one up reads the entry again and keeps its server.json, without the remotes Studio
-  can't reach. An entry with only OCI images, or nothing Studio can use, is refused for now.
+  can't reach. An entry with nothing Studio can use is refused.
 
 ### Adding a server by its link
 
@@ -224,8 +224,9 @@ name, and Studio drafts Custom JSON of what it finds there (`mcp.Index.Lookup`,
   registry's latest (`@latest`, a range or no version are noted). A remote (`url`, or
   `serverUrl`) must be https. An example's literal values, such as `"xoxp-..."`, become fields
   the form asks for (`${NAME}`), never values; VS Code's `${input:name}` becomes `${NAME}`.
-- **Skipped, with why**: `docker`/`podman` (Studio doesn't run images), `mcp-remote` (add the
-  remote itself), other commands (`node`, `python`, `uv run` from a checkout), and what Custom
+- A `docker run` or `podman run` example becomes a [container image](#container-images), listed
+  after the packages. Its `-e NAME=value` move to the draft's `env` as fields.
+- **Skipped, with why**: `mcp-remote` (add the remote itself), other commands (`node`, `python`, `uv run` from a checkout), and what Custom
   JSON refuses. A package lookup leaves out the entries of other packages silently.
 - **From its source**: an entry that runs another command, and a package the repository names
   that npm or PyPI doesn't have, are marked `fromSource`; the entry also carries `json`, itself
@@ -377,12 +378,13 @@ and a call over a minute after the last publish `mcp`, so the page stays current
 **What Studio takes.**
 
 - `server.json` `packages` of `registryType` `npm` or `pypi`, from the default registry, at an
-  exact version, over `stdio`. An OCI package isn't usable yet; the setup says so, and the others
-  still are. The arguments become fields, as `named` (`--flag=value`) or `positional`.
+  exact version, over `stdio`, and of `oci` ([container images](#container-images)). A package
+  Studio can't use says why, and the others stay usable. The arguments become fields, as `named`
+  (`--flag=value`) or `positional`.
 - A Claude-style entry whose `command` is `npx` or `uvx`, with an exact version: `pkg@1.2.3`, or
   for `uvx` also `pkg==1.2.3`. `npx -p` and `uvx --from` pick a program of the package. Studio
-  refuses any other command, a range or `latest`, and options it doesn't know, such as
-  `--registry`. The other `args` are the program's arguments, where `${VAR}` is a field, never
+  refuses any other command but `docker run` ([container images](#container-images)), a range or
+  `latest`, and options it doesn't know, such as `--registry`. The other `args` are the program's arguments, where `${VAR}` is a field, never
   secret. Its `env` values convert as [Claude-style values](#claude-style-values) do.
 
 A secret never goes on a command line: a `server.json` argument with `isSecret` is refused. So is
@@ -500,6 +502,78 @@ modes, with the hosts for a placeholder; Add stays off until each placeholder ha
 server's page has an Install section on its Runtime tab: the state with the status note, the package and its pin,
 the command, **Reinstall**, and a **Log** that reads `GET /mcp/{id}/log` when opened. Setup
 changes a field's mode (`placeholders` on `PATCH`).
+
+### Container images
+
+Many servers are published only as a container image: a `server.json` package of `registryType`
+`oci`, or a README's `docker run -i --rm …`. Studio runs one in a container, inside the server's
+own broker VM. The VM is the boundary, as for a package; the container is how the image runs. Such
+a broker has 2 GiB of memory and a 10 GiB Docker disk (`imageBrokerResources`).
+
+**The reference** (`internal/imageref`). `identifier` is `[registry/]repository[:tag][@digest]`,
+with Docker Hub as the default registry and `latest` as the default tag. Entries of the older
+schema may give the tag as `version`, and the registry as `registryBaseUrl`. A registry must be
+reached by a public DNS name over https on port 443: no address, port, `localhost` or name of the
+local network. Studio asks the registry, from its own side and without a login, for the manifest
+of `linux/<the VM's architecture>` and the image's configuration. It records the digest, the
+download size, the build date and the folders the image declares as volumes. All of it is
+untrusted: sizes are capped, each answer must have the digest it was asked by, and a redirect or a
+token realm must be https at a public address, dialed through Studio's public dialer. The form
+shows the digest before anything is pulled. When the registry can't be reached, the form says so
+and the install looks again. A private image, one with no build for the VM's architecture, and one
+over 2 GiB to download are refused with that reason.
+
+**The options.** The image's reference ends the options; what follows it (`packageArguments`) goes
+to the image's own program. Studio writes the command itself and takes from `runtimeArguments`, or
+from a Claude-style entry's `args`, only what it knows (`internal/mcp/image.go`):
+
+| Options | What happens |
+|---|---|
+| `-i`, `-t`, `--rm`, `--name`, `--pull`, `--restart`, `-m`, `--cpus`, `--log-driver`, … | Studio's own to say: ignored |
+| `-e NAME`, `-e NAME=value`, `--env` | the fields of the environment, as a package's `environmentVariables`; a name that looks like a secret's is one |
+| `-v name:/path`, `-v /path`, `--mount type=volume` | a folder the server keeps (below) |
+| `--init`, `--read-only`, `--tmpfs`, `-u`, `-w`, `--entrypoint`, `--cap-drop`, `--pids-limit`, `--security-opt no-new-privileges`, `--network none`, a matching `--platform` | passed on |
+| `--privileged`, `--cap-add`, `--device`, `--gpus`, `--pid`, `--ipc`, `--network host` or a named one, other `--security-opt`, a host folder or the Docker socket with `-v` or `--mount`, `--env-file`, `-p`, `-d`, and any option Studio doesn't know | refused, saying why |
+
+A secret stays off the command line: the container gets `--env=NAME`, and the value is only in the
+environment of the `docker` process. Names that steer `docker` itself (`DOCKER_*`) are refused.
+
+**The install** pulls the image by its digest in the broker. The registry's hosts, and the host its
+blobs redirect to (`Client.Downloads`), need no card while it runs, and only then. The guest
+records Docker's ID of the image and checks it before each run; a run has `--pull=never`, so it
+never asks the registry. A pull that doesn't fit the Docker disk says so.
+
+**A process** is one container per computer, removed when the process ends:
+`docker run --interactive --rm --pull=never … <image>@<digest>`. Its output isn't kept by Docker
+(`--log-driver=none`), and its stderr goes to the server's log, as a package's does. The broker's
+[files](#files) are mounted read-only at the same path.
+
+**What it keeps.** A container's files go with it. What stays is in volumes: the folders the
+options name, and those the image declares (`VOLUME`). Each is a Docker volume in the broker that
+all the server's processes share. Updates and reinstalls keep them; deleting the server, or
+**Forget the sign-in**, deletes them. The form and the server's page list them (`image.keeps`). An
+image that keeps its state anywhere else starts from nothing each time.
+
+**Network and TLS.** A container's traffic leaves through the broker, so its rules, its cards and
+Studio's DNS hold for it. Where Studio opens TLS (a placeholder's hosts, for one), the program must
+trust Studio's CA. Containers get it as in a computer ([guest agent](guest-agent.md)): mounted at
+`/dev/sandbox-studio`, with `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` and the
+like set. A program that reads none of them doesn't work in placeholder mode: Java, some static
+binaries with their own list of roots, and an image that sets these variables itself. Use the real
+value for such a server.
+
+**A newer image.** A tag can move. Nothing looks on its own: **Check for a newer image** on the
+Runtime tab (`POST /mcp/{id}/image/check`) asks what the tag means now and shows both digests, and
+**Update** (`POST /mcp/{id}/image`) installs the one shown; if the tag moved again in between, it
+says so. The guest pulls the new image, then removes the old one, or removes it first when the disk
+can't hold both. A pull that fails leaves the old image in place and running. The tools are then
+listed, and changed ones wait for you, as for any server. An image named by digest has no newer
+one. A newer version under another tag is a new setup. Removed images free room on the broker's
+Docker disk; the disk's file on the host keeps its size until the server is deleted.
+
+**Not supported:** images that need a login; a registry on the local network or on another port;
+servers that answer over HTTP in the container; companion programs; and sign-ins that open a
+browser or wait on a `localhost` address, which a container has no way to ask for.
 
 ## Signing in to a local server
 
@@ -779,8 +853,9 @@ Four tabs; `?tab=` keeps one, Tools without it:
   the description in two lines, the note, the last call and who made it. **Details** opens the
   whole description, the [note](#notes-on-tools), Treat as read and the tool's sentence.
 - **Access**: Sign-in, the broker's sign-in, Computers, CLI usage and Limits.
-- **Runtime**: the package or address, the slug agents call at `mcp.studio.internal`, Install,
-  the broker VM, Companion programs and Setup.
+- **Runtime**: the package, image or address, the slug agents call at `mcp.studio.internal`,
+  Install (for an image with its digest, what it keeps and Check for a newer image), the broker
+  VM, Companion programs (not for an image) and Setup.
 - **Calls**: the recent calls (Caller: the computer, or You) and the watches.
 
 ### Trying a tool
@@ -1311,6 +1386,8 @@ Under `/api/environments/{env}`:
 | `POST /mcp/parse` | reads a source for the form: the suggested slug and title, the environment's next free ones ([Instances](#setting-a-server-up)), the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
 | `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `secretFields`, `placeholders`, `companions` (the whole list), `scripting`, `limits` (`{reads, writes, day}`, 0 the default) and a package server's `stopIdleMinutes` ([Stop when idle for](#local-servers)). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions`, `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) and `stopIdleMinutes`, and in `GET` alone `broker` (`state`, `processes`, `stopsAt`, `heldBy`) |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
+| `POST /mcp/{id}/image/check` | what the tag of a server's [container image](#container-images) means now: `{image, tag, newer, current, latest}`; changes nothing. 422 for a server without one, one named by digest, or a registry that has nothing Studio can run |
+| `POST /mcp/{id}/image` | `{digest}`: installs the image the check found: 202; 409 while an install runs, 422 when the tag moved again |
 | `POST /mcp/{id}/stop` | **Stop now**: stops a package server's broker VM with its processes: 204; 409 while an install runs, 422 for a remote server or while a companion in `keep` mode holds the VM up |
 | `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
 | `POST /mcp/{id}/companions/{name}/restart` | starts a [companion](#companion-programs) again at once; while the broker is stopped, starts the broker with all the server's companions. Answers the server; 409 while an install runs, 422 when the server is off or the companion waits for a reinstall |
@@ -1401,7 +1478,15 @@ parse into a setup. The e2e build serves a fake registry at `https://registry.ex
 (`internal/e2e/registry.go`) whose entries point at the fake upstream, and holds a request 30
 seconds. `web/e2e/mcp-connect.spec.ts` has the fake guest call `request_mcp`, then Give access,
 Set up from a template and Decline on the card, and adds servers from a template and the
-registry in Settings, where an npm entry can be set up and an OCI one can't.
+registry in Settings.
+Container images: `internal/imageref` checks references and runs the client against a fake
+registry over TLS; `internal/mcp/image_test.go` checks the options taken and refused, the command,
+the digest pin and a failed update; `internal/guest/mcp_image_test.go` the pull, the ID check and
+the cleaning up against a fake `docker`; `internal/api/mcpimage_test.go` the routes and the
+environment repository's file. The e2e build's fake registry (`internal/e2e/ociregistry.go`) has an
+image per name, whose tag `PUT /api/e2e/mcp/image` moves; `web/e2e/mcp-image.spec.ts` sets one up,
+updates it and reads the refusals. Only the live test of
+the release's dry run (`web/e2e-live/live.spec.ts`) pulls and runs a real image.
 Stage 4: `oauth_test.go` runs the sign-in against a fake authorization server and protected
 resource over TLS (`fake_oauth_test.go`): a reused, expired or other browser's state, an
 inexact redirect, a wrong `iss` in the metadata and in the reply, private metadata and

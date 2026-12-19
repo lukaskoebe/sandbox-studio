@@ -57,7 +57,7 @@ When you look for an update of a computer's Claude Code, Codex or OpenCode, Stud
 
 ### MCP catalog
 
-When you search the catalog of [MCP servers](../mcp-servers/), Studio searches the official MCP Registry. When you add a server by its link or package name, Studio reads the package from npm or PyPI, or the repository from GitHub. Studio makes these requests itself, so your browser never contacts these sites. It reads them as data and runs nothing on this machine.
+When you search the catalog of [MCP servers](../mcp-servers/), Studio searches the official MCP Registry. When you add a server by its link or package name, Studio reads the package from npm or PyPI, or the repository from GitHub. For a server that is a container image, it asks the image's registry which image the tag means: when you open its form, when you install it, and when you choose **Check for a newer image**. Studio makes these requests itself, so your browser never contacts these sites. It reads them as data and runs nothing on this machine.
 
 ## What goes to your AI provider
 
