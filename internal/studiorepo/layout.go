@@ -14,7 +14,7 @@ import (
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
 // A release that changes a format raises it and commits the migration as Studio (Upgrade).
-const SchemaVersion = 6
+const SchemaVersion = 7
 
 // schemaNotes say what each layout version changed, as the message of the commit that brings
 // a repository to it.
@@ -39,6 +39,9 @@ var schemaNotes = map[int]string{
 		"concern you here, naming the environment's commit they came from: tools/mcp/<slug>.yaml for each MCP\n" +
 		"server you have, and network/environment/ for the rules and settings every computer gets. Add signed\n" +
 		"comments beside a tool; a change to a server is a proposal on a branch propose/<name>.",
+	7: "apps/<name>/app.yaml is an app you keep for the user: a page of this repository, or a program in your\n" +
+		"computer, which jobs/<name>.yaml describes. The user approves the app; its page, its code and its job\n" +
+		"are yours to change. apps/README.md has the format.",
 }
 
 // Class says who may change a file and how.
@@ -175,6 +178,10 @@ func layoutHint(p string) string {
 			return "a run's notes are one file per day: tasks/" + segs[1] + "/notes/<yyyy-mm-dd>.md"
 		}
 		return "a task has task.md, schedule and notes/<yyyy-mm-dd>.md in tasks/<name>/"
+	case "apps":
+		return "an app is one file, apps/<name>/app.yaml; its page and its code go in projects/<name>/"
+	case "jobs":
+		return "a job is one file, jobs/<name>.yaml"
 	}
 	return "nothing in the Studio repository goes here. Work of your own goes in projects/<name>/, a one-off result in one-time/<yyyy-mm-dd>/; README.md has the layout"
 }

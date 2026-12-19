@@ -37,7 +37,7 @@ func LiveKindOf(kind string) string {
 		return "browser"
 	case strings.HasPrefix(kind, "git."):
 		return "git"
-	case kind == "studio.proposal", kind == "teammate.soul", kind == "task.schedule", kind == "memory.share", strings.HasPrefix(kind, "suggest."):
+	case kind == "studio.proposal", kind == "teammate.soul", kind == "task.schedule", kind == "memory.share", kind == "app.publish", strings.HasPrefix(kind, "suggest."):
 		return "proposals"
 	}
 	return "other"

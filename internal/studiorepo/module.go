@@ -128,8 +128,15 @@ var Modules = []Module{
 		{Match: "tools/mcp/*.yaml", Class: Comments, About: "an MCP server you have, a copy of the environment's file once its settings live in a repository; add a comment such as `# note (<your name>, <yyyy-mm-dd>): …` beside a tool, or propose a change on a branch propose/<name>",
 			What: "MCP server", Render: renderEnvMCP, Operation: "updateMCPServer"},
 	}},
+	{Name: "apps", Active: settingsActive, CheckPush: checkApps, Lands: true,
+		Readme: map[string]Readme{"apps": {Intro: "The apps you keep for the user: `apps/<name>/app.yaml` each, at most 8.", More: appsReadme}},
+		Types: []FileType{
+			{Match: "apps/<name>/app.yaml", Class: Gated, About: "an app you keep for the user: its title, icon, and the page it shows or the job that serves it",
+				Propose: "`studio app propose` asks the user", What: "App",
+				Check: checkAppFile, Render: renderApp, Operation: "app.publish"},
+			{Match: "jobs/*.yaml", Class: Free, About: "the program of a served app: command, dir, port, restart, max-retries"},
+		}},
 	{Name: "jobs", Types: []FileType{
-		{Match: "jobs/*.yaml", Class: Free, About: "permanent jobs: command, dir, port, restart, max-retries"},
 		{Match: "watches/*.yaml", Class: Free, About: "lasting watches"},
 		{Match: "reminders/*.md", Class: Free, About: "reminders: due: and thread: in front matter; deleting one cancels it"},
 	}},
