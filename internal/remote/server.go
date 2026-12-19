@@ -122,6 +122,9 @@ type Server struct {
 	// CanBind says which addresses the listener may bind; nil is Bindable. The e2e build adds
 	// a loopback address.
 	CanBind func(netip.Addr) bool
+	// PairRequests is how many requests a minute one address may send to pair; 0 is the
+	// default. The e2e build raises it: its phones share an address.
+	PairRequests int
 	// Lookup resolves a name; nil uses the system's resolver.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Discover finds the hostname and the network's DNS domains; nil uses Hostname and

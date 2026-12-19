@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -393,7 +394,7 @@ func (s *Server) pairLimit() *limiter {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pairs == nil {
-		s.pairs = newLimiter(time.Minute, pairRequests, 0)
+		s.pairs = newLimiter(time.Minute, cmp.Or(s.PairRequests, pairRequests), 0)
 	}
 	return s.pairs
 }
