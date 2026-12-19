@@ -1,11 +1,5 @@
 import { devices, type Page } from "@playwright/test"
-import {
-  addTeammate,
-  expect,
-  sandboxName,
-  test,
-  type Api,
-} from "./fixtures"
+import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
 import { launchPhone, pair, pairingCode, turnOn } from "./remote-phone"
 
 // Teammates' apps on a paired phone (docs/design/apps.md, "On paired devices"). A page opens
