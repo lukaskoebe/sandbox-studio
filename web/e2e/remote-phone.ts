@@ -76,12 +76,16 @@ export async function pair(
   await expect(dialog).toBeHidden()
 }
 
-/** The phone's own Chromium, which resolves Studio's names to the fake Wi-Fi's address. */
-export function launchPhone() {
+/**
+ * The phone's own Chromium, which resolves Studio's names to the fake Wi-Fi's address. trusted has
+ * it take Studio's certificate as a phone with Studio's CA does: a service worker needs that.
+ */
+export function launchPhone({ trusted = false } = {}) {
   return chromium.launch({
     executablePath: process.env.PW_CHROMIUM || undefined,
     args: [
       `--host-resolver-rules=MAP ${remoteName} 127.0.0.2, MAP ${tailnetName} 127.0.0.2`,
+      ...(trusted ? ["--ignore-certificate-errors"] : []),
     ],
   })
 }
