@@ -56,6 +56,7 @@ import {
   type ProfileView,
   type TeammateSearch,
 } from "@/lib/computer"
+import { useNewSessionAsked } from "@/lib/new-thread"
 import { cn } from "@/lib/utils"
 
 export type SearchChange = Partial<Record<keyof TeammateSearch, unknown>>
@@ -631,6 +632,12 @@ function TerminalOnlyPage({
   const signIn = useClaudeSignIn(env, computer)
   const session = useClaudeSession(env, computer)
   const studioModel = useStudioModel(env)
+  const newSession = async () => {
+    const term = await session.start()
+    if (term && computer)
+      onScreen({ tab: "terminal", term, computer: computer.id })
+  }
+  useNewSessionAsked(teammate.id, session.count, () => void newSession())
   const signedOut =
     computer?.status === "running" && signIn.data && !signIn.data.signedIn
   const rail = (
@@ -661,6 +668,22 @@ function TerminalOnlyPage({
     >
       <InTopBar>
         <TerminalOnlyBadge />
+        {computer && (
+          <OfflineOff>
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-1.5"
+              aria-label="New session"
+              title="Start Claude Code again beside the sessions that run, with a fresh context"
+              disabled={!session.count || session.starting}
+              onClick={() => void newSession()}
+            >
+              <PlusIcon />
+              <span className="max-sm:hidden">New session</span>
+            </Button>
+          </OfflineOff>
+        )}
       </InTopBar>
       <div
         className={cn(

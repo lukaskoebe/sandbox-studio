@@ -638,18 +638,16 @@ function TeammateRow({
               <TerminalIcon />
             </Link>
           )}
-          {!terminalOnly && (
-            <Link
-              to="/e/$env/teammates/$id"
-              params={{ env, id: teammate.id }}
-              aria-label={`New thread with ${teammate.name}`}
-              title={`New thread with ${teammate.name}`}
-              className={action}
-              onClick={() => newThreadWith(teammate.id)}
-            >
-              <PlusIcon />
-            </Link>
-          )}
+          <Link
+            to="/e/$env/teammates/$id"
+            params={{ env, id: teammate.id }}
+            aria-label={`New ${terminalOnly ? "session" : "thread"} with ${teammate.name}`}
+            title={`New ${terminalOnly ? "session" : "thread"} with ${teammate.name}`}
+            className={action}
+            onClick={() => newThreadWith(teammate.id)}
+          >
+            <PlusIcon />
+          </Link>
         </span>
       </SidebarMenuItem>
       {(listed.length > 0 || terminals.length > 0) && (

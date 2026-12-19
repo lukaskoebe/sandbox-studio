@@ -35,7 +35,7 @@ export function NewChatDialog({
   })
   // The order waits for the chats too: a list that reordered under the focus would leave
   // Enter on someone other than the last used.
-  // A terminal-only teammate has no threads to start.
+  // A terminal-only teammate has no threads: a new Claude Code session starts in its terminal.
   const providers = $api.useQuery("get", "/api/environments/{env}/providers", {
     params: { path: { env } },
   })
@@ -46,10 +46,7 @@ export function NewChatDialog({
   )
   const list =
     teammates.data && chats.data
-      ? lastUsedFirst(
-          teammates.data.filter((t) => !terminal.has(t.providerId)),
-          chats.data
-        )
+      ? lastUsedFirst(teammates.data, chats.data)
       : []
   const used = new Set(chats.data?.map((c) => c.teammateId))
   const pick = (id: string) => {
@@ -79,9 +76,11 @@ export function NewChatDialog({
               <TeammateAvatar name={t.name} avatar={t.avatar} />
               <span className="grid min-w-0 flex-1">
                 <span className="truncate font-medium">{t.name}</span>
-                {t.role && (
+                {(t.role || terminal.has(t.providerId)) && (
                   <span className="truncate text-caption font-normal text-muted-foreground">
-                    {t.role}
+                    {terminal.has(t.providerId)
+                      ? "A new session in its terminal"
+                      : t.role}
                   </span>
                 )}
               </span>

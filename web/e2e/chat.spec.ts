@@ -3,6 +3,7 @@ import {
   composingEnter,
   expect,
   sandboxName,
+  shoot,
   test,
 } from "./fixtures"
 import type { Locator } from "@playwright/test"
@@ -534,6 +535,68 @@ test("a long chat opens on its last turns and loads the earlier ones", async ({
   await expect(
     messages.getByText("Request 1", { exact: true })
   ).not.toBeInViewport()
+})
+
+test("a button goes from one of the user's messages to the one before, past what is loaded", async ({
+  page,
+  api,
+  env,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 640 })
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Jump ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const id = await api.createSandbox(sandboxName("jump"), teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await api.json("POST", `/api/e2e/chats/${chat.id}/turns`, { count: 45 })
+
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const messages = page
+    .getByRole("main")
+    .getByRole("region", { name: "Messages" })
+  await expect(messages.getByText("Answer 45", { exact: true })).toBeVisible()
+  const back = page.getByRole("button", { name: "Your message before this" })
+  const end = page.getByRole("button", { name: "Scroll to end" })
+  // At the end there is nothing to go back from.
+  await expect(back).toHaveCount(0)
+  // The user's message at the top of the view.
+  const top = () =>
+    messages.evaluate((box) => {
+      const at = box.getBoundingClientRect().top
+      return [...box.querySelectorAll("[data-own]")]
+        .find((m) => m.getBoundingClientRect().top >= at)
+        ?.textContent?.match(/Request \d+/)?.[0]
+    })
+
+  await messages.hover()
+  await page.mouse.wheel(0, -300)
+  await expect(back).toBeVisible()
+  await shoot(page, "chat-jump-back", async () => {
+    await expect(back).toBeVisible()
+  })
+  await back.click()
+  const from = Number((await top())?.split(" ")[1])
+  expect(from).toBeGreaterThan(6)
+  expect(from).toBeLessThan(45)
+  for (let n = from - 1; n >= 6; n--) {
+    await back.click()
+    await expect.poll(top).toBe(`Request ${n}`)
+  }
+  // Request 6 is the first one loaded: the one before comes with the earlier turns.
+  await back.click()
+  await expect.poll(top).toBe("Request 5")
+
+  await end.click()
+  await expect(
+    messages.getByText("Answer 45", { exact: true })
+  ).toBeInViewport()
+  await expect(back).toHaveCount(0)
 })
 
 test("the teammate's home marks only the threads with something new", async ({

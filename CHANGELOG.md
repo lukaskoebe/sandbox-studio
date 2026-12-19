@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Back to what you asked.** Scrolled up in a chat, an **↑** button beside **↓** goes to your
+  message before what you see, and one further with each click.
+- **A new session for teammates in Claude's terminal mode.** **New session** starts Claude Code with
+  a fresh context beside the one that runs. The sidebar's **+**, the phone's **+** and the search
+  start one too; they left these teammates out before.
+
 ## v0.49.0 — 2026-12-20
 
 - **Studio on your phone without a connection.** The web app on a paired phone opens offline and

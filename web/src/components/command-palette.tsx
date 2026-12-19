@@ -272,7 +272,7 @@ export function CommandPalette({
   const style = useStyleName()
   const previews = usePreviewSetting().enabled
   const startNewChat = useStartNewChat(env)
-  // A terminal-only teammate has no threads to start (components/terminal-only.tsx).
+  // A terminal-only teammate has sessions in its terminal (components/terminal-only.tsx).
   const providers = $api.useQuery("get", "/api/environments/{env}/providers", {
     params: { path: { env } },
   }).data
@@ -548,12 +548,10 @@ export function CommandPalette({
         startNewChat,
         <PlusIcon />
       )
-    for (const t of teammates.filter(
-      (m) => !terminalProviders.has(m.providerId)
-    ))
+    for (const t of teammates)
       act(
         `new-thread:${t.id}`,
-        `New thread with ${t.name}`,
+        `New ${terminalProviders.has(t.providerId) ? "session" : "thread"} with ${t.name}`,
         t.name,
         "start work chat ask task begin",
         () => {

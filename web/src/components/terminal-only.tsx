@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -160,26 +160,39 @@ export function useClaudeSession(env: string, sandbox?: Sandbox) {
   const queryClient = useQueryClient()
   const started = useRef<string>(undefined)
   const [error, setError] = useState<string>()
+  const [starting, setStarting] = useState(false)
+  const id = sandbox?.id
+  const start = useCallback(async () => {
+    if (!id) return
+    setStarting(true)
+    const r = await fetchClient.POST(
+      "/api/environments/{env}/sandboxes/{id}/sessions",
+      { params: { path: { env, id } } }
+    )
+    setStarting(false)
+    setError(r.error && errorMessage(r.error))
+    void queryClient.invalidateQueries({
+      queryKey: ["get", "/api/environments/{env}/sandboxes/{id}/terminals"],
+    })
+    void queryClient.invalidateQueries({
+      queryKey: ["get", "/api/environments/{env}/sandboxes/{id}/sessions"],
+    })
+    return r.data?.name
+  }, [env, id, queryClient])
+  const none = sessions.data?.length === 0
   useEffect(() => {
-    if (!sandbox || !running || !sessions.data || sessions.data.length > 0)
-      return
-    if (started.current === sandbox.id) return
-    started.current = sandbox.id
-    void fetchClient
-      .POST("/api/environments/{env}/sandboxes/{id}/sessions", {
-        params: { path: { env, id: sandbox.id } },
-      })
-      .then((r) => {
-        if (r.error) setError(errorMessage(r.error))
-        void queryClient.invalidateQueries({
-          queryKey: ["get", "/api/environments/{env}/sandboxes/{id}/terminals"],
-        })
-        void queryClient.invalidateQueries({
-          queryKey: ["get", "/api/environments/{env}/sandboxes/{id}/sessions"],
-        })
-      })
-  }, [env, sandbox, running, sessions.data, queryClient])
-  return { error, term: sessions.data?.at(0)?.name }
+    if (!id || !running || !none || started.current === id) return
+    started.current = id
+    void start()
+  }, [id, running, none, start])
+  return {
+    error,
+    term: sessions.data?.at(0)?.name,
+    /** How many run; undefined until the computer has said. */
+    count: running ? sessions.data?.length : undefined,
+    starting,
+    start,
+  }
 }
 
 /**

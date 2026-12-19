@@ -30,6 +30,7 @@ import {
   type ContextUse,
 } from "@/components/chat/context-meter"
 import { PlanCard } from "@/components/chat/plan-card"
+import { ScrollButtons } from "@/components/chat/scroll-buttons"
 import { StepRun } from "@/components/chat/step-run"
 import { RunStart } from "@/components/chat/run-start"
 import { foldSteps, type Entry } from "@/components/chat/step-runs"
@@ -54,7 +55,6 @@ import {
 } from "@/components/ui/empty"
 import {
   MessageScroller,
-  MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerItem,
   useMessageScroller,
@@ -70,7 +70,9 @@ import {
   type ChatTurn,
   type QueuedPrompt,
   type useChat,
+  isOwnMessage,
 } from "@/lib/chats"
+import { holdPlace } from "@/lib/hold-place"
 import { useChatStepsSetting } from "@/lib/chat-steps-setting"
 import { newThreadWith } from "@/lib/new-thread"
 import { usePreviewSetting } from "@/lib/preview-setting"
@@ -360,6 +362,11 @@ function ChatLog({
                         )}
                         <MessageScrollerItem
                           messageId={key}
+                          data-own={
+                            (entry.kind === "item" &&
+                              isOwnMessage(entry.item)) ||
+                            undefined
+                          }
                           className={cn(dim && "opacity-50")}
                           title={turn?.undoneAt ? "Undone" : undefined}
                         >
@@ -467,7 +474,10 @@ function ChatLog({
                   )}
                 </MessageScrollerContent>
               </MessageScrollerViewport>
-              <MessageScrollerButton />
+              <ScrollButtons
+                earlier={offline ? 0 : earlier.length}
+                onLoadEarlier={onLoadEarlier}
+              />
               <FollowSent sent={sending?.key} />
             </MessageScroller>
             <ComposerDock className="grid max-w-3xl gap-2">
@@ -593,40 +603,6 @@ function FollowSent({ sent }: { sent?: number }) {
     if (sent !== undefined) scrollToEnd({ behavior: "auto" })
   }, [sent, scrollToEnd])
   return null
-}
-
-/**
- * Keeps the first message in view where it is for a few seconds, while the turns loaded above
- * it render: being content-visibility auto, they start at a guessed height and settle as they
- * come near. The scroller keeps the place only when they arrive. Scrolling ends the hold.
- */
-function holdPlace(viewport: HTMLElement) {
-  const box = viewport.getBoundingClientRect()
-  const el = [
-    ...viewport.querySelectorAll<HTMLElement>("[data-message-id]"),
-  ].find((m) => {
-    const r = m.getBoundingClientRect()
-    return r.bottom > box.top && r.top < box.bottom
-  })
-  const content = el?.parentElement
-  if (!el || !content) return
-  const top = () =>
-    el.getBoundingClientRect().top - viewport.getBoundingClientRect().top
-  const at = top()
-  const intents = ["wheel", "touchmove", "keydown", "pointerdown"]
-  const stop = () => {
-    keep.disconnect()
-    clearTimeout(timer)
-    for (const e of intents) viewport.removeEventListener(e, stop)
-  }
-  const keep = new ResizeObserver(() => {
-    if (!el.isConnected) return stop()
-    const moved = top() - at
-    if (Math.abs(moved) > 0.5) viewport.scrollTop += moved
-  })
-  keep.observe(content)
-  for (const e of intents) viewport.addEventListener(e, stop, { passive: true })
-  const timer = setTimeout(stop, 3000)
 }
 
 /**

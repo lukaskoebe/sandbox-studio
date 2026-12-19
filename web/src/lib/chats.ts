@@ -19,6 +19,26 @@ const pageTurns = 40
 /** At most this many bytes of attachments per prompt, as the server enforces. */
 export const maxAttachmentBytes = 10 << 20
 
+/**
+ * Whether the user wrote the message: not Studio, Lead or another teammate, nor a run's prompt or
+ * the agent's own next step, which stand in a thread as messages too.
+ */
+export function isOwnMessage(i: ChatItem) {
+  const u = i.user
+  if (i.kind !== "user" || !u) return false
+  return !(
+    u.run ||
+    u.lead ||
+    u.watch ||
+    u.job ||
+    u.reminder ||
+    u.scan ||
+    u.peer ||
+    u.review ||
+    u.next
+  )
+}
+
 /** A chat's title, or a stand-in until the agent names it. */
 export function chatTitle(c: Chat) {
   return c.title || "New chat"

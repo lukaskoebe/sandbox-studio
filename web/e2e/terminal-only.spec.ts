@@ -86,7 +86,7 @@ test("a terminal-only teammate's page is its terminal, with the sign-in beside i
     await expect(strip).toBeVisible()
   })
 
-  // The sidebar marks it, with no new thread to start.
+  // The sidebar marks it, and its + starts a session in the terminal instead of a thread.
   const row = page
     .locator('[data-sidebar="sidebar"]')
     .getByRole("listitem")
@@ -96,6 +96,9 @@ test("a terminal-only teammate's page is its terminal, with the sign-in beside i
   await expect(
     page.getByRole("link", { name: `New thread with ${name}` })
   ).toHaveCount(0)
+  await expect(
+    page.getByRole("link", { name: `New session with ${name}` })
+  ).toHaveCount(1)
 
   // Signed in, the strip goes and the rail says so, with a way out.
   await api.json("PUT", `/api/e2e/sandboxes/${sb}/claude-auth`, {
@@ -118,6 +121,52 @@ test("a terminal-only teammate's page is its terminal, with the sign-in beside i
         ))!.logouts
     )
     .toBe(1)
+})
+
+test("a terminal-only teammate gets a new Claude Code session beside the one that runs", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { name, id, sb } = await terminalTeammate(api, env)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/claude-auth`, {
+    signedIn: true,
+    ends: "2027-02-12",
+  })
+  const sessions = async () =>
+    (await api.json<{ name: string }[]>(
+      "GET",
+      `/api/environments/${env}/sandboxes/${sb}/sessions`
+    ))!
+      .map((s) => s.name)
+      .sort()
+
+  // The page starts the first one itself, once.
+  await page.goto(`/e/${env}/teammates/${id}`)
+  await expect.poll(sessions).toEqual(["claude"])
+  await page.getByRole("button", { name: "New session" }).click()
+  await expect(page).toHaveURL(/term=claude-2/)
+  expect(await sessions()).toEqual(["claude", "claude-2"])
+  await expect(
+    page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")
+  ).toHaveCount(2)
+  await shootStyles(page, "terminal-only-new-session", async () => {
+    await expect(
+      page.getByRole("button", { name: "New session" })
+    ).toBeEnabled()
+  })
+
+  // So does "new" from elsewhere: the sidebar's +, here from another page.
+  await page.goto(`/e/${env}/network`)
+  const row = page
+    .locator('[data-sidebar="sidebar"]')
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: new RegExp(name) }) })
+    .first()
+  await row.hover()
+  await row.getByRole("link", { name: `New session with ${name}` }).click()
+  await expect(page).toHaveURL(/term=claude-3/)
+  expect(await sessions()).toEqual(["claude", "claude-2", "claude-3"])
 })
 
 test("a terminal-only teammate's settings sign out its computers and have no check-ins", async ({
