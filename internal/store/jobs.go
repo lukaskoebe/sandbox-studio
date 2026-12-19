@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -39,6 +40,19 @@ const (
 	JobNewsNone = "none" // nobody is told: --quiet, stopped, or its computer stopped
 )
 
+// When Studio starts a job again that ended without being stopped.
+const (
+	RestartNever     = "never"
+	RestartOnFailure = "on-failure" // it exited with another code than 0, or a signal ended it
+	RestartAlways    = "always"
+)
+
+// What an ended job that starts again waits for.
+const (
+	JobWaitsComputer = "computer" // its computer to start, or its guest agent to connect
+	JobWaitsRetry    = "retry"    // RetryAt: it exited, and Studio starts it again then
+)
+
 // Job is a long-running program an agent started with `studio job start`, which the guest
 // agent runs apart from the chat's agent.
 type Job struct {
@@ -51,7 +65,10 @@ type Job struct {
 	Port          int       `json:"port,omitempty" doc:"The port it serves on, as its agent said"`
 	Quiet         bool      `json:"quiet,omitempty" doc:"Its end tells no chat"`
 	Steer         bool      `json:"steer,omitempty" doc:"The news of its end goes into the running turn, where the agent takes messages mid-turn"`
-	Keep          bool      `json:"keep,omitempty" doc:"It starts again with its computer. An ended job with it waits for that"`
+	Restart       string    `json:"restart" enum:"never,on-failure,always" doc:"When Studio starts it again after it ends: on-failure after an exit code other than 0 or a signal, always after any exit; both also with its computer. A stop ends that"`
+	MaxRetries    int       `json:"maxRetries,omitempty" doc:"How often in a row Studio starts it again after it exits; a run of a minute starts the count over"`
+	Attempt       int       `json:"attempt,omitempty" doc:"Which of those starts this run is; 0 for a first run"`
+	SeriesID      string    `json:"-"`
 	ChatID        string    `json:"chatId,omitempty" doc:"The chat whose agent started it; empty for one started from a terminal"`
 	TeammateID    string    `json:"teammateId,omitempty"`
 	State         string    `json:"state" enum:"running,exited,stopped,ended"`
@@ -62,24 +79,30 @@ type Job struct {
 	News          string    `json:"news,omitempty" enum:"chat,home,none" doc:"Where the news of its end went"`
 	StartedAt     time.Time `json:"startedAt"`
 	EndedAt       time.Time `json:"endedAt,omitzero"`
+	Waits         string    `json:"waits,omitempty" enum:"computer,retry" doc:"What an ended job that starts again waits for: its computer to start, or retryAt"`
+	RetryAt       time.Time `json:"retryAt,omitzero" doc:"When Studio starts it again"`
 }
 
 // Running reports whether the job still runs.
 func (j Job) Running() bool { return j.State == JobRunning }
 
-// Waiting reports whether the job ended with its computer and starts again with it.
-func (j Job) Waiting() bool { return j.State == JobEnded && j.Keep }
+// Restarts reports whether Studio starts the job again when it ends without being stopped.
+func (j Job) Restarts() bool { return j.Restart == RestartOnFailure || j.Restart == RestartAlways }
+
+// Waiting reports whether the job ended and starts again.
+func (j Job) Waiting() bool { return j.Waits != "" }
 
 const jobCols = "id, environment_id, sandbox_id, name, command, dir, port, quiet, chat_id, teammate_id, state, exit_code, signal, stopped_by, " +
-	"end_reason, news, started_at, ended_at, steer, keep"
+	"end_reason, news, started_at, ended_at, steer, restart, max_retries, attempt, series_id, waits, retry_at"
 
 func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
 	var command string
 	var quiet bool
-	var started, ended int64
+	var started, ended, retry int64
 	err := row.Scan(&j.ID, &j.EnvironmentID, &j.SandboxID, &j.Name, &command, &j.Dir, &j.Port, &quiet, &j.ChatID, &j.TeammateID, &j.State,
-		&j.ExitCode, &j.Signal, &j.StoppedBy, &j.EndReason, &j.News, &started, &ended, &j.Steer, &j.Keep)
+		&j.ExitCode, &j.Signal, &j.StoppedBy, &j.EndReason, &j.News, &started, &ended, &j.Steer,
+		&j.Restart, &j.MaxRetries, &j.Attempt, &j.SeriesID, &j.Waits, &retry)
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, ErrNotFound
 	}
@@ -87,7 +110,7 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 		return j, err
 	}
 	_ = json.Unmarshal([]byte(command), &j.Command)
-	j.Quiet, j.StartedAt, j.EndedAt = quiet, time.Unix(started, 0), unixOrZero(ended)
+	j.Quiet, j.StartedAt, j.EndedAt, j.RetryAt = quiet, time.Unix(started, 0), unixOrZero(ended), unixOrZero(retry)
 	return j, nil
 }
 
@@ -97,8 +120,9 @@ func (s *Store) CreateJob(ctx context.Context, j Job) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0, ?, ?)`,
-		j.ID, j.EnvironmentID, j.SandboxID, j.Name, string(command), j.Dir, j.Port, j.Quiet, j.ChatID, j.TeammateID, j.StartedAt.Unix(), j.Steer, j.Keep)
+	_, err = s.db.ExecContext(ctx, "INSERT INTO jobs ("+jobCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 0, '', '', '', '', ?, 0, ?, ?, ?, ?, ?, '', 0)`,
+		j.ID, j.EnvironmentID, j.SandboxID, j.Name, string(command), j.Dir, j.Port, j.Quiet, j.ChatID, j.TeammateID, j.StartedAt.Unix(), j.Steer,
+		cmp.Or(j.Restart, RestartNever), j.MaxRetries, j.Attempt, j.SeriesID)
 	return err
 }
 
@@ -125,13 +149,17 @@ type JobFilter struct {
 	SandboxID string
 	ChatID    string
 	Running   bool
-	// Since leaves out the jobs that ended before it, but not those that wait for their computer.
+	// Since leaves out the jobs that ended before it, but not those that start again.
 	Since time.Time
 }
 
-// Jobs lists an environment's jobs, running ones first, newest first, at most limit.
+// superseded picks the runs of a job that a newer run of it followed.
+const superseded = "(series_id != '' AND EXISTS (SELECT 1 FROM jobs n WHERE n.series_id = jobs.series_id AND n.rowid > jobs.rowid))"
+
+// Jobs lists an environment's jobs, running ones first, newest first, at most limit. Of a job
+// Studio started again it lists the newest run.
 func (s *Store) Jobs(ctx context.Context, envID string, f JobFilter, limit int) ([]Job, error) {
-	q := "SELECT " + jobCols + " FROM jobs WHERE environment_id = ?"
+	q := "SELECT " + jobCols + " FROM jobs WHERE environment_id = ? AND NOT " + superseded
 	args := []any{envID}
 	if f.SandboxID != "" {
 		q += " AND sandbox_id = ?"
@@ -145,7 +173,7 @@ func (s *Store) Jobs(ctx context.Context, envID string, f JobFilter, limit int) 
 		q += " AND state = 'running'"
 	}
 	if !f.Since.IsZero() {
-		q += " AND (state = 'running' OR state = 'ended' AND keep = 1 OR ended_at >= ?)"
+		q += " AND (state = 'running' OR waits != '' OR ended_at >= ?)"
 		args = append(args, f.Since.Unix())
 	}
 	q += " ORDER BY state = 'running' DESC, started_at DESC, rowid DESC LIMIT ?"
@@ -160,21 +188,35 @@ func (s *Store) RunningJobs(ctx context.Context, sandboxID string) ([]Job, error
 	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE sandbox_id = ? AND state = 'running' ORDER BY started_at", sandboxID)
 }
 
-// WaitingJobs lists the jobs of a computer that ended with it and start again with it, oldest
-// first.
+// WaitingJobs lists the jobs of a computer that ended and start again, oldest first.
 func (s *Store) WaitingJobs(ctx context.Context, sandboxID string) ([]Job, error) {
-	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE sandbox_id = ? AND state = 'ended' AND keep = 1 ORDER BY started_at, rowid", sandboxID)
+	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE sandbox_id = ? AND waits != '' ORDER BY started_at, rowid", sandboxID)
 }
 
-// DropJobKeep has an ended job no longer start again with its computer. It reports whether it
-// would have.
-func (s *Store) DropJobKeep(ctx context.Context, id string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, "UPDATE jobs SET keep = 0 WHERE id = ? AND keep = 1 AND state != 'running'", id)
+// DropJobWait has an ended job no longer start again. It reports whether it would have.
+func (s *Store) DropJobWait(ctx context.Context, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE jobs SET waits = '', retry_at = 0 WHERE id = ? AND waits != ''", id)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// HoldJobRetry has a job that was to start again now wait for its computer, which is off.
+func (s *Store) HoldJobRetry(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE jobs SET waits = ?, retry_at = 0 WHERE id = ? AND waits = ?", JobWaitsComputer, id, JobWaitsRetry)
+	return err
+}
+
+// TrimJobSeries deletes all but the newest runs of a job Studio starts again.
+func (s *Store) TrimJobSeries(ctx context.Context, series string, keep int) error {
+	if series == "" {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM jobs WHERE series_id = ? AND state != 'running' AND waits = '' AND news != ''
+		AND id NOT IN (SELECT id FROM jobs WHERE series_id = ? ORDER BY rowid DESC LIMIT ?)`, series, series, keep)
+	return err
 }
 
 // RenewJobNews has the end of a job that told nobody told after all.
@@ -210,13 +252,19 @@ type JobEnd struct {
 	// News is JobNewsNone for an end that tells nobody, else empty until it went somewhere.
 	News string
 	At   time.Time
+	// Waits has it start again: with its computer, or at RetryAt.
+	Waits   string
+	RetryAt time.Time
+	// Attempt is the run's place among the starts in a row, 0 after a run long enough.
+	Attempt int
 }
 
 // EndJob ends a running job as e says. It reports whether this call ended it, so its end is
 // recorded once.
 func (s *Store) EndJob(ctx context.Context, id string, e JobEnd) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE jobs SET state = ?, exit_code = ?, signal = ?, stopped_by = ?, end_reason = ?, news = ?, ended_at = ?
-		WHERE id = ? AND state = 'running'`, e.State, e.ExitCode, e.Signal, e.StoppedBy, e.EndReason, e.News, e.At.Unix(), id)
+	res, err := s.db.ExecContext(ctx, `UPDATE jobs SET state = ?, exit_code = ?, signal = ?, stopped_by = ?, end_reason = ?, news = ?, ended_at = ?,
+		waits = ?, retry_at = ?, attempt = ? WHERE id = ? AND state = 'running'`, e.State, e.ExitCode, e.Signal, e.StoppedBy, e.EndReason, e.News, e.At.Unix(),
+		e.Waits, unixOf(e.RetryAt), e.Attempt, id)
 	if err != nil {
 		return false, err
 	}
@@ -240,8 +288,8 @@ func (s *Store) UnsentJobNews(ctx context.Context) ([]Job, error) {
 	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE state != 'running' AND news = '' ORDER BY ended_at")
 }
 
-// PruneJobs deletes the jobs that ended before before, but not those that wait for their computer.
+// PruneJobs deletes the jobs that ended before before, but not those that start again.
 func (s *Store) PruneJobs(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM jobs WHERE state != 'running' AND NOT (state = 'ended' AND keep = 1) AND ended_at < ?", before.Unix())
+	_, err := s.db.ExecContext(ctx, "DELETE FROM jobs WHERE state != 'running' AND waits = '' AND ended_at < ?", before.Unix())
 	return err
 }

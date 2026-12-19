@@ -146,7 +146,7 @@ func (s *Server) registerJobs(api huma.API) {
 		}
 		out := ChatBackground{Jobs: s.jobViews(ctx, in.Env, w.Jobs), Tasks: w.Tasks, Running: len(w.Tasks)}
 		for _, j := range w.Jobs {
-			if j.Running() {
+			if j.Running() || j.Waits == store.JobWaitsRetry {
 				out.Running++
 			}
 		}
@@ -224,7 +224,7 @@ func (s *Server) registerJobs(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "stopJob", Method: http.MethodPost, Path: "/api/environments/{env}/jobs/{id}/stop", Tags: tags,
 		Description: "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. " +
-			"One that ended with its computer and is kept no longer starts again with it.",
+			"One that ended and was to start again no longer does.",
 	}, func(ctx context.Context, in *jobIn) (*struct{ Body JobView }, error) {
 		svc, err := s.jobService()
 		if err != nil {

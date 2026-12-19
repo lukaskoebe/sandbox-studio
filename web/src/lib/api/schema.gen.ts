@@ -1004,7 +1004,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. One that ended with its computer and is kept no longer starts again with it. */
+        /** @description Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. One that ended and was to start again no longer does. */
         post: operations["stopJob"];
         delete?: never;
         options?: never;
@@ -9136,6 +9136,11 @@ export interface components {
             name: string;
             /** @description Why its news is on Home, not in a chat */
             reason?: string;
+            /**
+             * Format: int64
+             * @description How often in a row Studio had started it again before it left it off
+             */
+            restarts?: number;
             sandboxId: string;
             signal?: string;
             /** Format: date-time */
@@ -9153,8 +9158,13 @@ export interface components {
             to: number;
         };
         JobMarker: {
-            /** @description It starts again with its computer (studio job start --keep) */
+            /** @description It starts again with its computer (its restart policy) */
             again?: boolean;
+            /**
+             * Format: int64
+             * @description It exited and starts again in a moment: which start in a row that is
+             */
+            attempt?: number;
             /**
              * Format: int64
              * @description An exited job's exit code; -1 when a signal ended it
@@ -9171,6 +9181,11 @@ export interface components {
             name: string;
             /**
              * Format: int64
+             * @description How many starts in a row there may be
+             */
+            retries?: number;
+            /**
+             * Format: int64
              * @description How long it ran
              */
             seconds: number;
@@ -9181,6 +9196,11 @@ export interface components {
             stoppedBy?: "user" | "agent";
         };
         JobView: {
+            /**
+             * Format: int64
+             * @description Which of those starts this run is; 0 for a first run
+             */
+            attempt?: number;
             /** @description The chat whose agent started it; empty for one started from a terminal */
             chatId?: string;
             /** @description The title of the chat that started it */
@@ -9203,10 +9223,13 @@ export interface components {
              */
             exitCode: number;
             id: string;
-            /** @description It starts again with its computer. An ended job with it waits for that */
-            keep?: boolean;
             /** @description Its log file in the computer */
             log: string;
+            /**
+             * Format: int64
+             * @description How often in a row Studio starts it again after it exits; a run of a minute starts the count over
+             */
+            maxRetries?: number;
             name: string;
             /**
              * @description Where the news of its end went
@@ -9220,6 +9243,16 @@ export interface components {
             port?: number;
             /** @description Its end tells no chat */
             quiet?: boolean;
+            /**
+             * @description When Studio starts it again after it ends: on-failure after an exit code other than 0 or a signal, always after any exit; both also with its computer. A stop ends that
+             * @enum {string}
+             */
+            restart: "never" | "on-failure" | "always";
+            /**
+             * Format: date-time
+             * @description When Studio starts it again
+             */
+            retryAt?: string;
             sandboxId: string;
             /** @description The signal that ended it, such as SIGKILL */
             signal?: string;
@@ -9232,6 +9265,11 @@ export interface components {
             /** @enum {string} */
             stoppedBy?: "user" | "agent";
             teammateId?: string;
+            /**
+             * @description What an ended job that starts again waits for: its computer to start, or retryAt
+             * @enum {string}
+             */
+            waits?: "computer" | "retry";
         };
         KindInfo: {
             description: string;

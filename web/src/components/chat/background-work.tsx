@@ -13,6 +13,7 @@ import {
   StopJobButton,
   commandLine,
   jobWhen,
+  restartPolicy,
   refreshJobs,
   type HarnessTask,
   type Job,
@@ -62,7 +63,9 @@ export function BackgroundWork({
   )
   const data = work.data
   if (!data || data.running === 0) return null
-  const jobs = (data.jobs ?? []).filter((j) => j.state === "running")
+  const jobs = (data.jobs ?? []).filter(
+    (j) => j.state === "running" || j.waits === "retry"
+  )
   const tasks = data.tasks ?? []
   const parts = [
     jobs.length ? plural(jobs.length, "job") : "",
@@ -127,6 +130,7 @@ function JobItem({ env, job: j }: { env: string; job: Job }) {
         </span>
         <span className="text-meta text-muted-foreground">
           Job · {jobWhen(j)}
+          {restartPolicy(j) && ` · ${restartPolicy(j)}`}
         </span>
       </span>
       <JobLogButton env={env} job={j} />

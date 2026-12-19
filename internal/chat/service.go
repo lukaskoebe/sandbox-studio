@@ -1537,10 +1537,14 @@ func (m JobMarker) Text() string {
 	}
 	switch m.State {
 	case store.JobExited:
+		text := fmt.Sprintf("Job %s exited with code %d, after %s", m.Name, m.Code, ran)
 		if m.Signal != "" {
-			return fmt.Sprintf("Job %s ended by %s, after %s", m.Name, m.Signal, ran)
+			text = fmt.Sprintf("Job %s ended by %s, after %s", m.Name, m.Signal, ran)
 		}
-		return fmt.Sprintf("Job %s exited with code %d, after %s", m.Name, m.Code, ran)
+		if m.Attempt > 0 {
+			text += fmt.Sprintf("; it starts again, %d of %d", m.Attempt, m.Retries)
+		}
+		return text
 	case store.JobStopped:
 		who := "the agent"
 		if m.StoppedBy == store.JobByUser {

@@ -8722,6 +8722,11 @@
             "description": "Why its news is on Home, not in a chat",
             "type": "string"
           },
+          "restarts": {
+            "description": "How often in a row Studio had started it again before it left it off",
+            "format": "int64",
+            "type": "integer"
+          },
           "sandboxId": {
             "type": "string"
           },
@@ -8784,8 +8789,13 @@
         "additionalProperties": false,
         "properties": {
           "again": {
-            "description": "It starts again with its computer (studio job start --keep)",
+            "description": "It starts again with its computer (its restart policy)",
             "type": "boolean"
+          },
+          "attempt": {
+            "description": "It exited and starts again in a moment: which start in a row that is",
+            "format": "int64",
+            "type": "integer"
           },
           "code": {
             "description": "An exited job's exit code; -1 when a signal ended it",
@@ -8811,6 +8821,11 @@
           "name": {
             "description": "The job's name, or the harness's description of its task",
             "type": "string"
+          },
+          "retries": {
+            "description": "How many starts in a row there may be",
+            "format": "int64",
+            "type": "integer"
           },
           "seconds": {
             "description": "How long it ran",
@@ -8847,6 +8862,11 @@
       "JobView": {
         "additionalProperties": false,
         "properties": {
+          "attempt": {
+            "description": "Which of those starts this run is; 0 for a first run",
+            "format": "int64",
+            "type": "integer"
+          },
           "chatId": {
             "description": "The chat whose agent started it; empty for one started from a terminal",
             "type": "string"
@@ -8893,13 +8913,14 @@
           "id": {
             "type": "string"
           },
-          "keep": {
-            "description": "It starts again with its computer. An ended job with it waits for that",
-            "type": "boolean"
-          },
           "log": {
             "description": "Its log file in the computer",
             "type": "string"
+          },
+          "maxRetries": {
+            "description": "How often in a row Studio starts it again after it exits; a run of a minute starts the count over",
+            "format": "int64",
+            "type": "integer"
           },
           "name": {
             "type": "string"
@@ -8921,6 +8942,20 @@
           "quiet": {
             "description": "Its end tells no chat",
             "type": "boolean"
+          },
+          "restart": {
+            "description": "When Studio starts it again after it ends: on-failure after an exit code other than 0 or a signal, always after any exit; both also with its computer. A stop ends that",
+            "enum": [
+              "never",
+              "on-failure",
+              "always"
+            ],
+            "type": "string"
+          },
+          "retryAt": {
+            "description": "When Studio starts it again",
+            "format": "date-time",
+            "type": "string"
           },
           "sandboxId": {
             "type": "string"
@@ -8955,6 +8990,14 @@
           },
           "teammateId": {
             "type": "string"
+          },
+          "waits": {
+            "description": "What an ended job that starts again waits for: its computer to start, or retryAt",
+            "enum": [
+              "computer",
+              "retry"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -8964,6 +9007,7 @@
           "sandboxId",
           "name",
           "command",
+          "restart",
           "state",
           "exitCode",
           "startedAt"
@@ -27653,7 +27697,7 @@
     },
     "/api/environments/{env}/jobs/{id}/stop": {
       "post": {
-        "description": "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. One that ended with its computer and is kept no longer starts again with it.",
+        "description": "Stops a job: SIGTERM to its process group, SIGKILL 5 s later. Its chat gets a line, not a message. One that ended and was to start again no longer does.",
         "operationId": "stopJob",
         "parameters": [
           {

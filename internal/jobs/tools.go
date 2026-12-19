@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ func decode(params json.RawMessage, v any) error {
 
 // Info is a job as `studio job` shows it.
 func Info(j store.Job) agentproto.JobInfo {
-	i := agentproto.JobInfo{ID: j.ID, Name: j.Name, Command: j.Command, Dir: j.Dir, Port: j.Port, Quiet: j.Quiet, Steer: j.Steer, Keep: j.Keep, State: j.State,
+	i := agentproto.JobInfo{ID: j.ID, Name: j.Name, Command: j.Command, Dir: j.Dir, Port: j.Port, Quiet: j.Quiet, Steer: j.Steer, State: j.State,
 		StoppedBy: j.StoppedBy, EndReason: j.EndReason, Chat: j.ChatID, Started: j.StartedAt.Unix(), Log: agentproto.JobLogFile(j.Name)}
 	if j.State == store.JobExited {
 		code := j.ExitCode
@@ -36,6 +37,12 @@ func Info(j store.Job) agentproto.JobInfo {
 	}
 	if !j.EndedAt.IsZero() {
 		i.Ended = j.EndedAt.Unix()
+	}
+	if j.Restarts() {
+		i.Restart, i.Retries, i.Attempt = j.Restart, j.MaxRetries, j.Attempt
+	}
+	if i.Waits = j.Waits; !j.RetryAt.IsZero() {
+		i.RetryAt = j.RetryAt.Unix()
 	}
 	return i
 }
@@ -51,8 +58,12 @@ func (s *Service) toolStart(ctx context.Context, sb store.Sandbox, params json.R
 	if p.Quiet && p.AfterTurn {
 		return nil, integrations.ToolError("a quiet job tells the chat nothing: give --quiet or --after-turn")
 	}
-	j := store.Job{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Command: p.Command, Dir: p.Dir, Port: p.Port, Quiet: p.Quiet, Steer: !p.Quiet && !p.AfterTurn, Keep: p.Keep,
-		TeammateID: sb.TeammateID}
+	restart, retries, err := restartOf(p)
+	if err != nil {
+		return nil, err
+	}
+	j := store.Job{ID: store.NewID(), EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Command: p.Command, Dir: p.Dir, Port: p.Port, Quiet: p.Quiet, Steer: !p.Quiet && !p.AfterTurn,
+		Restart: restart, MaxRetries: retries, TeammateID: sb.TeammateID}
 	if id := agentproto.CallerChat(ctx); id != "" {
 		if c, err := s.Store.Chat(ctx, sb.EnvironmentID, id); err == nil && c.SandboxID == sb.ID {
 			j.ChatID = c.ID
@@ -61,11 +72,42 @@ func (s *Service) toolStart(ctx context.Context, sb store.Sandbox, params json.R
 			}
 		}
 	}
-	j, err := s.launch(ctx, j, p.Name)
+	j, err = s.launch(ctx, j, p.Name)
 	if err != nil {
 		return nil, err
 	}
 	return Info(j), nil
+}
+
+// restartOf is a start's restart policy and how often in a row it starts again.
+func restartOf(p agentproto.JobStartParams) (string, int, error) {
+	restart := p.Restart
+	if restart == "" && p.Keep {
+		restart = store.RestartOnFailure
+	}
+	if err := CheckRestart(restart, p.Retries); err != nil {
+		return "", 0, integrations.ToolError("%s", err.Error())
+	}
+	if restart == "" || restart == store.RestartNever {
+		return store.RestartNever, 0, nil
+	}
+	if p.Retries != nil {
+		return restart, *p.Retries, nil
+	}
+	return restart, DefaultRetries, nil
+}
+
+// CheckRestart checks a restart policy and its retries, nil for the default.
+func CheckRestart(restart string, retries *int) error {
+	switch restart {
+	case "", store.RestartNever, store.RestartOnFailure, store.RestartAlways:
+	default:
+		return fmt.Errorf("%q is no restart policy: never, on-failure or always", restart)
+	}
+	if retries != nil && (*retries < 0 || *retries > MaxRetries) {
+		return fmt.Errorf("a job starts again 0 to %d times in a row, not %d", MaxRetries, *retries)
+	}
+	return nil
 }
 
 func (s *Service) toolList(ctx context.Context, sb store.Sandbox, _ json.RawMessage) (any, error) {

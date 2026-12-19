@@ -133,7 +133,44 @@ test("a chat's jobs show above the composer, with logs and Stop, and their end i
   await expect(card.locator('[data-job="dev"]')).toContainText("in “")
 })
 
-test("a kept job starts again with its computer, until it is stopped", async ({
+test("a job with a restart policy starts again when it fails, and tells its chat once at the end", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { id, chat, main } = await chatWithATurn(page, api, env)
+  await startJob(api, id, chat, {
+    name: "api",
+    command: ["serve"],
+    restart: "on-failure",
+    retries: 1,
+  })
+  const strip = main.getByRole("region", { name: "Background work" })
+  await strip.getByRole("button", { name: /Show/ }).click()
+  const job = strip.locator('[data-job="api"]')
+  await expect(job).toContainText("restarts on failure")
+  const exits = () =>
+    api.json("POST", `/api/e2e/sandboxes/${id}/jobs/api`, {
+      output: "no such table: prices\n",
+      exit: 1,
+    })
+  await exits()
+  await expect(main.getByTestId("job-ended")).toContainText(
+    /Job api exited with code 1, after .+; it starts again, 1 of 1/
+  )
+  await expect(job).toContainText("restarts on failure, 1 of 1")
+  await expect(main.getByTestId("sent-message")).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath("job-restart.png") })
+
+  // The last retry fails too: one message, with what it wrote.
+  await expect(job).toContainText(/since /)
+  await exits()
+  const news = main.getByTestId("sent-message").last()
+  await expect(news).toContainText("Studio had started it again once in a row")
+  await expect(news).toContainText("no such table: prices")
+})
+
+test("a job with a restart policy starts again with its computer, until it is stopped", async ({
   page,
   api,
   env,
@@ -142,7 +179,7 @@ test("a kept job starts again with its computer, until it is stopped", async ({
   await startJob(api, id, chat, {
     name: "listen",
     command: ["listen"],
-    keep: true,
+    restart: "always",
   })
   await page.goto(`/e/${env}/sandboxes/${id}?tab=details`)
   const card = page.getByRole("region", { name: "Background work" })
@@ -154,8 +191,9 @@ test("a kept job starts again with its computer, until it is stopped", async ({
   await power("stop")
   await expect(job).toContainText("Starts with the computer")
   await power("start")
-  await expect(job.first()).toContainText("Since")
-  await expect(card).toContainText("1 ended this week")
+  await expect(job).toContainText("Since")
+  // Its runs are one job in the list.
+  await expect(card).not.toContainText("ended this week")
 
   // Stopped while the computer is off, it stays so.
   await power("stop")
