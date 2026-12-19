@@ -223,7 +223,7 @@ func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"tag_name":"v2.5.0"}`)
 		return
 	}
-	if u.pulls.serve(w, r) || u.serveMCP(w, r) || u.serveOAuth(w, r) || u.serveRegistry(w, r) || u.serveIndex(w, r) {
+	if u.pulls.serve(w, r) || u.serveMCP(w, r) || u.serveOAuth(w, r) || u.serveRegistry(w, r) || u.serveImages(w, r) || u.serveIndex(w, r) {
 		return
 	}
 	prefix, rest, ok := strings.Cut(r.URL.Path, ".git/")

@@ -571,6 +571,7 @@ func (r *Runtime) Control() http.Handler {
 		}{id, g.State()})
 	})
 	mux.HandleFunc("PUT /api/e2e/mcp/fail", serveMCPFail)
+	mux.HandleFunc("PUT /api/e2e/mcp/image", serveMoveImage)
 	mux.HandleFunc("GET /api/e2e/mcp/chat/calls", func(w http.ResponseWriter, req *http.Request) {
 		if r.Upstream == nil {
 			http.Error(w, "no upstream", http.StatusNotImplemented)

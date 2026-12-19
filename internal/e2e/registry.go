@@ -14,7 +14,7 @@ import (
 // RegistryHost is where the fake upstream serves an MCP Registry (API v0.1) with five entries:
 // test.example/acme-tracker, a remote at the fake MCP server that takes X-Api-Key;
 // test.example/acme-local, an npm package that takes ACME_TOKEN, which a broker VM's fake guest
-// installs; test.example/acme-image, an OCI image, which Studio doesn't run; and two that
+// installs; test.example/acme-image, a container image of the fake registry (ociregistry.go); and two that
 // declare no settings, for extra ones (docs/mcp.md#extra-settings): test.example/home-hub, an
 // npm package, and test.example/open-tracker, a remote at the fake MCP server, whose
 // X-Api-Key its entry leaves out.
@@ -27,8 +27,9 @@ var registryEntries = []string{
 	`{"name":"test.example/acme-local","title":"Acme Local","description":"Runs from a package.","version":"0.3.1",
 	  "packages":[{"registryType":"npm","identifier":"@acme/local-mcp","version":"0.3.1","transport":{"type":"stdio"},
 	    "environmentVariables":[{"name":"ACME_TOKEN","description":"The tracker's token","isRequired":true,"isSecret":true}]}]}`,
-	`{"name":"test.example/acme-image","title":"Acme Image","description":"Runs from an OCI image.","version":"2.0.0",
-	  "packages":[{"registryType":"oci","identifier":"ghcr.io/acme/mcp","version":"2.0.0","transport":{"type":"stdio"}}]}`,
+	`{"name":"test.example/acme-image","title":"Acme Image","description":"Runs from a container image.","version":"2.0.0",
+	  "packages":[{"registryType":"oci","identifier":"ghcr.io/acme/mcp","version":"2.0.0","transport":{"type":"stdio"},
+	    "runtimeArguments":[{"type":"named","name":"-i"},{"type":"named","name":"--rm"},{"type":"named","name":"-e","value":"ACME_TOKEN"}]}]}`,
 	`{"name":"test.example/home-hub","title":"Home Hub","description":"A home's devices, from a package that declares nothing.","version":"9.4.0",
 	  "packages":[{"registryType":"npm","identifier":"@example/home-hub-mcp","version":"9.4.0","transport":{"type":"stdio"}}]}`,
 	`{"name":"test.example/open-tracker","title":"Open Tracker","description":"Issues of the fake upstream, whose entry declares no header.","version":"1.0.0",
