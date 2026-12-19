@@ -468,6 +468,42 @@ test("on the host, the page opens while Studio isn't running and goes on by itse
     await expect(
       page.getByRole("heading", { name: "Home", level: 1 })
     ).toBeAttached({ timeout: 20_000 })
+
+    // Studio is updated under the open page: it says so, and reloads only when asked to.
+    const entry = await page.evaluate(
+      () =>
+        new URL(
+          document.querySelector<HTMLScriptElement>(
+            'script[type="module"][src^="/assets/"]'
+          )!.src
+        ).pathname
+    )
+    await context.route("**/sw.js", async (route) => {
+      const response = await route.fetch()
+      const body = (await response.text())
+        .replace('"version":"', '"version":"next')
+        .replace(`"${entry}",`, "")
+      await route.fulfill({ response, body })
+    })
+    await page.evaluate(async () => {
+      document.documentElement.dataset.mark = "not reloaded"
+      await (await navigator.serviceWorker.ready).update()
+    })
+    const updated = page.getByText("Studio was updated.")
+    await expect(updated).toBeVisible({ timeout: 20_000 })
+    await page.screenshot({ path: info.outputPath("updated.png") })
+    await page.waitForTimeout(1000)
+    const mark = page.locator("html[data-mark]")
+    await expect(mark).toHaveCount(1)
+    await page.getByRole("button", { name: "Reload" }).click()
+    await expect(mark).toHaveCount(0)
+    await expect(
+      page.getByRole("heading", { name: "Home", level: 1 })
+    ).toBeAttached()
+    await expect(updated).toHaveCount(0)
+    await expect
+      .poll(() => page.evaluate(() => caches.keys()))
+      .toEqual([expect.stringMatching(/^studio-shell-next/)])
   } finally {
     await context.close()
   }
