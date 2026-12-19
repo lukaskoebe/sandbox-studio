@@ -6,6 +6,7 @@ const at = Date.UTC(2026, 0, 10, 12)
 const kept = (over: Partial<Kept> = {}): Kept => ({
   device: "d1",
   deviceName: "Phone",
+  build: "/assets/index-one.js",
   days: 3,
   contact: at,
   clock: at,

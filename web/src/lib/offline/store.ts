@@ -1,13 +1,17 @@
 import type { PersistedQuery } from "@tanstack/query-persist-client-core"
 import type { Chat, ChatItem, ChatTurn, QueuedPrompt } from "@/lib/chats"
 import { newestChats, type ChatCopy } from "./chat-copies.ts"
-import { readable, type Kept } from "./lifetime.ts"
+import { owns, rebind, type Kept } from "./lifetime.ts"
 
 /**
- * The browser's database of a paired device's copies. Every write names the device it is for,
- * and goes in only while the database is that device's, in one transaction: a page left open from
- * before the browser was paired again, or signed out in another tab, can't put its copies there.
+ * The browser's database of a paired device's copies. Every read and write names the device and
+ * the build of the app it is for, and goes through only while the database is theirs, in one
+ * transaction: a page left open from before the browser was paired again, signed out in another
+ * tab or updated can't put its copies there, nor take those of another build for its own.
  */
+
+/** Who reads or writes: a page's device and build. */
+export type Owner = Pick<Kept, "device" | "build">
 
 export type KeptChat = ChatCopy<Chat, ChatTurn, ChatItem, QueuedPrompt>
 
@@ -70,26 +74,35 @@ export async function readKept(): Promise<Kept | undefined> {
 
 /**
  * Takes what Studio said about this device: whose the copies are, for how long they can be read
- * from now, and that it answered now. Copies of another device go, and all of them do once they
- * are turned off, or ran out before Studio answered.
+ * from now, and that it answered now. Copies of another device or build go, and all of them do
+ * once they are turned off, or ran out before Studio answered (rebind).
  */
-export async function bindKept(next: Kept): Promise<void> {
+export async function bindKept(next: Kept, opening: boolean): Promise<void> {
   const db = await open()
   const tx = db.transaction(stores, "readwrite")
   const ended = done(tx)
   const was = (await result(tx.objectStore("device").get(here))) as
     Kept | undefined
-  if (
-    was &&
-    (was.device !== next.device ||
-      next.days === 0 ||
-      !readable(was, next.contact))
-  ) {
-    tx.objectStore("queries").clear()
-    tx.objectStore("chats").clear()
-  }
-  if (next.days === 0) tx.objectStore("device").delete(here)
-  else tx.objectStore("device").put(next, here)
+  const { kept, clear } = rebind(was, next, opening)
+  if (clear) clearCopies(tx)
+  if (kept) tx.objectStore("device").put(kept, here)
+  else tx.objectStore("device").delete(here)
+  await ended
+}
+
+function clearCopies(tx: IDBTransaction) {
+  tx.objectStore("queries").clear()
+  tx.objectStore("chats").clear()
+}
+
+/** Removes the copies unless build wrote them. Whose they were, and the last contact, stay. */
+export async function dropOtherBuilds(build: string): Promise<void> {
+  const db = await open()
+  const tx = db.transaction(stores, "readwrite")
+  const ended = done(tx)
+  const was = (await result(tx.objectStore("device").get(here))) as
+    Kept | undefined
+  if (was?.build !== build) clearCopies(tx)
   await ended
 }
 
@@ -98,7 +111,7 @@ export async function bindKept(next: Kept): Promise<void> {
  * word on the device (bindKept) makes copies possible again once they were wiped or turned off.
  */
 export async function touchKept(next: Kept): Promise<void> {
-  await write(next.device, "device", (s, kept) => {
+  await write(next, "device", (s, kept) => {
     s.put(
       {
         ...kept,
@@ -118,9 +131,9 @@ export async function wipeStore(): Promise<void> {
   await done(tx)
 }
 
-/** Writes to a store if the database is still device's. */
+/** Writes to a store if the database is still by's. */
 async function write(
-  device: string,
+  by: Owner,
   store: (typeof stores)[number],
   change: (s: IDBObjectStore, kept: Kept) => void
 ): Promise<void> {
@@ -132,15 +145,21 @@ async function write(
   const ended = done(tx)
   const kept = (await result(tx.objectStore("device").get(here))) as
     Kept | undefined
-  if (kept?.device === device) change(tx.objectStore(store), kept)
+  if (kept && owns(kept, by)) change(tx.objectStore(store), kept)
   await ended
 }
 
+/** What a store holds, if the database is by's. */
 async function entries<T>(
-  store: (typeof stores)[number]
+  by: Owner | undefined,
+  store: "queries" | "chats"
 ): Promise<[string, T][]> {
+  if (!by) return []
   const db = await open()
-  const tx = db.transaction(store)
+  const tx = db.transaction(["device", store])
+  const kept = (await result(tx.objectStore("device").get(here))) as
+    Kept | undefined
+  if (!owns(kept, by)) return []
   const s = tx.objectStore(store)
   const [keys, values] = await Promise.all([
     result(s.getAllKeys()),
@@ -150,47 +169,55 @@ async function entries<T>(
 }
 
 /** The kept answers, for query-copies.ts. */
-export function queryStorage(device: () => string | undefined) {
+export function queryStorage(owner: () => Owner | undefined) {
   return {
     getItem: async (key: string) =>
-      (await entries<PersistedQuery>("queries")).find(([k]) => k === key)?.[1],
+      (await entries<PersistedQuery>(owner(), "queries")).find(
+        ([k]) => k === key
+      )?.[1],
     setItem: async (key: string, value: PersistedQuery) => {
-      const d = device()
-      if (d) await write(d, "queries", (s) => void s.put(value, key))
+      const by = owner()
+      if (by) await write(by, "queries", (s) => void s.put(value, key))
     },
     removeItem: async (key: string) => {
-      const d = device()
-      if (d) await write(d, "queries", (s) => void s.delete(key))
+      const by = owner()
+      if (by) await write(by, "queries", (s) => void s.delete(key))
     },
-    entries: () => entries<PersistedQuery>("queries"),
+    entries: () => entries<PersistedQuery>(owner(), "queries"),
   }
 }
 
-export async function readChat(id: string): Promise<KeptChat | undefined> {
+export async function readChat(
+  by: Owner,
+  id: string
+): Promise<KeptChat | undefined> {
   const db = await open()
-  const tx = db.transaction("chats")
+  const tx = db.transaction(["device", "chats"])
+  const kept = (await result(tx.objectStore("device").get(here))) as
+    Kept | undefined
+  if (!owns(kept, by)) return undefined
   return (await result(tx.objectStore("chats").get(id))) as KeptChat | undefined
 }
 
-export async function readChats(): Promise<KeptChat[]> {
-  return (await entries<KeptChat>("chats")).map(([, c]) => c)
+export async function readChats(by: Owner): Promise<KeptChat[]> {
+  return (await entries<KeptChat>(by, "chats")).map(([, c]) => c)
 }
 
 /** Keeps a chat, and drops those past the number kept. */
-export async function writeChat(device: string, copy: KeptChat): Promise<void> {
-  const others = (await readChats()).filter((c) => c.chat.id !== copy.chat.id)
+export async function writeChat(by: Owner, copy: KeptChat): Promise<void> {
+  const others = (await readChats(by)).filter((c) => c.chat.id !== copy.chat.id)
   const keep = newestChats(
     [copy.chat],
     others.map((c) => c.chat)
   )
-  await write(device, "chats", (s) => {
+  await write(by, "chats", (s) => {
     if (keep.has(copy.chat.id)) s.put(copy, copy.chat.id)
     for (const c of others) if (!keep.has(c.chat.id)) s.delete(c.chat.id)
   })
 }
 
-export async function removeChats(device: string, ids: string[]) {
-  await write(device, "chats", (s) => {
+export async function removeChats(by: Owner, ids: string[]) {
+  await write(by, "chats", (s) => {
     for (const id of ids) s.delete(id)
   })
 }

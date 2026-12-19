@@ -6,11 +6,12 @@ import {
 } from "@/lib/auth"
 import { remoteOrigin, remoteState, setRemoteState } from "@/lib/remote"
 import { keepChatsCurrent } from "./chats"
+import { pageBuild } from "./build"
 import {
   adoptCopies,
-  copyDevice,
   forgetCopies,
   keptNow,
+  leaveCopies,
   onCopiesEnded,
   touchCopies,
 } from "./copies"
@@ -44,7 +45,7 @@ let client: QueryClient | undefined
 let writing: ReturnType<typeof keepQueries> | undefined
 /** When Studio last answered this page. */
 let contact = 0
-const storage = queryStorage(copyDevice)
+const storage = queryStorage(keptNow)
 
 /**
  * Opens the page: with Studio's answer, or on a paired device with what it kept when Studio
@@ -65,6 +66,11 @@ export async function openStudio(
   if (!copies) return boot
   if (!readable(copies, Date.now())) {
     await forgetCopies({ drafts: false })
+    return boot
+  }
+  // After an update the page starts anew: the copies may have another shape than it reads.
+  if (copies.build !== pageBuild()) {
+    await leaveCopies(copies)
     return boot
   }
   const first = await Promise.race([

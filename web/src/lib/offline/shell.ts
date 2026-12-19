@@ -1,6 +1,7 @@
 import { toast } from "sonner"
 import { inApp } from "@/lib/desktop"
 import { listen } from "@/lib/live"
+import { pageBuild } from "./build"
 
 /**
  * The service worker that keeps the app's files (public/sw.js), so that Studio opens while it
@@ -93,19 +94,10 @@ async function offerUpdate(r: ServiceWorkerRegistration) {
 function versionOf(
   w: ServiceWorker
 ): Promise<{ same: boolean; pages: number }> {
-  const script = document.querySelector<HTMLScriptElement>(
-    'script[type="module"][src^="/assets/"]'
-  )
   return new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel()
     port1.onmessage = (e: MessageEvent<{ same: boolean; pages: number }>) =>
       resolve(e.data)
-    w.postMessage(
-      {
-        type: "studio-version",
-        entry: script && new URL(script.src).pathname,
-      },
-      [port2]
-    )
+    w.postMessage({ type: "studio-version", entry: pageBuild() }, [port2])
   })
 }

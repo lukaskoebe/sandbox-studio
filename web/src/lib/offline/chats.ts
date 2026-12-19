@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query"
 import { fetchClient } from "@/lib/api/client"
 import type { Chat, ChatItem, ChatTurn, QueuedPrompt } from "@/lib/chats"
 import { newestChats, trimChat } from "./chat-copies"
-import { copyDevice, keptNow } from "./copies"
+import { keptNow } from "./copies"
 import { dayMs } from "./lifetime"
 import { isOffline } from "./state"
 import { readChat, readChats, removeChats, writeChat } from "./store"
@@ -35,7 +35,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 
 /** Keeps a chat as the page shows it now, together with what changes in the next seconds. */
 export function keepChat(id: string, shown: () => Shown) {
-  if (!copyDevice() || isOffline()) return
+  if (!keptNow() || isOffline()) return
   waiting.set(id, shown)
   timer ??= setTimeout(() => void writeWaiting(), writeEvery)
 }
@@ -49,15 +49,15 @@ async function writeWaiting() {
 }
 
 async function put(c: Shown) {
-  const device = copyDevice()
-  if (device) await writeChat(device, trimChat({ ...c, at: Date.now() }))
+  const by = keptNow()
+  if (by) await writeChat(by, trimChat({ ...c, at: Date.now() }))
 }
 
 /** The kept copy of a chat, unless it is older than the copies may be. */
 export async function keptChat(env: string, id: string) {
   const k = keptNow()
   if (!k) return undefined
-  const copy = await readChat(id).catch(() => undefined)
+  const copy = await readChat(k, id).catch(() => undefined)
   return copy?.env === env && Date.now() - copy.at <= k.days * dayMs
     ? copy
     : undefined
@@ -94,14 +94,14 @@ async function readMissing(env: string, list: Chat[]) {
   if (reading || isOffline() || document.visibilityState === "hidden") return
   reading = true
   try {
-    const device = copyDevice()
-    if (!device) return
-    const kept = await readChats()
+    const by = keptNow()
+    if (!by) return
+    const kept = await readChats(by)
     const listed = new Set(list.map((c) => c.id))
     const gone = kept.filter((c) => c.env === env && !listed.has(c.chat.id))
     if (gone.length > 0)
       await removeChats(
-        device,
+        by,
         gone.map((c) => c.chat.id)
       )
     const keep = newestChats(
@@ -110,13 +110,12 @@ async function readMissing(env: string, list: Chat[]) {
     )
     const have = new Map(kept.map((c) => [c.chat.id, c]))
     for (const chat of list.filter((c) => keep.has(c.id))) {
-      if (isOffline() || copyDevice() !== device) return
+      if (isOffline() || keptNow()?.device !== by.device) return
       const copy = have.get(chat.id)
       const now = Date.now()
       if (copy && copy.chat.rev >= chat.rev) {
         // As it was: the copy is good from now on.
-        if (now - copy.at > readEvery)
-          await writeChat(device, { ...copy, at: now })
+        if (now - copy.at > readEvery) await writeChat(by, { ...copy, at: now })
         continue
       }
       if (now - (readAt.get(chat.id) ?? 0) < readEvery) continue

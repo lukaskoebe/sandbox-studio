@@ -1,7 +1,8 @@
 import { forgetKeptDrafts } from "@/lib/drafts"
 import type { RemoteState } from "@/lib/remote"
+import { pageBuild } from "./build"
 import { daysOf, type Kept } from "./lifetime"
-import { bindKept, touchKept, wipeStore } from "./store"
+import { bindKept, dropOtherBuilds, touchKept, wipeStore } from "./store"
 
 /**
  * Whose copies this browser keeps, as Studio last said, and wiping them. /api/auth/status
@@ -11,6 +12,10 @@ import { bindKept, touchKept, wipeStore } from "./store"
 let mine: Kept | undefined
 /** Nothing is kept, so another answer that ends the copies has nothing to wipe. */
 let clean = false
+/** This page took the copies as its own already, so it no longer opens. */
+let bound = false
+/** When Studio last answered, if what is kept here is from another build than the page's. */
+let before: number | undefined
 /** The changes of the database, one after the other. */
 let last: Promise<void> = Promise.resolve()
 const endedHere = new Set<() => void>()
@@ -35,13 +40,22 @@ export function onCopiesEnded(l: () => void) {
   endedHere.add(l)
 }
 
-/** The device the copies are for, while Studio allows any. */
-export const copyDevice = () => mine?.device
+/** The last contact, on a page that opened without Studio after an update: it has no copies yet. */
+export const contactBeforeUpdate = () => before
+
 export const keptNow = () => mine
 
 /** Takes the copies a page opened with before Studio answered. */
 export function adoptCopies(k: Kept) {
   mine = k
+  bound = true
+}
+
+/** Drops the copies another build left, k's. What the user wrote stays. */
+export function leaveCopies(k: Kept): Promise<void> {
+  // Studio may have answered meanwhile.
+  if (!bound) before = k.contact
+  return then(() => dropOtherBuilds(pageBuild()))
 }
 
 /**
@@ -50,6 +64,7 @@ export function adoptCopies(k: Kept) {
  */
 export function takeStatus(answer: unknown, remote: RemoteState) {
   if (!remote.remote) return
+  before = undefined
   const { authenticated } = answer as { authenticated?: unknown }
   if (authenticated !== true || !remote.device) {
     // A device that only has to sign in again keeps what its user wrote.
@@ -60,6 +75,7 @@ export function takeStatus(answer: unknown, remote: RemoteState) {
   const next: Kept = {
     device: remote.device.id,
     deviceName: remote.device.name,
+    build: pageBuild(),
     days: daysOf(answer),
     contact: now,
     clock: now,
@@ -71,7 +87,9 @@ export function takeStatus(answer: unknown, remote: RemoteState) {
   }
   mine = next.days > 0 ? next : undefined
   clean = false
-  void then(() => bindKept(next))
+  const opening = !bound
+  bound = true
+  void then(() => bindKept(next, opening))
   // With the copies off, no draft stays past the end of the app either.
   forgetKeptDrafts(next.days > 0 ? next.device : "none")
 }

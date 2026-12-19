@@ -8,6 +8,11 @@ export type Kept = {
   /** The paired device they belong to: pairing again makes another one. */
   device: string
   deviceName: string
+  /**
+   * The build of the app that wrote them (build.ts). Another one may take the same answers to
+   * have another shape, so it neither reads them nor writes beside them.
+   */
+  build: string
   /** How many days after the last contact they can be read, as the host says; 0 keeps none. */
   days: number
   /** When Studio last answered this device, by the device's clock. */
@@ -29,6 +34,32 @@ export function readable(kept: Kept, now: number): boolean {
   if (!(kept.days > 0)) return false
   if (now < Math.max(kept.clock, kept.contact) - clockSlack) return false
   return now - kept.contact <= kept.days * dayMs
+}
+
+/** Whether a page of device and build may read the copies that kept names, and write beside them. */
+export function owns(
+  kept: Kept | undefined,
+  by: Pick<Kept, "device" | "build">
+): boolean {
+  return kept?.device === by.device && kept.build === by.build
+}
+
+/**
+ * What becomes of the copies was names once Studio said next to a page: whose they are from then
+ * on, if any may be kept, and whether the ones there go. A page takes them over from another
+ * build only as it opens (opening): one left open from before an update mustn't take them back.
+ */
+export function rebind(
+  was: Kept | undefined,
+  next: Kept,
+  opening: boolean
+): { kept?: Kept; clear: boolean } {
+  if (!(next.days > 0)) return { clear: true }
+  const clear = !!was && !readable(was, next.contact)
+  if (!was || was.device !== next.device) return { kept: next, clear: true }
+  if (was.build === next.build || opening)
+    return { kept: next, clear: clear || was.build !== next.build }
+  return { kept: { ...next, build: was.build }, clear }
 }
 
 /** The days an /api/auth/status answer allows; 0 for one that says nothing, as from before it did. */
