@@ -453,6 +453,7 @@ test("on the host, the page opens while Studio isn't running and goes on by itse
   studio,
   env,
 }, info) => {
+  test.setTimeout(120_000)
   // A context of its own: the tests' pages run without the worker.
   const context = await browser.newContext({
     storageState: session,
@@ -493,17 +494,15 @@ test("on the host, the page opens while Studio isn't running and goes on by itse
           )!.src
         ).pathname
     )
-    await context.route("**/sw.js", async (route) => {
-      const response = await route.fetch()
-      const body = (await response.text())
-        .replace('"version":"', '"version":"next')
-        .replace(`"${entry}",`, "")
-      await route.fulfill({ response, body })
-    })
-    await page.evaluate(async () => {
+    // The page listens for a new version 10 seconds after it loaded.
+    await page.waitForTimeout(12_000)
+    await page.evaluate(async (script) => {
       document.documentElement.dataset.mark = "not reloaded"
-      await (await navigator.serviceWorker.ready).update()
-    })
+      await navigator.serviceWorker.register(
+        `/api/e2e/next-sw.js?entry=${encodeURIComponent(script)}`,
+        { scope: "/" }
+      )
+    }, entry)
     const updated = page.getByText("Studio was updated.")
     await expect(updated).toBeVisible({ timeout: 20_000 })
     await page.screenshot({ path: info.outputPath("updated.png") })

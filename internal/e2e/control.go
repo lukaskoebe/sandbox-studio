@@ -173,6 +173,8 @@ func HostDiskFree() (uint64, bool) {
 //	                                    and last sign-in that much earlier, in memory
 //	PUT  /api/e2e/remote/wifi             {"away": true}: the fake Wi-Fi on another network,
 //	                                    127.0.1.2/24; false brings it home to 127.0.0.2/24
+//	GET  /api/e2e/next-sw.js?entry=…      the web app's service worker as the next version's,
+//	                                    without the page's script entry (nextworker.go)
 //	POST /api/e2e/remote/own-cert         {"dir", "names", "days"}: a certificate and key file for
 //	                                    names, as tailscale cert writes them (owncert.go)
 //	PUT  /api/e2e/host-disk               {"free": 3221225472}: the bytes free on the host's disk, as
@@ -181,6 +183,7 @@ func HostDiskFree() (uint64, bool) {
 //	                                    computer and the doctor's Computers' memory see it; null is plenty
 func (r *Runtime) Control() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/e2e/next-sw.js", serveNextWorker)
 	mux.HandleFunc("POST /api/e2e/remote/own-cert", serveOwnCert)
 	mux.HandleFunc("POST /api/e2e/remote/devices/{id}/age", func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
