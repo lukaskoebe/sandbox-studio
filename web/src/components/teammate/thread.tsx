@@ -4,6 +4,7 @@ import { useChatActions } from "@/components/chat/chat-actions"
 import { ChatThread } from "@/components/chat/chat-thread"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { Strips } from "@/components/strips"
 import { type Teammate } from "@/lib/api/client"
 import { chatTitle, type Chat, type useChat } from "@/lib/chats"
 import { useOffline } from "@/lib/offline/state"
@@ -50,17 +51,19 @@ export function TeammateThread({
           onDeleted={onBack}
         />
       )}
-      {chat && !offline && (log.status === "error" || !log.live) && (
-        <div
-          role="status"
-          className="mx-4 mt-3 flex shrink-0 items-center gap-2 rounded-md bg-muted px-3 py-1 text-xs"
-        >
-          <WarningIcon className="size-3 shrink-0 text-muted-foreground" />
-          {log.error
-            ? `${log.error} Trying again…`
-            : "Reconnecting… new messages show up once Studio is back."}
-        </div>
-      )}
+      <Strips>
+        {chat && !offline && (log.status === "error" || !log.live) && (
+          <div
+            role="status"
+            className="mx-4 mt-3 flex shrink-0 items-center gap-2 rounded-md bg-muted px-3 py-1 text-xs"
+          >
+            <WarningIcon className="size-3 shrink-0 text-muted-foreground" />
+            {log.error
+              ? `${log.error} Trying again…`
+              : "Reconnecting… new messages show up once Studio is back."}
+          </div>
+        )}
+      </Strips>
       {log.gone ? (
         <div className="m-auto grid max-w-xs justify-items-center gap-3 text-center text-xs text-muted-foreground">
           <p className="text-sm font-medium text-foreground">

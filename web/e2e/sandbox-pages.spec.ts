@@ -152,6 +152,37 @@ test("Connections opens from the computer's Details as a sheet", async ({
 })
 
 // The fake guest reports each disk's use (internal/e2e), and a test can set it.
+// A strip that appears above the screen while the page loads must not leave it blank, as
+// Chromium did in about one load of three (components/strips.tsx).
+test("a computer whose disk is nearly full shows its screen under the strip", async ({
+  page,
+  api,
+  env,
+}) => {
+  const name = sandboxName("strip")
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  const strip = page.getByRole("status", { name: "Disk space" })
+  const docker = {
+    name: "docker",
+    used: 19 * 2 ** 30,
+    free: 300 * 2 ** 20,
+    total: 20 * 2 ** 30,
+  }
+  for (let i = 0; i < 6; i++) {
+    await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, { disks: [docker] })
+    await page.goto(`/e/${env}/sandboxes/${id}?tab=details`)
+    await expect(strip).toBeVisible()
+    const details = page.getByRole("region", { name: `${name}'s details` })
+    await expect(details.getByRole("region", { name: "Disks" })).toContainText(
+      "nearly full"
+    )
+    await expect(details.getByRole("heading", { name: "State" })).toBeVisible()
+    await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, { disks: null })
+    await expect(strip).toHaveCount(0)
+  }
+})
+
 test("Details shows how full each disk is, and their sizes while it is off", async ({
   page,
   api,

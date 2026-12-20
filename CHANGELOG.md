@@ -27,6 +27,8 @@
 - **Fixed: `studio pr` in repositories cloned by their own address.** In a clone of
   `https://github.com/…` the commands find the repository, and the pull requests of such clones are
   found too.
+- **Fixed: a computer's screen could go blank.** When the strip about a nearly full disk appeared
+  above it, the terminal, files and details sometimes vanished in Chrome until the page reloaded.
 
 ## v0.49.0 — 2026-12-20
 

@@ -20,6 +20,7 @@ import { setupOnFirstLoad } from "@/lib/setup"
 import { useVisualViewportHeight } from "@/hooks/use-visual-viewport-height"
 import { RouteError } from "@/components/route-error"
 import { useLeadNotify } from "@/components/lead/notify"
+import { Strips } from "@/components/strips"
 
 export const Route = createFileRoute("/e/$env")({
   // ?settings=<section> opened the settings dialog that the Settings page replaced; old links
@@ -86,7 +87,9 @@ function EnvironmentLayout() {
       >
         <WindowBar />
         <Breadcrumbs env={env} />
-        <OfflineBanner />
+        <Strips>
+          <OfflineBanner />
+        </Strips>
         <div className="relative flex min-h-0 w-full flex-1 flex-col">
           <OfflinePage>
             <Outlet />

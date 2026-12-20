@@ -46,6 +46,7 @@ import { cn, formatAge } from "@/lib/utils"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { NeedsStudio, OfflineOff, useOpenedOffline } from "@/components/offline"
 import { FeatureTip } from "@/components/feature-tip"
+import { Strips } from "@/components/strips"
 import { useOnboarding } from "@/lib/onboarding"
 
 /**
@@ -289,30 +290,32 @@ export function ComputerScreen({
             </div>
           </div>
         )}
-        {chatComputer && (
-          <div
-            role="status"
-            className="mb-1.5 flex shrink-0 items-center gap-2 rounded-lg border border-(--st-waiting)/40 bg-(--st-waiting)/10 px-3 py-1 text-xs"
-          >
-            <WarningIcon className="size-3.5 shrink-0 text-(--st-waiting-fg)" />
-            <span className="min-w-0 flex-1">
-              The open chat works on{" "}
-              <b className="font-mono font-semibold">{chatComputer.name}</b>.
-              This screen shows{" "}
-              <b className="font-mono font-semibold">{sb.name}</b>.
-            </span>
-            <Button
-              variant="outline"
-              size="xs"
-              className="shrink-0"
-              onClick={() => onChange({ computer: chatComputer.id })}
+        <Strips>
+          {chatComputer && (
+            <div
+              role="status"
+              className="mb-1.5 flex shrink-0 items-center gap-2 rounded-lg border border-(--st-waiting)/40 bg-(--st-waiting)/10 px-3 py-1 text-xs"
             >
-              Show <span className="font-mono">{chatComputer.name}</span>
-            </Button>
-          </div>
-        )}
-        <MergeBanner env={env} sandbox={sb} />
-        <RebaseFailedAlert env={env} sandbox={sb} />
+              <WarningIcon className="size-3.5 shrink-0 text-(--st-waiting-fg)" />
+              <span className="min-w-0 flex-1">
+                The open chat works on{" "}
+                <b className="font-mono font-semibold">{chatComputer.name}</b>.
+                This screen shows{" "}
+                <b className="font-mono font-semibold">{sb.name}</b>.
+              </span>
+              <Button
+                variant="outline"
+                size="xs"
+                className="shrink-0"
+                onClick={() => onChange({ computer: chatComputer.id })}
+              >
+                Show <span className="font-mono">{chatComputer.name}</span>
+              </Button>
+            </div>
+          )}
+          <MergeBanner env={env} sandbox={sb} />
+          <RebaseFailedAlert env={env} sandbox={sb} />
+        </Strips>
         <Display
           bare={bare}
           off={

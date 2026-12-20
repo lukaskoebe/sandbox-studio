@@ -17,6 +17,7 @@ import {
 import { ThreadDot } from "@/components/thread-status"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { Strips } from "@/components/strips"
 import { $api, errorMessage, errorStatus, isReady } from "@/lib/api/client"
 import { screenSearch, type ScreenSearch } from "@/lib/computer"
 import { programName, sortTerminals } from "@/lib/terminals"
@@ -165,17 +166,19 @@ function SandboxPage() {
 
   return (
     <>
-      {search.from === "setup" && (
-        <div className="shrink-0 px-4 pt-3">
-          <BackToSetup step="sandbox" />
-        </div>
-      )}
-      <StaleStatus
-        failing={sandbox.isRefetchError}
-        updatedAt={sandbox.dataUpdatedAt}
-        error={sandbox.error}
-      />
-      <LowDiskStatus env={env} sandbox={sb} />
+      <Strips>
+        {search.from === "setup" && (
+          <div className="px-4 pt-3">
+            <BackToSetup step="sandbox" />
+          </div>
+        )}
+        <StaleStatus
+          failing={sandbox.isRefetchError}
+          updatedAt={sandbox.dataUpdatedAt}
+          error={sandbox.error}
+        />
+        <LowDiskStatus env={env} sandbox={sb} />
+      </Strips>
       <div className="flex min-h-0 flex-1">
         <TerminalsPanel
           env={env}

@@ -45,6 +45,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
+import { Strips } from "@/components/strips"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import { chatTitle, useChat, type Chat, type ChatTurn } from "@/lib/chats"
 
@@ -185,18 +186,20 @@ function ChatPage() {
           </Button>
         </div>
       </PageHeader>
-      {(log.status === "error" || !log.live) && (
-        <div
-          role="status"
-          className="flex shrink-0 items-center gap-2 border-b bg-muted px-3 py-1 text-xs"
-        >
-          <WarningIcon className="size-3 shrink-0 text-muted-foreground" />
-          {log.error
-            ? `${log.error} Trying again…`
-            : "Reconnecting… new messages show up once Studio is back."}
-        </div>
-      )}
-      <LowDiskStatus env={env} sandbox={sandbox.data} />
+      <Strips>
+        {(log.status === "error" || !log.live) && (
+          <div
+            role="status"
+            className="flex shrink-0 items-center gap-2 border-b bg-muted px-3 py-1 text-xs"
+          >
+            <WarningIcon className="size-3 shrink-0 text-muted-foreground" />
+            {log.error
+              ? `${log.error} Trying again…`
+              : "Reconnecting… new messages show up once Studio is back."}
+          </div>
+        )}
+        <LowDiskStatus env={env} sandbox={sandbox.data} />
+      </Strips>
       <div className="flex min-h-0 flex-1">
         <ChatThread
           env={env}
