@@ -976,10 +976,10 @@ func TestWatchLimits(t *testing.T) {
 }
 
 // TestWatchNewsOnce: a --wait command that asks again just after its watch fired, between two
-// of its waits, takes the news; the chat doesn't get it too.
+// of its waits, takes the news; the chat doesn't get it too. It keeps the real grace: the round
+// and the command both fit into it on a busy host.
 func TestWatchNewsOnce(t *testing.T) {
 	w := newWatchFixture(t)
-	w.svc.watches.newsGrace = 300 * time.Millisecond
 	started := w.mustStart("chat-1", `{"server":"fake","tool":"echo","until":".state == \"done\"","everySeconds":30}`)
 	w.run()
 	// The command's wait just ran out: it left and is about to ask again.
