@@ -204,12 +204,10 @@ test("every settings section and environment page fits a 390px screen", async ({
     await expect(
       page.getByRole("heading", { name: heading, exact: true }).first()
     ).toBeVisible()
-    // The open section is in view in the nav row, which scrolls sideways.
+    // The header names the section; the list of them is a page of its own.
     await expect(
-      page
-        .getByRole("navigation", { name: "Settings" })
-        .getByRole("link", { name: heading, exact: true })
-    ).toBeInViewport()
+      page.getByRole("navigation", { name: "Where you are" })
+    ).toContainText(heading)
     const width = await page.evaluate(
       () => document.documentElement.scrollWidth
     )

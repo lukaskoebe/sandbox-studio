@@ -134,8 +134,8 @@ export function ConnectionAnswerButtons({
                 disabled={disabled}
                 className={
                   primary
-                    ? "rounded-l-none border-l border-l-primary-foreground/25 px-1.5"
-                    : "-ml-px rounded-l-none px-1.5"
+                    ? "h-auto rounded-l-none border-l border-l-primary-foreground/25 px-1.5"
+                    : "-ml-px h-auto rounded-l-none px-1.5"
                 }
               />
             }

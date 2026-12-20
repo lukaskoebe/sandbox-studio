@@ -696,7 +696,10 @@ export async function shoot(
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width, height: 900 })
       await at()
-      await page.screenshot({ path: `${shots}/${name}-${width}-${scheme}.png` })
+      await page.screenshot({
+        path: `${shots}/${name}-${width}-${scheme}.png`,
+        animations: "disabled",
+      })
     }
   await page.emulateMedia({ colorScheme: "light" })
   await page.setViewportSize({ width: 1280, height: 800 })

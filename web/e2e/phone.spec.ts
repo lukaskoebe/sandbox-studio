@@ -26,7 +26,10 @@ type FakeBrowser = {
 }
 
 const picture = (page: Page, info: TestInfo, name: string) =>
-  page.screenshot({ path: info.outputPath(`${name}.png`) })
+  page.screenshot({
+    path: info.outputPath(`${name}.png`),
+    animations: "disabled",
+  })
 
 const bar = (page: Page) => page.getByRole("navigation", { name: "Main" })
 const dock = (page: Page) =>

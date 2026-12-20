@@ -16,14 +16,21 @@ let root: { env: string; to: Root } | undefined
 let page: { env: string; href: string } | undefined
 
 /** Notes where the phone's Back leads, and goes there. */
-export function usePhoneBack(env: string, routeId: string, inThread: boolean) {
+export function usePhoneBack(env: string, routeId: string) {
   const navigate = useNavigate()
   const at = roots.get(routeId)
-  const href = useRouterState({ select: (s) => s.location.href })
+  // From the location alone: while a thread opens, the matched route is still the page before it.
+  const outside = useRouterState({
+    select: ({ location }) =>
+      (location.search as { thread?: string }).thread ||
+      /\/chats\/[^/]/.test(location.pathname)
+        ? undefined
+        : location.href,
+  })
   useEffect(() => {
     if (at) root = { env, to: at }
-    if (!inThread) page = { env, href }
-  }, [env, at, inThread, href])
+    if (outside) page = { env, href: outside }
+  }, [env, at, outside])
   return {
     isRoot: !!at,
     toRoot: () =>

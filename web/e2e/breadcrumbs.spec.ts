@@ -299,11 +299,14 @@ for (const width of [390, 1280])
     await expect(row.getByTestId("hold-status")).toContainText(
       /Held, \d+ s left/
     )
-    const bar = (await crumbs.boundingBox())!
-    // The list slides in from above: measure it where it settles.
-    await expect
-      .poll(async () => (await row.boundingBox())!.y)
-      .toBeGreaterThanOrEqual(bar.y + bar.height - 0.5)
+    // A phone's sheet covers the row.
+    if (width > 768) {
+      const bar = (await crumbs.boundingBox())!
+      // The list slides in from above: measure it where it settles.
+      await expect
+        .poll(async () => (await row.boundingBox())!.y)
+        .toBeGreaterThanOrEqual(bar.y + bar.height - 0.5)
+    }
     await expect(list).toContainText("Choose a request to see all its choices.")
     // Escape closes it, as it does a menu.
     await page.keyboard.press("Escape")

@@ -852,7 +852,7 @@ function NetworkActions({
                 size="sm"
                 aria-label="Other ways to allow"
                 disabled={decide.isPending}
-                className="rounded-l-none border-l border-l-primary-foreground/25 px-1.5"
+                className="h-auto rounded-l-none border-l border-l-primary-foreground/25 px-1.5"
               />
             }
           >

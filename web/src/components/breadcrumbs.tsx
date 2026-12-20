@@ -658,11 +658,7 @@ export function Breadcrumbs({ env }: { env: string }) {
       ? allTeammates.find((t) => t.id === params.id)
       : undefined
   const phone = useIsMobile()
-  const back = usePhoneBack(
-    env,
-    routeId,
-    !!search.thread || routeId === "/e/$env/chats/$chat"
-  )
+  const back = usePhoneBack(env, routeId)
   const giveDialog = giving && (
     <CreateSandboxDialog
       env={env}
@@ -720,7 +716,8 @@ export function Breadcrumbs({ env }: { env: string }) {
         <PhoneHeader
           env={env}
           more={routeId === "/e/$env/more"}
-          title={here?.label ?? ""}
+          // As the bar below names it.
+          title={routeId === "/e/$env/chats/" ? "Threads" : (here?.label ?? "")}
           mono={here?.mono}
           sub={
             threadOf ? (
