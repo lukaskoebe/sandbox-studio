@@ -649,6 +649,8 @@ func TestRunDetachesConnectionsOnEarlyErrors(t *testing.T) {
 		if _, err := runtime.Run(context.Background(), fakeOwnedVM(), RunCommand{Path: "/bin/true"}, nil); err == nil {
 			t.Fatal("Run accepted canceled connection")
 		}
+		// Run may give up on its cleanup first, on Windows' coarse timers; it goes on behind it.
+		waitForRunEvent(t, trace, "detach")
 		if vm.connection.detachCalls != 1 {
 			t.Fatalf("detach calls=%d, want 1", vm.connection.detachCalls)
 		}

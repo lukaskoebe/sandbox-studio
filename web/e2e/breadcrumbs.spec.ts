@@ -307,7 +307,9 @@ for (const width of [390, 1280])
         .poll(async () => (await row.boundingBox())!.y)
         .toBeGreaterThanOrEqual(bar.y + bar.height - 0.5)
     }
-    await expect(list).toContainText("Choose a request to see all its choices.")
+    await expect(
+      page.getByText("Choose a request to see all its choices.")
+    ).toBeVisible()
     // Escape closes it, as it does a menu.
     await page.keyboard.press("Escape")
     await expect(row).toBeHidden()
