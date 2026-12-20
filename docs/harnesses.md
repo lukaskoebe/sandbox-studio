@@ -320,7 +320,9 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
 
 - Studio starts no chats, check-ins, scheduled runs or reminders for them (409 with
   `location: terminalOnly`; routines show the fix `terminal-only`). The teammate's page is its
-  computer's terminal, which starts Claude Code, with a rail beside it.
+  computer's terminal, which starts Claude Code, with a rail beside it. Its instructions say what
+  it goes without (`terminalOnlyInstructions`), a schedule it proposes is refused, and `studio job
+  start` says that nothing reports the job's end.
 - Sessions get no credential variable and `.claude.json` has no `hasCompletedOnboarding`, so
   Claude Code shows its own sign-in. Studio still writes bypass permissions, hooks and the MCP
   server, and turns claude.ai's connectors off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`, and the

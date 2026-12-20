@@ -357,7 +357,7 @@ func (g *Gateway) handle(c net.Conn) {
 		return
 	case errors.Is(err, policy.ErrUndecided):
 		verdict = VerdictUndecided
-		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Connections to %s:%d are waiting for approval in Sandbox Studio. Retry once the user has allowed them.", host, port))
+		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Connections to %s:%d are waiting for approval in Sandbox Studio. Retry once the user has allowed them.", host, port)+retryHint(err))
 		return
 	case errors.Is(err, policy.ErrDismissed):
 		verdict = VerdictDenied

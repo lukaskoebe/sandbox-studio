@@ -236,6 +236,12 @@ func (e *Engine) HeldUntil(id string) (time.Time, bool) {
 	return e.waits().HeldUntil(id)
 }
 
+// WaitingError is ErrUndecided for a request whose approval still waits for the user.
+type WaitingError struct{ Approval string }
+
+func (e WaitingError) Error() string { return ErrUndecided.Error() }
+func (e WaitingError) Unwrap() error { return ErrUndecided }
+
 // ruleHits are the connections one rule decided since the hits were last written.
 type ruleHits struct {
 	count int
@@ -383,7 +389,7 @@ func (e *Engine) ask(ctx context.Context, req Request, host, teammate string, wa
 			// The approval stays pending, and pages now show that nothing holds it open.
 			release()
 			e.Bus.Publish(events.Event{Topic: events.TopicApprovals, EnvironmentID: req.EnvironmentID, ID: a.ID})
-			return store.Rule{}, false, false, ErrUndecided
+			return store.Rule{}, false, false, WaitingError{a.ID}
 		case <-wake:
 		}
 		var rules []store.Rule

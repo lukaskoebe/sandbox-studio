@@ -42,6 +42,9 @@ type Teammate struct {
 	SettingsInRepo bool
 	// NextSteps: the user lets it set the next step of a chat, so `studio next` works.
 	NextSteps bool
+	// TerminalOnly: its provider signs in inside the computer, so Studio runs no chats for it
+	// (teammates.TerminalOnly).
+	TerminalOnly bool
 }
 
 // NoKey is the key a harness sends to a provider that takes none, such as a local model server:
@@ -387,8 +390,11 @@ func instructions(p Teammate, s Sandbox) GuestFile {
 	b.WriteString(soulInstructions)
 	b.WriteString(memoryInstructions)
 	b.WriteString(tasksInstructions)
-	if p.NextSteps {
+	if p.NextSteps && !p.TerminalOnly {
 		b.WriteString(nextInstructions)
+	}
+	if p.TerminalOnly {
+		b.WriteString(terminalOnlyInstructions)
 	}
 	b.WriteString(agentproto.BlockEnd + "\n")
 	return GuestFile{Content: defuseMarkers(b.String()), Mode: 0o644, Block: true}
@@ -397,6 +403,20 @@ func instructions(p Teammate, s Sandbox) GuestFile {
 // nextInstructions is for a teammate the user lets suggest, or take, its own next step
 // (docs/teammates.md#on-its-own); the details are in the command's help and answers.
 const nextInstructions = "\nWhen a turn's work leaves one clear next step, run `studio next \"<what>\"` at its end: the user starts it, or Studio does if they allow that (`studio next --help`).\n"
+
+// terminalOnlyInstructions takes back what the sections before it say of chats, for a teammate
+// that has none (docs/harnesses.md#terminal-only): else its agent waits for messages and runs
+// that never come.
+const terminalOnlyInstructions = `
+## In a terminal
+
+The user talks to you in this terminal; no Studio chat is behind it. This goes before what is said above:
+
+- Studio writes you no messages. You don't hear when a job exits (` + "`studio job list`" + ` and ` + "`studio job logs <name>`" + ` say) or what became of a push or an approval (` + "`studio wait <id>`" + ` says).
+- It starts nothing for you: no check-ins, scheduled runs or reminders. Propose no schedules; a task is worked on when the user asks.
+- ` + "`studio ask`" + `, ` + "`studio remind`" + ` and ` + "`studio next`" + ` need a chat.
+- Pictures and links to ports show only in Studio's chat. Name the file, which the user opens under Files, or the port, which they open under Preview.
+`
 
 // whereInstructions tells the agent which sandbox it is in, which others it has, and that
 // nothing on one sandbox's disks is on another's: a teammate works in several, but each

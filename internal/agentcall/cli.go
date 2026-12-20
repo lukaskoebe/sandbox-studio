@@ -61,6 +61,8 @@ type CLIEnv struct {
 	// Poll is how long --wait waits between asking again; `pr checks --wait` waits
 	// checksPolls times as long, sparing the forge.
 	Poll time.Duration
+	// Chat is the chat whose agent runs the command; empty in a terminal.
+	Chat string
 }
 
 // OSEnv is the command's real surroundings.
@@ -82,6 +84,7 @@ func OSEnv() CLIEnv {
 		Getwd:     os.Getwd,
 		Now:       time.Now,
 		Poll:      5 * time.Second,
+		Chat:      os.Getenv(agentproto.ChatEnv),
 	}
 }
 

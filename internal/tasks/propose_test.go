@@ -11,6 +11,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
 // proposal is the waiting task.schedule card of a task.
@@ -41,6 +42,27 @@ func (f fixture) schedule(t *testing.T, sb store.Sandbox, args string) (map[stri
 		return nil, err
 	}
 	return asJSON(t, out), nil
+}
+
+// A terminal-only teammate's schedule would wait for the user and then never run.
+func TestTerminalOnlyProposesNoSchedule(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	p, err := f.st.CreateProvider(ctx, store.Provider{ID: store.NewID(), EnvironmentID: f.env.ID, Name: "claude", Kind: teammates.KindClaudeTerminal}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.iris.ProviderID = p.ID
+	if f.iris, err = f.st.UpdateTeammate(ctx, f.iris); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.call(t, f.owned, "task_create", `{"title":"Check the nightly build","repeat":"days","days":"weekdays","time":"09:00","runs":3}`)
+	if !isUserError(err) || !strings.Contains(err.Error(), "terminal only") {
+		t.Fatalf("a schedule that never runs: %v", err)
+	}
+	if list, _ := f.svc.List(ctx, f.env.ID, f.iris.ID); len(list) != 0 {
+		t.Fatalf("a refused proposal made a task: %+v", list)
+	}
 }
 
 func TestTaskCreateProposesASchedule(t *testing.T) {

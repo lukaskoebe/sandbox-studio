@@ -116,7 +116,7 @@ stops the gateway: it tries again after 5 ms, doubling up to a second, and logs 
      traffic under such a rule fails.
    - `deny`, a dismissed approval, or no answer in time: HTTP and intercepted TLS get a
      readable 403 (`X-Sandbox-Studio: refused`) telling the agent what happened and whether
-     to retry; other protocols are closed.
+     to retry, with the approval for `studio wait` while one waits; other protocols are closed.
 
 Upstream dials refuse non-public addresses, so neither the gateway nor Caddy upstreams reach
 the host or private networks. The exceptions are the environment's opt-ins:

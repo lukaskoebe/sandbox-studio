@@ -53,6 +53,16 @@ func (g *Gateway) decideRequest(r *http.Request, decider store.Sandbox, host str
 	return fmt.Sprintf("Sandbox Studio could not decide the request to %s: %v", where, err)
 }
 
+// retryHint says how an agent learns that the user answered the approval err names, if it
+// names one.
+func retryHint(err error) string {
+	var w policy.WaitingError
+	if !errors.As(err, &w) || w.Approval == "" {
+		return ""
+	}
+	return fmt.Sprintf(" `studio wait %s` waits for the answer.", w.Approval)
+}
+
 // notAsked is why nobody was asked about a request that ended with policy.ErrNotAsked.
 func notAsked(err error) approvals.Answer {
 	if errors.Is(err, policy.ErrAlone) {
@@ -113,7 +123,7 @@ func (g *Gateway) ruleRequest(r *http.Request, decider store.Sandbox, host strin
 	case err == nil:
 		return ""
 	case errors.Is(err, policy.ErrUndecided) && curated:
-		return fmt.Sprintf("Sandbox Studio allows only reads on %s without asking. %s is waiting for approval: retry once the user has answered.", host, what)
+		return fmt.Sprintf("Sandbox Studio allows only reads on %s without asking. %s is waiting for approval: retry once the user has answered.", host, what) + retryHint(err)
 	case errors.Is(err, policy.ErrUndecided):
 		return ""
 	case errors.Is(err, policy.ErrDenied), errors.Is(err, policy.ErrDismissed):

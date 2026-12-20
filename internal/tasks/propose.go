@@ -270,6 +270,9 @@ func (s *Service) createScheduled(ctx context.Context, sb store.Sandbox, in Task
 	if err := s.checkModel(ctx, sb, &sched); err != nil {
 		return nil, err
 	}
+	if err := s.hasRuns(ctx, sb); err != nil {
+		return nil, err
+	}
 	if err := s.mayPropose(ctx, sb, ""); err != nil {
 		return nil, err
 	}
@@ -351,10 +354,30 @@ func (s *Service) scheduleTask(ctx context.Context, sb store.Sandbox, taskID str
 	if t.Schedule != nil && sameTimes(t.Schedule, &sched) && t.SandboxID == sb.ID {
 		return nil, userErrorf("that is the task's schedule as it is: propose only a change")
 	}
+	if err := s.hasRuns(ctx, sb); err != nil {
+		return nil, err
+	}
 	if err := s.mayPropose(ctx, sb, t.ID); err != nil {
 		return nil, err
 	}
 	return s.propose(ctx, sb, t, &sched, reason, false)
+}
+
+// hasRuns refuses a schedule for a teammate Studio starts no runs for, which would wait for the
+// user and then never run (teammates.TerminalOnly).
+func (s *Service) hasRuns(ctx context.Context, sb store.Sandbox) error {
+	tm, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	if err != nil || tm.ProviderID == "" {
+		return err
+	}
+	p, err := s.Store.Provider(ctx, sb.EnvironmentID, tm.ProviderID)
+	if err != nil {
+		return err
+	}
+	if teammates.TerminalOnly(p.Kind) {
+		return userErrorf("you work in this terminal only: Studio starts no runs for you, so a schedule would never run. Tell the user, who can do it with a teammate on an API key")
+	}
+	return nil
 }
 
 // mayPropose refuses a proposal past the teammate's waiting ones, unless it replaces task's.

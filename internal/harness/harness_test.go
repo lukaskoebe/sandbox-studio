@@ -474,6 +474,29 @@ func TestInstructionsStayShort(t *testing.T) {
 	}
 }
 
+// A teammate that works in a terminal only hears what chats would have done for it.
+func TestTerminalOnlyInstructions(t *testing.T) {
+	p := teammate
+	p.NextSteps = true
+	block := func(kind string) string {
+		files, err := Claude{}.Files(p, Sandbox{Name: "api"}, Provider{Kind: kind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(files, func(f GuestFile) bool { return f.Path == ".claude/CLAUDE.md" })
+		return files[i].Content
+	}
+	if got := block(teammates.KindClaudeTerminal); !strings.Contains(got, "## In a terminal") || strings.Contains(got, nextInstructions) {
+		t.Error("a terminal-only teammate isn't told what it goes without")
+	}
+	if strings.Contains(block(teammates.KindAnthropicAPI), "## In a terminal") {
+		t.Error("a teammate with chats is told it has none")
+	}
+	if n := len(terminalOnlyInstructions); n > 1000 {
+		t.Errorf("the section is %d bytes", n)
+	}
+}
+
 // Only a teammate the user lets set its own next steps hears of `studio next`, in one line.
 func TestNextStepLine(t *testing.T) {
 	p := teammate

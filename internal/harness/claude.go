@@ -57,6 +57,7 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 	if err != nil {
 		return nil, err
 	}
+	p.TerminalOnly = teammates.TerminalOnly(provider.Kind)
 	memory := instructions(p, s)
 	memory.Path = ".claude/CLAUDE.md"
 	return []GuestFile{

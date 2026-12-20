@@ -266,6 +266,9 @@ func jobStarted(ctx context.Context, c Caller, j jobView, env CLIEnv) int {
 		return ExitFailed
 	}
 	fmt.Fprintf(env.Stdout, "%s runs: %s\n", j.Name, agentproto.JobCommandLine(j.Command))
+	if env.Chat == "" {
+		fmt.Fprintln(env.Stdout, "No chat started it, so nothing tells you when it ends: studio job list shows it.")
+	}
 	if j.Port == 0 {
 		fmt.Fprintf(env.Stdout, "Output: studio job logs %s, or %s\n", j.Name, j.Log)
 		return ExitOK

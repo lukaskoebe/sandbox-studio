@@ -146,7 +146,8 @@ func TestHoldTimesOutAndDismiss(t *testing.T) {
 	e, env, sb := newEngine(t)
 	e.Hold = 50 * time.Millisecond
 	req := Request{EnvironmentID: env.ID, SandboxID: sb.ID, Host: "example.org", Port: 443}
-	if _, err := e.Decide(ctx, req); !errors.Is(err, ErrUndecided) {
+	var waiting WaitingError
+	if _, err := e.Decide(ctx, req); !errors.As(err, &waiting) || waiting.Approval == "" || !errors.Is(err, ErrUndecided) {
 		t.Fatalf("got %v", err)
 	}
 	pending, _ := e.Store.Approvals(ctx, "", store.StatusPending, 10)
