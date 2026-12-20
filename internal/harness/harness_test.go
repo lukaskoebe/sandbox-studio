@@ -479,7 +479,7 @@ func TestTerminalOnlyInstructions(t *testing.T) {
 	p := teammate
 	p.NextSteps = true
 	block := func(kind string) string {
-		files, err := Claude{}.Files(p, Sandbox{Name: "api"}, Provider{Kind: kind})
+		files, err := Files(Claude{}, p, Sandbox{Name: "api"}, Provider{Kind: kind})
 		if err != nil {
 			t.Fatal(err)
 		}
