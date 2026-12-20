@@ -577,9 +577,14 @@ test("a button goes from one of the user's messages to the one before, past what
   await messages.hover()
   await page.mouse.wheel(0, -300)
   await expect(back).toBeVisible()
-  await shoot(page, "chat-jump-back", async () => {
-    await expect(back).toBeVisible()
-  })
+  await shoot(
+    page,
+    "chat-jump-back",
+    async () => {
+      await expect(back).toBeVisible()
+    },
+    test.info().outputDir
+  )
   await back.click()
   const from = Number((await top())?.split(" ")[1])
   expect(from).toBeGreaterThan(6)

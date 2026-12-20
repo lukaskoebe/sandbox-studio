@@ -9,16 +9,21 @@ import {
 } from "./fixtures"
 
 /** Screenshots in both styles: Pixel, then Quiet, set on the page as the style switch does. */
-async function shootStyles(page: Page, name: string, at: () => Promise<void>) {
-  await shoot(page, name, at)
-  if (!process.env.STUDIO_E2E_SHOTS) return
+async function shootStyles(
+  page: Page,
+  name: string,
+  at: () => Promise<void>,
+  dir?: string
+) {
+  await shoot(page, name, at, dir)
+  if (!process.env.STUDIO_E2E_SHOTS && !dir) return
   const style = (quiet: boolean) =>
     page.evaluate((q) => {
       if (q) document.documentElement.dataset.style = "quiet"
       else delete document.documentElement.dataset.style
     }, quiet)
   await style(true)
-  await shoot(page, `${name}-quiet`, at)
+  await shoot(page, `${name}-quiet`, at, dir)
   await style(false)
 }
 
@@ -150,11 +155,16 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   await expect(
     page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")
   ).toHaveText(["workspace", "claude", "claude 2"])
-  await shootStyles(page, "terminal-only-new-session", async () => {
-    await expect(
-      page.getByRole("button", { name: "New session" })
-    ).toBeEnabled()
-  })
+  await shootStyles(
+    page,
+    "terminal-only-new-session",
+    async () => {
+      await expect(
+        page.getByRole("button", { name: "New session" })
+      ).toBeEnabled()
+    },
+    test.info().outputDir
+  )
 
   // So does "new" from elsewhere: the sidebar's +, here from another page.
   await page.goto(`/e/${env}/network`)
