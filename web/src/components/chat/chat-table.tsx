@@ -44,7 +44,7 @@ export function ChatTable({
   // A phone has no room for columns: each chat is a row to tap.
   if (isMobile)
     return (
-      <ul className="-mx-4 divide-y border-y">
+      <ul className="-mx-4 divide-y border-y max-md:border-t-0">
         {chats.map((c) => (
           <li key={c.id}>
             <Link

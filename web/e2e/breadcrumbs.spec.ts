@@ -188,68 +188,84 @@ test("the breadcrumb row lines up with the sidebar's header", async ({
   expect(row.height).toBe(header.height)
 })
 
-test("on a phone the breadcrumb row holds the sidebar's toggle and search", async ({
-  page,
-  env,
-}) => {
-  await page.setViewportSize({ width: 390, height: 800 })
-  await page.goto(`/e/${env}/network`)
-  const crumbs = page.getByRole("navigation", { name: "Where you are" })
-  await crumbs.getByRole("button", { name: "Search" }).click()
-  await expect(
-    page.getByRole("dialog", { name: "Search Studio" })
-  ).toBeVisible()
-  await page.keyboard.press("Escape")
-  await crumbs.getByRole("button", { name: "Toggle Sidebar" }).click()
-  await expect(
-    page.locator('[data-sidebar="sidebar"]').getByRole("link", {
-      name: "Secrets",
-    })
-  ).toBeVisible()
-})
-
-// The sidebar's + is out of sight on a phone, so in a thread the row has one, in Search's place.
-test("on a phone a thread's row starts the next thread with the same teammate", async ({
+// A phone's header in a thread (docs/frontend.md#on-a-phone): the title's sheet has the
+// wide row's menus, and Back leads to the page before the thread.
+test("on a phone a thread's title opens its options, and Back leaves the thread", async ({
   page,
   api,
   env,
-}) => {
+}, info) => {
   const name = `Phoner ${Math.random().toString(36).slice(2, 8)}`
   const id = await addTeammate(api, env, name)
-  const desk = await api.createSandbox(sandboxName("phone"), id)
+  const computer = sandboxName("phone")
+  const desk = await api.createSandbox(computer, id)
   await api.guestReady(desk)
   const chat = (await api.json<{ id: string }>(
     "POST",
     `/api/environments/${env}/sandboxes/${desk}/chats`
   ))!
-  const crumbs = page.getByRole("navigation", { name: "Where you are" })
+  const header = page.getByRole("navigation", { name: "Where you are" })
+  const title = header.getByRole("button", { name: /^Thread options:/ })
+  const sheet = page.getByRole("dialog", { name: /^Thread options:/ })
+  const thread = `/e/${env}/teammates/${id}?thread=${chat.id}`
   const open = async () => {
-    await page.goto(`/e/${env}/teammates/${id}?thread=${chat.id}`)
-    await expect(
-      crumbs.getByRole("button", { name: /^Thread options:/ })
-    ).toBeVisible()
+    await page.goto(thread)
+    await expect(title).toBeVisible()
   }
+  await shoot(page, "phone-thread", open, info.outputDir)
+  await shoot(
+    page,
+    "phone-title-sheet",
+    async () => {
+      await open()
+      await title.click()
+    },
+    info.outputDir
+  )
+
   await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto(`/e/${env}/teammates/${id}`)
+  await expect(
+    header.getByRole("button", { name: `Switch teammate: ${name}` })
+  ).toBeVisible()
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /New chat/ })
+    .or(page.getByRole("main").getByRole("button", { name: /New chat/ }))
+    .first()
+    .click()
+  await expect(title).toBeVisible()
+  // What it belongs to is the second line.
+  await expect(header).toContainText(`${name} on ${computer}`)
+  await header.getByRole("button", { name: "Back" }).click()
+  await expect(page).toHaveURL(new RegExp(`/teammates/${id}$`))
+  // A thread opened by itself goes back to the list of them.
   await open()
-  await shoot(page, "phone-new-thread", async () => {
-    await expect(crumbs).toBeVisible()
-  })
-  await page.setViewportSize({ width: 390, height: 800 })
-  await expect(crumbs.getByRole("button", { name: "Search" })).toHaveCount(0)
-  await crumbs.getByRole("button", { name: `New thread with ${name}` }).click()
+  await header.getByRole("button", { name: "Back" }).click()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/chats`))
+
+  await open()
+  await title.click()
+  await expect(sheet.getByRole("button", { name: "Rename…" })).toBeVisible()
+  await expect(sheet.getByText(computer, { exact: true })).toBeVisible()
+  await sheet.getByRole("button", { name: "Page" }).click()
+  await expect(page).toHaveURL(new RegExp(`/teammates/${id}$`))
+  await open()
+  await title.click()
+  await sheet.getByRole("button", { name: "New thread" }).click()
   await expect(page).toHaveURL(new RegExp(`/teammates/${id}$`))
   await expect(page.getByPlaceholder(`Message ${name}…`)).toBeFocused()
 
   // The thread's menu has it at every width.
   await page.setViewportSize({ width: 1280, height: 800 })
   await open()
-  await crumbs.getByRole("button", { name: /^Thread options:/ }).click()
+  await title.click()
   await page.getByRole("menuitem", { name: "New thread" }).click()
   await expect(page).toHaveURL(new RegExp(`/teammates/${id}$`))
 })
 
 // The approvals wait in the crumb row at every width, so nothing floats over a composer's Send
-// button, a terminal's last lines or a table; their list opens below the row, as a menu does.
+// button, a terminal's last lines or a table; their list opens below the row, as a menu does, and on a phone as a sheet.
 for (const width of [390, 1280])
   test(`the approvals are a button in the breadcrumb row at ${width}px, with a compact list`, async ({
     page,
@@ -274,7 +290,8 @@ for (const width of [390, 1280])
     )
 
     await button.click()
-    await expect(button).toHaveAttribute("aria-expanded", "true")
+    if (width > 768)
+      await expect(button).toHaveAttribute("aria-expanded", "true")
     const list = approvals(page)
     const row = list.getByTestId("approval-card").filter({ hasText: host })
     await expect(row).toBeVisible()

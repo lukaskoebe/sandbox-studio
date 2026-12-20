@@ -843,7 +843,7 @@ test.describe("a phone", () => {
       `/api/environments/${env}/sandboxes/${id}/chats`
     ))!
     await page.goto(`/e/${env}/chats/${chat.id}`)
-    // The title and its options are the top bar's last crumb, in view beside the long name.
+    // The title and its options are the header's, in view beside the long name.
     const options = page
       .getByRole("navigation", { name: "Where you are" })
       .getByRole("button", { name: /^Thread options:/ })
@@ -853,9 +853,10 @@ test.describe("a phone", () => {
     expect(box.x + box.width).toBeLessThanOrEqual(390)
     expect(box.width).toBeGreaterThan(40)
     await options.click()
-    await expect(page.getByRole("menuitem", { name: "Rename…" })).toBeVisible()
+    const sheet = page.getByRole("dialog", { name: /^Thread options:/ })
+    await expect(sheet.getByRole("button", { name: "Rename…" })).toBeVisible()
     await expect(
-      page.getByRole("menuitem", { name: "Delete thread…" })
+      sheet.getByRole("button", { name: "Delete thread…" })
     ).toBeVisible()
   })
 })

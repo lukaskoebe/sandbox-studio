@@ -15,7 +15,6 @@ import {
   GitForkIcon,
   LinkIcon,
   ListChecksIcon,
-  MagnifyingGlassIcon,
   PencilSimpleIcon,
   PlusIcon,
   RepeatIcon,
@@ -44,8 +43,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { SidebarTrigger } from "@/components/ui/sidebar"
 import { ApprovalsButton } from "@/components/approval-stack"
+import { PhoneHeader } from "@/components/phone-header"
 import { TopBarSlot } from "@/components/top-bar-slot"
 import { LeadGlyph } from "@/components/lead/glyph"
 import { dayName, leadToday } from "@/lib/lead"
@@ -57,17 +56,22 @@ import {
   screenComputer,
   type TeammateSearch,
 } from "@/lib/computer"
-import { useStartNewChat } from "@/lib/new-chat"
 import { newThreadWith } from "@/lib/new-thread"
-import { openPalette } from "@/lib/palette"
+import { usePhoneBack } from "@/lib/phone-back"
 import { teammateSettings } from "@/lib/teammate-settings"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import { useThreadActions } from "@/lib/thread-actions"
-import { chatApprovals, chatStatus, type ThreadStatus } from "@/lib/threads"
+import {
+  chatApprovals,
+  chatStatus,
+  statusLabels,
+  type ThreadStatus,
+} from "@/lib/threads"
 import { cn } from "@/lib/utils"
 
 /** One entry of a crumb's menu: a heading, a rule, or a place to go or thing to do. */
-type MenuEntry =
+export type MenuEntry =
   | { heading: string }
   | { rule: true }
   | {
@@ -91,8 +95,6 @@ type Crumb = {
   label: string
   lead?: ReactNode
   mono?: boolean
-  /** On a narrow window only its lead shows, leaving the room to the crumbs after it. */
-  compact?: boolean
   /** The crumb's neighbours, which its menu opens. */
   menu?: MenuEntry[]
   /** The menu button's name, which says what it switches rather than repeating the label. */
@@ -116,8 +118,8 @@ const menuThreads = 8
  * The row above every page that says where it is (docs/design/teammate-computer.md): Home, an
  * environment page, Settings › a section, or a teammate › the open thread, followed on its desk
  * and in a thread by the computer it shows ("on ● docs-site"); each part with a caret opens its
- * neighbours. What the computer's tabs show is on the computer, not up here. On phones it holds
- * the sidebar's toggle too, and search, or in a thread a + for the next one.
+ * neighbours. What the computer's tabs show is on the computer, not up here. On a phone it is
+ * the header with the last of them as its title (components/phone-header.tsx).
  */
 export function Breadcrumbs({ env }: { env: string }) {
   const matches = useMatches()
@@ -147,7 +149,7 @@ export function Breadcrumbs({ env }: { env: string }) {
   const params = (leaf?.params ?? {}) as Record<string, string>
   const search = (leaf?.search ?? {}) as TeammateSearch
   const threadActions = useThreadActions(search.thread)
-  const startNewChat = useStartNewChat(env)
+  const onSettingsList = routeId === "/e/$env/settings/"
   const onPlan = routeId === "/e/$env/lead/plans/$plan"
   const planId = onPlan ? params.plan : ""
   const plan = $api.useQuery(
@@ -327,11 +329,6 @@ export function Breadcrumbs({ env }: { env: string }) {
     run: goComputers,
   }
   let chip: Chip | undefined
-  // What starts another thread beside the open one: with the same teammate, or, for a chat
-  // without one, whoever it asks for.
-  let another: { label: string; run: () => void } | undefined
-  if (routeId === "/e/$env/chats/$chat")
-    another = { label: "New chat", run: startNewChat }
   // The open thread's state, said once, after its title.
   let threadStatus: ThreadStatus | undefined
 
@@ -404,6 +401,8 @@ export function Breadcrumbs({ env }: { env: string }) {
                 routeId === `/e/$env/settings/${s.id}` ||
                 routeId.startsWith(`/e/$env/settings/${s.id}/`)
             )
+      if (onSettingsList)
+        return [{ key: "settings", label: "Settings", lead: <GearIcon /> }]
       return [
         { key: "settings", label: "Settings", lead: <GearIcon /> },
         {
@@ -532,21 +531,18 @@ export function Breadcrumbs({ env }: { env: string }) {
           ).length
         )
       const a = threadActions
-      another = {
-        label: `New thread with ${t.name}`,
-        run: () => {
-          newThreadWith(t.id)
-          goTeammate(t.id)
-        },
+      const another = () => {
+        newThreadWith(t.id)
+        goTeammate(t.id)
       }
       return [
-        { ...head, compact: true },
+        head,
         {
           key: "thread",
           switches: "Thread options",
           label: thread ? chatTitle(thread) : "Thread",
           menu: [
-            { label: "New thread", lead: <PlusIcon />, run: another.run },
+            { label: "New thread", lead: <PlusIcon />, run: another },
             ...(a
               ? [
                   {
@@ -646,6 +642,7 @@ export function Breadcrumbs({ env }: { env: string }) {
       return sb ? [computersCrumb, plainCrumb(sb)] : [computersCrumb]
     }
     const named: Record<string, string> = {
+      "/e/$env/more": "More",
       "/e/$env/teammates/": "Teammates",
       "/e/$env/chats/": "Chats",
       "/e/$env/chats/$chat": "Chat",
@@ -654,6 +651,46 @@ export function Breadcrumbs({ env }: { env: string }) {
     }
     return named[routeId] ? [{ key: "page", label: named[routeId] }] : []
   })()
+
+  // The thread's teammate, while one is open.
+  const threadOf =
+    routeId === "/e/$env/teammates/$id" && search.thread
+      ? allTeammates.find((t) => t.id === params.id)
+      : undefined
+  const phone = useIsMobile()
+  const back = usePhoneBack(
+    env,
+    routeId,
+    !!search.thread || routeId === "/e/$env/chats/$chat"
+  )
+  const giveDialog = giving && (
+    <CreateSandboxDialog
+      env={env}
+      teammate={giving}
+      open
+      onOpenChange={(open) => !open && setGiving(undefined)}
+    />
+  )
+
+  /** Where the phone's Back leads: to what the page belongs to, else to the page before it. */
+  const up = () => {
+    if (routeId === "/e/$env/teammates/$id") {
+      if (search.thread) return back.fromThread()
+      if (search.profile === "settings" && search.open)
+        return goTeammate(params.id, { profile: "settings" }, true)
+      if (search.profile || chip) return goTeammate(params.id)
+      return back.toRoot()
+    }
+    if (routeId === "/e/$env/settings/mcp/$id") return go(settingsPaths.mcp)
+    if (routeId === "/e/$env/builds/$id") return go(settingsPaths.templates)
+    if (routeId === "/e/$env/memory/conflicts/$id")
+      return go(settingsPaths.memory)
+    if (routeId.startsWith("/e/$env/settings/") && !onSettingsList)
+      return go("/e/$env/settings")
+    const parent = crumbs.at(-2)
+    if (parent?.run) parent.run()
+    else back.toRoot()
+  }
 
   // On a narrow window the row scrolls; keep its end, where you are, in view.
   const row = useRef<HTMLOListElement>(null)
@@ -671,13 +708,92 @@ export function Breadcrumbs({ env }: { env: string }) {
     return () => resized.disconnect()
   }, [trail])
 
+  if (phone) {
+    const here = crumbs.at(-1)
+    const parent = crumbs.at(-2)
+    const parents = crumbs.slice(0, -1).filter((c) => c.key !== "teammate")
+    const own = here?.menu ?? []
+    // In a thread its actions come first, then the computer, then the other threads.
+    const cut = threadOf ? own.findIndex((e) => "rule" in e) : own.length
+    return (
+      <>
+        <PhoneHeader
+          env={env}
+          more={routeId === "/e/$env/more"}
+          title={here?.label ?? ""}
+          mono={here?.mono}
+          sub={
+            threadOf ? (
+              <>
+                {threadStatus && <ThreadDot status={threadStatus} />}
+                <span className="truncate">
+                  {threadOf.name}
+                  {chip && (
+                    <>
+                      {" on "}
+                      <span className="font-mono">{chip.sandbox.name}</span>
+                    </>
+                  )}
+                  {threadStatus && ` · ${statusLabels[threadStatus]}`}
+                </span>
+              </>
+            ) : (
+              (chip ?? parent) && (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  {chip && dot(chip.sandbox)}
+                  <span className={cn("truncate", chip && "font-mono")}>
+                    {chip?.sandbox.name ?? parent?.label}
+                  </span>
+                </span>
+              )
+            )
+          }
+          options={here?.switches ?? "Options"}
+          entries={[
+            ...own.slice(0, cut),
+            ...(chip?.menu ?? []),
+            ...own.slice(cut),
+            ...parents.flatMap((c) => c.menu ?? []),
+          ]}
+          head={
+            threadOf &&
+            ((close) => (
+              <div className="flex shrink-0 items-center gap-3 border-b px-4 pb-3">
+                <TeammateAvatar
+                  name={threadOf.name}
+                  avatar={threadOf.avatar}
+                  className="size-10"
+                />
+                <p className="min-w-0 flex-1 truncate text-base font-semibold">
+                  {threadOf.name}
+                </p>
+                <Button
+                  variant="outline"
+                  className="h-11 px-4"
+                  onClick={() => {
+                    close()
+                    goTeammate(threadOf.id)
+                  }}
+                >
+                  Page
+                </Button>
+              </div>
+            ))
+          }
+          onBack={back.isRoot ? undefined : up}
+          search={!chip && !search.thread}
+        />
+        {giveDialog}
+      </>
+    )
+  }
+
   return (
     <nav
       aria-label="Where you are"
       data-slot="breadcrumbs"
-      className="flex h-(--wb-header) shrink-0 items-center gap-1 border-b px-1 text-xs font-medium md:px-2.5"
+      className="flex h-(--wb-header) shrink-0 items-center gap-1 border-b px-2.5 text-xs font-medium"
     >
-      <SidebarTrigger className="md:hidden" />
       <ol
         ref={row}
         className="flex h-full min-w-0 flex-1 [scrollbar-width:none] items-center gap-px overflow-x-auto whitespace-nowrap"
@@ -687,13 +803,7 @@ export function Breadcrumbs({ env }: { env: string }) {
           const inner = (
             <>
               {c.lead}
-              <span
-                className={cn(
-                  "truncate",
-                  c.mono && "font-mono",
-                  c.compact && c.lead && "max-md:sr-only"
-                )}
-              >
+              <span className={cn("truncate", c.mono && "font-mono")}>
                 {c.label}
               </span>
             </>
@@ -787,9 +897,9 @@ export function Breadcrumbs({ env }: { env: string }) {
                 aria-label={`Switch computer: ${chip.sandbox.name}`}
                 className="inline-flex h-6 max-w-64 items-center gap-1.5 rounded-full border px-2 text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:bg-accent data-popup-open:text-foreground"
               >
-                <span className="max-md:hidden">on</span>
+                <span>on</span>
                 {dot(chip.sandbox)}
-                <span className="truncate font-mono text-foreground max-md:sr-only">
+                <span className="truncate font-mono text-foreground">
                   {chip.sandbox.name}
                 </span>
                 <CaretDownIcon className="size-2.5 shrink-0 opacity-70" />
@@ -803,38 +913,7 @@ export function Breadcrumbs({ env }: { env: string }) {
           such as a teammate's layout switch. */}
       <ApprovalsButton />
       <TopBarSlot />
-      {/* On a phone the sidebar, with its + beside each teammate, is out of sight: in a thread
-          the row starts the next one, and Search is in the sidebar. */}
-      {another ? (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="md:hidden"
-          aria-label={another.label}
-          title={another.label}
-          onClick={another.run}
-        >
-          <PlusIcon />
-        </Button>
-      ) : (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="md:hidden"
-          aria-label="Search"
-          onClick={openPalette}
-        >
-          <MagnifyingGlassIcon />
-        </Button>
-      )}
-      {giving && (
-        <CreateSandboxDialog
-          env={env}
-          teammate={giving}
-          open
-          onOpenChange={(open) => !open && setGiving(undefined)}
-        />
-      )}
+      {giveDialog}
     </nav>
   )
 }

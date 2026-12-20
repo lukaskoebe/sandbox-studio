@@ -31,13 +31,29 @@ const refs: Record<SlotName, (el: HTMLElement | null) => void> = {
   controls: setSlot("controls"),
 }
 
-/** The breadcrumb row's place for a page's controls, or (in its list) for its status. */
-export function TopBarSlot({ name = "controls" }: { name?: SlotName }) {
+/**
+ * The breadcrumb row's place for a page's controls, or for its status: in the row's list, or
+ * with line, in the second line of a phone's header.
+ */
+export function TopBarSlot({
+  name = "controls",
+  line,
+}: {
+  name?: SlotName
+  line?: boolean
+}) {
   return name === "status" ? (
-    <li
-      ref={refs.status}
-      className="ml-1.5 flex min-w-0 shrink items-center gap-1.5 empty:hidden"
-    />
+    line ? (
+      <span
+        ref={refs.status}
+        className="flex min-w-0 items-center gap-1.5 empty:hidden"
+      />
+    ) : (
+      <li
+        ref={refs.status}
+        className="ml-1.5 flex min-w-0 shrink items-center gap-1.5 empty:hidden"
+      />
+    )
   ) : (
     <div
       ref={refs.controls}

@@ -18,6 +18,7 @@ import { Route as EEnvIndexRouteImport } from './routes/e.$env.index'
 import { Route as EEnvActivityRouteImport } from './routes/e.$env.activity'
 import { Route as EEnvBrowserRouteImport } from './routes/e.$env.browser'
 import { Route as EEnvComputersRouteImport } from './routes/e.$env.computers'
+import { Route as EEnvMoreRouteImport } from './routes/e.$env.more'
 import { Route as EEnvProvidersRouteImport } from './routes/e.$env.providers'
 import { Route as EEnvSecretsRouteImport } from './routes/e.$env.secrets'
 import { Route as EEnvSettingsRouteImport } from './routes/e.$env.settings'
@@ -113,6 +114,11 @@ const EEnvBrowserRoute = EEnvBrowserRouteImport.update({
 const EEnvComputersRoute = EEnvComputersRouteImport.update({
   id: '/computers',
   path: '/computers',
+  getParentRoute: () => EEnvRoute,
+} as any)
+const EEnvMoreRoute = EEnvMoreRouteImport.update({
+  id: '/more',
+  path: '/more',
   getParentRoute: () => EEnvRoute,
 } as any)
 const EEnvProvidersRoute = EEnvProvidersRouteImport.update({
@@ -381,6 +387,7 @@ export interface FileRoutesByFullPath {
   '/e/$env/activity': typeof EEnvActivityRoute
   '/e/$env/browser': typeof EEnvBrowserRoute
   '/e/$env/computers': typeof EEnvComputersRoute
+  '/e/$env/more': typeof EEnvMoreRoute
   '/e/$env/providers': typeof EEnvProvidersRoute
   '/e/$env/secrets': typeof EEnvSecretsRoute
   '/e/$env/settings': typeof EEnvSettingsRouteWithChildren
@@ -442,6 +449,7 @@ export interface FileRoutesByTo {
   '/e/$env/activity': typeof EEnvActivityRoute
   '/e/$env/browser': typeof EEnvBrowserRoute
   '/e/$env/computers': typeof EEnvComputersRoute
+  '/e/$env/more': typeof EEnvMoreRoute
   '/e/$env/providers': typeof EEnvProvidersRoute
   '/e/$env/secrets': typeof EEnvSecretsRoute
   '/e/$env': typeof EEnvIndexRoute
@@ -504,6 +512,7 @@ export interface FileRoutesById {
   '/e/$env/activity': typeof EEnvActivityRoute
   '/e/$env/browser': typeof EEnvBrowserRoute
   '/e/$env/computers': typeof EEnvComputersRoute
+  '/e/$env/more': typeof EEnvMoreRoute
   '/e/$env/providers': typeof EEnvProvidersRoute
   '/e/$env/secrets': typeof EEnvSecretsRoute
   '/e/$env/settings': typeof EEnvSettingsRouteWithChildren
@@ -568,6 +577,7 @@ export interface FileRouteTypes {
     | '/e/$env/activity'
     | '/e/$env/browser'
     | '/e/$env/computers'
+    | '/e/$env/more'
     | '/e/$env/providers'
     | '/e/$env/secrets'
     | '/e/$env/settings'
@@ -629,6 +639,7 @@ export interface FileRouteTypes {
     | '/e/$env/activity'
     | '/e/$env/browser'
     | '/e/$env/computers'
+    | '/e/$env/more'
     | '/e/$env/providers'
     | '/e/$env/secrets'
     | '/e/$env'
@@ -690,6 +701,7 @@ export interface FileRouteTypes {
     | '/e/$env/activity'
     | '/e/$env/browser'
     | '/e/$env/computers'
+    | '/e/$env/more'
     | '/e/$env/providers'
     | '/e/$env/secrets'
     | '/e/$env/settings'
@@ -815,6 +827,13 @@ declare module '@tanstack/react-router' {
       path: '/computers'
       fullPath: '/e/$env/computers'
       preLoaderRoute: typeof EEnvComputersRouteImport
+      parentRoute: typeof EEnvRoute
+    }
+    '/e/$env/more': {
+      id: '/e/$env/more'
+      path: '/more'
+      fullPath: '/e/$env/more'
+      preLoaderRoute: typeof EEnvMoreRouteImport
       parentRoute: typeof EEnvRoute
     }
     '/e/$env/providers': {
@@ -1257,6 +1276,7 @@ interface EEnvRouteChildren {
   EEnvActivityRoute: typeof EEnvActivityRoute
   EEnvBrowserRoute: typeof EEnvBrowserRoute
   EEnvComputersRoute: typeof EEnvComputersRoute
+  EEnvMoreRoute: typeof EEnvMoreRoute
   EEnvProvidersRoute: typeof EEnvProvidersRoute
   EEnvSecretsRoute: typeof EEnvSecretsRoute
   EEnvSettingsRoute: typeof EEnvSettingsRouteWithChildren
@@ -1292,6 +1312,7 @@ const EEnvRouteChildren: EEnvRouteChildren = {
   EEnvActivityRoute: EEnvActivityRoute,
   EEnvBrowserRoute: EEnvBrowserRoute,
   EEnvComputersRoute: EEnvComputersRoute,
+  EEnvMoreRoute: EEnvMoreRoute,
   EEnvProvidersRoute: EEnvProvidersRoute,
   EEnvSecretsRoute: EEnvSecretsRoute,
   EEnvSettingsRoute: EEnvSettingsRouteWithChildren,

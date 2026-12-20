@@ -5,7 +5,12 @@ import {
   type Icon,
 } from "@phosphor-icons/react"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { setThemeMode, useThemeMode, type ThemeMode } from "@/lib/theme"
+import {
+  setThemeMode,
+  useResolvedTheme,
+  useThemeMode,
+  type ThemeMode,
+} from "@/lib/theme"
 
 const modes: { value: ThemeMode; label: string; icon: Icon }[] = [
   { value: "system", label: "System", icon: DesktopIcon },
@@ -50,5 +55,20 @@ export function ThemeToggle({
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
+  )
+}
+
+/** One button between light and dark, where there is no room for three. */
+export function DarkSwitch({ className }: { className?: string }) {
+  const dark = useResolvedTheme() === "dark"
+  return (
+    <button
+      type="button"
+      aria-label={dark ? "Light colours" : "Dark colours"}
+      className={className}
+      onClick={() => setThemeMode(dark ? "light" : "dark")}
+    >
+      {dark ? <SunIcon /> : <MoonIcon />}
+    </button>
   )
 }

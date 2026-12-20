@@ -1,5 +1,13 @@
 import type { Page, TestInfo } from "@playwright/test"
-import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
+import {
+  addTeammate,
+  approvals,
+  approvalsButton,
+  expect,
+  sandboxName,
+  test,
+  type Api,
+} from "./fixtures"
 
 // Studio on a phone (docs/frontend.md#on-a-phone): the bar at the bottom, a thread's own bar
 // with the computer's tabs, and a finger in a teammate's browser.
@@ -23,6 +31,14 @@ const picture = (page: Page, info: TestInfo, name: string) =>
 const bar = (page: Page) => page.getByRole("navigation", { name: "Main" })
 const dock = (page: Page) =>
   page.getByRole("navigation", { name: "This thread" })
+
+/** Nothing on the page is wider than the phone. */
+const fits = async (page: Page) =>
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    )
+  ).toBeLessThanOrEqual(0)
 
 async function worker(api: Api, env: string, what: string) {
   const name = `${what} ${Math.random().toString(36).slice(2, 8)}`
@@ -62,23 +78,62 @@ test("the bar goes to Home, the threads, the computers and everything else", asy
     .getByRole("listitem")
     .filter({ hasText: name })
   await expect(row).toContainText(computer)
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth
-    )
-  ).toBeLessThanOrEqual(0)
+  await fits(page)
   await picture(page, info, "threads")
+  // The filters leave the threads that wait, or work.
+  await page.getByRole("button", { name: /^Working/ }).tap()
+  await expect(row).toHaveCount(0)
+  await page.getByRole("button", { name: "All", exact: true }).tap()
+  await expect(row).toBeVisible()
 
   await bar(page).getByRole("link", { name: "Computers" }).tap()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/computers`))
 
-  // More is the sidebar, which closes once something in it was opened.
-  await bar(page).getByRole("button", { name: "More" }).tap()
-  const sidebar = page.locator('[data-sidebar="sidebar"]')
+  // More is a page: the teammates as faces, then the environment's pages. What it opens goes
+  // back to it.
+  const more = bar(page).getByRole("link", { name: "More" })
+  await more.tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/more`))
+  await expect(more).toHaveAttribute("aria-current", "page")
+  await expect(
+    page
+      .getByRole("region", { name: "Teammates" })
+      .getByRole("link", { name: new RegExp(name) })
+  ).toBeVisible()
+  await fits(page)
   await picture(page, info, "more")
-  await sidebar.getByRole("link", { name: "Secrets" }).tap()
+  const header = page.getByRole("navigation", { name: "Where you are" })
+  await page
+    .getByRole("region", { name: "Environment" })
+    .getByRole("link", { name: "Secrets" })
+    .tap()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/(settings/)?secrets`))
-  await expect(sidebar).toHaveCount(0)
+  await picture(page, info, "secrets")
+  await header.getByRole("button", { name: "Back" }).tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/more`))
+  await page.getByRole("button", { name: "Add a teammate" }).tap()
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+
+  // Settings is the list of its sections there, and a section's Back leads to the list.
+  await page
+    .getByRole("region", { name: "Environment" })
+    .getByRole("link", { name: "Settings" })
+    .tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings$`))
+  const section = page.getByRole("main").getByRole("link", {
+    name: "Runtime",
+  })
+  await expect(section).toBeVisible()
+  await picture(page, info, "settings")
+  await section.tap()
+  await expect(page).toHaveURL(/settings\/runtime/)
+  await picture(page, info, "runtime")
+  await header.getByRole("button", { name: "Back" }).tap()
+  await expect(section).toBeVisible()
+  await header.getByRole("button", { name: "Back" }).tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/more`))
 
   // The plus asks who should do it, and that teammate's composer takes the words.
   await bar(page).getByRole("button", { name: "New thread" }).tap()
@@ -137,13 +192,13 @@ test("a thread's bar switches between the chat and the computer", async ({
   await expect(screen).toHaveCount(0)
   await expect(tab("Chat")).toHaveAttribute("aria-pressed", "true")
 
-  // A request whose card the open computer hides is a tap away, on the computer.
+  // A request whose card the open computer hides is a tap away, in the header.
   await tab("Terminal").tap()
   const host = `dock-${Math.random().toString(36).slice(2, 8)}.example.org`
   await api.connect(sb, host)
-  await screen.getByRole("button", { name: "1 request needs you" }).tap()
+  await approvalsButton(page).tap()
   await expect(
-    page.getByTestId("waiting-popover").filter({ hasText: host })
+    approvals(page).getByTestId("approval-card").filter({ hasText: host })
   ).toBeVisible()
   await picture(page, info, "request")
   await api.dismissApprovals()

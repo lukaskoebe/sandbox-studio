@@ -471,7 +471,13 @@ export async function teammateMenu(page: Page, name: string, item: string) {
     .getByRole("navigation", { name: "Where you are" })
     .getByRole("button", { name: `Switch teammate: ${name}` })
     .click()
-  await page.getByRole("menuitem", { name: item, exact: true }).click()
+  // On a phone the header's title opens a sheet with the same options.
+  await page
+    .getByRole("menuitem", { name: item, exact: true })
+    .or(
+      page.getByRole("dialog").getByRole("button", { name: item, exact: true })
+    )
+    .click()
 }
 
 /** Opens a computer's page and returns its screen, once its tabs show: creation runs in the background. */

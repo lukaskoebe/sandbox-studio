@@ -432,9 +432,9 @@ test("the Studio menu checks for updates, restarts and quits Studio, asking firs
 test("the version says Studio is an alpha", async ({ page, env }) => {
   const menu = page.getByRole("button", { name: /^Sandbox Studio .*alpha$/ })
   const open = async () => {
-    await page.goto(`/e/${env}`)
-    if ((page.viewportSize()?.width ?? 1280) < 768)
-      await page.getByRole("button", { name: "Toggle Sidebar" }).first().click()
+    // A phone has it on the More page, which takes the sidebar's place.
+    const phone = (page.viewportSize()?.width ?? 1280) < 768
+    await page.goto(`/e/${env}${phone ? "/more" : ""}`)
     await menu.click()
     await expect(page.getByRole("menu")).toContainText(/Sandbox Studio .*alpha/)
   }

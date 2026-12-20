@@ -7,7 +7,6 @@ import {
   PlusIcon,
   TrayIcon,
 } from "@phosphor-icons/react"
-import { useSidebar } from "@/components/ui/sidebar"
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import { useStartNewChat } from "@/lib/new-chat"
@@ -21,14 +20,13 @@ const thumbActive = "text-primary"
 
 /**
  * The bar at the bottom of a phone (docs/frontend.md#on-a-phone): Home, the threads, a new
- * thread from anywhere, the computers, and More, the sidebar with everything else. It makes way
+ * thread from anywhere, the computers, and More, the page with everything else. It makes way
  * where the page needs the height or has a bar of its own: in a thread, at a computer, and while
  * the keyboard is open. The strip under it keeps the page off a phone's home indicator.
  */
 export function PhoneBar({ env }: { env: string }) {
   const matchRoute = useMatchRoute()
   const search = useSearch({ strict: false })
-  const { setOpenMobile } = useSidebar()
   const startNewChat = useStartNewChat(env)
   const typing = useKeyboardOpen()
   const offline = useOffline()
@@ -41,10 +39,14 @@ export function PhoneBar({ env }: { env: string }) {
     (!!search.tab &&
       !!matchRoute({ to: "/e/$env/teammates/$id", params: { env } })) ||
     !!matchRoute({ to: "/e/$env/sandboxes/$id", params: { env } })
-  const at = (to: "/e/$env" | "/e/$env/chats" | "/e/$env/computers") =>
-    !!matchRoute({ to, params: { env } })
+  const at = (
+    to: "/e/$env" | "/e/$env/chats" | "/e/$env/computers" | "/e/$env/more"
+  ) => !!matchRoute({ to, params: { env } })
+  // What isn't one of the others was opened from More.
+  const onMore =
+    !at("/e/$env") && !at("/e/$env/chats") && !at("/e/$env/computers")
   const page = (
-    to: "/e/$env" | "/e/$env/chats" | "/e/$env/computers",
+    to: "/e/$env" | "/e/$env/chats" | "/e/$env/computers" | "/e/$env/more",
     label: string,
     icon: ReactNode,
     badge?: ReactNode
@@ -53,7 +55,10 @@ export function PhoneBar({ env }: { env: string }) {
       to={to}
       params={{ env }}
       aria-current={at(to) ? "page" : undefined}
-      className={cn(thumbButton, at(to) && thumbActive)}
+      className={cn(
+        thumbButton,
+        (to === "/e/$env/more" ? onMore : at(to)) && thumbActive
+      )}
     >
       {icon}
       {label}
@@ -90,14 +95,7 @@ export function PhoneBar({ env }: { env: string }) {
             <PlusIcon className="size-5" weight="bold" />
           </button>
           {page("/e/$env/computers", "Computers", <DesktopTowerIcon />)}
-          <button
-            type="button"
-            className={thumbButton}
-            onClick={() => setOpenMobile(true)}
-          >
-            <ListIcon />
-            More
-          </button>
+          {page("/e/$env/more", "More", <ListIcon />)}
         </nav>
       )}
       <div

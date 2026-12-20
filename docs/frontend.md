@@ -462,16 +462,27 @@ tab, on the teammate's page for a teammate's computer.
 
 ## On a phone
 
-Under 768 px the sidebar is a sheet, and a bar at the bottom (`components/phone-bar.tsx`) holds
-**Home** with what waits, **Threads** (every chat, as rows), **+** for a new thread from anywhere
-("Who should do it?", or straight to the only teammate), **Computers**, and **More**, which opens
-the sidebar. The sidebar closes once something in it was opened.
+Under 768 px a bar at the bottom (`components/phone-bar.tsx`) holds **Home** with what waits,
+**Threads** (every chat, as rows, with filters for those that need you or work), **+** for a new
+thread from anywhere ("Who should do it?", or straight to the only teammate), **Computers**, and
+**More**. More is a page (`/e/<env>/more`) in the sidebar's place: search, the teammates as faces,
+the environment's pages, Settings and the version's menu. Settings is the list of its sections
+there.
+
+The breadcrumb row is a header of two lines (`components/phone-header.tsx`): **Back**, the page's
+name, under it what the page belongs to ("Iris on `web`"), the count of what needs you, and Search.
+It has the page's only visible title, so `PageHeader` and `ColumnPage` keep theirs for screen
+readers. A tap on the name opens a sheet with what the breadcrumbs' menus hold; a new crumb menu
+needs nothing more to be in it. Back goes to the page this one belongs to, from a thread to the
+page before it, and else to the bar's page last open (`lib/phone-back.ts`). The requests come up
+as a sheet too.
 
 The bar makes way at work: in a thread, at a computer, and while the keyboard is open. A thread
 on a window under 1024 px has a bar of its own (`components/teammate/thread-dock.tsx`): **Chat**,
 **Changes**, **Browser**, **Terminal** and **Files**, and the other tabs under **More**. It stands
-in for the rail beside the chat, the bezel's tabs and the top bar's layout switch, so the open
-computer names its tab in a heading. Its counts and dots are the tabs' (`useScreenTabs` in
+in for the rail beside the chat, the bezel's tabs and the top bar's layout switch. On a phone
+the open tab fills the window, without the bezel: the computer's ⋯ is in the header, and what waits
+is in the header's count. Its counts and dots are the tabs' (`useScreenTabs` in
 `components/computer/use-screen-tabs.ts`). A tab opened over the chat is a step in the history, so
 the phone's Back shows the chat again.
 

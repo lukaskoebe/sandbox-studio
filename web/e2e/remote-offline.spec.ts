@@ -241,9 +241,9 @@ test("a phone without a connection opens from what it kept, and a message writte
     await picture(phone, info, "approval-offline")
 
     // A page this phone keeps nothing of says so.
-    await phone.getByRole("button", { name: "More" }).tap()
+    await phone.getByRole("link", { name: "More" }).tap()
     await phone
-      .locator('[data-sidebar="sidebar"]')
+      .getByRole("region", { name: "Environment" })
       .getByRole("link", { name: "Secrets" })
       .tap()
     await expect(

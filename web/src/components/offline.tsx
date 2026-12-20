@@ -84,6 +84,7 @@ const keptPages = new Map<string, boolean>([
   ["/e/$env/chats/", false],
   ["/e/$env/chats/$chat", true],
   ["/e/$env/computers", true],
+  ["/e/$env/more", false],
   ["/e/$env/teammates/", true],
   ["/e/$env/teammates/$id", false],
 ])

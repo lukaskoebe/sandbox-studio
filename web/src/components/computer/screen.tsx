@@ -33,9 +33,11 @@ import {
 import { phase, phaseDot } from "@/components/status-badge"
 import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
+import { InTopBar } from "@/components/top-bar-slot"
 import { Spinner } from "@/components/ui/spinner"
 import { WaitingChip } from "@/components/waiting-chip"
 import { McpRestartChip } from "@/components/mcp/restart-chip"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { $api, type Sandbox, type Teammate } from "@/lib/api/client"
 import type { Chat, ChatTurn, ChatItem } from "@/lib/chats"
 import type { ScreenSearch } from "@/lib/computer"
@@ -110,6 +112,10 @@ export function ComputerScreen({
   const { on, shown, tab, counts, dots, reviews, git, previewSetting } =
     useScreenTabs(env, sb, owner, search.tab)
   const previews = previewSetting.enabled
+  // On a phone a docked tab has the whole window: no bezel around it, and its menu up in the
+  // header, whose count has what waits here.
+  const phone = useIsMobile()
+  const bare = docked && phone
   // Offline, only the artifacts' list has a copy here. What was open already stays.
   const needsStudio = useOpenedOffline() && tab !== "artifacts"
   // A browser replay and its activity stay while the tab is switched away and back.
@@ -159,99 +165,130 @@ export function ComputerScreen({
       aria-label={`${sb.name}'s screen`}
       className={cn(
         "flex min-h-0 min-w-0 flex-col",
-        solo ? "flex-1 p-3 md:p-4" : "flex-[1.25] px-2 py-2.5 lg:pr-3 lg:pl-0.5"
+        bare
+          ? "flex-1"
+          : solo
+            ? "flex-1 p-3 md:p-4"
+            : "flex-[1.25] px-2 py-2.5 lg:pr-3 lg:pl-0.5"
       )}
     >
-      <div className="@container flex min-h-0 flex-1 flex-col rounded-3xl border bg-sidebar px-1.5 pb-1.5 dark:bg-[#0b0f11]">
-        <div className="flex h-11 shrink-0 items-center gap-2 pl-0.5">
-          {/* The breadcrumb row names the computer and switches it (its chip on a teammate's
-              page), so the bezel holds only what the screen does. */}
-          {lead}
-          <WaitingChip env={env} sandbox={sb} />
-          <McpRestartChip env={env} sandbox={sb} />
-          {docked ? (
-            <h2 className="mr-auto flex min-w-0 items-center gap-1.5 px-2 text-xs font-medium">
-              {createElement(tabMeta[tab].icon, {
-                className: "size-3.5 shrink-0 text-muted-foreground",
-              })}
-              <span className="truncate">{tabMeta[tab].label}</span>
-            </h2>
-          ) : shown.length ? (
-            <div
-              role="tablist"
-              aria-label={`${sb.name}'s screen`}
-              // Left-aligned, so switching tabs never moves them; a row too narrow for
-              // the icons scrolls.
-              className="mr-auto flex min-w-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto rounded-xl bg-foreground/5 p-[3px]"
-            >
-              {shown.map((t) => {
-                const M = tabMeta[t]
-                const active = t === tab
-                const count = counts[t] ?? 0
-                const counted = count > (t === "terminal" ? 1 : 0)
-                return (
-                  <button
-                    key={t}
-                    ref={t === "preview" ? previewTabRef : undefined}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    // The tab keeps its name where a narrow screen shows only its icon.
-                    aria-label={
-                      counted
-                        ? `${M.label}, ${count} ${t === "terminal" ? "sessions" : "changed"}`
-                        : M.label
-                    }
-                    onClick={() => onChange({ tab: t })}
-                    title={M.label}
-                    className={cn(
-                      "flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground @max-[40rem]:px-2",
-                      active &&
-                        "bg-background font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/8%),0_0_0_1px_color-mix(in_oklab,var(--border)_70%,transparent)] dark:bg-accent"
-                    )}
-                  >
-                    <M.icon className="size-3.5" />
-                    {/* A narrow screen drops every name at once, never one at a time. */}
-                    <span className="@max-[40rem]:hidden">{M.label}</span>
-                    {counted && (
-                      <span className="rounded-sm border px-1 font-mono text-meta leading-3.5 font-normal text-muted-foreground">
-                        {count}
-                      </span>
-                    )}
-                    {dots[t] && (
-                      <span
-                        aria-label="needs you"
-                        className="size-1.5 rounded-full bg-(--st-waiting)"
-                      />
-                    )}
-                  </button>
-                )
-              })}
+      <div
+        className={cn(
+          "@container flex min-h-0 flex-1 flex-col",
+          !bare &&
+            "rounded-3xl border bg-sidebar px-1.5 pb-1.5 dark:bg-[#0b0f11]"
+        )}
+      >
+        {bare && (
+          <>
+            <h2 className="sr-only">{tabMeta[tab].label}</h2>
+            <InTopBar>
+              <OfflineOff>
+                <ComputerMenu
+                  env={env}
+                  sandbox={sb}
+                  owner={owner}
+                  large
+                  onDetails={() => onChange({ tab: "details" })}
+                />
+              </OfflineOff>
+            </InTopBar>
+            <div className="flex shrink-0 px-2 py-1 empty:hidden">
+              <McpRestartChip env={env} sandbox={sb} />
             </div>
-          ) : (
-            <span className="mr-auto" />
-          )}
-          {on && previews && (
-            <PreviewTip
-              env={env}
-              sandbox={sb}
-              anchor={previewTabRef}
-              open={tab === "preview"}
-              onOpen={() => onChange({ tab: "preview" })}
-            />
-          )}
-          <div className="flex items-center gap-px">
-            <OfflineOff>
-              <Power env={env} sandbox={sb} />
-              <ComputerMenu
+          </>
+        )}
+        {!bare && (
+          <div className="flex h-11 shrink-0 items-center gap-2 pl-0.5">
+            {/* The breadcrumb row names the computer and switches it (its chip on a teammate's
+              page), so the bezel holds only what the screen does. */}
+            {lead}
+            <WaitingChip env={env} sandbox={sb} />
+            <McpRestartChip env={env} sandbox={sb} />
+            {docked ? (
+              <h2 className="mr-auto flex min-w-0 items-center gap-1.5 px-2 text-xs font-medium">
+                {createElement(tabMeta[tab].icon, {
+                  className: "size-3.5 shrink-0 text-muted-foreground",
+                })}
+                <span className="truncate">{tabMeta[tab].label}</span>
+              </h2>
+            ) : shown.length ? (
+              <div
+                role="tablist"
+                aria-label={`${sb.name}'s screen`}
+                // Left-aligned, so switching tabs never moves them; a row too narrow for
+                // the icons scrolls.
+                className="mr-auto flex min-w-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto rounded-xl bg-foreground/5 p-[3px]"
+              >
+                {shown.map((t) => {
+                  const M = tabMeta[t]
+                  const active = t === tab
+                  const count = counts[t] ?? 0
+                  const counted = count > (t === "terminal" ? 1 : 0)
+                  return (
+                    <button
+                      key={t}
+                      ref={t === "preview" ? previewTabRef : undefined}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      // The tab keeps its name where a narrow screen shows only its icon.
+                      aria-label={
+                        counted
+                          ? `${M.label}, ${count} ${t === "terminal" ? "sessions" : "changed"}`
+                          : M.label
+                      }
+                      onClick={() => onChange({ tab: t })}
+                      title={M.label}
+                      className={cn(
+                        "flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground @max-[40rem]:px-2",
+                        active &&
+                          "bg-background font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/8%),0_0_0_1px_color-mix(in_oklab,var(--border)_70%,transparent)] dark:bg-accent"
+                      )}
+                    >
+                      <M.icon className="size-3.5" />
+                      {/* A narrow screen drops every name at once, never one at a time. */}
+                      <span className="@max-[40rem]:hidden">{M.label}</span>
+                      {counted && (
+                        <span className="rounded-sm border px-1 font-mono text-meta leading-3.5 font-normal text-muted-foreground">
+                          {count}
+                        </span>
+                      )}
+                      {dots[t] && (
+                        <span
+                          aria-label="needs you"
+                          className="size-1.5 rounded-full bg-(--st-waiting)"
+                        />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <span className="mr-auto" />
+            )}
+            {on && previews && (
+              <PreviewTip
                 env={env}
                 sandbox={sb}
-                owner={owner}
-                onDetails={() => onChange({ tab: "details" })}
+                anchor={previewTabRef}
+                open={tab === "preview"}
+                onOpen={() => onChange({ tab: "preview" })}
               />
-            </OfflineOff>
+            )}
+            <div className="flex items-center gap-px">
+              <OfflineOff>
+                <Power env={env} sandbox={sb} />
+                <ComputerMenu
+                  env={env}
+                  sandbox={sb}
+                  owner={owner}
+                  onDetails={() => onChange({ tab: "details" })}
+                />
+              </OfflineOff>
+            </div>
           </div>
-        </div>
+        )}
         {chatComputer && (
           <div
             role="status"
@@ -277,6 +314,7 @@ export function ComputerScreen({
         <MergeBanner env={env} sandbox={sb} />
         <RebaseFailedAlert env={env} sandbox={sb} />
         <Display
+          bare={bare}
           off={
             !on &&
             !needsStudio &&
@@ -502,10 +540,13 @@ function BrowserTab({
 function Display({
   off,
   terminal,
+  bare,
   children,
 }: {
   off: boolean
   terminal: boolean
+  /** Without the frame: it fills a phone. */
+  bare?: boolean
   children: ReactNode
 }) {
   // The terminal follows the page's theme unless it is kept dark; the display goes with it.
@@ -513,7 +554,8 @@ function Display({
   return (
     <div
       className={cn(
-        "relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border",
+        "relative flex min-h-0 flex-1 flex-col overflow-hidden",
+        !bare && "rounded-xl border",
         off
           ? "border-(--glass-edge) bg-(image:--glass)"
           : terminal

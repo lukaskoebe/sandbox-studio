@@ -1,9 +1,7 @@
-import { useEffect, useRef } from "react"
 import {
   Link,
   Outlet,
   createFileRoute,
-  useLocation,
   useMatchRoute,
 } from "@tanstack/react-router"
 import { EnvironmentLabel } from "@/components/page-header"
@@ -17,51 +15,30 @@ export const Route = createFileRoute("/e/$env/settings")({
 /**
  * Settings as one page: a nav of sections grouped by what they apply to (all of Studio, the
  * environment on show, this browser), and the section in view. Only the Environment group
- * names the environment. On phones the nav is a row above the section that scrolls sideways.
+ * names the environment. A phone has the nav as a page of its own (the settings index), which
+ * the section's Back leads to.
  */
 function SettingsLayout() {
   const { env } = Route.useParams()
   const matchRoute = useMatchRoute()
-  const nav = useRef<HTMLElement>(null)
-  const pathname = useLocation({ select: (l) => l.pathname })
-  // On phones the nav scrolls sideways; keep the open section in view.
-  useEffect(() => {
-    const el = nav.current
-    const link = el?.querySelector<HTMLElement>("[aria-current=page]")
-    if (!el || !link || el.scrollWidth <= el.clientWidth) return
-    const left = link.offsetLeft - el.offsetLeft
-    if (
-      left < el.scrollLeft ||
-      left + link.offsetWidth > el.scrollLeft + el.clientWidth
-    )
-      el.scrollLeft = left - 8
-  }, [pathname])
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-      <div className="flex shrink-0 flex-col border-b md:w-56 md:border-r md:border-b-0">
+    <div className="flex min-h-0 flex-1">
+      <div className="flex w-56 shrink-0 flex-col border-r max-md:hidden">
         <header
           data-slot="page-header"
-          className="flex h-14 shrink-0 items-center gap-2 px-3 md:px-4"
+          className="flex h-14 shrink-0 items-center gap-2 px-4"
         >
           <h1 className="text-sm">Settings</h1>
         </header>
         <nav
-          ref={nav}
           aria-label="Settings"
-          className="flex gap-1 overflow-x-auto p-2 md:min-h-0 md:flex-1 md:flex-col md:overflow-y-auto"
+          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2"
         >
           {settingsGroups.map(
-            (g, i) =>
+            (g) =>
               g.sections.length > 0 && (
-                <div key={g.title} className="contents md:block md:pb-3">
-                  {i > 0 && (
-                    <span
-                      aria-hidden
-                      className="my-1.5 w-px shrink-0 bg-border md:hidden"
-                    />
-                  )}
-                  <p className="flex items-center gap-2 px-2 pt-1 pb-1.5 section-label text-muted-foreground max-md:hidden">
+                <div key={g.title} className="pb-3">
+                  <p className="flex items-center gap-2 px-2 pt-1 pb-1.5 section-label text-muted-foreground">
                     {g.title}
                     {g.scope === "environment" && (
                       <EnvironmentLabel env={env} />

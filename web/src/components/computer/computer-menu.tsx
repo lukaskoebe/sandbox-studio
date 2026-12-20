@@ -6,6 +6,7 @@ import {
   InfoIcon,
   PauseIcon,
   PlayIcon,
+  PowerIcon,
   TerminalIcon,
   TrashIcon,
 } from "@phosphor-icons/react"
@@ -39,7 +40,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { $api, type Sandbox, type Teammate } from "@/lib/api/client"
 import { shortTemplate } from "@/lib/lineage"
-import { formatUptime } from "@/lib/utils"
+import { cn, formatUptime } from "@/lib/utils"
 
 export type ComputerDialog =
   | "checkpoint"
@@ -65,17 +66,27 @@ export function ComputerMenu({
   env,
   sandbox: sb,
   owner,
+  large,
   onDetails,
 }: {
   env: string
   sandbox: Sandbox
   owner?: Teammate
+  /** For a finger, in a phone's header: it has the power button's action too. */
+  large?: boolean
   /** Opens the screen's Details tab, which has the rest. */
   onDetails: () => void
 }) {
   const [dialog, setDialog] = useState<ComputerDialog>()
   const [menuOpen, setMenuOpen] = useState(false)
-  const { path, suspend, resume, phase: p } = useSandboxLifecycle(env, sb)
+  const {
+    path,
+    start,
+    stop,
+    suspend,
+    resume,
+    phase: p,
+  } = useSandboxLifecycle(env, sb)
   const building = sb.status === "creating" || sb.status === "failed"
   const available = sb.status === "running" || sb.status === "stopped"
   const running = sb.status === "running"
@@ -102,7 +113,10 @@ export function ComputerMenu({
                   ? `More for ${sb.name}: built on an older base`
                   : `More for ${sb.name}`
               }
-              className="relative text-muted-foreground hover:text-foreground"
+              className={cn(
+                "relative text-muted-foreground hover:text-foreground",
+                large && "size-11 [&>svg]:size-5"
+              )}
             />
           }
         >
@@ -168,6 +182,15 @@ export function ComputerMenu({
               >
                 {resume.isPending ? <Spinner /> : <PlayIcon />}
                 Resume
+              </DropdownMenuItem>
+            )}
+            {large && !building && (p === "ready" || p === "stopped") && (
+              <DropdownMenuItem
+                disabled={start.isPending || stop.isPending}
+                onClick={() => (p === "ready" ? stop : start).mutate(path)}
+              >
+                <PowerIcon />
+                {p === "ready" ? "Stop" : "Start"}
               </DropdownMenuItem>
             )}
             {!building && p === "ready" && (

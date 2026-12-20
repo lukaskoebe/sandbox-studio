@@ -667,7 +667,8 @@ function TerminalOnlyPage({
       )}
     >
       <InTopBar>
-        <TerminalOnlyBadge />
+        {/* A phone's header needs the room for the name. */}
+        <TerminalOnlyBadge className="max-md:hidden" />
         {computer && (
           <OfflineOff>
             <Button

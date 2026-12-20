@@ -99,6 +99,16 @@ function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+/** The short line at a bottom sheet's top, which says it came from below. */
+function SheetGrip() {
+  return (
+    <span
+      aria-hidden
+      className="mx-auto my-2.5 h-1 w-9 shrink-0 rounded-full bg-border"
+    />
+  )
+}
+
 function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
   return (
     <SheetPrimitive.Title
@@ -132,6 +142,7 @@ export {
   SheetContent,
   SheetHeader,
   SheetFooter,
+  SheetGrip,
   SheetTitle,
   SheetDescription,
 }

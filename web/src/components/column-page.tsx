@@ -35,9 +35,18 @@ export function ColumnPage({
     <>
       <header data-slot="page-header" className="shrink-0 px-4 md:px-6">
         {back && <div className={cn(column, "pt-4")}>{back}</div>}
-        <div className={cn(column, "flex min-h-14 items-center gap-2 py-2")}>
+        <div
+          className={cn(
+            column,
+            "flex min-h-14 items-center gap-2 py-2 max-md:[&:not(:has(>:not(h1)))]:min-h-0"
+          )}
+        >
           <h1
-            className={titleHidden ? "sr-only" : "min-w-0 text-sm break-words"}
+            className={
+              titleHidden
+                ? "sr-only"
+                : "min-w-0 text-sm break-words max-md:sr-only"
+            }
           >
             {title}
           </h1>

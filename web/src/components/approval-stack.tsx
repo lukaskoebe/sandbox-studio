@@ -15,6 +15,7 @@ import {
   useApprovalReview,
   useListOpen,
 } from "@/components/needs-you"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
 import {
   shouldNotify,
@@ -31,6 +32,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import {
+  Sheet,
+  SheetContent,
+  SheetGrip,
+  SheetTitle,
+} from "@/components/ui/sheet"
 import { type Approval } from "@/lib/api/client"
 import { useClaimedApprovals } from "@/lib/approval-claims"
 import { approvalKind, approvalSource } from "@/lib/approval-kinds"
@@ -72,7 +79,8 @@ export function ApprovalNotices() {
  * as menus do, and closes again. Approvals the page shows in place are left out
  * (lib/approval-claims.ts), so each shows once: where the page shows them all, as Home and a
  * teammate's home do, it is only their count. A new one flashes the count once. Its rows are
- * the Needs you rows of every page (components/needs-you.tsx), which open in place.
+ * the Needs you rows of every page (components/needs-you.tsx), which open in place. On a phone
+ * they come up as a sheet, at the thumb.
  */
 export function ApprovalsButton({ className }: { className?: string }) {
   const { env } = useParams({ strict: false })
@@ -81,6 +89,7 @@ export function ApprovalsButton({ className }: { className?: string }) {
   const arrivals = useArrivals()
   const { permission, request } = useNotificationPermission()
   const { sheet, review } = useApprovalReview()
+  const phone = useIsMobile()
   // The list closes once nothing is left in it, and with the button, so it doesn't open
   // again by itself where the top bar mounts one anew.
   useEffect(() => {
@@ -95,10 +104,13 @@ export function ApprovalsButton({ className }: { className?: string }) {
       <WaitingCount
         key={arrivals}
         count={n}
-        className={cn(arrivals > 0 && "motion-safe:animate-count-arrival")}
+        className={cn(
+          arrivals > 0 && "motion-safe:animate-count-arrival",
+          phone && "h-6.5 min-w-6.5 bg-(--st-waiting) text-title text-black"
+        )}
       />{" "}
       {/* A phone's top bar keeps the room for where you are. */}
-      <span className="max-sm:sr-only">
+      <span className="max-md:sr-only">
         {n === 1 ? "needs you" : "need you"}
       </span>
     </>
@@ -115,6 +127,76 @@ export function ApprovalsButton({ className }: { className?: string }) {
         >
           {count}
         </span>
+        {sheet}
+      </>
+    )
+  const list = (
+    <NeedsYouList
+      approvals={items}
+      who
+      showEnv
+      framed={false}
+      onReview={review}
+    />
+  )
+  const footer = (
+    <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2 text-caption text-muted-foreground">
+      <span className="min-w-0 flex-1">
+        Choose a request to see all its choices.
+      </span>
+      {permission === "default" && (
+        <Button variant="link" size="xs" onClick={request}>
+          Enable notifications
+        </Button>
+      )}
+      {env && (
+        <Link
+          to="/e/$env"
+          params={{ env }}
+          onClick={() => setListOpen(false)}
+          className="font-medium text-foreground underline-offset-4 hover:underline"
+        >
+          Open Home →
+        </Link>
+      )}
+    </footer>
+  )
+  if (phone)
+    return (
+      <>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          className={cn(
+            "grid size-11 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+            className
+          )}
+          onClick={() => setListOpen(true)}
+        >
+          <span>{count}</span>
+        </button>
+        <Sheet open={open} onOpenChange={setListOpen}>
+          <SheetContent
+            side="bottom"
+            showCloseButton={false}
+            initialFocus={false}
+            className="max-h-[85dvh] gap-0 pb-[env(safe-area-inset-bottom)]"
+          >
+            <SheetGrip />
+            <SheetTitle className="px-4 pb-2 text-base">
+              {n === 1 ? "1 request needs you" : `${n} requests need you`}
+            </SheetTitle>
+            <section
+              id={listId}
+              aria-label="Approvals"
+              // Its answers are for a finger: the rows' buttons grow.
+              className="min-h-0 overflow-y-auto overscroll-contain border-t text-sm [&_[data-slot=button]]:min-h-10"
+            >
+              {list}
+            </section>
+            {footer}
+          </SheetContent>
+        </Sheet>
         {sheet}
       </>
     )
@@ -141,34 +223,9 @@ export function ApprovalsButton({ className }: { className?: string }) {
         >
           <section id={listId} aria-label="Approvals" className="grid">
             <ScrollArea viewportClassName="max-h-[min(60vh,32rem)]">
-              <NeedsYouList
-                approvals={items}
-                who
-                showEnv
-                framed={false}
-                onReview={review}
-              />
+              {list}
             </ScrollArea>
-            <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2 text-caption text-muted-foreground">
-              <span className="min-w-0 flex-1">
-                Choose a request to see all its choices.
-              </span>
-              {permission === "default" && (
-                <Button variant="link" size="xs" onClick={request}>
-                  Enable notifications
-                </Button>
-              )}
-              {env && (
-                <Link
-                  to="/e/$env"
-                  params={{ env }}
-                  onClick={() => setListOpen(false)}
-                  className="font-medium text-foreground underline-offset-4 hover:underline"
-                >
-                  Open Home →
-                </Link>
-              )}
-            </footer>
+            {footer}
           </section>
         </PopoverContent>
       </Popover>

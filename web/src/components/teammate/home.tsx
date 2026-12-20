@@ -476,8 +476,7 @@ function HomeStatus({
           presence={presence}
           busy={activity.terminal?.state === "busy"}
         />
-        {/* A narrow window keeps the dot; the words are in its title. */}
-        <span className="min-w-0 truncate max-md:sr-only">
+        <span className="min-w-0 truncate">
           {label}
           {terminal && detail && (
             <>

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A phone has a header and a More page of its own.** The top of the page says where you are and
+  what it belongs to, with **Back** beside it; tap the name for its options and to switch. **More**
+  is a page with your teammates, the environment's pages and the settings, in place of the sidebar.
+  Threads can be filtered to those that need you, requests open as a sheet, and the terminal fills
+  the screen, with its keys in one row.
 - **Back to what you asked.** Scrolled up in a chat, an **↑** button beside **↓** goes to your
   message before what you see, and one further with each click.
 - **A new session for teammates in Claude's terminal mode.** **New session** starts Claude Code with
