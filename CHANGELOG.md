@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.50.0 — 2026-12-20
 
 - **Answers say what they do.** A network request says that Allow or Deny makes a lasting rule, and
   for whom. Deleting a computer says how many threads go with it, and deleting a teammate that its
