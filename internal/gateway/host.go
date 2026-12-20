@@ -51,5 +51,11 @@ func (g *Gateway) dialHost(ctx context.Context, envID, network string, port int)
 	return c, nil
 }
 
+// DialHost connects Studio's own calls to a port of this computer that the environment opened,
+// on the terms its sandboxes have: a remote MCP server at dnsproxy.HostName.
+func (g *Gateway) DialHost(ctx context.Context, envID, network string, port int) (net.Conn, error) {
+	return g.dialHost(ctx, envID, network, port)
+}
+
 // isHost reports whether host names this computer.
 func isHost(host string) bool { return host == dnsproxy.HostName }

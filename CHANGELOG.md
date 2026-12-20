@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **MCP servers on this machine.** A server another program on your machine offers can be added by
+  its address, `http://host.studio.internal:<port>/mcp`, once its port is open under **Settings →
+  Ports and LAN → This machine**.
 - **A phone has a header and a More page of its own.** The top of the page says where you are and
   what it belongs to, with **Back** beside it; tap the name for its options and to switch. **More**
   is a page with your teammates, the environment's pages and the settings, in place of the sidebar.

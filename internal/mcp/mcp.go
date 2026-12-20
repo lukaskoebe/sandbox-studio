@@ -74,6 +74,9 @@ type Service struct {
 	Log   *slog.Logger
 	// HTTPClient's transport reaches the servers; nil dials public addresses only.
 	HTTPClient *http.Client
+	// DialHost connects to a port of this computer that the environment opened, for a server at
+	// dnsproxy.HostName (gateway.DialHost). Nil reaches none.
+	DialHost func(ctx context.Context, envID, network string, port int) (net.Conn, error)
 	// Hold is how long a call at review waits for the user; zero is HoldFor.
 	Hold time.Duration
 	// ConnectHold is how long request_mcp waits for the user; zero is Hold.

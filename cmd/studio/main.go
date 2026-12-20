@@ -622,6 +622,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		// An MCP broker VM's cards name its server, and it reaches the registry during its install.
 		Broker: mcpServers.BrokerInfo,
 	}
+	mcpServers.DialHost = gw.DialHost
 	gl, err := net.Listen("tcp", gatewayAddr)
 	if err != nil {
 		return fmt.Errorf("network gateway: %w", err)

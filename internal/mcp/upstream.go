@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,6 +79,7 @@ type endpoint struct {
 	Start   agentproto.StartMCP // stdio: the program, its arguments and environment
 	Secrets [][]byte            // the secret values in Headers or Start, masked in what comes back
 	server  store.MCPServer     // stdio: the server, whose broker VM runs it
+	envID   string              // whose open ports a server on this machine is reached on
 	login   *loginSource        // OAuth: the sign-in whose token each request carries (oauth_token.go)
 }
 
@@ -125,7 +128,7 @@ func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, er
 	if err != nil {
 		return endpoint{}, err
 	}
-	e := endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secrets}
+	e := endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secrets, envID: m.EnvironmentID}
 	if m.Auth == "oauth" {
 		e.login = &loginSource{s: s, m: m}
 		e.Secrets = append(e.Secrets, s.loginSecrets(ctx, m)...)
@@ -224,10 +227,35 @@ var defaultTransport = func() http.RoundTripper {
 	return tr
 }()
 
+// hostTransport reaches a server on this computer, on the ports the environment opened, and
+// nothing else.
+func (s *Service) hostTransport(envID string) http.RoundTripper {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		_, p, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		port, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, err
+		}
+		if s.DialHost == nil {
+			return nil, errors.New("Studio can't reach this machine's ports")
+		}
+		return s.DialHost(ctx, envID, network, port)
+	}
+	return tr
+}
+
 func (s *Service) httpClient(e endpoint, st *statusLog) *http.Client {
 	base := defaultTransport
 	if s.HTTPClient != nil && s.HTTPClient.Transport != nil {
 		base = s.HTTPClient.Transport
+	}
+	if u, err := url.Parse(e.URL); err == nil && onThisMachine(u) {
+		base = s.hostTransport(e.envID)
 	}
 	return &http.Client{
 		Transport: &headerTransport{base: base, headers: e.Headers, status: st, login: e.login},

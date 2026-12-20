@@ -18,6 +18,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/imageref"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -385,13 +386,28 @@ func checkRemote(r Remote) error {
 	return nil
 }
 
-// checkURL accepts an https URL without credentials.
+// onThisMachine reports whether a server's URL names the computer Studio runs on, whose ports the
+// environment opens under Settings → Ports and LAN (Service.DialHost).
+func onThisMachine(u *url.URL) bool {
+	return strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), dnsproxy.HostName)
+}
+
+// checkURL accepts an https URL without credentials, and plain http to this machine, which Studio
+// reaches over loopback.
 func checkURL(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	if err != nil {
 		return nil, fmt.Errorf("the URL doesn't parse: %v", err)
 	}
-	if u.Scheme != "https" || u.Host == "" || u.Hostname() == "" {
+	if ip, err := netip.ParseAddr(u.Hostname()); u.Scheme == "http" && (u.Hostname() == "localhost" || err == nil && ip.IsLoopback()) {
+		port := ""
+		if u.Port() != "" {
+			port = ":" + u.Port()
+		}
+		return nil, fmt.Errorf("the URL %s: for a server on this machine, want http://%s%s%s, with its port open in Settings → Ports and LAN", s, dnsproxy.HostName, port, u.EscapedPath())
+	}
+	here := u.Scheme == "http" && onThisMachine(u)
+	if u.Scheme != "https" && !here || u.Host == "" || u.Hostname() == "" {
 		return nil, fmt.Errorf("the URL %s: want https://host/path", s)
 	}
 	if u.User != nil {

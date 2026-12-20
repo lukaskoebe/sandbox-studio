@@ -276,6 +276,10 @@ Towards the server:
 - Studio adds the server's headers, with the secrets' values, to every request. It dials public
   addresses only, as the gateway does for a computer, and follows a redirect only to the same
   origin.
+- A server on the machine Studio runs on is `http://host.studio.internal:<port>/…`, the one URL
+  that may be plain `http`: Studio reaches it over loopback (`Service.DialHost`), only on a port the
+  environment opened under Settings → Ports and LAN ([this machine](network.md#this-machine)), and
+  never on one of its own. Such a server signs in with a header; OAuth needs `https`.
 - A connection gets 30 seconds, a call 4 minutes. A result over 256 KiB is dropped, and the
   agent gets an error asking for less. Secret values are masked in results and errors by
   their strength (`secretKind`). A strong one, 8 characters or more and not a number, is masked wherever it
