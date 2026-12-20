@@ -261,11 +261,11 @@ func TestScopeEnforcement(t *testing.T) {
 func TestShareNeedsApproval(t *testing.T) {
 	f := newFixture(t)
 	fact := f.remember(f.sbAda.ID, "The api repository runs tests with make check")
-	var res struct{ ApprovalID string }
+	var res struct{ Approval string }
 	if err := json.Unmarshal(f.mustCall(f.sbAda.ID, agentproto.MethodShare, map[string]any{"fact_id": fact.ID}), &res); err != nil {
 		t.Fatal(err)
 	}
-	a, err := f.st.Approval(f.ctx, f.env, res.ApprovalID)
+	a, err := f.st.Approval(f.ctx, f.env, res.Approval)
 	if err != nil || a.Kind != ApprovalKind || a.Status != "pending" || a.SandboxID != f.sbAda.ID {
 		t.Fatalf("approval %+v %v", a, err)
 	}
@@ -284,7 +284,7 @@ func TestShareNeedsApproval(t *testing.T) {
 	if err := json.Unmarshal(f.mustCall(f.sbAda.ID, agentproto.MethodRemember, map[string]any{"text": "Deploys freeze on Fridays", "kind": "decision", "scope": "shared"}), &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.ApprovalID == "" {
+	if res.Approval == "" {
 		t.Fatal("remember scope=shared made no approval")
 	}
 
@@ -301,7 +301,7 @@ func TestShareNeedsApproval(t *testing.T) {
 	if err := json.Unmarshal(f.mustCall(f.sbAda.ID, agentproto.MethodShare, map[string]any{"fact_id": fact.ID}), &res); err != nil {
 		t.Fatal(err)
 	}
-	a2, _ := f.st.Approval(f.ctx, f.env, res.ApprovalID)
+	a2, _ := f.st.Approval(f.ctx, f.env, res.Approval)
 	if again, _ := f.svc.DecideShare(f.ctx, a2, store.StatusApproved); again.ID != sf.ID || again.SupportCount != 2 {
 		t.Fatalf("second share should reinforce: %+v", again)
 	}

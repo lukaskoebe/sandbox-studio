@@ -17,12 +17,12 @@ func TestMemoryPageTool(t *testing.T) {
 	f := newFixture(t)
 	ada := memory.TeammateScope(f.ada.ID)
 	var res struct {
-		Page       memory.Page
-		ApprovalID string
+		Page     memory.Page
+		Approval string
 	}
 	call := func(params map[string]any) {
 		t.Helper()
-		res.Page, res.ApprovalID = memory.Page{}, ""
+		res.Page, res.Approval = memory.Page{}, ""
 		if err := json.Unmarshal(f.mustCall(f.sbAda.ID, agentproto.MethodMemoryPage, params), &res); err != nil {
 			t.Fatal(err)
 		}
@@ -44,10 +44,10 @@ func TestMemoryPageTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(map[string]any{"slug": "topic/style", "compiled": "Spaces."})
-	if res.ApprovalID == "" {
+	if res.Approval == "" {
 		t.Fatalf("no approval for the user's page: %+v", res)
 	}
-	a, err := f.st.Approval(f.ctx, f.env, res.ApprovalID)
+	a, err := f.st.Approval(f.ctx, f.env, res.Approval)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestMemoryPageTool(t *testing.T) {
 
 	// A shared page waits too.
 	call(map[string]any{"slug": "topic/deploys", "compiled": "Deploys run nightly.", "scope": "shared"})
-	if res.ApprovalID == "" {
+	if res.Approval == "" {
 		t.Fatal("no approval for a shared page")
 	}
 	if _, err := f.mem.PageBySlug(f.ctx, f.env, memory.SharedScope, "topic/deploys"); err == nil {
