@@ -57,6 +57,9 @@ type BrowserCommand struct {
 	// is a launch option, so it must be the same on every command of a session, close
 	// included: agent-browser restarts a browser whose launch options changed.
 	Stealth bool `json:"stealth,omitempty"`
+	// WebGPU gives the session's Chromium WebGPU on a software adapter (docs/browser.md#webgpu),
+	// a launch option like Stealth.
+	WebGPU bool `json:"webgpu,omitempty"`
 }
 
 // BrowserElementAt is the one command the guest runs that isn't agent-browser's own: Args

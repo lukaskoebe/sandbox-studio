@@ -59,6 +59,28 @@ func TestBrowserArgvInStealthMode(t *testing.T) {
 	}
 }
 
+func TestBrowserArgvWithWebGPU(t *testing.T) {
+	for _, stealth := range []bool{false, true} {
+		slot, _, err := checkBrowserSession(agentproto.BrowserCommand{Args: []string{"snapshot"}, Stealth: stealth, WebGPU: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		argv := strings.Join(browserArgv(slot, []string{"snapshot"}), " ")
+		if !strings.HasSuffix(argv, " --args "+browserWebGPUArgs+" snapshot") || strings.Contains(argv, browserStealthChromium) != stealth {
+			t.Errorf("argv with stealth %v = %q", stealth, argv)
+		}
+	}
+	if argv := strings.Join(browserArgv(browserSlotFor(0), []string{"snapshot"}), " "); strings.Contains(argv, "webgpu") {
+		t.Errorf("argv without WebGPU = %q", argv)
+	}
+	// agent-browser splits --args at commas, so each part is a whole switch.
+	for _, a := range strings.Split(browserWebGPUArgs, ",") {
+		if !strings.HasPrefix(a, "--") {
+			t.Errorf("%q of the WebGPU switches isn't a switch", a)
+		}
+	}
+}
+
 func TestCheckBrowserArgs(t *testing.T) {
 	ok := [][]string{
 		{"open", "https://example.com"},

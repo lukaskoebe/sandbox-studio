@@ -95,6 +95,7 @@ type browserVM struct {
 	tabs    [agentproto.MaxBrowserEphemeral + 1]*tab // nil until the slot's session started
 	inputs  []json.RawMessage
 	stealth bool // whether the last command asked for stealth mode
+	webgpu  bool // whether it asked for WebGPU
 	// fetch loads a localhost page through the VM's forwarded ports, as Chromium would.
 	fetch func(u *url.URL) (string, bool)
 	// visit connects to a page's host through the VM's gateway, as Chromium would.
@@ -631,7 +632,7 @@ func (b *browserVM) command(req agentproto.BrowserCommand) (agentproto.BrowserRe
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.stealth = req.Stealth
+	b.stealth, b.webgpu = req.Stealth, req.WebGPU
 	t := b.tabs[req.Ephemeral]
 	if req.Ephemeral > 0 && len(req.Args) == 1 && req.Args[0] == "close" && !req.Fresh {
 		if t != nil {
@@ -932,6 +933,8 @@ type BrowserState struct {
 	Inputs []json.RawMessage `json:"inputs"`
 	// Stealth is whether the last command asked for stealth mode.
 	Stealth bool `json:"stealth"`
+	// WebGPU is whether the last command asked for WebGPU.
+	WebGPU bool `json:"webgpu"`
 }
 
 // BrowserSession is one started session slot: 0 is the persistent profile.
@@ -965,7 +968,7 @@ func (g *Guest) BrowserState() (BrowserState, bool) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	out := BrowserState{Sessions: []BrowserSession{}, Inputs: append([]json.RawMessage{}, b.inputs...), Stealth: b.stealth}
+	out := BrowserState{Sessions: []BrowserSession{}, Inputs: append([]json.RawMessage{}, b.inputs...), Stealth: b.stealth, WebGPU: b.webgpu}
 	for slot, t := range b.tabs {
 		if t == nil {
 			continue

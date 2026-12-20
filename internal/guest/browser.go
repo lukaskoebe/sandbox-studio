@@ -42,6 +42,11 @@ const (
 	// browserStealthChromium starts Chromium in stealth mode; the guest writes it, so it
 	// works in browser VMs made from any image.
 	browserStealthChromium = browserEphemeralRoot + "/chromium-stealth"
+	// browserWebGPUArgs give a browser without a GPU WebGPU in software (docs/browser.md#webgpu),
+	// as agent-browser's --args takes them: split at commas. The first switch alone computes,
+	// but a page that draws loses its device, and WebGL with it: WebGPU shares its canvas with
+	// the rest of Chromium only when that draws with the software Vulkan driver too.
+	browserWebGPUArgs = "--enable-unsafe-webgpu,--use-angle=swiftshader,--use-vulkan=swiftshader,--enable-features=Vulkan"
 )
 
 // browserStealthScript is Chromium with what stealth mode changes (docs/browser.md#stealth-mode).
@@ -62,7 +67,7 @@ type browserSlot struct {
 	session, profile, downloads string
 	port                        int
 	ephemeral                   bool
-	stealth                     bool // a launch option, the same on every command of the session
+	stealth, webgpu             bool // launch options, the same on every command of the session
 }
 
 // browserSlotFor is the persistent profile for 0 and ephemeral slot n otherwise.
@@ -161,7 +166,7 @@ func checkBrowserSession(req agentproto.BrowserCommand) (browserSlot, bool, erro
 		return browserSlot{}, false, errors.New("bad browser session")
 	}
 	slot := browserSlotFor(req.Ephemeral)
-	slot.stealth = req.Stealth
+	slot.stealth, slot.webgpu = req.Stealth, req.WebGPU
 	closing := slot.ephemeral && len(req.Args) == 1 && req.Args[0] == "close" && !req.Fresh && req.Stdin == "" && !req.Screenshot
 	return slot, closing, nil
 }
@@ -186,7 +191,8 @@ func checkBrowserBatch(stdin string) error {
 // browserArgv adds the fixed options to a command. Each slot is its own agent-browser
 // session: a daemon with its own Chromium and profile. Stealth mode starts Chromium through
 // browserStealthChromium, and the other executable makes agent-browser restart the browser
-// when the mode changes; its pointer moves to a click the way a hand does.
+// when the mode changes; its pointer moves to a click the way a hand does. WebGPU is
+// a few Chromium switches, which restart the browser the same way.
 func browserArgv(slot browserSlot, args []string) []string {
 	chromium := browserChromium
 	if slot.stealth {
@@ -196,6 +202,9 @@ func browserArgv(slot browserSlot, args []string) []string {
 		"--executable-path", chromium, "--download-path", slot.downloads}
 	if slot.stealth {
 		argv = append(argv, "--input-mode", "human")
+	}
+	if slot.webgpu {
+		argv = append(argv, "--args", browserWebGPUArgs)
 	}
 	return append(argv, args...)
 }
@@ -353,7 +362,7 @@ func (a *Agent) copyLogins(ctx context.Context, slot browserSlot) error {
 		return err
 	}
 	profile := browserSlotFor(0)
-	profile.stealth = slot.stealth
+	profile.stealth, profile.webgpu = slot.stealth, slot.webgpu
 	if err := browserSucceeded(a.runBrowser(ctx, profile, []string{"state", "save", file}, "")); err != nil {
 		return err
 	}

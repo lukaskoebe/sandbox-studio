@@ -176,6 +176,26 @@ func (s *Server) registerBrowser(api huma.API) {
 		return &struct{ Body store.Teammate }{t}, nil
 	})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "setBrowserWebGPU", Method: http.MethodPut, Path: "/api/environments/{env}/teammates/{teammate}/browser/webgpu", Tags: []string{"browser"},
+		Description: "Turns WebGPU in the teammate's browser on or off (docs/browser.md#webgpu). The browser has no GPU, so it computes in software on the CPU. " +
+			"The browser restarts with its next command, keeping its profile.",
+	}, func(ctx context.Context, in *setStealthIn) (*struct{ Body store.Teammate }, error) {
+		if err := s.checkEnvironment(ctx, in.Env); err != nil {
+			return nil, err
+		}
+		var t store.Teammate
+		if err := s.settingsEdit(ctx, in.Env, []string{in.Teammate}, func(ctx context.Context) error {
+			var err error
+			t, err = s.Store.SetTeammateBrowserWebGPU(ctx, in.Env, in.Teammate, in.Body.On)
+			return err
+		}); err != nil {
+			return nil, apiError(err)
+		}
+		s.publishTeammates(in.Env)
+		return &struct{ Body store.Teammate }{t}, nil
+	})
+
 	type navigateBrowserIn struct {
 		Env      string `path:"env" doc:"Environment ID"`
 		Teammate string `path:"teammate" doc:"Teammate ID"`

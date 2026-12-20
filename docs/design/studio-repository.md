@@ -717,7 +717,7 @@ database, which `studiorepo` doesn't know: `internal/configrepo` does it for the
 | File | Holds |
 |---|---|
 | `soul.md` | the instructions, as written |
-| `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`), `tasks` (`always-approve`, only while on), `on-its-own` (`suggests` or `acts`, left out while off) |
+| `teammate.yaml` | `role`, `model`, `models`, `security`, `browser` (`stealth`, `share-pages`, `own-tab`, `own-localhost`, `webgpu`, only while on), `memory` (`learn`, `dream`), `git` (`name`, `email`, `host-identity`), `tasks` (`always-approve`, only while on), `on-its-own` (`suggests` or `acts`, left out while off) |
 | `tasks/<name>/task.md` | front matter `title`, `status` (open, in_progress, done), `due`, `model` (the scheduled runs' model), then the brief |
 | `tasks/<name>/schedule` | line 1 a cron line (minute hour day month weekday, names and ranges and steps; no `@daily`); line 2 options: `until=YYYY-MM-DD`, `runs=N` (1–1000), `jitter=Nm` (0–60), `thread=same` (the default: every run continues the task's one thread) or `thread=new` (every run opens its own), `quiet`, `paused`. `#` lines are comments |
 | `tasks/check-ins/schedule` | `0 <from>-<to>/<every> * * *` (or one hour); options `model=`, `thread=same` (the default: every check-in continues the check-in thread) or `thread=new` (every check-in opens its own), and `quiet`; absent: check-ins off |

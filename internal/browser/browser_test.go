@@ -1460,7 +1460,7 @@ func TestUserTurnNote(t *testing.T) {
 	}
 }
 
-func TestStealthModeGoesWithEveryCommand(t *testing.T) {
+func TestLaunchOptionsGoWithEveryCommand(t *testing.T) {
 	f := newFixture(t)
 	f.fb.url = "about:blank"
 	if err := f.svc.Start(f.ctx, f.env, f.ada.ID); err != nil {
@@ -1470,10 +1470,13 @@ func TestStealthModeGoesWithEveryCommand(t *testing.T) {
 	if _, err := f.st.SetTeammateBrowserStealth(f.ctx, f.env, f.ada.ID, true); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.st.SetTeammateBrowserWebGPU(f.ctx, f.env, f.ada.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
 	cmds := f.fb.allCommands()
-	if len(cmds) < 2 || cmds[0].Stealth || !cmds[len(cmds)-1].Stealth {
-		t.Fatalf("stealth of the commands before and after turning it on: %+v", cmds)
+	if len(cmds) < 2 || cmds[0].Stealth || cmds[0].WebGPU || !cmds[len(cmds)-1].Stealth || !cmds[len(cmds)-1].WebGPU {
+		t.Fatalf("stealth and WebGPU of the commands before and after turning them on: %+v", cmds)
 	}
 }
 

@@ -173,7 +173,7 @@ func TestScheduleRoundTrip(t *testing.T) {
 }
 
 func TestSettingsRoundTrip(t *testing.T) {
-	tm := store.Teammate{Role: "Reviewer", Model: "deep", Models: []string{"fast"}, SecurityLevel: "guarded", Effort: "high", BrowserOwnTab: true,
+	tm := store.Teammate{Role: "Reviewer", Model: "deep", Models: []string{"fast"}, SecurityLevel: "guarded", Effort: "high", BrowserOwnTab: true, BrowserWebGPU: true,
 		MemoryLearn: true, GitName: "Iris", GitEmail: "iris@example.com"}
 	file := FormatSettings(SettingsOf(tm))
 	s, ds := ParseSettings(file)
@@ -183,7 +183,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	var back store.Teammate
 	s.Apply(&back)
 	if back.Role != tm.Role || back.Model != tm.Model || strings.Join(back.Models, ",") != "fast" || back.SecurityLevel != "guarded" || back.Effort != "high" ||
-		!back.BrowserOwnTab || back.BrowserStealth || !back.MemoryLearn || back.GitEmail != tm.GitEmail {
+		!back.BrowserOwnTab || !back.BrowserWebGPU || back.BrowserStealth || !back.MemoryLearn || back.GitEmail != tm.GitEmail {
 		t.Errorf("wrote:\n%s\nread %+v", file, back)
 	}
 	rules := []Rule{{Host: "api.example.com", Ports: []int{443}, Method: "GET", Path: "/repos/*"}, {Host: "ads.example.com", Action: "deny", Note: "no: trackers"},

@@ -22097,6 +22097,10 @@
             "description": "The teammate's browser runs in stealth mode: a desktop Chrome user agent, no automation flag, a desktop screen and human pointer movement",
             "type": "boolean"
           },
+          "browserWebgpu": {
+            "description": "The teammate's browser has WebGPU, computed in software on the CPU",
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -22249,6 +22253,7 @@
           "browserSharePages",
           "browserOwnTab",
           "browserOwnLocalhost",
+          "browserWebgpu",
           "memoryLearn",
           "memoryDream",
           "studioRepo",
@@ -44910,6 +44915,70 @@
           "browser"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/teammates/{teammate}/browser/webgpu": {
+      "put": {
+        "description": "Turns WebGPU in the teammate's browser on or off (docs/browser.md#webgpu). The browser has no GPU, so it computes in software on the CPU. The browser restarts with its next command, keeping its profile.",
+        "operationId": "setBrowserWebGPU",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "teammate",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetStealthInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Teammate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "browser"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/environments/{env}/teammates/{teammate}/browser/{action}": {

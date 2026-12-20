@@ -88,6 +88,10 @@ Some sites turn automated browsers away. For a teammate that needs them, turn on
 
 Stealth mode does not solve CAPTCHAs, and sites that look deeper can still tell an automated browser.
 
+## WebGPU
+
+A teammate's browser has no GPU. Pages that draw with WebGL work, in software, and pages that ask for WebGPU are told there is none. For a page that needs it, such as a 3D scene or a model that runs in the browser, turn on **WebGPU** under **Browser** in the teammate's settings. It runs on the CPU, so large scenes are slow. The browser restarts with its next step and keeps its logins.
+
 ## Throwaway sessions
 
 An agent can open a throwaway session for a task that should not leave cookies or logins behind. A throwaway session starts with an empty profile. It ends when the agent closes it, after 10 minutes without use, when the computer that opened it stops or is deleted, when the chat that opened it is deleted, or when the teammate's browser stops. Studio knows the chat only when it was the computer's one running chat. A session you have taken over stays until you hand it back. Its cookies, storage and downloads are discarded with it. A teammate can have two at a time, across its computers.

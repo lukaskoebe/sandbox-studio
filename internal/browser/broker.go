@@ -415,7 +415,7 @@ type lostReply struct{ error }
 // next and agent-browser restarts its browser only when the user changed them.
 func (s *Service) run(ctx context.Context, st *state, vm string, cmd agentproto.BrowserCommand) (agentproto.BrowserResult, error) {
 	if tm, err := s.Store.Teammate(ctx, st.env, st.teammate); err == nil {
-		cmd.Stealth = tm.BrowserStealth
+		cmd.Stealth, cmd.WebGPU = tm.BrowserStealth, tm.BrowserWebGPU
 	}
 	return s.Runner.Browser(ctx, vm, cmd)
 }

@@ -4967,6 +4967,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{teammate}/browser/webgpu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Turns WebGPU in the teammate's browser on or off (docs/browser.md#webgpu). The browser has no GPU, so it computes in software on the CPU. The browser restarts with its next command, keeping its profile. */
+        put: operations["setBrowserWebGPU"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{teammate}/browser/{action}": {
         parameters: {
             query?: never;
@@ -14275,6 +14292,8 @@ export interface components {
             browserSharePages: boolean;
             /** @description The teammate's browser runs in stealth mode: a desktop Chrome user agent, no automation flag, a desktop screen and human pointer movement */
             browserStealth: boolean;
+            /** @description The teammate's browser has WebGPU, computed in software on the CPU */
+            browserWebgpu: boolean;
             /** Format: date-time */
             createdAt: string;
             /**
@@ -27422,6 +27441,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setBrowserWebGPU: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                teammate: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStealthInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Teammate"];
+                };
             };
             /** @description Error */
             default: {

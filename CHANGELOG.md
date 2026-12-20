@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **WebGPU in the agents' browser.** Turn it on under **Browser** in a teammate's settings, for pages
+  that draw or compute with WebGPU. The browser has no GPU, so it runs on the CPU and large scenes
+  are slow.
+
 ## v0.50.0 — 2026-12-20
 
 - **Answers say what they do.** A network request says that Allow or Deny makes a lasting rule, and

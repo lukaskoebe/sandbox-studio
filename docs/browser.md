@@ -1086,6 +1086,30 @@ What changes, all of it Chromium's own behavior rather than injected scripts:
   screencast, so it could keep neither logins, the environment CA nor the live view. Camoufox
   (Firefox) would replace agent-browser, which drives CDP engines only.
 
+## WebGPU
+
+A browser VM has no GPU, so a page that asks for WebGPU finds no adapter, while WebGL runs in
+software. **WebGPU** under **Browser** in the teammate's settings (`PUT
+…/teammates/{teammate}/browser/webgpu {on}`, the `browser_webgpu` column, `browser.webgpu` in
+teammate.yaml) gives pages one that computes on the CPU. Off by default.
+
+- **How.** `BrowserCommand.WebGPU` goes with every command, as stealth mode does, and the guest
+  hands Chromium four switches through agent-browser's `--args`: `--enable-unsafe-webgpu`,
+  `--use-angle=swiftshader`, `--use-vulkan=swiftshader` and `--enable-features=Vulkan`. They work
+  in browser VMs made from any image, and with stealth mode.
+- **All four.** With the first alone a page gets its adapter and computes, but the first canvas it
+  draws loses the device, and WebGL on the same page goes blank: Chromium, which composites in
+  software then, has no shared image that WebGPU can write and the compositor can read. With
+  SwiftShader's Vulkan under ANGLE and the compositor too, it has. Don't add
+  `--disable-vulkan-surface`: the canvas then draws, and the page shows nothing of it.
+- **What pages see.** `navigator.gpu.requestAdapter()` answers Chromium's fallback adapter
+  (`adapter.info.isFallbackAdapter`, architecture `swiftshader`). A page that wants a real GPU can
+  still turn it down.
+- **Why not on by default.** Most pages fall back to WebGL without an adapter, which is what they
+  would rather have here, and Chromium calls software WebGPU unsafe: it is more native code open to
+  any page. The browser VM holds the browser alone, which is why a switch is enough.
+- **Switching** restarts the browser with its next command, with the same profile and logins.
+
 ## Verified vs pending live
 
 **Verified with fakes** (`go test ./internal/browser ./internal/agentcall ./internal/api

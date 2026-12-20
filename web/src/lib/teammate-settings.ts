@@ -64,7 +64,7 @@ export const teammateSettings: {
         label: "Check-ins",
         keywords: "heartbeat schedule routine",
       },
-      { id: "browser", label: "Browser", keywords: "stealth" },
+      { id: "browser", label: "Browser", keywords: "stealth webgpu gpu" },
       { id: "secrets", label: "Secrets", keywords: "keys tokens credentials" },
       {
         id: "copy",

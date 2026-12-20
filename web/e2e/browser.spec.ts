@@ -118,6 +118,7 @@ type FakeBrowser = {
       text?: string
     }[]
     stealth: boolean
+    webgpu: boolean
   }
 }
 
@@ -1130,6 +1131,31 @@ test("stealth mode is switched in the settings and reaches the browser", async (
 
   await call("browser_snapshot", {})
   expect((await fake())!.browser!.stealth).toBe(true)
+})
+
+test("WebGPU is off until switched on in the settings, and reaches the browser", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { tm, call } = await browsing(page, api, env)
+  const fake = () =>
+    api.json<FakeBrowser>("GET", `/api/e2e/teammates/${tm}/browser`)
+  await call("browser_snapshot", {})
+  expect((await fake())!.browser!.webgpu).toBe(false)
+
+  await page.goto(`/e/${env}/teammates/${tm}?profile=settings&open=browser`)
+  const webgpu = page.getByRole("switch", { name: "WebGPU" })
+  await expect(webgpu).not.toBeChecked()
+  await webgpu.click()
+  await expect(webgpu).toBeChecked()
+  await call("browser_snapshot", {})
+  expect((await fake())!.browser!.webgpu).toBe(true)
+
+  await webgpu.click()
+  await expect(webgpu).not.toBeChecked()
+  await call("browser_snapshot", {})
+  expect((await fake())!.browser!.webgpu).toBe(false)
 })
 
 // While the user drives, an agent's call to the browser says to open a tab of its own, which

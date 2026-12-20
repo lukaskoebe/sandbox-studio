@@ -37,6 +37,8 @@ type Settings struct {
 		SharePages   bool `yaml:"share-pages"`
 		OwnTab       bool `yaml:"own-tab"`
 		OwnLocalhost bool `yaml:"own-localhost"`
+		// WebGPU is left out while off, so a teammate.yaml without it stays as it was.
+		WebGPU bool `yaml:"webgpu,omitempty"`
 	} `yaml:"browser"`
 	Memory struct {
 		Learn bool `yaml:"learn"`
@@ -66,6 +68,7 @@ func SettingsOf(tm store.Teammate) Settings {
 	s.Role, s.Model, s.Models, s.Security = tm.Role, tm.Model, slices.Clone(tm.Models), tm.SecurityLevel
 	s.Effort = tm.Effort
 	s.Browser.Stealth, s.Browser.SharePages, s.Browser.OwnTab, s.Browser.OwnLocalhost = tm.BrowserStealth, tm.BrowserSharePages, tm.BrowserOwnTab, tm.BrowserOwnLocalhost
+	s.Browser.WebGPU = tm.BrowserWebGPU
 	s.Memory.Learn, s.Memory.Dream = tm.MemoryLearn, tm.MemoryDream
 	s.Git.Name, s.Git.Email, s.Git.HostIdentity = tm.GitName, tm.GitEmail, tm.UseHostGitIdentity
 	s.Tasks.AlwaysApprove = tm.AlwaysApproveTasks
@@ -86,6 +89,7 @@ func (s Settings) Apply(tm *store.Teammate) {
 		}
 	}
 	tm.BrowserStealth, tm.BrowserSharePages, tm.BrowserOwnTab, tm.BrowserOwnLocalhost = s.Browser.Stealth, s.Browser.SharePages, s.Browser.OwnTab, s.Browser.OwnLocalhost
+	tm.BrowserWebGPU = s.Browser.WebGPU
 	tm.MemoryLearn, tm.MemoryDream = s.Memory.Learn, s.Memory.Dream
 	tm.GitName, tm.GitEmail, tm.UseHostGitIdentity = s.Git.Name, s.Git.Email, s.Git.HostIdentity
 	tm.AlwaysApproveTasks = s.Tasks.AlwaysApprove
@@ -246,6 +250,7 @@ func renderSettings(r RenderInput) *approvals.ProposedFile {
 	add("browser.share-pages", "Share the pages you visited", onOff(before.Browser.SharePages), onOff(after.Browser.SharePages))
 	add("browser.own-tab", "A tab of its own", onOff(before.Browser.OwnTab), onOff(after.Browser.OwnTab))
 	add("browser.own-localhost", "Its own localhost without asking", onOff(before.Browser.OwnLocalhost), onOff(after.Browser.OwnLocalhost))
+	add("browser.webgpu", "WebGPU in the browser", onOff(before.Browser.WebGPU), onOff(after.Browser.WebGPU))
 	add("memory.learn", "Learn from chats", onOff(before.Memory.Learn), onOff(after.Memory.Learn))
 	add("memory.dream", "Dream", onOff(before.Memory.Dream), onOff(after.Memory.Dream))
 	add("git.name", "Git name", before.Git.Name, after.Git.Name)

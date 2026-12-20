@@ -363,6 +363,9 @@ type Teammate struct {
 	// BrowserOwnLocalhost lets the teammate's agents click and type on their own computer's
 	// localhost without asking (docs/browser.md#localhost).
 	BrowserOwnLocalhost bool `json:"browserOwnLocalhost" doc:"Agents click, fill, type, press and select on their own computer's localhost without asking: a page at a port Studio forwarded from the computer that drives the browser"`
+	// BrowserWebGPU runs the teammate's browser with WebGPU on a software adapter
+	// (docs/browser.md#webgpu).
+	BrowserWebGPU bool `json:"browserWebgpu" doc:"The teammate's browser has WebGPU, computed in software on the CPU"`
 	// MemoryLearn extracts facts from the teammate's chats and sessions into its memory.
 	MemoryLearn bool `json:"memoryLearn" doc:"Facts are learned from the teammate's chats and sessions; off, its memory only grows by facts it saves itself or you add"`
 	// MemoryDream consolidates the teammate's memory every night and after many new facts.
@@ -395,7 +398,7 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage, always_approve_tasks, effort, on_its_own, own_turns"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, browser_webgpu, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage, always_approve_tasks, effort, on_its_own, own_turns"
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
@@ -403,7 +406,7 @@ func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var every, from, to int
 	var models, beatModel, beatThread string
 	var beatQuiet bool
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage, &p.AlwaysApproveTasks, &p.Effort, &p.OnItsOwn, &p.OwnTurns)
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.BrowserWebGPU, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage, &p.AlwaysApproveTasks, &p.Effort, &p.OnItsOwn, &p.OwnTurns)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
@@ -484,6 +487,19 @@ func (s *Store) SetTeammateBrowserStealth(ctx context.Context, envID, id string,
 	return s.Teammate(ctx, envID, id)
 }
 
+// SetTeammateBrowserWebGPU turns WebGPU in the teammate's browser on or off. The browser
+// picks it up with its next command.
+func (s *Store) SetTeammateBrowserWebGPU(ctx context.Context, envID, id string, on bool) (Teammate, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE teammates SET browser_webgpu = ?, updated_at = ? WHERE environment_id = ? AND id = ?", on, now(), envID, id)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Teammate{}, ErrNotFound
+	}
+	return s.Teammate(ctx, envID, id)
+}
+
 // SetTeammateStudioRepo turns the teammate's Studio repository on or off. Off keeps the
 // repository on the host; its computers keep their clones.
 func (s *Store) SetTeammateStudioRepo(ctx context.Context, envID, id string, on bool) (Teammate, error) {
@@ -547,9 +563,9 @@ func (s *Store) SetTeammateRepoSettings(ctx context.Context, p Teammate) (Teamma
 		return Teammate{}, err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE teammates SET role = ?, soul = ?, model = ?, models = ?, security_level = ?, browser_stealth = ?,
-		browser_share_pages = ?, browser_own_tab = ?, browser_own_localhost = ?, memory_learn = ?, memory_dream = ?, git_name = ?, git_email = ?,
+		browser_share_pages = ?, browser_own_tab = ?, browser_own_localhost = ?, browser_webgpu = ?, memory_learn = ?, memory_dream = ?, git_name = ?, git_email = ?,
 		use_host_git_identity = ?, always_approve_tasks = ?, effort = ?, on_its_own = ?, updated_at = ? WHERE environment_id = ? AND id = ?`,
-		p.Role, p.Soul, p.Model, modelsJSON(p.Models), p.SecurityLevel, p.BrowserStealth, p.BrowserSharePages, p.BrowserOwnTab, p.BrowserOwnLocalhost,
+		p.Role, p.Soul, p.Model, modelsJSON(p.Models), p.SecurityLevel, p.BrowserStealth, p.BrowserSharePages, p.BrowserOwnTab, p.BrowserOwnLocalhost, p.BrowserWebGPU,
 		p.MemoryLearn, p.MemoryDream, p.GitName, p.GitEmail, p.UseHostGitIdentity, p.AlwaysApproveTasks, p.Effort, p.OnItsOwn, now(), p.EnvironmentID, p.ID)
 	if err != nil {
 		return Teammate{}, err
