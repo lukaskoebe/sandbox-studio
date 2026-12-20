@@ -308,7 +308,9 @@ function NeedsYouRow({
   // A scan's requests are a group too, with a title and answers of their own.
   const scan = card.kind === "scan" ? card.scan : undefined
   const group = card.kind !== "single" ? card.approvals : undefined
-  const suggestion = !group && isSuggestion(a)
+  // In a narrow list, the desk's, the answers take a line of their own where they are wide or
+  // a sentence is beside them: a suggestion's, a scan's, a network request's with its rule.
+  const stacks = !!scan || isNetworkApproval(a) || (!group && isSuggestion(a))
   const row = useRef<HTMLLIElement>(null)
   // A row that just arrived slides in with a ring that fades (lib/approval-arrivals.ts).
   const arriving = useJustArrived(a.id)
@@ -378,9 +380,7 @@ function NeedsYouRow({
         "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 max-sm:grid-cols-1",
         open ? "bg-muted/40" : "cursor-pointer hover:bg-muted/30",
         arriving && "motion-safe:animate-card-arrival",
-        // A suggestion's or a scan's three answers take a line of their own in a narrow list,
-        // the desk's.
-        (suggestion || scan) && "@max-md:grid-cols-1"
+        stacks && "@max-md:grid-cols-1"
       )}
     >
       {tip && <ApprovalTip env={a.environmentId} feature={tip} anchor={row} />}
@@ -450,7 +450,7 @@ function NeedsYouRow({
         <div
           className={cn(
             "flex shrink-0 items-center gap-1.5 max-sm:justify-self-end",
-            (suggestion || scan) && "@max-md:justify-self-end"
+            stacks && "@max-md:justify-self-end"
           )}
         >
           <OfflineOff>
