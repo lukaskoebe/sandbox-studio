@@ -380,10 +380,11 @@ export async function addTeammate(
   more: Record<string, unknown> = {}
 ) {
   const providers = await api.json<
-    { id: string; harnesses: string[] | null }[]
+    { id: string; kind: string; harnesses: string[] | null }[]
   >("GET", `/api/environments/${env}/providers`)
   const provider =
-    providers?.at(0) ??
+    // Not another spec's terminal-only one: Studio can't start chats for its teammates.
+    providers?.find((p) => p.kind !== "claude_terminal") ??
     (await api.json<{ id: string; harnesses: string[] | null }>(
       "POST",
       `/api/environments/${env}/providers`,
