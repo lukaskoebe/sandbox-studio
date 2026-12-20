@@ -1,17 +1,14 @@
 import { useEffect } from "react"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 
-/** The pages the phone's bar opens: the top bar has no Back there. */
-export const phoneRoots = [
-  "/e/$env/",
-  "/e/$env/chats/",
-  "/e/$env/computers",
-  "/e/$env/more",
-] as const
-type Root = (typeof phoneRoots)[number]
-
-const isRoot = (id: string): id is Root =>
-  (phoneRoots as readonly string[]).includes(id)
+/** The pages the phone's bar opens, by their routes: the top bar has no Back there. */
+type Root = "/e/$env" | "/e/$env/chats" | "/e/$env/computers" | "/e/$env/more"
+const roots = new Map<string, Root>([
+  ["/e/$env/", "/e/$env"],
+  ["/e/$env/chats/", "/e/$env/chats"],
+  ["/e/$env/computers", "/e/$env/computers"],
+  ["/e/$env/more", "/e/$env/more"],
+])
 
 // Where Back leads from a page with no parent: the root page last open, and from a thread the
 // last page that was none, such as Home or its teammate's. Kept while the page is loaded.
@@ -21,13 +18,14 @@ let page: { env: string; href: string } | undefined
 /** Notes where the phone's Back leads, and goes there. */
 export function usePhoneBack(env: string, routeId: string, inThread: boolean) {
   const navigate = useNavigate()
+  const at = roots.get(routeId)
   const href = useRouterState({ select: (s) => s.location.href })
   useEffect(() => {
-    if (isRoot(routeId)) root = { env, to: routeId }
+    if (at) root = { env, to: at }
     if (!inThread) page = { env, href }
-  }, [env, routeId, inThread, href])
+  }, [env, at, inThread, href])
   return {
-    isRoot: isRoot(routeId),
+    isRoot: !!at,
     toRoot: () =>
       void navigate({
         to: root?.env === env ? root.to : "/e/$env/more",
