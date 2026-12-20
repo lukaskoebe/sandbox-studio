@@ -149,7 +149,7 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   expect(await sessions()).toEqual(["claude", "claude-2"])
   await expect(
     page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")
-  ).toHaveCount(2)
+  ).toHaveText(["workspace", "claude", "claude 2"])
   await shootStyles(page, "terminal-only-new-session", async () => {
     await expect(
       page.getByRole("button", { name: "New session" })
