@@ -415,7 +415,7 @@ func (s *Service) Create(ctx context.Context, secrets SecretStore, in Setup) (st
 	if err != nil {
 		return store.MCPServer{}, err
 	}
-	listed, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues})
+	listed, err := s.listEndpoint(ctx, endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues, envID: in.EnvironmentID})
 	if err != nil {
 		if out, ok, err := s.createLogin(ctx, secrets, in, m, fields, values, u, err); ok {
 			return out, err

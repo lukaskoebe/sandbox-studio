@@ -257,7 +257,7 @@ func (s *Service) Update(ctx context.Context, secrets SecretStore, m store.MCPSe
 			if err != nil {
 				return m, err
 			}
-			e := endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues}
+			e := endpoint{Kind: r.Type, URL: u, Headers: h, Secrets: secretValues, envID: m.EnvironmentID}
 			if oauth {
 				e.login = &loginSource{s: s, m: m}
 			}

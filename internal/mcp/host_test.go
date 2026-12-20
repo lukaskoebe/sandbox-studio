@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
@@ -16,12 +18,16 @@ import (
 // check for DNS rebinding refuses it; what DialHost refuses is the error.
 func TestServerOnThisMachine(t *testing.T) {
 	up := newFakeUpstream(t, "new")
-	f := newFixture(t, up)
+	// Before the fixture, whose cleanup ends the sessions that Close waits for.
 	plain := httptest.NewServer(up.srv.Config.Handler)
 	t.Cleanup(plain.Close)
+	f := newFixture(t, up)
+	var mu sync.Mutex // sessions dial on their own
 	var asked []string
 	var refuse error
 	f.svc.DialHost = func(ctx context.Context, envID, network string, port int) (net.Conn, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		asked = append(asked, fmt.Sprintf("%s %d", envID, port))
 		if refuse != nil {
 			return nil, refuse
@@ -32,17 +38,29 @@ func TestServerOnThisMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true}); err != nil {
+	m, err := f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, AssignAll: true})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(m.Secrets) != 1 {
+		t.Fatalf("secrets %v", m.Secrets)
+	}
+	for field := range m.Secrets {
+		if _, err := f.svc.Update(f.ctx, f.vault, m, Change{Values: map[string]string{field: "secret-value-123"}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if res := call(t, f.connect("here", ""), "echo", map[string]any{"text": "x"}); res.IsError {
 		t.Fatalf("echo: %+v", res)
 	}
-	if len(asked) == 0 || asked[0] != f.sb.EnvironmentID+" 8765" {
-		t.Fatalf("dialed %v", asked)
+	mu.Lock()
+	dialed := slices.Clone(asked)
+	refuse = fmt.Errorf("port 8765 of this computer is not open to sandboxes")
+	mu.Unlock()
+	if len(dialed) < 2 || slices.ContainsFunc(dialed, func(a string) bool { return a != f.sb.EnvironmentID+" 8765" }) {
+		t.Fatalf("dialed %v", dialed)
 	}
 
-	refuse = fmt.Errorf("port 8765 of this computer is not open to sandboxes")
 	_, err = f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, Slug: "again", AssignAll: true})
 	if err == nil || !strings.Contains(err.Error(), "not open to sandboxes") {
 		t.Fatalf("a closed port: %v", err)
