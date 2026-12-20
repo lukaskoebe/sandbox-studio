@@ -279,7 +279,8 @@ Towards the server:
 - A server on the machine Studio runs on is `http://host.studio.internal:<port>/…`, the one URL
   that may be plain `http`: Studio reaches it over loopback (`Service.DialHost`), only on a port the
   environment opened under Settings → Ports and LAN ([this machine](network.md#this-machine)), and
-  never on one of its own. Such a server signs in with a header; OAuth needs `https`.
+  never on one of its own. Such a server signs in with a header; OAuth needs `https`. Such a
+  server sees requests for `localhost:<port>`, the name those with a check for DNS rebinding take.
 - A connection gets 30 seconds, a call 4 minutes. A result over 256 KiB is dropped, and the
   agent gets an error asking for less. Secret values are masked in results and errors by
   their strength (`secretKind`). A strong one, 8 characters or more and not a number, is masked wherever it

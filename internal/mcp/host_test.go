@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -11,10 +12,13 @@ import (
 )
 
 // TestServerOnThisMachine: a server at host.studio.internal is reached over plain http through
-// DialHost, for its environment and on its port; what DialHost refuses is the error.
+// DialHost, for its environment and on its port, and addressed as localhost, or the fake's own
+// check for DNS rebinding refuses it; what DialHost refuses is the error.
 func TestServerOnThisMachine(t *testing.T) {
 	up := newFakeUpstream(t, "new")
 	f := newFixture(t, up)
+	plain := httptest.NewServer(up.srv.Config.Handler)
+	t.Cleanup(plain.Close)
 	var asked []string
 	var refuse error
 	f.svc.DialHost = func(ctx context.Context, envID, network string, port int) (net.Conn, error) {
@@ -22,7 +26,7 @@ func TestServerOnThisMachine(t *testing.T) {
 		if refuse != nil {
 			return nil, refuse
 		}
-		return (&net.Dialer{}).DialContext(ctx, network, up.srv.Listener.Addr().String())
+		return (&net.Dialer{}).DialContext(ctx, network, plain.Listener.Addr().String())
 	}
 	p, err := ParseCustom([]byte(`{"mcpServers":{"here":{"type":"http","url":"http://` + dnsproxy.HostName + `:8765/mcp","headers":{"X-Api-Key":"secret-value-123"}}}}`))
 	if err != nil {

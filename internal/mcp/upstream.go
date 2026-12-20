@@ -246,7 +246,22 @@ func (s *Service) hostTransport(envID string) http.RoundTripper {
 		}
 		return s.DialHost(ctx, envID, network, port)
 	}
-	return tr
+	return localhostTransport{tr}
+}
+
+// localhostTransport addresses a plain request to localhost, as a program on this computer
+// would: many MCP servers refuse any other name, against DNS rebinding.
+type localhostTransport struct{ base http.RoundTripper }
+
+func (t localhostTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme == "http" {
+		req = req.Clone(req.Context())
+		req.Host = "localhost"
+		if port := req.URL.Port(); port != "" {
+			req.Host += ":" + port
+		}
+	}
+	return t.base.RoundTrip(req)
 }
 
 func (s *Service) httpClient(e endpoint, st *statusLog) *http.Client {
