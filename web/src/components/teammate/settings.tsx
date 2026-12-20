@@ -325,7 +325,8 @@ export function TeammateSettings({
             destructive
           >
             <p className="text-xs text-muted-foreground">
-              Network rules scoped to it go with it.
+              Its tasks, apps, secrets and network rules go with it, and its
+              Studio repository with the artifacts in it.
             </p>
             <div>
               <DeleteTeammate env={env} teammate={teammate} />
@@ -397,8 +398,10 @@ function DeleteTeammate({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {teammate.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Network rules scoped to {teammate.name} are deleted too. Computers
-            it owns must be deleted first.
+            Its tasks with their schedules, its apps, the secrets and network
+            rules for it alone, and its Studio repository with the artifacts in
+            it are deleted too. This can&apos;t be undone. Its computers must be
+            deleted first.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

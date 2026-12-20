@@ -96,6 +96,10 @@ function Home() {
       <OfflineOff>
         <SetupCard env={env} />
         <OnboardingCard env={env} />
+      </OfflineOff>
+      {/* Somebody waits on these: no notice comes before them. */}
+      {waiting.length > 0 && <NeedsYou approvals={waiting} />}
+      <OfflineOff>
         <NotificationsBanner />
         <PreviewsNotice env={env} />
         <HostDiskNotice />
@@ -122,7 +126,7 @@ function Home() {
             chats={chats.data ?? undefined}
             sandboxes={sandboxes.data ?? undefined}
           />
-          <NeedsYou approvals={waiting} />
+          {waiting.length === 0 && <NeedsYou approvals={waiting} />}
           <RefusedAlone env={env} />
           <Suggested approvals={suggested} />
           <OfflineOff>

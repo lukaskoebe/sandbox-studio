@@ -32,6 +32,13 @@ export function DeleteSandboxDialog({
   const navigate = useNavigate()
   const invalidate = useInvalidateSandboxes()
   const path = { params: { path: { env, id: sb.id } } }
+  const chats = $api.useQuery(
+    "get",
+    "/api/environments/{env}/chats",
+    { params: { path: { env } } },
+    { enabled: open }
+  )
+  const threads = (chats.data ?? []).filter((c) => c.sandboxId === sb.id).length
   const remove = $api.useMutation(
     "delete",
     "/api/environments/{env}/sandboxes/{id}",
@@ -53,8 +60,10 @@ export function DeleteSandboxDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {sb.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            The VM, its workspace, Docker images, and checkpoints are deleted.
-            This can&apos;t be undone.
+            The VM, its workspace, Docker images, and checkpoints are deleted
+            {threads > 0 &&
+              `, and so ${threads === 1 ? "is its thread" : `are its ${threads} threads`}`}
+            . This can&apos;t be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

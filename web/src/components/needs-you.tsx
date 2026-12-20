@@ -433,6 +433,13 @@ function NeedsYouRow({
             {scanLine(scan)}
           </span>
         )}
+        {!open && !scan && isNetworkApproval(a) && (
+          <span className="max-w-full font-normal text-muted-foreground">
+            {group
+              ? networkRule(a, envName(a), true)
+              : `Your answer makes ${networkRule(a, envName(a)).replace(/^A/, "a")}`}
+          </span>
+        )}
         {command && command !== title && !open && (
           <span className="max-w-full truncate font-mono font-normal text-muted-foreground">
             {command}
@@ -741,9 +748,21 @@ function PermissionActions({ approval }: { approval: Approval }) {
   )
 }
 
+/** What Allow or Deny on a network row makes: for whom, and how long. many is for a group. */
+function networkRule(a: Approval, envName?: string, many = false) {
+  return ruleSummary({
+    ...initialDecision(a),
+    browser: isBrowserRequest(a),
+    sandboxName: a.network?.sandboxName,
+    owner: a.teammate?.name,
+    envName,
+    many,
+  })
+}
+
 /**
- * Denies or allows a network request as its card starts (initialDecision), whose tooltip says
- * for whom and how long, and the caret beside Allow picks another length or scope, which answers
+ * Denies or allows a network request as its card starts (initialDecision), as the row says under
+ * the host (networkRule), and the caret beside Allow picks another length or scope, which answers
  * at once. More opens the row with the card's other choices: the path, the port, a note.
  */
 function NetworkActions({
@@ -762,8 +781,7 @@ function NetworkActions({
   const browser = isBrowserRequest(approval)
   const owner = approval.teammate?.name
   const sandboxName = approval.network?.sandboxName
-  const facts = { browser, sandboxName, owner, envName }
-  const rule = ruleSummary({ ...facts, ...d })
+  const rule = networkRule(approval, envName)
   const busy = (action: string) =>
     decide.isPending && decide.variables.body.action === action
   const send = (
@@ -909,14 +927,7 @@ function GroupActions({
   const queryClient = useQueryClient()
   const [working, setWorking] = useState<"allow" | "deny" | "dismiss">()
   const first = approvals[0]
-  const rule = ruleSummary({
-    ...initialDecision(first),
-    browser: isBrowserRequest(first),
-    sandboxName: first.network?.sandboxName,
-    owner: first.teammate?.name,
-    envName,
-    many: true,
-  })
+  const rule = networkRule(first, envName, true)
   async function decideAll(
     action: "allow" | "deny" | "dismiss",
     over?: { lifetime?: Lifetime }

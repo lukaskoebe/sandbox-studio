@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Answers say what they do.** A network request says that Allow or Deny makes a lasting rule, and
+  for whom. Deleting a computer says how many threads go with it, and deleting a teammate that its
+  tasks, apps and Studio repository do. On Home, what needs you comes before any notice.
+- **Agents know more of what waits.** A blocked connection names the approval that holds it, for
+  `studio wait`, and a teammate in Claude's terminal mode is told what doesn't work there, such as
+  schedules, which waited for you and then never ran.
 - **MCP servers on this machine.** A server another program on your machine offers can be added by
   its address, `http://host.studio.internal:<port>/mcp`, once its port is open under **Settings →
   Ports and LAN → This machine**.
