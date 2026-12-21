@@ -508,10 +508,12 @@ func (s *Store) GitPush(ctx context.Context, envID, id string) (GitPush, error) 
 	return p, err
 }
 
-// GitPushByApproval returns the push a git.push or git.pr approval is about.
+// GitPushByApproval returns the push a git.push or git.pr approval is about: the newest, as a
+// branch pushed again while its pull request waits has several under one git.pr approval.
 func (s *Store) GitPushByApproval(ctx context.Context, envID, approvalID string) (GitPush, error) {
 	p, err := scanPush(s.db.QueryRowContext(ctx, "SELECT "+pushCols+` FROM git_pushes
-		WHERE environment_id = ? AND (approval_id = ? OR pr_approval_id = ?)`, envID, approvalID, approvalID))
+		WHERE environment_id = ? AND (approval_id = ? OR pr_approval_id = ?)
+		ORDER BY created_at DESC, rowid DESC LIMIT 1`, envID, approvalID, approvalID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -617,11 +619,11 @@ func (s *Store) StrandedGitPushes(ctx context.Context) ([]GitPush, error) {
 	return s.gitPushes(ctx, `state = 'pending' AND approval_id IN (SELECT id FROM approvals WHERE status = 'approved')`)
 }
 
-// StrandedGitPullRequests lists the pushes whose git.pr approval was approved while the
-// outcome of opening the pull request was never recorded.
+// StrandedGitPullRequests lists the pushes whose git.pr approval was decided while what became
+// of the pull request was never recorded.
 func (s *Store) StrandedGitPullRequests(ctx context.Context) ([]GitPush, error) {
 	return s.gitPushes(ctx, `pr_approval_id <> '' AND pr_url = '' AND pr_result = ''
-		AND pr_approval_id IN (SELECT id FROM approvals WHERE status = 'approved')`)
+		AND pr_approval_id IN (SELECT id FROM approvals WHERE status <> 'pending')`)
 }
 
 // LeaveGitPushNote records the reviewer's comments on a push that still waits, for its agent
@@ -665,4 +667,62 @@ func (s *Store) SetGitPushPR(ctx context.Context, envID, id, approvalID, url, re
 	_, err := s.db.ExecContext(ctx, "UPDATE git_pushes SET pr_approval_id = ?, pr_url = ?, pr_result = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
 		approvalID, url, result, now(), envID, id)
 	return err
+}
+
+// SettleGitPushPRs records what became of the pull request a git.pr approval proposed, on every
+// push that waits for it.
+func (s *Store) SettleGitPushPRs(ctx context.Context, envID, approvalID, url, result string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE git_pushes SET pr_url = ?, pr_result = ?, updated_at = ? WHERE environment_id = ? AND pr_approval_id = ? AND pr_result = ''",
+		url, result, now(), envID, approvalID)
+	return err
+}
+
+// GitPRReplaced is the pull request result of a push whose proposal a newer one took the place of.
+const GitPRReplaced = "not opened: replaced by a newer proposal"
+
+// ProposeGitPR raises a, the git.pr approval of push pushID, and records it on the push. One that
+// waits with the same subject and another payload is dismissed as replaced and returned, and its
+// pushes settled, so that a card always shows what it opens. With keep, that one stays and the
+// push waits for it too.
+func (s *Store) ProposeGitPR(ctx context.Context, a Approval, pushID string, keep bool) (out Approval, replaced []Approval, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return a, nil, err
+	}
+	defer tx.Rollback()
+	t := now()
+	if !keep {
+		// The write comes first: it takes the lock, so no decision slips between.
+		const old = `environment_id = ? AND IFNULL(sandbox_id, '') = ? AND kind = ? AND subject = ? AND status = 'pending' AND payload <> ?`
+		rows, err := tx.QueryContext(ctx, "UPDATE approvals SET status = ?, payload = json_set(payload, '$.state', ?), decided_at = ?, updated_at = ? WHERE "+old+" RETURNING "+approvalCols,
+			StatusDismissed, ApprovalReplaced, t, t, a.EnvironmentID, a.SandboxID, a.Kind, a.Subject, string(a.Payload))
+		if err != nil {
+			return a, nil, err
+		}
+		for rows.Next() {
+			r, err := scanApproval(rows)
+			if err != nil {
+				rows.Close()
+				return a, nil, err
+			}
+			replaced = append(replaced, r)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return a, nil, err
+		}
+		for _, r := range replaced {
+			if _, err := tx.ExecContext(ctx, "UPDATE git_pushes SET pr_result = ?, updated_at = ? WHERE environment_id = ? AND pr_approval_id = ? AND pr_result = ''",
+				GitPRReplaced, t, r.EnvironmentID, r.ID); err != nil {
+				return a, nil, err
+			}
+		}
+	}
+	if out, _, err = requestApprovalTx(ctx, tx, a); err != nil {
+		return a, nil, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE git_pushes SET pr_approval_id = ?, pr_url = '', pr_result = '', updated_at = ? WHERE environment_id = ? AND id = ?",
+		out.ID, t, a.EnvironmentID, pushID); err != nil {
+		return a, nil, err
+	}
+	return out, replaced, tx.Commit()
 }

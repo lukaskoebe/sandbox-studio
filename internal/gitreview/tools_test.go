@@ -138,3 +138,122 @@ func TestPullRequestCreateProposesOneForAPushedBranch(t *testing.T) {
 		t.Fatalf("no title = %v, want a tool error", err)
 	}
 }
+
+// proposed pushes a branch, approves the push without a word on its pull request, and proposes one
+// with the given title.
+func proposed(t *testing.T, h *harness, g *guest, title string) store.Approval {
+	t.Helper()
+	if _, err := callTool(t, h, g.sb, "git_pull_request_create", `{"branch":"feature","title":"`+title+`","body":"Adds a."}`); err != nil {
+		t.Fatal(err)
+	}
+	pending := h.approvals(t, KindPR, store.StatusPending)
+	if len(pending) != 1 || !strings.Contains(string(pending[0].Payload), title) {
+		t.Fatalf("waiting proposals = %+v, want the one titled %q", pending, title)
+	}
+	return pending[0]
+}
+
+// A branch pushed again while its pull request waits has two pushes under one proposal: a decision
+// settles both, so the agent's wait ends and it can propose again.
+func TestPullRequestDecisionSettlesEveryPushOfItsBranch(t *testing.T) {
+	for _, tc := range []struct{ action, status string }{{integrations.Deny, "not opened"}, {integrations.Allow, "opened"}} {
+		t.Run(tc.action, func(t *testing.T) {
+			h := newHarness(t)
+			g := h.guest(t, h.env.ID, "one")
+			repo := g.clone(t)
+			for _, name := range []string{"a.txt", "b.txt"} {
+				commitFile(t, repo, name, "x\n", "Add "+name)
+				if err := push(repo, "refs/heads/main:refs/heads/feature", false); err != nil {
+					t.Fatalf("push: %v", err)
+				}
+				h.decide(t, h.approvals(t, KindPush, store.StatusPending)[0], integrations.Allow, "")
+			}
+			// Studio's own proposals of both pushes are one card.
+			card := h.approvals(t, KindPR, store.StatusPending)
+			if len(card) != 1 {
+				t.Fatalf("proposals = %d, want 1", len(card))
+			}
+			h.decide(t, card[0], tc.action, "drop the last bullet")
+			a, err := h.st.Approval(h.ctx, h.env.ID, card[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, settled, err := h.svc.prOutcome(h.ctx, a)
+			if err != nil || !settled || res["status"] != tc.status || res["note"] != "drop the last bullet" {
+				t.Fatalf("outcome = %v %v %v", res, settled, err)
+			}
+			out, err := callTool(t, h, g.sb, "git_pull_request_status", `{"branch":"feature"}`)
+			if err != nil || !strings.Contains(out, `"status":"`+tc.status+`"`) || !strings.Contains(out, "drop the last bullet") {
+				t.Fatalf("status = %s, %v", out, err)
+			}
+			if tc.action == integrations.Deny {
+				if again := proposed(t, h, g, "Without the bullet"); again.ID == a.ID {
+					t.Fatal("the declined proposal came back")
+				}
+			}
+		})
+	}
+}
+
+// Asked again with other words, or for a later push, a waiting proposal gives way to the new one;
+// asked again the same, it stays.
+func TestPullRequestCreateReplacesAWaitingProposal(t *testing.T) {
+	h := newHarness(t)
+	g := h.guest(t, h.env.ID, "one")
+	repo := g.clone(t)
+	pushed := func(name string) {
+		t.Helper()
+		commitFile(t, repo, name, "x\n", "Add "+name)
+		if err := push(repo, "refs/heads/main:refs/heads/feature", false); err != nil {
+			t.Fatalf("push: %v", err)
+		}
+		h.decide(t, h.approvals(t, KindPush, store.StatusPending)[0], integrations.Allow, "")
+	}
+	pushed("a.txt")
+	first := proposed(t, h, g, "First")
+	if same := proposed(t, h, g, "First"); same.ID != first.ID {
+		t.Fatal("the same words made another card")
+	}
+	second := proposed(t, h, g, "Second")
+	if second.ID == first.ID {
+		t.Fatal("other words kept the card")
+	}
+	pushed("b.txt") // Studio's own wording leaves the agent's card
+	if a := h.approvals(t, KindPR, store.StatusPending); len(a) != 1 || a[0].ID != second.ID {
+		t.Fatalf("after a second push: %+v", a)
+	}
+	pushed("c.txt")
+	third := proposed(t, h, g, "Third")
+	for _, id := range []string{first.ID, second.ID} {
+		old, err := h.st.Approval(h.ctx, h.env.ID, id)
+		if err != nil || !store.Replaced(old) {
+			t.Fatalf("the old card = %+v, %v", old, err)
+		}
+	}
+	h.decide(t, third, integrations.Allow, "")
+	if len(h.forge.pulls) != 1 || h.forge.pulls[0].Title != "Third" {
+		t.Fatalf("opened = %+v", h.forge.pulls)
+	}
+}
+
+// Studio before v0.51.0 settled only the push a proposal was made for: a start settles the others.
+func TestRecoverSettlesPushesOfADecidedProposal(t *testing.T) {
+	h := newHarness(t)
+	g := h.guest(t, h.env.ID, "one")
+	repo := g.clone(t)
+	commitFile(t, repo, "a.txt", "a\n", "Add a")
+	if err := push(repo, "refs/heads/main:refs/heads/feature", false); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	h.decide(t, h.approvals(t, KindPush, store.StatusPending)[0], integrations.Allow, "")
+	a := h.approvals(t, KindPR, store.StatusPending)[0]
+	if err := h.st.DecideApproval(h.ctx, h.env.ID, a.ID, store.StatusDenied, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.Recover(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := h.st.GitPushByApproval(h.ctx, h.env.ID, a.ID); err != nil || p.PRResult != "not opened: denied" {
+		t.Fatalf("push = %+v, %v", p, err)
+	}
+}

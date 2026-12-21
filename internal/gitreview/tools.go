@@ -127,7 +127,7 @@ func (s *Service) toolPullRequestStatus(ctx context.Context, sb store.Sandbox, p
 	}
 	pr := map[string]any{"status": "none"}
 	if proposed != nil {
-		pr = pullRequestView(*proposed)
+		pr = s.pullRequestNoted(ctx, *proposed)
 	}
 	return map[string]any{"branch": branch, "forge": newest.ForgeName, "repository": repoPath(*newest),
 		"pushState": newest.State, "pullRequest": pr}, nil
@@ -190,8 +190,21 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 	default:
 		return nil, integrations.ToolError("your newest push of %s is %s, not on the forge; push it again first", branch, p.State)
 	}
-	if p.PRURL != "" || (p.PRApprovalID != "" && p.PRResult == "") {
+	if p.PRURL != "" {
 		return answer(pullRequestView(p)), nil
+	}
+	if p.PRApprovalID != "" && p.PRResult == "" {
+		// One waits: asked again the same it is that one, and with other words the new one takes
+		// its place.
+		a, err := s.Store.Approval(ctx, p.EnvironmentID, p.PRApprovalID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		var pp prPayload
+		if err == nil && a.Status == store.StatusPending && json.Unmarshal(a.Payload, &pp) == nil && len(files) == 0 && len(pp.Pictures) == 0 &&
+			pp.PullRequest.Title == truncate(title, 200) && pp.PullRequest.separated().Body == body && (in.Base == "" || pp.PullRequest.Base == strings.TrimSpace(in.Base)) {
+			return answer(pullRequestView(p)), nil
+		}
 	}
 	f, err := s.Store.Forge(ctx, p.EnvironmentID, p.ForgeID)
 	if err != nil {
@@ -231,7 +244,7 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 		}
 	}
 	s.proposePR(ctx, p, PullRequest{Head: branch, Base: base, Title: truncate(title, 200), Body: body,
-		Attribution: pushedBy(p.TeammateName, sb.Name)}, pics)
+		Attribution: pushedBy(p.TeammateName, sb.Name)}, pics, false)
 	p, err = s.Store.GitPush(ctx, p.EnvironmentID, p.ID)
 	if err != nil {
 		return nil, err
@@ -240,6 +253,17 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 		return nil, errors.New("Studio could not propose the pull request")
 	}
 	return answer(pullRequestView(p)), nil
+}
+
+// pullRequestNoted is pullRequestView with the note the user decided its proposal with.
+func (s *Service) pullRequestNoted(ctx context.Context, p store.GitPush) map[string]any {
+	v := pullRequestView(p)
+	if p.PRApprovalID != "" && p.PRResult != "" {
+		if a, err := s.Store.Approval(ctx, p.EnvironmentID, p.PRApprovalID); err == nil {
+			v = withPRNote(v, a)
+		}
+	}
+	return v
 }
 
 // pullRequestView is a push's pull request as the stored record says it. One awaiting approval

@@ -26,7 +26,7 @@ var GitPushStatusTool = Tool{agentproto.MethodGitPushStatus,
 // GitPullRequestStatusTool reports the pull request proposed for a pushed branch.
 var GitPullRequestStatusTool = Tool{agentproto.MethodGitPullRequestStatus,
 	"The pull request for a branch you pushed, from Studio's records: none, awaiting approval, opened (with its URL), " +
-		"not opened (the user declined) or failed (with the reason). Studio asks the forge nothing.",
+		"not opened (the user declined, with their note) or failed (with the reason). Studio asks the forge nothing.",
 	obj([]string{"branch"}, map[string]any{
 		"branch":     str("The branch you pushed", "maxLength", 255),
 		"forge":      str("The forge's name, when you pushed the branch to more than one", "maxLength", 32),
@@ -45,7 +45,7 @@ var GitPullRequestCreateTool = Tool{agentproto.MethodGitPullRequestCreate,
 	"Proposes a pull request (a merge request on GitLab) for a branch you pushed and Studio pushed to the forge. Nothing is opened yet: " +
 		"the user sees the title and description, can edit them, and opens or declines it. The call answers at once with " +
 		"\"awaiting approval\"; `studio pr status` says what became of it. If a pull request from the branch is open " +
-		"already, or waiting for approval, it says so instead. A push still waiting for review can't have one yet: the " +
+		"already, it says so instead; one waiting for approval is replaced when the title, description or base differs. A push still waiting for review can't have one yet: the " +
 		"reviewer can open its pull request while approving it.",
 	obj([]string{"branch", "title"}, map[string]any{
 		"branch":     str("The branch you pushed", "maxLength", 255),

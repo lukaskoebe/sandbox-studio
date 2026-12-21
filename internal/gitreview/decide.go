@@ -23,6 +23,8 @@ type prPayload struct {
 	PullRequest PullRequest `json:"pullRequest"`
 	// Pictures are the pictures the description places (pictures.go).
 	Pictures []Picture `json:"pictures,omitempty"`
+	// Note is what the user wrote with their decision, for the agent.
+	Note string `json:"note,omitempty"`
 }
 
 // GitDetail is what the inbox shows for a git approval besides the approval itself.
@@ -70,16 +72,29 @@ func (s *Service) pushOutcome(ctx context.Context, a store.Approval) (map[string
 	return v, true, nil
 }
 
-// prOutcome is what became of a proposed pull request: opened with its URL, or failed.
+// prOutcome is what became of a proposed pull request: opened with its URL, not opened, or
+// failed, with the user's note.
 func (s *Service) prOutcome(ctx context.Context, a store.Approval) (map[string]any, bool, error) {
 	p, err := s.Store.GitPushByApproval(ctx, a.EnvironmentID, a.ID)
 	if err != nil {
 		return nil, false, err
 	}
-	if p.PRResult == "" {
-		return nil, false, nil
+	if p.PRApprovalID == a.ID && p.PRResult == "" {
+		if a.Status != store.StatusDenied && a.Status != store.StatusDismissed {
+			return nil, false, nil
+		}
+		p.PRResult = "not opened: " + a.Status // decided; its record is being written
 	}
-	return pullRequestView(p), true, nil
+	return withPRNote(pullRequestView(p), a), true, nil
+}
+
+// withPRNote adds the note the user decided a git.pr approval with to its pull request's view.
+func withPRNote(v map[string]any, a store.Approval) map[string]any {
+	var pp prPayload
+	if json.Unmarshal(a.Payload, &pp) == nil && pp.Note != "" {
+		v["note"] = pp.Note
+	}
+	return v
 }
 
 // reviewOutcome is what became of a drafted review: posted with its URL, discarded, or failed.
@@ -409,7 +424,8 @@ func (s *Service) pullRequestAfterPush(ctx context.Context, p store.GitPush, a s
 		}
 	case rv.PullRequest == nil:
 	case choice == nil:
-		s.proposePR(ctx, p, *rv.PullRequest, nil)
+		// Studio's own wording: one the agent wrote, which waits for the branch already, stays.
+		s.proposePR(ctx, p, *rv.PullRequest, nil, true)
 	case choice.Open:
 		pr := *rv.PullRequest
 		if t := strings.TrimSpace(choice.Title); t != "" {
@@ -524,24 +540,26 @@ func (s *Service) OpenPullRequest(ctx context.Context, envID, approvalID, title 
 	return p, nil
 }
 
-// proposePR raises the git.pr approval for an approved push.
-func (s *Service) proposePR(ctx context.Context, p store.GitPush, pr PullRequest, pics []Picture) {
+// proposePR raises the git.pr approval for an approved push. One that waits for the same branch
+// is replaced, or with keep stays, and the push waits for it too.
+func (s *Service) proposePR(ctx context.Context, p store.GitPush, pr PullRequest, pics []Picture, keep bool) {
 	payload, err := json.Marshal(prPayload{PushID: p.ID, PullRequest: pr, Pictures: pics})
 	if err != nil {
 		s.removePictures(pics)
 		return
 	}
-	a, _, err := s.Store.RequestApproval(ctx, store.Approval{
+	a, replaced, err := s.Store.ProposeGitPR(ctx, store.Approval{
 		EnvironmentID: p.EnvironmentID, SandboxID: p.SandboxID, Kind: KindPR,
 		Subject: fmt.Sprintf("%s/%s/%s:%s->%s", p.ForgeName, p.Owner, p.Repo, pr.Head, pr.Base), Payload: payload,
-	})
+	}, p.ID, keep)
 	if err != nil {
 		s.Log.Error("git remote: propose PR", "push", p.ID, "err", err)
 		s.removePictures(pics)
 		return
 	}
-	if err := s.Store.SetGitPushPR(ctx, p.EnvironmentID, p.ID, a.ID, "", ""); err != nil {
-		s.Log.Error("git remote: record PR proposal", "push", p.ID, "err", err)
+	for _, r := range replaced {
+		s.removePictures(ApprovalPictures(r))
+		s.publish(r.EnvironmentID, r.ID)
 	}
 	s.publish(p.EnvironmentID, a.ID)
 }
@@ -565,13 +583,24 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 	if err != nil {
 		return err
 	}
-	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, st, ""); err != nil {
+	pp.Note = strings.TrimSpace(d.Note)
+	payload, err := json.Marshal(pp)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.DecideApprovalPayload(ctx, a.EnvironmentID, a.ID, st, payload); err != nil {
 		return err
 	}
 	defer s.publish(a.EnvironmentID, a.ID)
 	defer s.removePictures(pp.Pictures)
+	// Every push that waits for it is settled: the branch may have been pushed again since.
+	settle := func(url, result string) error {
+		sctx, scancel := settleCtx(ctx)
+		defer scancel()
+		return s.Store.SettleGitPushPRs(sctx, p.EnvironmentID, a.ID, url, result)
+	}
 	if st != store.StatusApproved {
-		return s.Store.SetGitPushPR(ctx, p.EnvironmentID, p.ID, a.ID, "", "not opened: "+st)
+		return settle("", "not opened: "+st)
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
@@ -585,12 +614,10 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 		pr = pr.attributed(false)
 	}
 	url, err := s.openPR(ctx, p, pr, pp.Pictures)
-	sctx, scancel := settleCtx(ctx)
-	defer scancel()
 	if err != nil {
-		return s.Store.SetGitPushPR(sctx, p.EnvironmentID, p.ID, a.ID, "", "failed: "+err.Error())
+		return settle("", "failed: "+err.Error())
 	}
-	return s.Store.SetGitPushPR(sctx, p.EnvironmentID, p.ID, a.ID, url, "opened")
+	return settle(url, "opened")
 }
 
 func (s *Service) openPR(ctx context.Context, p store.GitPush, pr PullRequest, pics []Picture) (string, error) {

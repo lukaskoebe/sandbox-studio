@@ -32,7 +32,7 @@ func (s *Service) Recover(ctx context.Context) error {
 	prs, err := s.Store.StrandedGitPullRequests(ctx)
 	errs = append(errs, err)
 	for _, p := range prs {
-		errs = append(errs, s.Store.SetGitPushPR(ctx, p.EnvironmentID, p.ID, p.PRApprovalID, "", "failed: "+stoppedOpening))
+		errs = append(errs, s.recoverPR(ctx, p))
 	}
 	reviews, err := s.Store.StrandedGitReviews(ctx)
 	errs = append(errs, err)
@@ -70,4 +70,25 @@ func (s *Service) Recover(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// recoverPR records what became of the pull request of a push whose proposal was decided: what
+// another push that waited for the same proposal says, as Studio before v0.51.0 settled only the
+// first of them, else not opened when the user said no, else that Studio stopped while opening it.
+func (s *Service) recoverPR(ctx context.Context, p store.GitPush) error {
+	a, err := s.Store.Approval(ctx, p.EnvironmentID, p.PRApprovalID)
+	if err != nil {
+		return err
+	}
+	url, result := "", "failed: "+stoppedOpening
+	if a.Status != store.StatusApproved {
+		result = "not opened: " + a.Status
+	}
+	var pp prPayload
+	if json.Unmarshal(a.Payload, &pp) == nil && pp.PushID != p.ID {
+		if first, err := s.Store.GitPush(ctx, p.EnvironmentID, pp.PushID); err == nil && first.PRApprovalID == a.ID && first.PRResult != "" {
+			url, result = first.PRURL, first.PRResult
+		}
+	}
+	return s.Store.SettleGitPushPRs(ctx, p.EnvironmentID, a.ID, url, result)
 }

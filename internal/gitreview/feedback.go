@@ -40,7 +40,7 @@ func (s *Service) Feedback(ctx context.Context, envID, approvalID, note string) 
 		switch {
 		case p.PRURL != "":
 			fmt.Fprintf(&b, "approved; it is open at %s.", p.PRURL)
-		case p.PRResult != "":
+		case p.PRResult != "" && !strings.HasPrefix(p.PRResult, "not opened"):
 			fmt.Fprintf(&b, "approved, but opening it failed: %s", oneLine(p.PRResult))
 		default:
 			b.WriteString(statusWords(a.Status, "it"))
