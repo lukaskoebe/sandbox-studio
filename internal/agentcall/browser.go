@@ -55,7 +55,7 @@ func ref() map[string]any {
 
 func init() {
 	tools := []Tool{
-		{agentproto.MethodBrowserOpen, "Open a URL in your browser. The result is text: read the page with `studio browser snapshot`. localhost and 127.0.0.1 are this sandbox: a server you run here on any port opens in the browser. With --ephemeral it starts a new throwaway session and prints its ID; --tab starts one with a copy of your browser's logins.",
+		{agentproto.MethodBrowserOpen, "Open a URL in your browser. The result is text: read the page with `studio browser snapshot`. A PDF or another file is saved as a download instead, which the result names. localhost and 127.0.0.1 are this sandbox: a server you run here on any port opens in the browser. With --ephemeral it starts a new throwaway session and prints its ID; --tab starts one with a copy of your browser's logins.",
 			obj([]string{"url"}, map[string]any{
 				"url": str("An http or https URL", "maxLength", 4000),
 				"ephemeral": map[string]any{"type": "boolean", "description": "Open in a new ephemeral session: an empty profile whose cookies and storage are deleted by `studio browser close`, " +

@@ -168,3 +168,35 @@ func TestUserSendsADownloadToASandbox(t *testing.T) {
 		t.Fatalf("send from a stopped browser: %v", err)
 	}
 }
+
+// An address or a link that is a file, such as a PDF, is saved, and the agent hears its name.
+func TestAFileOpenedOrClickedIsNamed(t *testing.T) {
+	was := downloadWait
+	downloadWait = 0
+	t.Cleanup(func() { downloadWait = was })
+	f := newFixture(t)
+	if err := f.svc.Start(f.ctx, f.env, f.ada.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.AddBrowserPattern(f.ctx, store.BrowserPattern{EnvironmentID: f.env, TeammateID: f.ada.ID, Action: "*", Origin: "https://example.com", Verdict: store.BrowserAllow}); err != nil {
+		t.Fatal(err)
+	}
+	f.mustCall(f.sbAda, agentproto.MethodBrowserOpen, `{"url":"https://example.com/"}`)
+	f.fb.saveDownload(0, "old.pdf", "%PDF", time.Now().Add(-time.Hour))
+	f.fb.mu.Lock()
+	f.fb.saveOn = map[string]string{"open https://example.com/report.pdf": "report.pdf", "click @e4": "invoice.pdf"}
+	f.fb.mu.Unlock()
+	for _, c := range []struct{ method, params, want string }{
+		{agentproto.MethodBrowserOpen, `{"url":"https://example.com/report.pdf"}`, "is a file, not a page. The browser saved \"report.pdf\" (7 bytes)"},
+		{agentproto.MethodBrowserClick, `{"ref":"e4"}`, "The browser saved \"invoice.pdf\""},
+	} {
+		f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+		if got, _ := f.mustCall(f.sbAda, c.method, c.params).(string); !strings.Contains(got, c.want) || strings.Contains(got, "old.pdf") {
+			t.Errorf("%s %s: %q", c.method, c.params, got)
+		}
+	}
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	if got, _ := f.mustCall(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e3"}`).(string); strings.Contains(got, "saved") {
+		t.Errorf("a click that saved nothing: %q", got)
+	}
+}

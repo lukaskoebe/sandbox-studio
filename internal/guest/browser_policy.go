@@ -41,6 +41,9 @@ var browserPolicies = map[string]any{
 	"PromotionalTabsEnabled":                  false,
 	"ShoppingListEnabled":                     false,
 	"BackgroundModeEnabled":                   false,
+	// Not for quiet: a PDF is saved as a download instead of opening in Chromium's viewer, which an
+	// agent can neither read nor save from (docs/browser.md#downloads).
+	"AlwaysOpenPdfExternally": true,
 }
 
 // writeBrowserPolicies writes the policies to path, unless it already holds them. Chromium

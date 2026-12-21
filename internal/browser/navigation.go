@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
 	"unicode"
@@ -139,6 +140,9 @@ func (s *Service) drive(ctx context.Context, envID, teammateID, session, compute
 	}
 	data, _, runErr := s.exec(ctx, st, pg, agentproto.BrowserCommand{Args: args})
 	if runErr != nil {
+		if action == "open" && strings.Contains(runErr.Error(), "ERR_ABORTED") {
+			runErr = fmt.Errorf("the address is probably a file, not a page: look for it under Downloads (%w)", runErr)
+		}
 		actualURL, _ := s.currentBrowserURL(ctx, st, pg)
 		s.mu.Lock()
 		if actualURL != "" {

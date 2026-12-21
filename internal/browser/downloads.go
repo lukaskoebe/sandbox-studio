@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -125,6 +126,60 @@ func (s *Service) listDownloads(ctx context.Context, vm string, sessions []sessi
 		return cmp.Or(b.Saved.Compare(a.Saved), strings.Compare(a.Name, b.Name))
 	})
 	return out[:min(len(out), agentproto.MaxBrowserDownloads)], nil
+}
+
+// downloadWait is how long an open waits for the file its address turned out to be.
+var downloadWait = 10 * time.Second
+
+// downloads are the files the call's session saved so far; nil when they can't be listed.
+func (c *call) downloads(ctx context.Context) map[Download]bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	c.s.mu.Lock()
+	of, vm := sessionSlot{c.pg.id, c.pg.slot}, c.st.vm
+	c.s.mu.Unlock()
+	list, err := c.s.listDownloads(ctx, vm, []sessionSlot{of})
+	if err != nil {
+		return nil
+	}
+	out := make(map[Download]bool, len(list))
+	for _, d := range list {
+		out[d] = true
+	}
+	return out
+}
+
+// newDownload is a file the session saved since it had had, waiting up to wait for one. A nil had,
+// which couldn't be listed, finds none.
+func (c *call) newDownload(ctx context.Context, had map[Download]bool, wait time.Duration) (Download, bool) {
+	if had == nil {
+		return Download{}, false
+	}
+	for end := time.Now().Add(wait); ; {
+		var latest Download
+		for d := range c.downloads(ctx) {
+			if !had[d] && (latest.Name == "" || d.Saved.After(latest.Saved)) {
+				latest = d
+			}
+		}
+		if latest.Name != "" || !time.Now().Before(end) {
+			return latest, latest.Name != ""
+		}
+		select {
+		case <-ctx.Done():
+			return Download{}, false
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
+// savedNote tells the agent of a file its browser saved.
+func savedNote(d Download) string {
+	session := ""
+	if d.Session != "" {
+		session = " --session " + d.Session
+	}
+	return fmt.Sprintf("The browser saved %q (%d bytes): `studio browser download-to-workspace --name %q%s` copies it into your workspace.", d.Name, d.Size, d.Name, session)
 }
 
 // downloadPage is the session a download comes from: the persistent profile for "", else an

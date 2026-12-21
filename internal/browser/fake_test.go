@@ -29,13 +29,16 @@ type fakeField struct {
 // fakeBrowser stands in for agent-browser in a browser VM: it answers commands in
 // agent-browser 0.39's --json format from a small page model and records what it got.
 type fakeBrowser struct {
-	mu           sync.Mutex
-	url          string
-	fields       []fakeField
-	values       map[string]string // ref → value
-	commands     []agentproto.BrowserCommand
-	vms          []string // the VM each command went to
-	failArgs     string   // a command (joined args) that fails, echoing its arguments
+	mu       sync.Mutex
+	url      string
+	fields   []fakeField
+	values   map[string]string // ref → value
+	commands []agentproto.BrowserCommand
+	vms      []string // the VM each command went to
+	failArgs string   // a command (joined args) that fails, echoing its arguments
+	// saveOn makes commands (joined args) save the named file, as an address or a link that is one:
+	// an open of it fails as Chromium's does.
+	saveOn       map[string]string
 	blockArgs    string
 	blockStarted chan struct{}
 	blockRelease chan struct{}
@@ -210,6 +213,15 @@ func (f *fakeBrowser) Browser(ctx context.Context, vm string, cmd agentproto.Bro
 		return res, nil
 	}
 	data, err := f.answer(cmd.Args)
+	if name := f.saveOn[strings.Join(cmd.Args, " ")]; name != "" {
+		if f.downloads == nil {
+			f.downloads = map[int][]agentproto.BrowserDownload{}
+		}
+		f.downloads[cmd.Ephemeral] = append(f.downloads[cmd.Ephemeral], agentproto.BrowserDownload{Name: name, Size: 7, Modified: time.Now().Unix()})
+		if cmd.Args[0] == "open" {
+			err = errors.New("Navigation failed: net::ERR_ABORTED")
+		}
+	}
 	if strings.Join(cmd.Args, " ") == f.lostArgs {
 		f.lostArgs = ""
 		return res, io.EOF

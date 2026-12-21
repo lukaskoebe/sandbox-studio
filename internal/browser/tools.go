@@ -496,6 +496,10 @@ func (c *call) act(ctx context.Context, action, ref string, args []string, text,
 	c.s.mu.Lock()
 	visible := c.pg.visible || c.pg.hasPassword
 	c.s.mu.Unlock()
+	var had map[Download]bool
+	if action == "click" {
+		had = c.downloads(ctx)
+	}
 	_, shot, err := c.run(ctx, args, true)
 	if visible {
 		shot = nil // taken right after the action, it may still show the credential or password
@@ -512,11 +516,15 @@ func (c *call) act(ctx context.Context, action, ref string, args []string, text,
 		return nil, userError{err}
 	}
 	after, _ := c.currentURL(ctx)
+	saved := ""
+	if d, ok := c.newDownload(ctx, had, 0); ok {
+		saved = " " + savedNote(d)
+	}
 	c.s.record(ctx, c.st, c.pg, e)
 	if after != url {
-		return c.scrub(fmt.Sprintf("done; the page is at %s now. %s Run `studio browser snapshot` to see it.", after, refsGone)), nil
+		return c.scrub(fmt.Sprintf("done; the page is at %s now. %s Run `studio browser snapshot` to see it.%s", after, refsGone, saved)), nil
 	}
-	return c.scrub(fmt.Sprintf("done; the page is at %s. Run `studio browser snapshot` to see it.", after)), nil
+	return c.scrub(fmt.Sprintf("done; the page is at %s. Run `studio browser snapshot` to see it.%s", after, saved)), nil
 }
 
 // decode reads a tool's arguments. Unknown fields are refused: a call has no say in
@@ -595,10 +603,20 @@ func (c *call) openPage(ctx context.Context, url, origin string) (string, error)
 	if err := c.authorize(ctx, Request{Action: "open", Origin: origin}, url, ""); err != nil {
 		return "", err
 	}
+	had := c.downloads(ctx)
 	data, shot, err := c.run(ctx, []string{"open", url}, true)
 	e := entry{actor: "agent", sandbox: c.sb.ID, action: "open", url: url, outcome: "ok", shot: shot}
 	if err != nil {
 		var lost lostReply
+		if !errors.As(err, &lost) && strings.Contains(err.Error(), "ERR_ABORTED") {
+			// What Chromium says of an address that is a file: it saves it, and the page stays.
+			if d, ok := c.newDownload(ctx, had, downloadWait); ok {
+				e.detail = "saved as " + d.Name
+				c.s.record(ctx, c.st, c.pg, e)
+				return c.scrub(fmt.Sprintf("%s is a file, not a page. %s The page stays where it was.", url, savedNote(d))), nil
+			}
+			err = fmt.Errorf("%w; the address may be a file that is still downloading: `studio browser downloads` lists it once it is saved", err)
+		}
 		if !errors.As(err, &lost) {
 			e.outcome, e.detail = "failed", err.Error()
 			c.s.record(ctx, c.st, c.pg, e)

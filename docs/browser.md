@@ -928,6 +928,13 @@ the persistent profile (on the VM's disk, so it outlives a stop), and the sessio
 folder for an ephemeral session (gone when the session closes). Studio hands one to a sandbox
 on request:
 
+- **PDFs.** A PDF is a download too: Chromium's viewer would show it, but an agent can neither
+  read it there nor save it, so the managed policy `AlwaysOpenPdfExternally` turns the viewer
+  off. A browser that runs already takes the policy at its next start.
+- **What the agent hears.** `browser open` of an address that is a file answers with the saved
+  file's name, waiting up to 10 seconds for it, and the page stays where it was; a click that
+  saved a file says so. Both name the command that copies it into the workspace. A file that
+  takes longer shows in `browser downloads` once it is complete.
 - **List.** The guest lists a session's folder: regular files only, newest first, at most 100.
   Hidden files, Chromium's `.crdownload` partials, links and folders are not downloads. A
   folder that does not exist yet has none. `browser_downloads` lists the persistent profile
