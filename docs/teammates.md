@@ -549,6 +549,8 @@ OpenCode teammate needs a model of its own first: without a name its sessions co
   A line in the chat says what failed, what it goes on with and until when, and the turn keeps the
   fallback's model (`chat_turns.model`). Scheduled runs, check-ins and questions between teammates
   go on the same way.
+- **Without one.** A turn nobody started, such as a scheduled run, is
+  [tried again](design/scheduled-tasks.md#tried-again) once the limit resets.
 - **Until when.** Until the provider's `Retry-After` or Claude's limit reset, 10 minutes to 7 days;
   else 30 minutes for a limit and 10 for an outage. Until then all of the teammate's chats run on
   the fallback, whatever model they picked; **Use its own model** in the settings ends it

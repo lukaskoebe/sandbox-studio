@@ -5,6 +5,24 @@
 - **WebGPU in the agents' browser.** Turn it on under **Browser** in a teammate's settings, for pages
   that draw or compute with WebGPU. The browser has no GPU, so it runs on the CPU and large scenes
   are slow.
+- **A scheduled run that hit a limit is tried again.** When a run, a check-in, a reminder or the news
+  of a job fails because the model's provider is at a limit or down, Studio tries it again once the
+  limit resets, up to six times, and a line in the chat says when. Writing in the chat, or pausing the
+  schedule, calls it off. Your own messages stay yours to send again.
+- **Agents hear what you decided.** Once an agent has stopped waiting, its chat's next message starts
+  with what became of its pushes, pull requests, comments, resolved threads and MCP calls. A comment
+  or a resolve you decline with a note reaches its chat at once, as a denied MCP call's note does.
+- **Agents can save PDFs.** A PDF that an agent's browser opens or clicks lands in its downloads, and
+  the agent is told the file's name. The browser takes this at its next start.
+- **Whose job is it?** `studio job list` says which chat started each job, and an agent stops or
+  restarts another chat's job only with `--force`.
+- **Fixed: large diffs flickered while scrolling.** A fast scroll could show lines in the wrong place
+  for a moment, and in very large diffs without their colours.
+- **Fixed: a pull request proposal could wait for ever.** When the agent pushed again and proposed the
+  same pull request, your answer settled only the first push, and `studio wait` hung on the second. A
+  new title or text now replaces the card that waits, and your note reaches the agent.
+- **Fixed: Codex could not run `studio` in some computers.** Under a strict file mode (umask 077) the
+  command could be run by root only. A computer's next start repairs it.
 
 ## v0.50.0 — 2026-12-20
 

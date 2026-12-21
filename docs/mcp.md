@@ -474,6 +474,11 @@ every copy on its broker, from any computer, and the hosts it may reach are its 
 no way back: the broker's home holds sign-ins. Agents hear of this from the server's MCP
 `instructions`. A remote server takes no files this way.
 
+For files of an object store, a server that hands out presigned URLs needs none of this: the agent asks
+for a URL and moves the bytes itself, with `curl -T <file> '<url>'` or `curl -o <file> '<url>'`. The keys
+stay with the server, nothing passes through the model, and the computer needs a network rule for the
+bucket's host only. The URL is a key to that one object until it expires, so keep it short-lived.
+
 **Secrets.** Each secret field has one of two modes:
 
 - Value, the default: the process's env holds the value. It stays in the broker, which no

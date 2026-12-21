@@ -109,6 +109,20 @@ but a browser's request, whose card is as it was; only a
 connection's row also says "No longer held", since the other kinds' cards say what an answer
 does then.
 
+<a id="how-the-agent-hears-of-an-answer"></a>
+### Once nothing waits
+
+An answer that comes after the agent stopped waiting is told with the chat's next prompt
+(`internal/decisions`, migration 132), so it costs no turn: "[Studio] The user answered what you had
+asked for", with a line for each `git.push`, `git.pr`, `git.comment`, `git.resolve`, `mcp.call` and
+`mcp.connect` and what became of it. The chat that asked is told, or any chat of the computer's when
+that one is gone or in a terminal. A call that was allowed and still runs is told once it ended.
+Nothing is told twice: an answer that a held call, `studio wait` or `approval_status` gave, or that the
+user sent from the review, is left out, and so is one older than a week.
+
+A denial with a note is something to do, so it goes into the chat at once and starts a turn: for an
+MCP call, a comment and a resolve. A review's comments go where the review sends them.
+
 ## Standing answers
 
 An answer that is kept decides later requests without asking. Each kind keeps its own where

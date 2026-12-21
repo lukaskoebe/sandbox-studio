@@ -237,6 +237,28 @@ each time. Now a schedule's `thread` is `same` (the default, for existing schedu
   earlier runs: a run's message makes it unattended again.
 - Check-ins continue a thread of their own too ([below](#check-ins-continue-one-thread)).
 
+<a id="tried-again"></a>
+## Tried again after a limit
+
+A turn nobody is behind (a scheduled run, a check-in, a reminder, a job's or a watch's news, a next
+step the agent set itself) that ends because the model's provider is at a limit or down is kept in
+`turn_retries` (migration 131, `internal/retry`), one a chat, and tried again:
+
+- **When.** A minute after the limit resets: what the provider's answer says, or the agent's error
+  ("resets 11:10am (UTC)", "try again in 4 hours"), else after 30 minutes. After an outage in 5
+  minutes, then 10, 20, 40 and 60. Six tries at most. A teammate with a
+  [fallback](../teammates.md#fallback) goes on with that instead, and is tried again only when the
+  fallback fails too.
+- **What.** The same message with the same run ID, when the agent had done nothing; else a note to go
+  on where it stopped and not to do things twice.
+- **Not.** When the routine's next run comes first, once anyone wrote in the chat, once the schedule
+  is paused, removed or its task done. Run now and the user's messages aren't tried again, nor is
+  another teammate's question, which is told at once that there is no answer.
+- A try waits up to an hour while another chat works on the computer, starts the computer when it is
+  off, and counts toward the turns of the day.
+- The chat says "Studio tries this again at 11:11, unless you write here first", and Home says it
+  after the failure.
+
 ## Check-ins continue one thread
 
 Built 2026-12-12 (migration 111), the second step of the same change: a teammate's check-ins

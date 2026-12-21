@@ -893,8 +893,10 @@ sandbox's pushes, and the five of [pull request reviews](#pull-request-reviews).
   pull request of the branch's newest push, once Studio pushed it to the forge, on the same
   `git.pr` card a push's own proposal raises, and answers `awaiting approval`. `base` defaults
   to the repository's default branch, and the body ends with who pushed it, as a proposal's
-  does. One open from the branch, which it asks the forge for, or one awaiting approval is
-  answered instead; a push still waiting for review is refused, since its reviewer can open
+  does. One open from the branch, which it asks the forge for, or one awaiting approval with the
+  same title, text and base is answered instead; other words replace the card that waits. The
+  decision settles every push of the branch that waits on the card, and `pr status` and
+  `studio wait` give the user's note. A push still waiting for review is refused, since its reviewer can open
   the pull request while approving it.
 
 ## Limits and open points
