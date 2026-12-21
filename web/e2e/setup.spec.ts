@@ -47,10 +47,19 @@ test("the guided setup walks its steps, with skips, to a first sandbox", async (
     await provider.getByRole("button", { name: "Add provider" }).click()
     await expect(provider).toBeHidden()
     await expect(page.getByText("Anthropic", { exact: true })).toBeVisible()
+    let held = false
+    await page.route(/\/teammates$/, async (route) => {
+      if (!held && route.request().method() === "GET") {
+        held = true
+        await new Promise((r) => setTimeout(r, 1_000))
+      }
+      await route.continue()
+    })
     await next().click()
 
     // Teammate: the provider brought no one. The step offers Iris on its usual model, and
-    // Change picks another; Iris's settings then lead back to this step.
+    // Change picks another; Iris's settings then lead back to this step. A list of teammates that
+    // takes its time holds the offer back, so its empty answer can't outlast the one added.
     await open("Teammate")
     await expect(page.getByText("Iris", { exact: true })).toBeVisible()
     await expect(

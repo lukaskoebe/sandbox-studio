@@ -21,6 +21,8 @@
 - **Fixed: a pull request proposal could wait for ever.** When the agent pushed again and proposed the
   same pull request, your answer settled only the first push, and `studio wait` hung on the second. A
   new title or text now replaces the card that waits, and your note reaches the agent.
+- **Fixed: the guided setup could stay on Add Iris.** On a slow start the teammate was added, but the
+  step went on offering it until the page was loaded again.
 - **Fixed: Codex could not run `studio` in some computers.** Under a strict file mode (umask 077) the
   command could be run by root only. A computer's next start repairs it.
 

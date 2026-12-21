@@ -326,6 +326,9 @@ function TeammateStep({ env }: { env: string }) {
   const providers = $api.useQuery("get", "/api/environments/{env}/providers", {
     params: { path: { env } },
   })
+  // Nothing is offered before the list is here: a list still loading isn't fetched again when Iris
+  // is added, and its empty answer would keep the offer up.
+  if (teammates.isPending || providers.isPending) return <Spinner />
   const first = teammates.data?.[0]
   if (first) return <TeammateRow env={env} teammate={first} />
   if (!providers.data?.length)
