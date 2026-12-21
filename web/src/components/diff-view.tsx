@@ -2,6 +2,7 @@ import {
   Fragment,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -140,6 +141,14 @@ function diffRowHeights(scale: number) {
   return { lineHeight, diffHeaderHeight: lineHeight + 24 }
 }
 
+/**
+ * How far past its edges the view keeps lines drawn, in pixels. A scroll that passes them before
+ * the next frame is drawn finds the last lines pinned to the edge, where they don't belong, until
+ * they jump back: with the library's own 200 that showed as flicker in most frames of a fast
+ * scroll on a busy machine.
+ */
+const drawnAhead = 1500
+
 /** The workers stay once started, so the next diff opens without starting them again. */
 const pool = () =>
   getOrCreateWorkerPoolSingleton({
@@ -156,6 +165,8 @@ const pool = () =>
  * while a huge one leaves the workers' cache of 100 files room for what's on screen. */
 const primeFiles = 60
 const primeLines = 20_000
+/** How many files ahead of the reader get their colours in a diff larger than that. */
+const aheadFiles = 12
 
 /**
  * Starts colouring a diff's files as it opens, one at a time, so a file on screen waits for at
@@ -163,21 +174,44 @@ const primeLines = 20_000
  * scroll through a large review left whole screens uncoloured for over a second.
  */
 function usePrimedColors(files: FileDiffMetadata[]) {
-  useEffect(() => {
+  /** Primes some files in order, until lines run out or stop says so. */
+  const prime = async (
+    list: FileDiffMetadata[],
+    lines: number,
+    stop: () => boolean
+  ) => {
     const workers = pool()
-    const done = new AbortController()
-    void (async () => {
-      let budget = primeLines
-      for (const file of files.slice(0, primeFiles)) {
-        budget -= file.unifiedLineCount
-        if (done.signal.aborted || budget < 0 || !workers.isWorkingPool())
-          return
-        // A failed file colours when it shows, as before.
-        await workers.primeDiffHighlightCache(file).catch(() => {})
-      }
-    })()
-    return () => done.abort()
+    for (const file of list) {
+      lines -= file.unifiedLineCount
+      if (stop() || lines < 0 || !workers.isWorkingPool()) return
+      // A failed file colours when it shows, as before.
+      await workers.primeDiffHighlightCache(file).catch(() => {})
+    }
+  }
+  const last = useRef<{ files: FileDiffMetadata[]; at: number }>(undefined)
+  useEffect(() => {
+    let done = false
+    void prime(files.slice(0, primeFiles), primeLines, () => done)
+    return () => {
+      done = true
+      last.current = undefined
+    }
   }, [files])
+  /**
+   * Told which file the reader is in: past the ones primed as the diff opened, the next ones the
+   * way they scroll get their colours before they show. A file that has them costs nothing.
+   */
+  return (at: number) => {
+    const was = last.current?.files === files ? last.current.at : 0
+    if (was === at) return
+    const here = { files, at }
+    last.current = here
+    const next =
+      at > was
+        ? files.slice(at, at + aheadFiles)
+        : files.slice(Math.max(at - aheadFiles, 0), at + 1).reverse()
+    void prime(next, primeLines / 2, () => last.current !== here)
+  }
 }
 
 /** What a line of a file holds below it. */
@@ -621,7 +655,12 @@ export default function DiffView({
     focused: boolean
   }>(null)
   const { files, notes, footer } = useMemo(() => readPatch(lines), [lines])
-  usePrimedColors(files)
+  // Before each paint, as a view that is drawn anew starts with the library's own.
+  useLayoutEffect(() => {
+    const own = view.current?.getInstance()
+    if (own) own.config.overscrollSize = drawnAhead
+  })
+  const primeNear = usePrimedColors(files)
   const patches = useMemo(
     () => patchHashes(lines, files.length),
     [lines, files.length]
@@ -1171,6 +1210,7 @@ export default function DiffView({
       offset: Math.round(top - (viewer.getTopForItem(String(at)) ?? 0)),
     }
     here.current = p
+    primeNear(at)
     if (!onPlace) return
     window.clearTimeout(reporting.current)
     reporting.current = window.setTimeout(() => onPlace(p), 250)
