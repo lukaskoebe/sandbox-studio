@@ -147,7 +147,11 @@ Each run of the workflow:
    after the upgrade. It checks that the new build is the one running, and that the
    release's teammate is still there. On the hosts that boot, it also checks that a sandbox
    the release made keeps running with the file the release wrote, and that it still stops,
-   starts and forks. Nothing is published unless this passes; if it fails on a flake, re-run
+   starts and forks. On Linux (`FULL=true`) it also runs, over SSH and under both releases,
+   what updates of microsandbox broke before: the guest's network and its limits, a CPU and
+   memory change, suspend and resume, checkpoints, a larger disk, a rebase, requests cut off
+   halfway and Studio's restart beside a running VM, with a second sandbox suspended through
+   the upgrade. Nothing is published unless this passes; if it fails on a flake, re-run
    the failed jobs.
 6. Packages `.tar.gz` (Linux and macOS) and `.zip` (Windows) archives named
    `sandbox-studio_<tag>_<os>_<arch>`, each holding a directory of the same name with
