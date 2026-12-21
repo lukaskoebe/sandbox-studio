@@ -503,3 +503,52 @@ test("a chat holds several reminders: each shows with Cancel, and two due togeth
     [c.reminder]: "cancelled",
   })
 })
+
+test("work nobody started that hit the model's limit says when Studio tries it again, until the user writes", async ({
+  page,
+  api,
+  env,
+}, testInfo) => {
+  const teammate = await addTeammate(api, env, `Limit ${sandboxName("")}`)
+  const sb = await api.createSandbox(sandboxName("limit"), teammate)
+  await api.guestReady(sb)
+  // The agent's first prompt fails as Claude Code does at its limit, and the next one answers.
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, {
+    on: true,
+    fail: "You've hit your 5-hour limit · resets 11:10am (UTC)",
+  })
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!.id
+  await page.goto(`/e/${env}/chats/${chat}`)
+  const main = page.getByRole("main")
+  const { reminder } = await api.agentCall<{ reminder: string }>(
+    sb,
+    "remind",
+    { note: "look at the build", in: "1h" },
+    chat
+  )
+  await due(api, env, "reminder", reminder)
+
+  await expect(main).toContainText("You've hit your 5-hour limit", {
+    timeout: 20_000,
+  })
+  const again = main.getByText(
+    /Studio tries this again at .+, unless you write here first\./
+  )
+  await expect(again).toBeVisible()
+  await shoot(
+    page,
+    "chat-retry",
+    async () => {
+      await again.scrollIntoViewIfNeeded()
+    },
+    testInfo.outputDir
+  )
+
+  // The user's own message goes at once.
+  await main.getByRole("textbox", { name: "Message" }).fill("Anything new?")
+  await main.getByRole("button", { name: "Send" }).click()
+  await expect(main).toContainText("Nothing new since the last run.")
+})
