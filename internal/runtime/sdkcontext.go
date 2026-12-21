@@ -14,13 +14,10 @@ import (
 // life of the process.
 //
 // The SDK's package-level calls (msb.GetSandbox and the like) each resolve a context of their
-// own, and msb 0.8.3 to 0.8.5 opens its database anew for each one (fixed after, in #2323). Opening it takes msb's install lease
-// for 30 minutes while it reconciles the catalog, and clears the lease after. A call cancelled
-// in between, such as the status of a page whose request the browser gave up on, dropped that
-// work halfway and left the lease held by Studio's own process. msb never takes a lease of a
-// live process for abandoned, so every call after it failed with "microsandbox install
-// operation in progress" for half an hour. One context opens the database once, and with a
-// context no caller can cancel.
+// own, which opens msb's database anew. Opening it takes msb's install lease while it reconciles
+// the catalog, and msb refuses other work with "microsandbox install operation in progress"
+// meanwhile. One context opens the database once. Until msb 0.8.6 (#2323) a call cancelled in
+// between also left the lease held for half an hour.
 var sdk struct {
 	mu   sync.Mutex
 	home string // MSB_HOME and HOME when ctx was resolved: a context keeps the home it found
@@ -40,9 +37,9 @@ func sdkContext(ctx context.Context) (msb.Context, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Any call that reads the catalog opens it, and this one runs to its end whatever the
-	// caller does. Failing, it leaves nothing kept, and the next call tries again.
-	page, err := c.Sandboxes().List(context.WithoutCancel(ctx), msb.WithListLimit(1))
+	// Any call that reads the catalog opens it. Failing, or cancelled, it leaves nothing kept, and
+	// the next call tries again.
+	page, err := c.Sandboxes().List(ctx, msb.WithListLimit(1))
 	if err != nil {
 		return nil, err
 	}
@@ -171,24 +168,4 @@ func setSnapshotGroupHead(ctx context.Context, group, id string) (*msb.SnapshotH
 
 func reindexSnapshots(ctx context.Context, dir string) (uint32, error) {
 	return onSDK(ctx, func(c msb.Context) (uint32, error) { return c.Checkpoints().Reindex(ctx, dir) })
-}
-
-// msb's image calls have no context to make them on: each opens the database in a context of
-// its own, under the install lease. They run uncancelled, so that no cancel strands the lease;
-// they read or change msb's image catalog and return soon.
-
-func imageGet(ctx context.Context, ref string) (*msb.ImageHandle, error) {
-	return msb.Image.Get(context.WithoutCancel(ctx), ref)
-}
-
-func imageInspect(ctx context.Context, ref string) (*msb.ImageDetail, error) {
-	return msb.Image.Inspect(context.WithoutCancel(ctx), ref)
-}
-
-func imageList(ctx context.Context) ([]*msb.ImageHandle, error) {
-	return msb.Image.List(context.WithoutCancel(ctx))
-}
-
-func imageRemove(ctx context.Context, ref string) error {
-	return msb.Image.Remove(context.WithoutCancel(ctx), ref, false)
 }

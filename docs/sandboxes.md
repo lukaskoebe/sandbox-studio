@@ -5,14 +5,12 @@ A sandbox is a microsandbox microVM that persists across stop and start. Code:
 `internal/sandboxes` (lifecycle, catalog, agent channel), `internal/resources` (limits).
 
 Every call to msb's catalog goes through one SDK context per process (`sdkContext` in
-`internal/runtime/sdkcontext.go`), which opens msb's database once and with a context no
-caller can cancel. The package-level calls of msb 0.8.3 to 0.8.5 (#2323 fixes it after), `msb.GetSandbox` and the like, open it anew
-each time under an install lease of 30 minutes. A call cancelled during that opening left the
-lease held by Studio's own, live process, and msb refused every later call with "microsandbox
-install operation in progress" until it ran out. A test keeps those calls out of the code. A
-refusal drops the context, so that the next call opens the database again and msb takes back
-a lease that a dead process left. msb's image calls (`msb.Image.Get`, `Inspect`) have no
-context to be made on, so they run uncancelled instead.
+`internal/runtime/sdkcontext.go`), which opens msb's database once. msb's package-level calls,
+`msb.GetSandbox` and the like, open it anew each time under msb's install lease, and msb refuses
+other work with "microsandbox install operation in progress" while one is held. A test keeps
+those calls out of the code. A refusal drops the context, so that the next call opens the
+database again and msb takes back a lease that a dead process left. msb's image calls
+(`msb.Image.Get`, `Inspect`) have no context to be made on and open it each time.
 
 ## Identity and generations
 
@@ -161,7 +159,8 @@ See [network](network.md) for what happens at the gateway.
   supervisor already runs.
 - Before a stop Studio runs `studio-agent shutdown`, because msb gives the guest two seconds
   before it kills every process. Stop resumes a suspended VM first.
-- msb then drains the VM: its guest agent unmounts the disks and powers off. That teardown can
+- msb then drains the VM: its guest agent unmounts the disks and powers off. In a VM that msb
+  0.8.3 to 0.8.5 started, also one that runs on through the update to 0.8.7, that teardown can
   hang and never power off (msb 0.8.3 logs "teardown: deadline reached, skipping remaining
   mounts" in the VM's `kernel.log`, then nothing), and msb shows the VM `draining` and waits for
   it without end. So a stop that times out (30 s) doesn't fail at once: once the VM has drained
@@ -506,7 +505,7 @@ and #1954 add DNS rebind protection and strict hostname mode to restore, not a p
 resolver. So 0.7.11 alone doesn't unblock restore or copy-on-write forks.
 
 Upstream closed #1736 on 2026-12-02 without a resolver for restore, so the gate stays closed on
-the 0.8.5 Studio uses. Until then the CLI hides
+the 0.8.7 Studio uses. Until then the CLI hides
 `studio restore` from its help, and the UI says restoring comes in a later release.
 
 msb 0.8.3 (2026-11-26) restores with a proxy (`WithRestoreProxy`) but still refuses DNS
@@ -514,6 +513,7 @@ settings in a restore's network policy, so restore stays off.
 
 msb 0.8.4 and 0.8.5 (2026-12-11) don't change that: 0.8.5 lets a restore set the DNS rebind
 protection, not a resolver, and upstream asked for a new issue about custom nameservers on restore.
+Nor do 0.8.6 and 0.8.7 (2026-12-19): the issue is #2402, and #2431 proposes the change.
 
 When a release adds restore options for the proxy and resolver,
 the bump updates the `sdk/go` module in `go.mod` and `go.sum` and the msb runtime that
