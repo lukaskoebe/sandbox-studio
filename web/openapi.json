@@ -12980,7 +12980,8 @@
               "terminal",
               "undo",
               "job",
-              "fallback"
+              "fallback",
+              "retry"
             ],
             "type": "string"
           },

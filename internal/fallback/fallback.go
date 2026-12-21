@@ -131,7 +131,7 @@ func comeBack(h http.Header, now time.Time, limit bool) time.Time {
 }
 
 var (
-	limitWords  = regexp.MustCompile(`(?i)\b429\b|rate.?limit|usage.?limit|hit your (\w+ )?limit|too many requests`)
+	limitWords  = regexp.MustCompile(`(?i)\b429\b|rate.?limit|usage.?limit|hit your ([\w-]+ )*limit|too many requests`)
 	outageWords = regexp.MustCompile(`(?i)\b(500|502|503|504|529)\b|overloaded|service unavailable|bad gateway|internal server error|connection refused`)
 )
 
@@ -142,8 +142,11 @@ func (w *Watch) Why(sandboxID, host, text string) (Failure, bool) {
 	w.mu.Lock()
 	s := w.m[[2]string{sandboxID, host}]
 	if s != nil && now.Sub(s.last) <= recent {
-		f := s.failure(now)
+		f, said := s.failure(now), !s.until.IsZero()
 		w.mu.Unlock()
+		if d, ok := resetIn(text, now); ok && f.Limit && !said {
+			f.For = min(max(d, OutageFor), most)
+		}
 		return f, true
 	}
 	w.mu.Unlock()
@@ -151,7 +154,11 @@ func (w *Watch) Why(sandboxID, host, text string) (Failure, bool) {
 	case strings.Contains(text, "Sandbox Studio"):
 		return Failure{}, false // Studio's own refusal, such as a connection the user denied
 	case limitWords.MatchString(text):
-		return Failure{Limit: true, For: limitFor}, true
+		f := Failure{Limit: true, For: limitFor}
+		if d, ok := resetIn(text, now); ok {
+			f.For = min(max(d, OutageFor), most)
+		}
+		return f, true
 	case outageWords.MatchString(text):
 		return Failure{For: OutageFor}, true
 	}

@@ -545,6 +545,12 @@ func (p Prompt) body(atts []Attachment) UserBody {
 		Reminder: p.Reminder, Suggestion: p.Suggestion, Scan: p.Scan, Peer: p.Peer, Review: p.Review, Run: p.Run, Next: p.Next}
 }
 
+// Prompt is the message as a prompt to send again, without its attachments.
+func (b UserBody) Prompt() Prompt {
+	return Prompt{Text: b.Text, Mentions: b.Mentions, Lead: b.Lead, Watch: b.Watch, Job: b.Job, Reminder: b.Reminder,
+		Suggestion: b.Suggestion, Scan: b.Scan, Peer: b.Peer, Review: b.Review, Run: b.Run, Next: b.Next}
+}
+
 // Send starts a turn with p, starting the chat's agent first if it isn't running. The
 // turn runs on; its items arrive through Watch.
 func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch, p Prompt) (store.ChatTurn, error) {
@@ -1569,6 +1575,21 @@ func (s *Service) AddJobMarker(ctx context.Context, envID, chatID string, m JobM
 		return err
 	}
 	it := store.ChatItem{ChatID: chatID, TurnID: t.ID, Kind: KindMarker, Body: encodeBody(&MarkerBody{Kind: MarkerJob, Text: m.Text(), Job: &m})}
+	if _, err := s.Store.AddChatItem(ctx, it); err != nil {
+		return err
+	}
+	s.changed(envID, chatID, false)
+	return nil
+}
+
+// AddRetryMarker leaves a line in the chat, after its latest turn's items, on when Studio tries
+// that turn again, or that it no longer does (internal/retry).
+func (s *Service) AddRetryMarker(ctx context.Context, envID, chatID, text string) error {
+	t, err := s.Store.LastChatTurn(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	it := store.ChatItem{ChatID: chatID, TurnID: t.ID, Kind: KindMarker, Body: encodeBody(&MarkerBody{Kind: MarkerRetry, Text: text})}
 	if _, err := s.Store.AddChatItem(ctx, it); err != nil {
 		return err
 	}

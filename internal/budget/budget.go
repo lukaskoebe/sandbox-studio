@@ -54,6 +54,8 @@ const (
 	Ask = "ask"
 	// Next is a next step the agent set itself with `studio next`, at Acts (internal/nextstep).
 	Next = "next"
+	// Retry is a turn tried again after its model's limit or outage (internal/retry).
+	Retry = "retry"
 	// Own is a turn the harness started by itself, such as Claude Code's once a command it
 	// ran in the background ended (internal/chat claim).
 	Own = "own"

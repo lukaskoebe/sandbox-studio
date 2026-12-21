@@ -33,6 +33,7 @@ const (
 	MarkerUndo        = "undo"        // the user undid turns
 	MarkerJob         = "job"         // a job the chat's agent started, or its harness's own background task, ended
 	MarkerFallback    = "fallback"    // the model failed, and the turn goes on with the teammate's fallback
+	MarkerRetry       = "retry"       // the turn failed for its model's limit or outage, and Studio tries it again, or gave up
 )
 
 // MaxBody caps an item's stored body. Text beyond it is dropped and the body marked
@@ -196,7 +197,7 @@ type QuestionBody struct {
 
 // MarkerBody is a line between items: why a turn ended, an undo, a handover.
 type MarkerBody struct {
-	Kind string `json:"kind" enum:"stopped,interrupted,error,limit,notice,compaction,terminal,undo,job,fallback"`
+	Kind string `json:"kind" enum:"stopped,interrupted,error,limit,notice,compaction,terminal,undo,job,fallback,retry"`
 	Text string `json:"text"`
 	// Job is what ended, for a job marker.
 	Job *JobMarker `json:"job,omitempty"`

@@ -6,6 +6,7 @@ import {
   ArrowsLeftRightIcon,
   CaretRightIcon,
   CheckCircleIcon,
+  ClockClockwiseIcon,
   CompassIcon,
   EyeIcon,
   GitBranchIcon,
@@ -68,6 +69,7 @@ const markers: Record<MarkerKind, { icon: Icon; text: string }> = {
   undo: { icon: ArrowCounterClockwiseIcon, text: "Changes undone" },
   job: { icon: TerminalWindowIcon, text: "A job ended" },
   fallback: { icon: ArrowsLeftRightIcon, text: "Went on with the fallback" },
+  retry: { icon: ClockClockwiseIcon, text: "Tried again later" },
 }
 
 export type ItemContext = {

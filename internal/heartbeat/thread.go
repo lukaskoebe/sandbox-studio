@@ -459,7 +459,7 @@ func halfFull(u *chat.TurnUsage) bool {
 // t of run, when t left the context at least half full and the harness compacts on request. It
 // goes once the turn is over, before anything else waits for the chat.
 func (s *Service) compact(ctx context.Context, c store.Chat, t store.ChatTurn, run chat.FromRun) {
-	if !halfFull(chat.TurnView(t).Usage) || s.Plan == nil {
+	if t.StopReason == chat.StopInterrupted || !halfFull(chat.TurnView(t).Usage) || s.Plan == nil {
 		return
 	}
 	if _, ok, err := s.routineOf(ctx, c); err != nil || !ok {

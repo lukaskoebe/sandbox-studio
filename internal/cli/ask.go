@@ -210,7 +210,7 @@ func (c *call) finish(log chat.Log, turn chat.Turn, st *stream) error {
 		if it.Kind == chat.KindAgent && it.Text != nil {
 			answer = append(answer, it.Text.Text)
 		}
-		if it.Kind == chat.KindMarker && it.Marker != nil {
+		if it.Kind == chat.KindMarker && it.Marker != nil && it.Marker.Kind != chat.MarkerRetry {
 			marker = it.Marker
 		}
 	}

@@ -780,6 +780,10 @@ func (s *Store) digestTurns(ctx context.Context, where string, args ...any) ([]T
 		case "tool":
 			d.Tools = append(d.Tools, ToolDigest{Title: title, Kind: sub, Status: status})
 		case "marker":
+			if sub == "retry" { // it follows the failure, which stays how the turn ended
+				d.MarkerText = strings.TrimSpace(d.MarkerText + " " + text)
+				continue
+			}
 			d.Marker, d.MarkerText = sub, text
 		}
 	}

@@ -10960,7 +10960,7 @@ export interface components {
         MarkerBody: {
             job?: components["schemas"]["JobMarker"];
             /** @enum {string} */
-            kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo" | "job" | "fallback";
+            kind: "stopped" | "interrupted" | "error" | "limit" | "notice" | "compaction" | "terminal" | "undo" | "job" | "fallback" | "retry";
             text: string;
         };
         McpPasteInBody: {
