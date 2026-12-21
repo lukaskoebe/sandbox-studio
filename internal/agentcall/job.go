@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -45,10 +46,10 @@ var (
 		})}
 	JobStopCall = Tool{agentproto.MethodJobStop,
 		"Stop a job: SIGTERM to its process group, SIGKILL 5 s later.",
-		obj([]string{"name"}, map[string]any{"name": str("The job's name or ID", "maxLength", 64)})}
+		obj([]string{"name"}, map[string]any{"name": str("The job's name or ID", "maxLength", 64), "force": map[string]any{"type": "boolean", "description": "Also when another chat started it"}})}
 	JobRestartCall = Tool{agentproto.MethodJobRestart,
 		"Stop a job if it runs and start it again with the same command.",
-		obj([]string{"name"}, map[string]any{"name": str("The job's name or ID", "maxLength", 64)})}
+		obj([]string{"name"}, map[string]any{"name": str("The job's name or ID", "maxLength", 64), "force": map[string]any{"type": "boolean", "description": "Also when another chat started it"}})}
 )
 
 func jobTools() []Tool {
@@ -58,9 +59,9 @@ func jobTools() []Tool {
 // jobHelpLines are `studio job`'s commands, for the help.
 var jobHelpLines = [][2]string{
 	{"job start [--name N] [--port P] [--after-turn] [--restart on-failure] -- <command...>", "Run a dev server, a build or a watcher as a job, apart from you, with its output kept. You hear of its exit at once, also mid-turn; --after-turn: once your turn ends. --restart on-failure or always: it starts again when it ends, and with the computer."},
-	{"job list", "This computer's jobs: running ones and the ones that ended today."},
+	{"job list", "This computer's jobs, your other chats' too: running ones and the ones that ended today."},
 	{"job logs <name> [-f]", "A job's output; -f follows it."},
-	{"job stop <name> / job restart <name>", "Stop a job, or start it again with the same command."},
+	{"job stop <name> / job restart <name>", "Stop a job, or start it again with the same command; --force for one another chat of yours started."},
 }
 
 const jobHelp = `studio job: long-running programs, such as a dev server, a watcher or a build in watch mode,
@@ -69,10 +70,10 @@ your harness stops, the chat and the computer's page list them, and the user can
 
   studio job start [--name N] [--port P] [--quiet | --after-turn]
                    [--restart never|on-failure|always [--retries N]] -- <command...>
-  studio job list [--json]               this computer's jobs
+  studio job list [--json]               this computer's jobs, and which chat started each
   studio job logs <name> [-f] [--all]    its output: the last 200 lines, -f follows, --all all Studio keeps
-  studio job stop <name>                 SIGTERM to its process group, SIGKILL 5 s later
-  studio job restart <name>              stop it if it runs, and start it again the same way
+  studio job stop <name> [--force]       SIGTERM to its process group, SIGKILL 5 s later
+  studio job restart <name> [--force]    stop it if it runs, and start it again the same way
 
   --name N    its name: letters, digits, dot, dash and underscore (default: the program's name,
               with -2, -3 for a second and third). A running job's name is its own
@@ -84,6 +85,7 @@ your harness stops, the chat and the computer's page list them, and the user can
   --retries N  how often in a row it starts again after it exits, 0 to 20 (default 5), 1 s after
               the first exit, then 2, 4 … at most 60 s; a run of a minute starts the count over
   --dir D     where it starts (default: here)
+  --force     stop or restart a job that another chat of yours started, which is refused otherwise
 
 One word after -- is a shell command line (studio job start -- 'npm run dev > dev.log'), more are
 a program and its arguments (studio job start -- npm run dev). It runs as you, through a login
@@ -134,15 +136,21 @@ func runJob(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	case "logs", "log":
 		return jobLogs(ctx, c, rest, env)
 	case "stop", "restart":
-		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
-			fmt.Fprintf(env.Stderr, "usage: studio job %s <name>\n", verb)
+		names := slices.DeleteFunc(slices.Clone(rest), func(a string) bool { return a == "--force" })
+		force := len(names) < len(rest)
+		if len(names) != 1 || strings.HasPrefix(names[0], "-") {
+			fmt.Fprintf(env.Stderr, "usage: studio job %s <name> [--force]\n", verb)
 			return ExitUsage
 		}
 		tool := agentproto.MethodJobStop
 		if verb == "restart" {
 			tool = agentproto.MethodJobRestart
 		}
-		raw, err := call(ctx, c, tool, map[string]any{"name": rest[0]})
+		in := map[string]any{"name": names[0]}
+		if force {
+			in["force"] = true
+		}
+		raw, err := call(ctx, c, tool, in)
 		if err != nil {
 			fmt.Fprintf(env.Stderr, "studio job %s: %v\n", verb, err)
 			return ExitFailed
@@ -420,7 +428,7 @@ func jobList(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	}
 	now := time.Now()
 	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tSTATE\tSINCE\tPORT\tCOMMAND")
+	fmt.Fprintln(tw, "NAME\tSTATE\tSINCE\tPORT\tSTARTED BY\tCOMMAND")
 	for _, j := range out.Jobs {
 		since := ClockAt(time.Unix(j.Started, 0), now)
 		state := "running"
@@ -436,10 +444,18 @@ func jobList(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		if len(cmd) > 60 {
 			cmd = cmd[:57] + "..."
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", j.Name, state, since, port, cmd)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", j.Name, state, since, port, clipOwner(j.Owner), cmd)
 	}
 	tw.Flush()
 	return ExitOK
+}
+
+// clipOwner keeps a long chat title from pushing the commands out of a list.
+func clipOwner(s string) string {
+	if r := []rune(s); len(r) > 36 {
+		return string(r[:35]) + "…"
+	}
+	return s
 }
 
 // jobFollow is how often logs -f asks for more.

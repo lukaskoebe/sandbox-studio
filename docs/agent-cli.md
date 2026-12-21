@@ -473,6 +473,11 @@ again only when its [restart policy](#restarting) says so.
   what the program started goes with it. `restart` stops it if it runs and starts the same
   command, in the same directory, as a new job of the same name (the chat that restarts it
   hears of its end, else the one that started it), the count of its restarts new.
+- **Other chats' jobs.** A computer's chats share its jobs: each sees them all in `studio job list`,
+  with who started them (this chat, or the other's title), and reads their logs. `stop` and
+  `restart` of a running job another chat started are refused, naming that chat, unless the agent
+  adds `--force`: a chat rarely knows what the other needs it for. The line the job leaves in its
+  own chat says that it was stopped. Terminals, and jobs whose chat is gone, need no `--force`.
 - **Records.** Studio keeps each job in the `jobs` table (migration 091, `internal/store/jobs.go`):
   the computer, name, command, directory, port, the chat and teammate that started it (the
   calling chat, as the guest reports it, when it is a chat of this computer), and its state:

@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,8 +117,15 @@ func (s *Service) toolList(ctx context.Context, sb store.Sandbox, _ json.RawMess
 		return nil, err
 	}
 	out := make([]agentproto.JobInfo, 0, len(list))
+	caller := agentproto.CallerChat(ctx)
 	for _, j := range list {
-		out = append(out, Info(j))
+		i := Info(j)
+		if title, ok := s.otherChat(ctx, j, caller); ok {
+			i.Owner = fmt.Sprintf("chat %q", title)
+		} else if j.ChatID != "" && j.ChatID == caller {
+			i.Owner = "this chat"
+		}
+		out = append(out, i)
 	}
 	return map[string]any{"jobs": out}, nil
 }
@@ -151,6 +159,33 @@ func (s *Service) toolLogs(ctx context.Context, sb store.Sandbox, params json.Ra
 	return agentproto.JobLogs{JobLog: l, Job: Info(j)}, nil
 }
 
+// otherChat is the title of the chat that started j, when that is another one than caller.
+func (s *Service) otherChat(ctx context.Context, j store.Job, caller string) (string, bool) {
+	if j.ChatID == "" || j.ChatID == caller {
+		return "", false
+	}
+	c, err := s.Store.Chat(ctx, j.EnvironmentID, j.ChatID)
+	if err != nil {
+		return "", false // the chat went
+	}
+	return cmp.Or(c.Title, "Untitled"), true
+}
+
+// guard refuses to stop or restart a job another chat started, unless the agent insists: the
+// chats of a computer see each other's jobs, and that chat may depend on it.
+func (s *Service) guard(ctx context.Context, j store.Job, verb string, force bool) error {
+	caller := agentproto.CallerChat(ctx)
+	if force || caller == "" {
+		return nil
+	}
+	title, ok := s.otherChat(ctx, j, caller)
+	if !ok {
+		return nil
+	}
+	return integrations.ToolError("%s belongs to another chat of yours, %q, which may depend on it. Leave it, unless the user asked for this or it is in the way "+
+		"and plainly forgotten: `studio job %s %s --force` does it anyway. `studio chats` shows what that chat is about.", j.Name, title, verb, j.Name)
+}
+
 func (s *Service) toolStop(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
 	var p agentproto.JobNameParams
 	if err := decode(params, &p); err != nil {
@@ -162,6 +197,9 @@ func (s *Service) toolStop(ctx context.Context, sb store.Sandbox, params json.Ra
 	}
 	if !j.Running() && !j.Waiting() {
 		return Info(j), nil
+	}
+	if err := s.guard(ctx, j, "stop", p.Force); err != nil {
+		return nil, err
 	}
 	j, err = s.Stop(ctx, j, store.JobByAgent)
 	if err != nil {
@@ -178,6 +216,11 @@ func (s *Service) toolRestart(ctx context.Context, sb store.Sandbox, params json
 	j, err := s.named(ctx, sb, p.Name)
 	if err != nil {
 		return nil, err
+	}
+	if j.Running() || j.Waiting() {
+		if err := s.guard(ctx, j, "restart", p.Force); err != nil {
+			return nil, err
+		}
 	}
 	chatID := ""
 	if id := agentproto.CallerChat(ctx); id != "" {

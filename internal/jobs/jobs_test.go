@@ -452,6 +452,44 @@ func TestStopAndRestart(t *testing.T) {
 	}
 }
 
+// A chat sees the jobs of the computer's other chats, and stops or restarts one only on purpose.
+func TestAnotherChatsJob(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	if _, err := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm", "run", "dev"}}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.s.Store.CreateChat(context.Background(), store.Chat{EnvironmentID: f.sb.EnvironmentID, SandboxID: f.sb.ID, Harness: "claude", Title: "Fix the login", State: store.ChatIdle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := func(chat string) string {
+		out, err := f.s.toolList(agentproto.WithCallerChat(context.Background(), chat), f.sb, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(map[string]any)["jobs"].([]agentproto.JobInfo)[0].Owner
+	}
+	if got := owner(f.chat.ID); got != "this chat" {
+		t.Errorf("its own chat reads %q", got)
+	}
+	if got := owner(other.ID); !strings.Contains(got, f.chat.Title) {
+		t.Errorf("another chat reads %q", got)
+	}
+	ctx := agentproto.WithCallerChat(context.Background(), other.ID)
+	raw, _ := json.Marshal(agentproto.JobNameParams{Name: "dev"})
+	if _, err := f.s.toolStop(ctx, f.sb, raw); !integrations.IsToolError(err) || !strings.Contains(err.Error(), "studio job stop dev --force") {
+		t.Fatalf("stop: %v", err)
+	}
+	if _, err := f.s.toolRestart(ctx, f.sb, raw); !integrations.IsToolError(err) {
+		t.Fatalf("restart: %v", err)
+	}
+	raw, _ = json.Marshal(agentproto.JobNameParams{Name: "dev", Force: true})
+	if out, err := f.s.toolStop(ctx, f.sb, raw); err != nil || out.(agentproto.JobInfo).State != store.JobStopped {
+		t.Fatalf("forced stop: %+v, %v", out, err)
+	}
+}
+
 func TestExitAtOnce(t *testing.T) {
 	f := newFixture(t)
 	f.g.exitAtOnce["dev"] = 127

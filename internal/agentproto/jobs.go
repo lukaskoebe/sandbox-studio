@@ -227,6 +227,8 @@ type JobStartParams struct {
 // MethodJobRestart.
 type JobNameParams struct {
 	Name string `json:"name"`
+	// Force stops or restarts a job another chat started, which is refused without it.
+	Force bool `json:"force,omitempty"`
 }
 
 // JobLogsParams are the arguments of MethodJobLogs.
@@ -258,8 +260,11 @@ type JobInfo struct {
 	StoppedBy string `json:"stoppedBy,omitempty"`
 	EndReason string `json:"endReason,omitempty"`
 	Chat      string `json:"chat,omitempty"`
-	Started   int64  `json:"started"`
-	Ended     int64  `json:"ended,omitempty"`
+	// Owner is whose job it is, in a list: this chat, or the other chat's title; empty when no
+	// chat of the computer started it.
+	Owner   string `json:"owner,omitempty"`
+	Started int64  `json:"started"`
+	Ended   int64  `json:"ended,omitempty"`
 	// Waits is computer or retry for an ended job that starts again; RetryAt is when.
 	Waits   string `json:"waits,omitempty"`
 	RetryAt int64  `json:"retryAt,omitempty"`
