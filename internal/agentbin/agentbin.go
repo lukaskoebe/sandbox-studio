@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 //go:embed all:dist
@@ -72,17 +73,26 @@ func Install(dir, arch string) error {
 	return errors.Join(shell, agent)
 }
 
-// install writes an executable to dst, unless it already holds data.
+// install writes an executable to dst, unless it already holds data. The modes are set outright,
+// also on what is there already: in the guest the files belong to root and the agent user runs
+// them, which a Studio that runs under a umask such as 077 would otherwise not let it.
 func install(dst string, data []byte) error {
 	removeAside(dst)
-	if cur, err := os.ReadFile(dst); err == nil && string(cur) == string(data) {
-		return nil
-	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
+	if err := executable(filepath.Dir(dst)); err != nil {
+		return err
+	}
+	if cur, err := os.ReadFile(dst); err == nil && string(cur) == string(data) {
+		return executable(dst)
+	}
 	tmp := dst + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o755); err != nil {
+		return err
+	}
+	if err := executable(tmp); err != nil { // before the rename: no VM sees it without
+		_ = os.Remove(tmp)
 		return err
 	}
 	err := rename(tmp, dst)
@@ -99,6 +109,22 @@ func install(dst string, data []byte) error {
 	// new file under the old one's inode, next to the old pages it cached, and every
 	// studio-agent it starts would run a mix of both. The sandboxes keep the old agent.
 	return fmt.Errorf("%w: replacing %s: %v", ErrInUse, filepath.Base(dst), err)
+}
+
+// executable gives a file or folder everyone's read and execute, whatever the umask took. It adds
+// to the mode there and touches nothing that has them. Windows keeps no such modes.
+func executable(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if mode := fi.Mode().Perm(); mode&0o755 != 0o755 {
+		return os.Chmod(path, mode|0o755)
+	}
+	return nil
 }
 
 // removeAside removes the files Studio 0.25 and 0.26 moved aside, once no sandbox holds them.
