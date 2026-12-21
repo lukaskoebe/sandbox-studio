@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.51.0 — 2026-12-22
 
 - **WebGPU in the agents' browser.** Turn it on under **Browser** in a teammate's settings, for pages
   that draw or compute with WebGPU. The browser has no GPU, so it runs on the CPU and large scenes
