@@ -9,6 +9,7 @@ test("Home and the sandbox's page say when its home or Docker disk is nearly ful
 }) => {
   const name = sandboxName("disks")
   const id = await api.createSandbox(name)
+  await api.guestReady(id)
   await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, {
     disks: [
       { name: "home", free: 150 * 2 ** 20, total: 4 * 2 ** 30 },
@@ -61,6 +62,7 @@ test("The low-disk strip opens the disk resize dialog", async ({
 }) => {
   const name = sandboxName("resize-disks")
   const id = await api.createSandbox(name)
+  await api.guestReady(id)
   await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, {
     disks: [{ name: "docker", free: 300 * 2 ** 20, total: 20 * 2 ** 30 }],
   })

@@ -108,8 +108,15 @@ export async function startStudio(
   let log = ""
   proc.stdout.on("data", (d: Buffer) => (log += d.toString()))
   proc.stderr.on("data", (d: Buffer) => (log += d.toString()))
+  // A test that ran out of time never gets to stop(): the worker's end takes its Studio along, or
+  // the retry finds the port taken.
+  const kill = () => proc.kill("SIGKILL")
+  process.once("exit", kill)
   const exited = new Promise<void>((resolve) =>
-    proc.on("exit", () => resolve())
+    proc.on("exit", () => {
+      process.off("exit", kill)
+      resolve()
+    })
   )
 
   const stop = async () => {

@@ -91,6 +91,7 @@ test("Details' tools say what to do with an empty mise, and with a guest from be
 }) => {
   const name = sandboxName("old-tools")
   const id = await api.createSandbox(name)
+  await api.guestReady(id)
   await api.json("PUT", `/api/e2e/sandboxes/${id}/tools`, { old: true })
   await page.goto(`/e/${env}/sandboxes/${id}`)
   const screen = page.getByRole("region", { name: `${name}'s screen` })
