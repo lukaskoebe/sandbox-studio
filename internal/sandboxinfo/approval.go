@@ -66,5 +66,8 @@ func (s *Service) approvalStatus(ctx context.Context, sb store.Sandbox, params j
 		}
 		out.Result, out.Settled = result, settled || errors.Is(err, store.ErrNotFound)
 	}
+	if out.Settled && s.Told != nil {
+		s.Told(ctx, a.ID)
+	}
 	return out, nil
 }

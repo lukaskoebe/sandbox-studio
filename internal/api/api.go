@@ -25,6 +25,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/decisions"
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/fallback"
@@ -61,7 +62,9 @@ type Server struct {
 	Store *store.Store
 	// Waiters wakes the actions held for an approval when the user answers it; nil wakes
 	// nobody, and they read the answer within a second.
-	Waiters   *approvals.Waiters
+	Waiters *approvals.Waiters
+	// Decisions tells the agents of the answers they had stopped waiting for; nil tells nobody.
+	Decisions *decisions.Service
 	Builds    BuildService
 	Sandboxes *sandboxes.Manager
 	Policy    *policy.Engine

@@ -77,6 +77,11 @@ func (s *Server) registerReviewFeedback(api huma.API) {
 		if in.Body.Preview {
 			return &struct{ Body FeedbackOut }{FeedbackOut{Text: text}}, nil
 		}
+		delivered := sent
+		sent = func() {
+			delivered()
+			s.Decisions.Told(ctx, in.ID)
+		}
 
 		from, err := s.reviewOf(ctx, approval)
 		if err != nil {

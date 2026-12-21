@@ -32,6 +32,9 @@ type Service struct {
 	// Kinds finds the integration that settles an approval kind (integrations.Set.Kind), for
 	// what became of a decided approval.
 	Kinds func(kind string) (integrations.ApprovalKind, bool)
+	// Told is told that the agent read a settled answer, so no prompt of its chat says it again
+	// (decisions.Service.Told).
+	Told func(ctx context.Context, approvalID string)
 }
 
 func (s *Service) ID() string                                 { return "sandbox-info" }

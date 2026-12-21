@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -61,6 +62,8 @@ type ResolveDraft struct {
 	State          string `json:"state,omitempty" enum:"resolved,discarded,failed" doc:"Empty until it is decided and, once approved, done"`
 	Result         string `json:"result,omitempty" doc:"Why resolving failed, thread by thread"`
 	Note           string `json:"note,omitempty" doc:"The user's note"`
+	// ChatID is the chat that asked, which hears of the answer (internal/decisions).
+	ChatID string `json:"chatId,omitempty" hidden:"true"`
 }
 
 // Resolve states.
@@ -201,6 +204,7 @@ func (s *Service) toolPullRequestResolve(ctx context.Context, sb store.Sandbox, 
 			draft.Teammate = tm.Name
 		}
 	}
+	draft.ChatID = agentproto.CallerChat(ctx)
 	payload, err := json.Marshal(draft)
 	if err != nil {
 		return nil, err

@@ -51,7 +51,7 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 			whose = []string{sb.TeammateID}
 		}
 	}
-	decided := false
+	decided, waited := false, s.Decisions.Waited(id)
 	// What the answer commits in the teammate's repository names the card (phase 4).
 	ans := &studiorepo.Answer{Approval: a.ID}
 	err = s.settingsEdit(studiorepo.WithAnswer(ctx, ans), env, whose, func(ctx context.Context) error {
@@ -85,6 +85,7 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	// Whatever holds an action for this approval hears of the answer here, whichever kind
 	// it is.
 	s.Waiters.Changed(id)
+	s.Decisions.Decided(ctx, a, d, waited)
 	a, err = s.Store.Approval(ctx, env, id)
 	return a, true, apiError(err)
 }

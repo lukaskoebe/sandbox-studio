@@ -55,6 +55,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/cli"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
+	"github.com/lukaskoebe/sandbox-studio/internal/decisions"
 	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/dnsproxy"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
@@ -85,6 +86,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/preview"
 	"github.com/lukaskoebe/sandbox-studio/internal/reminders"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
+	"github.com/lukaskoebe/sandbox-studio/internal/retry"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxinfo"
@@ -752,8 +754,10 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		log.Warn("checking MCP servers' installs", "err", err)
 	}
 	// Kinds reads integs when called, by when every integration is in it.
-	integs = append(integs, &sandboxinfo.Service{Store: st, Ports: hub.Ports, Level: engine.Level,
-		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }})
+	// What the user answers once nothing of the agent's waits for it, its chat's next prompt says.
+	answered := &decisions.Service{Store: st, Waiters: waits, Log: log.With("component", "decisions"),
+		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }}
+	integs = append(integs, &sandboxinfo.Service{Store: st, Ports: hub.Ports, Level: engine.Level, Kinds: answered.Kinds, Told: answered.Told})
 	// A teammate's chats see each other's work, and teammates ask each other; settles teammate.ask.
 	mates := &peers.Service{Store: st, Bus: bus, Log: log, Waiters: waits, Presence: presence, Level: engine.Level}
 	integs = append(integs, mates)
@@ -851,11 +855,13 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// (docs/notifications.md#also-tell-me-in); it is told of finished turns as they end, and the
 	// rest is set up with the API below.
 	notifier := &notify.Service{Store: st, Bus: bus, Log: log.With("component", "notify")}
-	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, Presence: presence, PromptNote: gitRemote.PromptNote, OnIdle: agentMem.ChatIdled, StopCause: mgr.StopCause,
+	retries := &retry.Service{Store: st, Log: log.With("component", "retry")}
+	chats := &chat.Service{Store: st, Guest: hub, Bus: bus, Log: log, Waiters: waits, Presence: presence, PromptNote: decisions.Notes(gitRemote.PromptNote, answered.PromptNote), OnIdle: agentMem.ChatIdled, StopCause: mgr.StopCause,
 		OnTaskDone: mgr.TaskDone, OnAgent: mcpServers.ChatAgent,
 		OnTurnEnd: func(c store.Chat, t store.ChatTurn, changed bool) {
 			mates.TurnEnded(c) // it may have answered another teammate's question
 			nexts.TurnEnded(c, t)
+			retries.TurnEnded(c, t)
 			// A quiet scheduled run, and Studio's /compact in a task's thread, aren't news.
 			if beats.TurnEnded(c, t, changed) {
 				notifier.TurnEnded(c, t, changed)
@@ -973,7 +979,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, MemRepo: memRepo, SettingsRepo: settingsRepo, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
 		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
-		Budget: turns, Reminders: rem, NextSteps: nexts, Notify: notifier}
+		Budget: turns, Reminders: rem, NextSteps: nexts, Notify: notifier, Decisions: answered}
+	answered.SendNote = apiServer.WatchMessenger().SendDeclinedNote
 	notifier.Call, notifier.Describe, notifier.Who = apiServer.NotifyCaller(), apiServer.NotifyApproval, apiServer.NotifyWho
 	// An environment's settings can live in a repository of its own, which the user clones on
 	// this computer: the files on main are the truth, applied as they land (internal/envrepo).
@@ -1029,6 +1036,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	rem.SetMessenger(apiServer.ReminderMessenger())
 	nexts.SetMessenger(apiServer.StepMessenger())
+	// A turn nobody is behind goes again after its model's limit or outage.
+	retries.Use(chats, apiServer.WhyFailed, apiServer.SendRetry)
+	go retries.Run(ctx)
 	mates.SetMessenger(apiServer.PeerMessenger())
 	// A network scan the gateway refused is told to the computer's running chat, once.
 	engine.SetScanNews(apiServer.ScanNews)

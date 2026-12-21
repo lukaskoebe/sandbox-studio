@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -52,6 +53,8 @@ type CommentDraft struct {
 	PostedURL      string `json:"postedUrl,omitempty" doc:"The posted comment's web URL"`
 	Result         string `json:"result,omitempty" doc:"Why posting failed"`
 	Note           string `json:"note,omitempty" doc:"The user's note"`
+	// ChatID is the chat that asked, which hears of the answer (internal/decisions).
+	ChatID string `json:"chatId,omitempty" hidden:"true"`
 }
 
 // Comment states.
@@ -148,6 +151,7 @@ func (s *Service) toolPullRequestComment(ctx context.Context, sb store.Sandbox, 
 	if draft.Pictures, err = s.copyPictures(ctx, sb, files); err != nil {
 		return nil, err
 	}
+	draft.ChatID = agentproto.CallerChat(ctx)
 	payload, err := json.Marshal(draft)
 	if err != nil {
 		s.removePictures(draft.Pictures)
