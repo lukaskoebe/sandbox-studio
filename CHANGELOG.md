@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.52.0 — 2026-12-22
 
 - **microsandbox 0.8.7.** Fixes a rare crash of Studio while a computer starts, connections that
   stalled when both sides sent a lot at once, and computers that hung while they shut down. Studio
