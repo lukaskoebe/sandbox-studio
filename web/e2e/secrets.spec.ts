@@ -58,7 +58,11 @@ test("a secret reaches the guest only as its placeholder", async ({
   await expect(term.line(placeholder)).toHaveCount(1)
 
   page.off("response", record)
-  const bodies = await Promise.all(responses)
+  // The body of a response the page dropped halfway may never come, and the page didn't read it.
+  const dropped = page.waitForTimeout(5000).then(() => "")
+  const bodies = await Promise.all(
+    responses.map((body) => Promise.race([body, dropped]))
+  )
   expect(bodies.length).toBeGreaterThan(0)
   for (const path of [
     `/api/environments/${env}/secrets`,

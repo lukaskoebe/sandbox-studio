@@ -559,10 +559,19 @@ func TestHubHelloLimits(t *testing.T) {
 
 	closedWithin := func(t *testing.T, sess *yamux.Session, d time.Duration, what string) {
 		t.Helper()
-		select {
-		case <-sess.CloseChan():
-		case <-time.After(d):
-			t.Fatalf("%s: the hub kept the connection open past %s", what, d)
+		late := time.After(d)
+		for {
+			select {
+			case <-sess.CloseChan():
+				return
+			case <-late:
+				t.Fatalf("%s: the hub kept the connection open past %s", what, d)
+			case <-time.After(100 * time.Millisecond):
+				// Windows may not tell a pending read (hangUpHeard), but fails a write.
+				if runtime.GOOS == "windows" {
+					go func() { _, _ = sess.Ping() }()
+				}
+			}
 		}
 	}
 	dialSession := func(t *testing.T) *yamux.Session {

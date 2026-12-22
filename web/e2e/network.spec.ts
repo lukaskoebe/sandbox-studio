@@ -112,6 +112,57 @@ test("a page opened as a connection is held shows its approval at once", async (
   await api.dismissApprovals()
 })
 
+// The same race with the socket open: the change's notice comes while the page's first read, which
+// answered from before the change, is still under way.
+test("a change made while a page reads for the first time shows once the page is there", async ({
+  page,
+  api,
+  env,
+}) => {
+  const host = freshHost("meanwhile")
+  let told!: () => void
+  const notice = new Promise<void>((resolve) => (told = resolve))
+  await page.routeWebSocket("**/api/live", (ws) => {
+    const studio = ws.connectToServer()
+    studio.onMessage((message) => {
+      ws.send(message)
+      if (String(message).includes('"topic":"rules"')) told()
+    })
+  })
+  let environments = 0
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/environments")) environments++
+  })
+  let answered!: () => void
+  const firstRead = new Promise<void>((resolve) => (answered = resolve))
+  let land!: () => void
+  const landed = new Promise<void>((resolve) => (land = resolve))
+  let reads = 0
+  await page.route(`**/api/environments/${env}/rules`, async (route) => {
+    if (reads++ > 0) return route.continue()
+    const response = await route.fetch()
+    answered()
+    await landed
+    await route.fulfill({ response })
+  })
+
+  // The socket has opened, and had the environments read again, before the page reads the rules.
+  await page.goto(`/e/${env}/secrets`)
+  await expect.poll(() => environments).toBeGreaterThan(1)
+  expect(reads).toBe(0)
+  await page.getByRole("link", { name: "Network", exact: true }).click()
+  await firstRead
+  await api.json("POST", `/api/environments/${env}/rules`, {
+    host,
+    action: "deny",
+  })
+  await notice
+  land()
+  await expect(
+    page.getByRole("cell", { name: host, exact: true })
+  ).toBeVisible()
+})
+
 test("requests that arrive together from one sandbox are one card; Allow all makes a rule per host", async ({
   page,
   api,

@@ -4,6 +4,8 @@
 
 - **Old approval cards no longer keep a schedule from running.** A run or a check-in waits only while
   a request is held for your answer. When one is skipped for that, it says which request it was.
+- **Fixed: a page could stay on an old state**, such as an MCP server on "Installing…" or a plan on
+  "Drafting", when something changed while the page was opening.
 
 ## v0.52.0 — 2026-12-22
 
