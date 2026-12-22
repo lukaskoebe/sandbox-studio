@@ -1086,7 +1086,8 @@ function PushReview({
             )}
           </div>
         )}
-        <div className="sticky bottom-0 flex min-w-0 items-center gap-2 bg-background p-2 @3xl:static @3xl:ml-auto @3xl:p-0">
+        {/* The line above it stays where the opened lines scroll under. */}
+        <div className="sticky bottom-0 -mt-px flex min-w-0 items-center gap-2 border-t bg-background p-2 @3xl:static @3xl:mt-0 @3xl:ml-auto @3xl:border-t-0 @3xl:p-0">
           <DropdownMenu>
             <DropdownMenuTrigger
               render={

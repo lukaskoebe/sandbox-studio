@@ -292,8 +292,16 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
   await inside()
   await fits(page)
   await picture(page, info, "push-open")
-  await decision.getByRole("button", { name: "Hide the note" }).tap()
-  await decision.getByRole("button", { name: "Edit the pull request" }).tap()
+  // With a computer's width the lines are one, under the opened ones.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(decision).toBeVisible()
+  await picture(page, info, "push-open-wide")
+  await decision.getByRole("button", { name: "Hide the note" }).click()
+  await decision.getByRole("button", { name: "Edit the pull request" }).click()
+  const wide = (await decision.boundingBox())!
+  expect(wide.height).toBeLessThan(110)
+  await picture(page, info, "push-wide")
+  await page.setViewportSize({ width: 390, height: 844 })
 
   // Chat shows the chat, and Changes the push again.
   const chatTab = dock(page).getByRole("button", { name: "Chat" })
