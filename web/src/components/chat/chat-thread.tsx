@@ -72,7 +72,7 @@ import {
   type useChat,
   isOwnMessage,
 } from "@/lib/chats"
-import { holdPlace } from "@/lib/hold-place"
+import { holdPlace, releasePlace } from "@/lib/hold-place"
 import { useChatStepsSetting } from "@/lib/chat-steps-setting"
 import { newThreadWith } from "@/lib/new-thread"
 import { usePreviewSetting } from "@/lib/preview-setting"
@@ -600,7 +600,9 @@ function LoadEarlier({
 function FollowSent({ sent }: { sent?: number }) {
   const { scrollToEnd } = useMessageScroller()
   useEffect(() => {
-    if (sent !== undefined) scrollToEnd({ behavior: "auto" })
+    if (sent === undefined) return
+    releasePlace()
+    scrollToEnd({ behavior: "auto" })
   }, [sent, scrollToEnd])
   return null
 }

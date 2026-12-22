@@ -17,7 +17,7 @@ const margin = 12
 /**
  * The buttons over a thread scrolled up from its end: to the closest message of the user's above
  * the view, and to the end. Each click goes one message of theirs further up; past the first
- * loaded one it loads the turns before it.
+ * loaded one it loads the turns before it, until one of theirs is among them.
  */
 export function ScrollButtons({
   earlier,
@@ -32,6 +32,11 @@ export function ScrollButtons({
   const scrollable = useMessageScrollerScrollable()
   const [above, setAbove] = useState(false)
   const [loading, setLoading] = useState(false)
+  // As the last render has them: loading turns changes both.
+  const latest = useRef({ earlier, onLoadEarlier })
+  useEffect(() => {
+    latest.current = { earlier, onLoadEarlier }
+  })
 
   useEffect(() => {
     const viewport = viewportOf(ref.current)
@@ -65,9 +70,19 @@ export function ScrollButtons({
     if (jump() || earlier === 0) return
     setLoading(true)
     try {
-      await onLoadEarlier()
-      // The turns are on the page, and the reading place kept, after the next paint.
-      requestAnimationFrame(() => requestAnimationFrame(jump))
+      for (;;) {
+        const { earlier: left, onLoadEarlier: load } = latest.current
+        const viewport = viewportOf(ref.current)
+        if (viewport) holdPlace(viewport)
+        await load()
+        // The turns are on the page, and the reading place kept, after the next paint.
+        await new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done))
+        )
+        // Nothing came when the thread was closed, or scrolling loads them already.
+        const now = latest.current.earlier
+        if (!ref.current || jump() || now === 0 || now >= left) return
+      }
     } catch (err) {
       toast.error(errorMessage(err))
     } finally {

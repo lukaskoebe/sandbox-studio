@@ -177,6 +177,50 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   await row.getByRole("link", { name: `New session with ${name}` }).click()
   await expect(page).toHaveURL(/term=claude-3/)
   expect(await sessions()).toEqual(["claude", "claude-2", "claude-3"])
+
+  // The last one ended while another page showed: it starts one, and not a second beside it.
+  const home = page.getByRole("link", { name: "Home", exact: true })
+  await home.click()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/?$`))
+  const end = (session: string) =>
+    api.json(
+      "DELETE",
+      `/api/environments/${env}/sandboxes/${sb}/sessions/${session}`
+    )
+  for (const s of await sessions()) await end(s)
+  await row.hover()
+  await row.getByRole("link", { name: `New session with ${name}` }).click()
+  await expect(page).toHaveURL(/term=claude(&|$)/)
+  await expect
+    .poll(() => page.getByRole("button", { name: "New session" }).isEnabled())
+    .toBe(true)
+  expect(await sessions()).toEqual(["claude"])
+
+  // Ended on this page, the button starts the next one.
+  await end("claude")
+  await page.getByRole("button", { name: "New session" }).click()
+  await expect.poll(sessions).toEqual(["claude"])
+
+  // One that is up only after the user went elsewhere leaves them there.
+  let up = () => {}
+  const wait = new Promise<void>((done) => (up = done))
+  await page.route("**/sessions", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback()
+    const response = await route.fetch()
+    await wait
+    await route.fulfill({ response })
+  })
+  await page.getByRole("button", { name: "New session" }).click()
+  await expect.poll(sessions).toEqual(["claude", "claude-2"])
+  await home.click()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/?$`))
+  const answered = page.waitForResponse(
+    (r) => r.url().endsWith("/sessions") && r.request().method() === "POST"
+  )
+  up()
+  await answered
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/?$`))
 })
 
 test("a terminal-only teammate's settings sign out its computers and have no check-ins", async ({

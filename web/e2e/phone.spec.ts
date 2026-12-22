@@ -195,6 +195,14 @@ test("a thread's bar switches between the chat and the computer", async ({
   await expect(screen).toHaveCount(0)
   await expect(tab("Chat")).toHaveAttribute("aria-pressed", "true")
 
+  // So does the header's Back, which then leaves the thread.
+  await tab("Files").tap()
+  await expect(screen).toBeVisible()
+  await page.getByRole("button", { name: "Back" }).tap()
+  await expect(screen).toHaveCount(0)
+  await expect(message).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`thread=${chat.id}`))
+
   // A request whose card the open computer hides is a tap away, in the header.
   await tab("Terminal").tap()
   const host = `dock-${Math.random().toString(36).slice(2, 8)}.example.org`
