@@ -1041,6 +1041,38 @@ func TestSetModelSwitchesTheRunningClaude(t *testing.T) {
 	}
 }
 
+// A session resumed on the settings' model is told so: Claude Code keeps it on the model it ran on
+// last otherwise.
+func TestResumeNamesTheDefaultModel(t *testing.T) {
+	setHome(t)
+	s := startShim(t)
+	id := s.open(t)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+	defer cancel()
+	if err := s.conn.SetModel(ctx, id, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if resp := s.prompt(t, id, "say hi"); resp.StopReason != acp.StopEndTurn {
+		t.Fatalf("response: %+v", resp)
+	}
+	if first := s.argvs(t)[0]; flagOf(first, "--model") != "" {
+		t.Fatalf("a new session: %q", first)
+	}
+	if err := s.conn.SetModel(ctx, id, "claude-refused-5"); err != nil { // starts Claude Code again
+		t.Fatal(err)
+	}
+	if err := s.conn.SetModel(ctx, id, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if resp := s.prompt(t, id, "say again"); resp.StopReason != acp.StopEndTurn {
+		t.Fatalf("response: %+v", resp)
+	}
+	argv := s.argvs(t)
+	if last := argv[len(argv)-1]; len(argv) != 2 || flagOf(last, "--resume") != id || flagOf(last, "--model") != "default" {
+		t.Fatalf("resumed: %q", argv)
+	}
+}
+
 // The thinking level goes to the running Claude Code as a setting, and to a new one as --effort,
 // which only starting again takes back.
 func TestSetEffortReachesTheRunningClaude(t *testing.T) {

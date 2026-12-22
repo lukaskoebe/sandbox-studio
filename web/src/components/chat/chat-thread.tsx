@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
@@ -39,7 +40,7 @@ import { OfflineOff } from "@/components/offline"
 import { QueuedPrompts } from "@/components/chat/queued-prompts"
 import { TurnFooter } from "@/components/chat/turn-footer"
 import { ArtifactCards } from "@/components/artifacts/card"
-import { useArtifacts } from "@/components/artifacts/panel"
+import { artifactsPath, useArtifacts } from "@/components/artifacts/panel"
 import { ChatReminder } from "@/components/reminders"
 import {
   SandboxStateBanner,
@@ -139,14 +140,17 @@ export function ChatThread({
     !!teammate?.studioRepo
   )
   const ended = log.turns.filter((t) => t.endedAt).length
-  const { refetch } = artifacts
+  const queryClient = useQueryClient()
   const enabled = !!teammate?.studioRepo
   useEffect(() => {
     if (!enabled) return
-    void refetch()
-    const t = setTimeout(() => void refetch(), 3000)
+    // The Artifacts tab's list of all of them too, which may be open beside the chat.
+    const again = () =>
+      void queryClient.invalidateQueries({ queryKey: ["get", artifactsPath] })
+    again()
+    const t = setTimeout(again, 3000)
     return () => clearTimeout(t)
-  }, [ended, enabled, refetch])
+  }, [ended, enabled, queryClient])
   return (
     <ChatLog
       env={env}

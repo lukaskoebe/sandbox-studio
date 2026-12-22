@@ -6,6 +6,11 @@
   a request is held for your answer. When one is skipped for that, it says which request it was.
 - **Fixed: a page could stay on an old state**, such as an MCP server on "Installing…" or a plan on
   "Drafting", when something changed while the page was opening.
+- **Fixed: a chat stayed on its old model** after you changed its teammate's model. Existing chats now
+  go on with the new one from their next message, also with Claude Code.
+- **Fixed: Open on an artifact's new version showed the old one** when the artifact was already open.
+- **Stopping a job no longer moves its chat to the top of the list**, and neither does an idle agent
+  that Studio puts away. A job that ends by itself still does.
 
 ## v0.52.0 — 2026-12-22
 

@@ -1235,6 +1235,40 @@ func TestModelSwitchGoesWithTheNextPrompt(t *testing.T) {
 	}
 }
 
+// TestDefaultModelReachesAnExistingChat: a chat on the teammate's model follows it to another one,
+// while its agent runs and when the session is reopened, which the agent would leave on the model
+// it ran on last. A new session has it from the settings.
+func TestDefaultModelReachesAnExistingChat(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: make([]acptest.Turn, 6), RefuseModel: []string{"gone"}})
+	send := func(def string, want ...string) {
+		t.Helper()
+		l := f.launch()
+		l.ModelName, l.DefaultModel = def, def
+		turn, err := f.s.Send(context.Background(), f.sb.EnvironmentID, f.chat.ID, l, Prompt{Text: "go"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.wait(t, turn.ID)
+		if got := f.agent.SwitchedModels(); strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Fatalf("on %s: switched to %q; want %q", def, got, want)
+		}
+	}
+	reopen := func() {
+		t.Helper()
+		f.s.get(f.chat.ID).conn.Close()
+		waitGone(t, f)
+	}
+	send("small")
+	send("big", "big")
+	send("big", "big")
+	reopen()
+	send("small", "big", "small")
+	send("small", "big", "small")
+	// An agent that doesn't know the default by that name goes on with what it has.
+	reopen()
+	send("gone", "big", "small")
+}
+
 // The chat's thinking level goes to the agent before the prompt, once: one the model lacks becomes
 // the next lower one, a new model gets it again, and one without levels answers all the same.
 func TestEffortGoesWithTheNextPrompt(t *testing.T) {
@@ -1278,6 +1312,24 @@ func TestEffortGoesWithTheNextPrompt(t *testing.T) {
 		set("high", "high", def)
 	} else if again != 1 {
 		t.Fatalf("%d agent starts going back to the model's own level; want 1", again)
+	}
+}
+
+// A job that was stopped is no news in its chat; one that ended by itself is.
+func TestJobMarkerStopped(t *testing.T) {
+	for _, c := range []struct {
+		m    JobMarker
+		want bool
+	}{
+		{JobMarker{State: store.JobStopped, StoppedBy: store.JobByUser}, true},
+		{JobMarker{State: store.JobEnded, EndReason: store.JobEndComputer}, true},
+		{JobMarker{State: store.JobEnded, EndReason: EndAgent}, true},
+		{JobMarker{State: store.JobExited, Code: 1}, false},
+		{JobMarker{State: store.JobEnded, EndReason: store.JobEndUnexpected}, false},
+	} {
+		if got := c.m.stopped(); got != c.want {
+			t.Errorf("%+v: stopped %v; want %v", c.m, got, c.want)
+		}
 	}
 }
 

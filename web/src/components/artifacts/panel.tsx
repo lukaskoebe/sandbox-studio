@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useWideScreen } from "@/components/side-panel"
 import { toast } from "sonner"
@@ -58,6 +58,8 @@ export type ArtifactsChange = Partial<
   Pick<ScreenSearch, "artifact" | "version" | "compare" | "artifacts">
 > & { full?: boolean; push?: boolean }
 
+export const artifactsPath = "/api/environments/{env}/teammates/{id}/artifacts"
+
 /** The teammate's artifacts, all of them or those of one chat. */
 export function useArtifacts(
   env: string,
@@ -67,7 +69,7 @@ export function useArtifacts(
 ) {
   return $api.useQuery(
     "get",
-    "/api/environments/{env}/teammates/{id}/artifacts",
+    artifactsPath,
     { params: { path: { env, id: teammate }, query: { chat: chat ?? "" } } },
     { enabled }
   )
@@ -121,6 +123,24 @@ export function ArtifactsPanel({
   const all = useArtifacts(env, teammate.id)
   const mine = useArtifacts(env, teammate.id, chatId, !!chatId)
   const offline = useOffline()
+  const opened = all.data?.artifacts.find((a) => a.path === search.artifact)
+  // A version just made, opened from its card, may not be in the list yet: it is read again, and
+  // the version shows meanwhile. One that still isn't in it is gone, and the latest shows.
+  const version = search.artifact ? search.version : undefined
+  const unknown =
+    !!version && !!all.data && !opened?.versions.some((v) => v.hash === version)
+  const [looked, setLooked] = useState<string>()
+  const { refetch } = all
+  useEffect(() => {
+    if (!unknown || offline) return
+    let on = true
+    void refetch().then(() => {
+      if (on) setLooked(version)
+    })
+    return () => {
+      on = false
+    }
+  }, [unknown, offline, version, refetch])
   if (search.artifact && offline)
     return <NeedsStudio title="This artifact needs Studio" />
   if (search.artifact)
@@ -128,10 +148,8 @@ export function ArtifactsPanel({
       <OpenArtifact
         env={env}
         teammate={teammate}
-        artifact={
-          all.data?.artifacts.find((a) => a.path === search.artifact) ??
-          undefined
-        }
+        artifact={opened}
+        unlisted={unknown && looked !== version}
         loading={all.isPending}
         chatId={chatId}
         path={search.artifact}
@@ -314,6 +332,7 @@ function OpenArtifact({
   env,
   teammate,
   artifact,
+  unlisted,
   loading,
   chatId,
   path,
@@ -324,6 +343,8 @@ function OpenArtifact({
   env: string
   teammate: Teammate
   artifact?: Artifact
+  /** The version asked for isn't in the artifact's list yet. */
+  unlisted: boolean
   loading: boolean
   chatId?: string
   path: string
@@ -340,7 +361,8 @@ function OpenArtifact({
   const kind = artifact?.kind ?? fileKind(path)
   const versions = artifact?.versions ?? []
   const current =
-    versions.find((v) => v.hash === search.version) ?? versions.at(0)
+    versions.find((v) => v.hash === search.version) ??
+    (unlisted ? undefined : versions.at(0))
   // A wip/ version is read from its commit like any other.
   const ref = current?.hash ?? search.version
   const comparing = search.compare !== undefined && versions.length > 1

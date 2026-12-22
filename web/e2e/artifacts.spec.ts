@@ -307,6 +307,62 @@ test("a chat's artifacts show as cards, open in the Artifacts tab, and compare",
   await shoot(p, "repository")
 })
 
+// The Artifacts tab open on a version goes to a newer one, made meanwhile, from its card.
+test("a new version's card opens it while the old one is open", async ({
+  page: p,
+  api,
+  env,
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const tm = await addTeammate(api, env, `Drafts ${suffix}`, iris)
+  const sb = await api.createSandbox(`drafts-${suffix}`, tm)
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
+  await api.json("PUT", `/api/environments/${env}/teammates/${tm}/repository`, {
+    on: true,
+  })
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!.id
+  await p.goto(`/e/${env}/teammates/${tm}?thread=${chat}`)
+  const thread = p.getByRole("main")
+  const cards = thread.getByRole("article", { name: "Page: Report" })
+  const frame = p.locator('iframe[title="Report"]')
+  const draft = async (n: number) => {
+    await thread
+      .getByRole("textbox", { name: "Message" })
+      .fill(`Write draft ${n}`)
+    await thread.getByRole("button", { name: "Send" }).click()
+    await expect(
+      thread.getByText("Nothing new since the last run.")
+    ).toHaveCount(n)
+    const pushed = await api.push(sb, {
+      url: remote,
+      file: `${dir}/report.html`,
+      content: `<!doctype html><title>Report</title><p>This is draft ${n}</p>`,
+      message: `Draft ${n}\n\nChat: ${chat}`,
+    })
+    expect(pushed.error, pushed.output).toBeUndefined()
+    await expect(cards).toHaveCount(n)
+    await cards.last().getByRole("button", { name: "Open Report" }).click()
+    await expect(
+      frame.contentFrame().getByText(`This is draft ${n}`)
+    ).toBeVisible()
+    await expect(p.getByRole("combobox", { name: "Version" })).toContainText(
+      `v${n} · latest`
+    )
+    // A commit counts for the turn of its second.
+    await p.waitForTimeout(1100)
+  }
+  await draft(1)
+  await draft(2)
+  await draft(3)
+  // An older card still opens its own version.
+  await cards.first().getByRole("button", { name: "Open Report" }).click()
+  await expect(frame.contentFrame().getByText("This is draft 1")).toBeVisible()
+})
+
 // A page that posts Studio its messages on its own: without a click it opens nothing, a link out
 // it asks about keeps its address while asked, only web and mail addresses are asked about, and a
 // page that moves its frame elsewhere is replaced with a notice.
