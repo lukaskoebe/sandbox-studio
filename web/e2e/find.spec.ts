@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import type { Page } from "@playwright/test"
 import {
   addTeammate,
@@ -175,4 +177,50 @@ test("Ctrl+F finds on any other page", async ({ page, env }) => {
   await expect(page.getByRole("search")).toContainText("No results")
   await find.press("Escape")
   await expect(find).toHaveCount(0)
+})
+
+// The script the guest runs in the agents' browser, from its Go source, on a page with what
+// could trip it: the e2e build's browser has no pages of its own.
+test("the agents' browser's find script marks what a page shows and scrolls to it", async ({
+  page,
+}) => {
+  const source = readFileSync(
+    join(import.meta.dirname, "../../internal/guest/browser_find.go"),
+    "utf8"
+  )
+  const script = /const findTextScript = `([^`]+)`/.exec(source)![1]
+  const find = (text: string, go = -1, matchCase = false) =>
+    page.evaluate(
+      script.replace("__QUERY__", () => JSON.stringify({ text, go, matchCase }))
+    )
+  await page.setContent(`
+    <style>.off { display: none } .far { margin-top: 3000px }</style>
+    <p>One nee<b>dle</b> here</p><p>nee</p><p>dle</p>
+    <p class="off">needle</p>
+    <input value="needle"><textarea>needle</textarea>
+    <script>const needle = "needle"</script>
+    <div id="host"></div>
+    <div id="box" style="height: 100px; overflow: auto">
+      <div style="height: 900px"></div><p>NEEDLE in a box</p>
+    </div>
+    <p class="far" id="far">The last needle</p>`)
+  await page.evaluate(() => {
+    const root = document.getElementById("host")!.attachShadow({ mode: "open" })
+    root.innerHTML = "<p>A shadow needle</p>"
+  })
+
+  expect(await find("needle")).toEqual({ count: 4, current: 0 })
+  expect(await marked(page)).toHaveLength(4)
+  expect(await marked(page, "studio-find-current")).toEqual(["needle"])
+  expect(await find("needle", 2)).toEqual({ count: 4, current: 2 })
+  await expect(page.getByText("NEEDLE in a box")).toBeInViewport()
+  expect(await find("needle", 3)).toEqual({ count: 4, current: 3 })
+  await expect(page.locator("#far")).toBeInViewport()
+  // Past the last it goes round to the first.
+  expect(await find("needle", 4)).toEqual({ count: 4, current: 0 })
+  await expect(page.getByText("One needle here")).toBeInViewport()
+  expect(await find("NEEDLE", -1, true)).toEqual({ count: 1, current: 0 })
+  expect(await find("const needle")).toEqual({ count: 0, current: -1 })
+  expect(await find("")).toEqual({ count: 0, current: -1 })
+  expect(await marked(page)).toEqual([])
 })
