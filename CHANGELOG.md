@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: some retries after a limit got lost.** When several of a chat's turns failed at a limit,
+  only the last one was tried again. Each is now, also after a restart of Studio, and a teammate that
+  used its turns of the day goes on the next day.
+- **Fixed: two cards for one pull request.** An agent that proposed a pull request again, to merge
+  into another branch, left the first card waiting.
+- **Fixed: agents heard some answers twice**, such as your note on a comment you declined.
+- **Fixed: New session was off once Claude Code had ended** in a terminal-only teammate's computer. A
+  session that takes a while to start no longer pulls you back to its page.
+- **Fixed on phones:** Back at the top shows the chat again when a file or a tab covers it, and a
+  computer that hangs while it starts can be stopped from a thread.
+- **Fixed: the jump to your last message** stopped where a long thread's earlier messages weren't
+  yours.
+- **Fixed: a downloaded file's name could run a command** if the agent used the copy command Studio
+  suggested for it.
+
 ## v0.51.0 — 2026-12-22
 
 - **WebGPU in the agents' browser.** Turn it on under **Browser** in a teammate's settings, for pages
