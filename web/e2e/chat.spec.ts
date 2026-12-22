@@ -604,6 +604,49 @@ test("a button goes from one of the user's messages to the one before, past what
   await expect(back).toHaveCount(0)
 })
 
+test("the button to the user's message before finds one behind pages of scheduled runs", async ({
+  page,
+  api,
+  env,
+}) => {
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Runs ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const id = await api.createSandbox(sandboxName("runs"), teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  const turns = `/api/e2e/chats/${chat.id}/turns`
+  await api.json("POST", turns, { count: 5 })
+  await api.json("POST", turns, { count: 90, runs: true })
+
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const messages = page
+    .getByRole("main")
+    .getByRole("region", { name: "Messages" })
+  await expect(messages.getByText("Answer 90", { exact: true })).toBeVisible()
+  await expect(messages.locator("[data-own]")).toHaveCount(0)
+  await messages.hover()
+  await page.mouse.wheel(0, -300)
+  // 40 turns are loaded, and the next 40 hold none of the user's either.
+  await page.getByRole("button", { name: "Your message before this" }).click()
+  await expect(
+    messages.getByText("Request 5", { exact: true }).first()
+  ).toBeInViewport({ timeout: 15_000 })
+  await shoot(
+    page,
+    "chat-jump-past-runs",
+    async () => {
+      await expect(messages.locator("[data-own]")).toHaveCount(5)
+    },
+    test.info().outputDir
+  )
+})
+
 test("the teammate's home marks only the threads with something new", async ({
   page,
   api,

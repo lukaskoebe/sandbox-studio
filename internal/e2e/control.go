@@ -44,7 +44,7 @@ var Recorded func(sandboxID string, x gateway.Exchange) bool
 
 // SeedChat adds count ended turns to a chat, each a request and its answer, as a long chat
 // has (POST /api/e2e/chats/{id}/turns). Studio sets it.
-var SeedChat func(ctx context.Context, chatID string, count int) error
+var SeedChat func(ctx context.Context, chatID string, count int, runs bool) error
 
 // Due makes a task's next run (kind "task"), pending reminders ("reminder", IDs joined by
 // commas, due at the same moment) or a teammate's check-in ("checkin", inside its window)
@@ -162,7 +162,8 @@ func HostDiskFree() (uint64, bool) {
 //	GET  /api/e2e/reviews                 the reviews posted to the upstream's pull requests
 //	GET  /api/e2e/pulls                   the pull requests opened on the upstream
 //	POST /api/e2e/chats/{id}/turns        {"count": 45}: ended turns "Request n" and "Answer n"
-//	                                    added to the chat, straight into the store
+//	                                    added to the chat, straight into the store; with
+//	                                    "runs": true its requests are a schedule's
 //	POST /api/e2e/environments/{env}/legacy-claude {"name": "Max"}: a Claude subscription whose
 //	                                    sign-in Studio holds, as an older Studio added them,
 //	                                    straight into the store; answers {"id"}
@@ -271,13 +272,14 @@ func (r *Runtime) Control() http.Handler {
 	})
 	mux.HandleFunc("POST /api/e2e/chats/{id}/turns", func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
-			Count int `json:"count"`
+			Count int  `json:"count"`
+			Runs  bool `json:"runs"`
 		}
 		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil || body.Count < 1 || body.Count > 500 {
 			http.Error(w, "want {count}, 1 to 500", http.StatusBadRequest)
 			return
 		}
-		if err := SeedChat(req.Context(), req.PathValue("id"), body.Count); err != nil {
+		if err := SeedChat(req.Context(), req.PathValue("id"), body.Count, body.Runs); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

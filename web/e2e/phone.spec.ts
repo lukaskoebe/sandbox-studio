@@ -198,6 +198,7 @@ test("a thread's bar switches between the chat and the computer", async ({
   // So does the header's Back, which then leaves the thread.
   await tab("Files").tap()
   await expect(screen).toBeVisible()
+  await picture(page, info, "files")
   await page.getByRole("button", { name: "Back" }).tap()
   await expect(screen).toHaveCount(0)
   await expect(message).toBeVisible()
@@ -213,6 +214,57 @@ test("a thread's bar switches between the chat and the computer", async ({
   ).toBeVisible()
   await picture(page, info, "request")
   await api.dismissApprovals()
+})
+
+test("a computer that hangs while it starts can be stopped from its thread", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  const { tm, sb, computer } = await worker(api, env, "Hang")
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!
+  // Running, while its agent doesn't answer yet.
+  const list = `/api/environments/${env}/sandboxes`
+  await page.route(
+    (url) => url.pathname === list,
+    async (route) => {
+      if (route.request().method() !== "GET") return route.fallback()
+      const response = await route.fetch()
+      const all = (await response.json()) as { id: string; agent?: unknown }[]
+      for (const s of all) if (s.id === sb) delete s.agent
+      await route.fulfill({ response, json: all })
+    }
+  )
+  await page.goto(`/e/${env}/teammates/${tm}?thread=${chat.id}&tab=terminal`)
+  await page.getByRole("button", { name: `More for ${computer}` }).tap()
+  const stop = page.getByRole("menuitem", { name: "Stop", exact: true })
+  await expect(stop).toBeVisible()
+  await fits(page)
+  await picture(page, info, "booting-menu")
+  await stop.tap()
+  await expect
+    .poll(
+      async () =>
+        (await api.json<{ id: string; status: string }[]>("GET", list))!.find(
+          (s) => s.id === sb
+        )?.status
+    )
+    .toBe("stopped")
+})
+
+test("turned to its side on the list of settings, a phone shows the first of them", async ({
+  page,
+  env,
+}, info) => {
+  await page.goto(`/e/${env}/settings`)
+  await expect(page.getByRole("link", { name: "General" })).toBeVisible()
+  await page.setViewportSize({ width: 844, height: 390 })
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/settings/general$`))
+  await expect(page.getByRole("main")).toContainText("General")
+  await picture(page, info, "settings-on-its-side")
 })
 
 test("a finger taps and scrolls the teammate's browser, and moves a pointer", async ({

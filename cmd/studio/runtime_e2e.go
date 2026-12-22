@@ -286,14 +286,18 @@ func registerControl(mux *http.ServeMux, st *store.Store, engine *policy.Engine,
 		return engine.Decide(ctx, policy.Request{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, SandboxName: sb.Name,
 			Host: host, Port: port, Browser: !curated, Curated: curated, RulesOnly: curated, Deferred: !curated, HTTP: &req})
 	}
-	e2e.SeedChat = func(ctx context.Context, chatID string, count int) error {
+	e2e.SeedChat = func(ctx context.Context, chatID string, count int, runs bool) error {
 		for i := 1; i <= count; i++ {
 			turn, err := st.StartChatTurn(ctx, chatID, store.OriginChat, "")
 			if err != nil {
 				return err
 			}
 			for _, it := range [][2]string{{"user", fmt.Sprintf("Request %d", i)}, {"agent", fmt.Sprintf("Answer %d", i)}} {
-				body, _ := json.Marshal(map[string]string{"text": it[1]})
+				b := map[string]any{"text": it[1]}
+				if runs && it[0] == "user" {
+					b["run"] = map[string]any{"taskId": "seeded", "runId": fmt.Sprintf("run-%d", i), "at": time.Now()}
+				}
+				body, _ := json.Marshal(b)
 				if _, err := st.AddChatItem(ctx, store.ChatItem{ChatID: chatID, TurnID: turn.ID, Kind: it[0], Body: body}); err != nil {
 					return err
 				}

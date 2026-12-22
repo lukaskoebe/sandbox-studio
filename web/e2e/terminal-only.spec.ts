@@ -199,6 +199,16 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   // Ended on this page, the button starts the next one.
   await end("claude")
   await expect.poll(sessions).toEqual([])
+  await shootStyles(
+    page,
+    "terminal-only-ended",
+    async () => {
+      await expect(
+        page.getByRole("button", { name: "New session" })
+      ).toBeEnabled()
+    },
+    test.info().outputDir
+  )
   await page.getByRole("button", { name: "New session" }).click()
   await expect.poll(sessions).toHaveLength(1)
 
