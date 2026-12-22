@@ -30,7 +30,8 @@ Each approval kind says whether it **blocks** the agent: it does when the agent 
 answer (a network request, a push, an MCP call at Review), it doesn't when the card is news or a
 suggestion. The flag lives on the kind's registration (`integrations.ApprovalKind.NoWait`), and
 the count that holds up runs and check-ins leaves those kinds out. Notifications stay as they
-are; suggestions (section 7) set their own. Built 2026-12-08.
+are; suggestions (section 7) set their own. Built 2026-12-08; since 2026-12-22 there is no flag, and
+only a request that is held right now holds up a run.
 
 ## 2. Jobs: background work in view
 

@@ -88,9 +88,6 @@ type ApprovalKind struct {
 	// review posted, with failed as its status when the forge refused it. settled is false
 	// while the decision is still being carried out. Nil: an approval is settled once decided.
 	Outcome func(ctx context.Context, a store.Approval) (result map[string]any, settled bool, err error)
-	// NoWait marks a kind the agent waits on no answer to: news for the user, or a request only
-	// the user acts on. Such cards don't hold up the computer's scheduled runs and check-ins.
-	NoWait bool
 	// Proposed, for a kind with which an agent proposes a change to configuration, says what
 	// every such card has in common (approvals.ProposedChange): what it changes and where in
 	// the environment file, the change as lines of that file, and why it can't be applied once
@@ -203,19 +200,6 @@ func (s Set) Proposed(ctx context.Context, a store.Approval) *approvals.Proposed
 		return nil
 	}
 	return p
-}
-
-// NoWaitKinds lists the approval kinds the agent waits on no answer to (ApprovalKind.NoWait).
-func (s Set) NoWaitKinds() []string {
-	var out []string
-	for _, i := range s {
-		for _, k := range i.ApprovalKinds() {
-			if k.NoWait {
-				out = append(out, k.Kind)
-			}
-		}
-	}
-	return out
 }
 
 // Tool returns the MCP tool a guest's call names, if an integration serves it.

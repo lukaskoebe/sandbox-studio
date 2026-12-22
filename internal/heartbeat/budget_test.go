@@ -51,10 +51,6 @@ func TestAScheduledRunWaitsPastTheTurnBudget(t *testing.T) {
 	if err != nil || card.Kind != budget.Kind || !strings.Contains(card.Subject, "used its 1 turn of the day") {
 		t.Fatalf("card: %+v (%v)", card, err)
 	}
-	// The card holds up no check-in: it's an agent's call no one waits on.
-	if pending, err := f.st.PendingApprovals(ctx, f.env.ID, "", budget.Kind); err != nil || pending != 0 {
-		t.Fatalf("pending without the no-wait kinds: %+v (%v)", pending, err)
-	}
 
 	// Allowed, the waiting run goes.
 	if err := turns.ApprovalKinds()[0].Decide(ctx, card, integrations.Decision{Action: integrations.Allow}); err != nil {
@@ -167,7 +163,6 @@ func TestARunWaitsForTheNextDaysTurns(t *testing.T) {
 	f.sandbox(runtime.StatusRunning, true)
 	turns := &budget.Service{Store: f.st, Now: func() time.Time { return f.now }}
 	f.svc.Budget = turns
-	f.svc.NoWait = []string{budget.Kind}
 	if err := f.st.SetTeammateTurnBudget(ctx, f.env.ID, f.teammate.ID, 1); err != nil {
 		t.Fatal(err)
 	}

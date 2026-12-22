@@ -132,7 +132,7 @@ func (s *Service) Tools() []integrations.Tool {
 
 // ApprovalKinds: the agent goes on with its work while its proposal waits.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: KindPublish, Decide: s.decide, Outcome: s.outcome, NoWait: true, Proposed: s.proposed}}
+	return []integrations.ApprovalKind{{Kind: KindPublish, Decide: s.decide, Outcome: s.outcome, Proposed: s.proposed}}
 }
 
 func (s *Service) publish(envID string) {

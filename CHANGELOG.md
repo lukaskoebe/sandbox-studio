@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Old approval cards no longer keep a schedule from running.** A run or a check-in waits only while
+  a request is held for your answer. When one is skipped for that, it says which request it was.
+
 ## v0.52.0 — 2026-12-22
 
 - **microsandbox 0.8.7.** Fixes a rare crash of Studio while a computer starts, connections that

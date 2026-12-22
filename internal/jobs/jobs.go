@@ -126,7 +126,7 @@ func (s *Service) ID() string                    { return "jobs" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: KindEnded, Decide: s.decideEnded, NoWait: true}}
+	return []integrations.ApprovalKind{{Kind: KindEnded, Decide: s.decideEnded}}
 }
 
 func (s *Service) Tools() []integrations.Tool {

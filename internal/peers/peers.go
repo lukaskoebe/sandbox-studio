@@ -68,7 +68,7 @@ func (s *Service) Routes() []gateway.VirtualHost { return nil }
 
 // ApprovalKinds: the agent that asked goes on meanwhile, so the card holds nothing up.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: KindAsk, Decide: s.decide, Outcome: s.outcome, NoWait: true}}
+	return []integrations.ApprovalKind{{Kind: KindAsk, Decide: s.decide, Outcome: s.outcome}}
 }
 
 func (s *Service) Jobs() []integrations.Job {

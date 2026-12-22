@@ -85,7 +85,4 @@ func TestOnItsOwn(t *testing.T) {
 	if TierOf("setTeammateOnItsOwn") != remote.StepUp || TierOf("stopTeammateOnItsOwn") != remote.Steer {
 		t.Error("tiers: raising it must need a passkey check, switching it off none")
 	}
-	if k, ok := s.Integrations.Kind(nextstep.Kind); !ok || !k.NoWait {
-		t.Error("a proposed step holds up scheduled runs")
-	}
 }

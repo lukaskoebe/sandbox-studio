@@ -1013,7 +1013,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	go notifier.Run(ctx)
 	// Heartbeats give teammates with open tasks their check-ins, and run scheduled tasks at their
 	// times, until ctx ends (docs/teammates.md).
-	beats.Sandboxes, beats.Chats, beats.Plan, beats.NoWait = mgr, chats, apiServer.ChatLaunch, integs.NoWaitKinds()
+	beats.Sandboxes, beats.Chats, beats.Plan, beats.Waiters = mgr, chats, apiServer.ChatLaunch, waits
 	apiServer.TaskRuns = beats
 	apiServer.Answers, answers.Stalled = answers, apiServer.Stalled
 	chats.Fallback, chats.Relaunch = apiServer.FallBack, apiServer.ChatRelaunch

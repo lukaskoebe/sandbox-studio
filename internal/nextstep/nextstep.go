@@ -141,7 +141,7 @@ func (s *Service) Jobs() []integrations.Job {
 
 // ApprovalKinds: no agent waits on a step's card, so it holds up no scheduled run or check-in.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Outcome: s.outcome, NoWait: true, Proposed: s.proposed}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, Outcome: s.outcome, Proposed: s.proposed}}
 }
 
 // SetMessenger gives the service what writes into chats, once the API server is up.

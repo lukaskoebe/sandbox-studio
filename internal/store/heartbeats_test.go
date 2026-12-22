@@ -200,38 +200,27 @@ func TestTeammateSandboxAndPendingApprovals(t *testing.T) {
 		t.Fatalf("latest sandbox: %+v (%v)", sb, err)
 	}
 
-	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID); err != nil || n != 0 {
-		t.Fatalf("no approvals yet: %d (%v)", n, err)
-	}
 	for _, subject := range []string{"github.com:443", "example.com:443"} {
-		if _, _, err := s.RequestApproval(ctx, Approval{EnvironmentID: work.ID, SandboxID: newer.ID, Kind: "network.request",
-			Subject: subject, Payload: json.RawMessage("{}")}); err != nil {
+		a, _, err := s.RequestApproval(ctx, Approval{EnvironmentID: work.ID, SandboxID: newer.ID, Kind: "network",
+			Subject: subject, Payload: json.RawMessage("{}")})
+		if err != nil {
 			t.Fatal(err)
 		}
+		if subject == "example.com:443" {
+			if _, err := s.db.ExecContext(ctx, "UPDATE approvals SET created_at = created_at - 60 WHERE id = ?", a.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID); err != nil || n != 2 {
-		t.Fatalf("pending approvals: %d (%v)", n, err)
+	if list, err := s.PendingApprovals(ctx, work.ID, newer.ID); err != nil || len(list) != 2 || list[0].Subject != "example.com:443" {
+		t.Fatalf("pending approvals, the oldest first: %+v (%v)", list, err)
 	}
-	if n, err := s.PendingApprovals(ctx, work.ID, older.ID); err != nil || n != 0 {
-		t.Fatalf("another sandbox's approvals: %d (%v)", n, err)
+	if list, err := s.PendingApprovals(ctx, work.ID, older.ID); err != nil || len(list) != 0 {
+		t.Fatalf("another sandbox's approvals: %+v (%v)", list, err)
 	}
-	// Kinds the agent waits on no answer to are left out when asked.
-	if _, _, err := s.RequestApproval(ctx, Approval{EnvironmentID: work.ID, SandboxID: newer.ID, Kind: "mcp.watched",
-		Subject: "news", Payload: json.RawMessage("{}")}); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID); err != nil || n != 3 {
-		t.Fatalf("all pending approvals: %d (%v)", n, err)
-	}
-	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID, "mcp.watched", "studio.report"); err != nil || n != 2 {
-		t.Fatalf("pending approvals but news: %d (%v)", n, err)
-	}
-	// What was refused while the teammate worked on its own holds nothing up.
+	// What was refused while the teammate worked on its own shows as denied, not as asked.
 	if _, _, err := s.RequestApproval(ctx, Approval{EnvironmentID: work.ID, SandboxID: newer.ID, Kind: "network", Subject: "alone.example:443", Alone: true, Payload: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
-	}
-	if n, err := s.PendingApprovals(ctx, work.ID, newer.ID, "mcp.watched", "studio.report"); err != nil || n != 2 {
-		t.Fatalf("with one refused alone: %d %v", n, err)
 	}
 	flags, err := s.SessionFlags(ctx, work.ID, time.Now().Add(-time.Hour), time.Now().Add(time.Minute))
 	if err != nil {
