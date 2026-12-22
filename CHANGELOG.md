@@ -6,6 +6,8 @@
   a request is held for your answer. When one is skipped for that, it says which request it was.
 - **Fixed: a page could stay on an old state**, such as an MCP server on "Installing…" or a plan on
   "Drafting", when something changed while the page was opening.
+- **Fixed: Back did nothing on a phone** in a chat you had switched to from a push, a file or an
+  artifact. It leaves the chat now, and the tab still opens where you were.
 - **Markdown as on GitHub**, in chats and in the files a teammate writes: task lists with checkboxes,
   nested lists, code in the colors of its language, strikethrough, alerts such as `> [!NOTE]`, folded
   `<details>`, footnotes, links to a section, reference links, and `<kbd>`, `<sub>` and `<sup>`. A

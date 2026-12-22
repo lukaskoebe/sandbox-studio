@@ -517,7 +517,8 @@ in for the rail beside the chat, the bezel's tabs and the top bar's layout switc
 the open tab fills the window, without the bezel: the computer's ⋯ is in the header, and what waits
 is in the header's count. Its counts and dots are the tabs' (`useScreenTabs` in
 `components/computer/use-screen-tabs.ts`). A tab opened over the chat is a step in the history, so
-the phone's Back shows the chat again.
+the phone's Back shows the chat again. **Chat** folds the computer (`fold` in the address) and keeps
+its tab and place, so a push in review is there again when the tab opens.
 
 The page reaches under a phone's rounded corners (`viewport-fit=cover`): the body pads its sides,
 and a strip under the bars keeps them off the home indicator. `e2e/phone.spec.ts` walks through

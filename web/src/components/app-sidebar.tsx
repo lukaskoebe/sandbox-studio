@@ -506,6 +506,7 @@ function TeammateRow({
     computer?: string
     tab?: string
     term?: string
+    fold?: boolean
   } = useSearch({ strict: false })
   const onPage = !!matchRoute({
     to: "/e/$env/teammates/$id",
@@ -540,6 +541,7 @@ function TeammateRow({
   const openTerminal = (t: AgentTerminal) =>
     onPage &&
     !search.thread &&
+    !search.fold &&
     search.tab === "terminal" &&
     search.computer === t.sandboxId &&
     search.term === t.name

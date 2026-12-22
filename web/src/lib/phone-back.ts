@@ -21,11 +21,13 @@ export function usePhoneBack(env: string, routeId: string) {
   const at = roots.get(routeId)
   // From the location alone: while a thread opens, the matched route is still the page before it.
   const outside = useRouterState({
-    select: ({ location }) =>
-      (location.search as { thread?: string }).thread ||
-      /\/chats\/[^/]/.test(location.pathname)
+    select: ({ location }) => {
+      // An older link to a thread names it as the chat, and leads on to it.
+      const { thread, chat } = location.search as Record<string, unknown>
+      return thread || chat || /\/chats\/[^/]/.test(location.pathname)
         ? undefined
-        : location.href,
+        : location.href
+    },
   })
   useEffect(() => {
     if (at) root = { env, to: at }

@@ -678,8 +678,8 @@ export function Breadcrumbs({ env }: { env: string }) {
   const up = () => {
     if (routeId === "/e/$env/teammates/$id") {
       // What covers the chat goes first, as with the phone's own Back.
-      if (search.thread && search.tab)
-        return goTeammate(params.id, { ...search, tab: undefined }, true)
+      if (search.thread && search.tab && !search.fold)
+        return goTeammate(params.id, { ...search, fold: true }, true)
       if (search.thread) return back.fromThread()
       if (search.profile === "settings" && search.open)
         return goTeammate(params.id, { profile: "settings" }, true)
