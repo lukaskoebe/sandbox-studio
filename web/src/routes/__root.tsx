@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router"
 import type { QueryClient } from "@tanstack/react-query"
 import { ApprovalNotices } from "@/components/approval-stack"
+import { FindHost } from "@/components/find-host"
 import { LoginWindowHost } from "@/components/mcp/login-window"
 import { StepUpDialog } from "@/components/step-up-dialog"
 import { registerWorker } from "@/lib/notifications"
@@ -55,6 +56,7 @@ function RootLayout() {
       <Outlet />
       <WindowEdges />
       <ApprovalNotices />
+      <FindHost />
       <LoginWindowHost />
       <StepUpDialog />
       <Toaster position="top-center" closeButton />

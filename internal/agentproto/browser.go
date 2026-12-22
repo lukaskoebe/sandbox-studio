@@ -78,6 +78,23 @@ const BrowserCursorAt = "cursor-at"
 // browser.CursorMap. It too runs the guest's own fixed, read-only script.
 const BrowserCursorMap = "cursor-map"
 
+// BrowserFind finds text in the page, for the user's Ctrl+F in the live view: Args [BrowserFind,
+// a BrowserFindQuery as JSON], answered as browser.FoundText. The guest runs its own fixed script
+// with the query in it, which marks the matches and scrolls to one; it changes nothing else.
+const BrowserFind = "find-text"
+
+// BrowserFindQuery is what BrowserFind looks for.
+type BrowserFindQuery struct {
+	Text      string `json:"text"` // none takes the marks off
+	MatchCase bool   `json:"matchCase"`
+	// Go is the match to go to, counting from 0 and going round, or less than 0 for the first
+	// one at or below the top of what shows.
+	Go int `json:"go"`
+}
+
+// MaxBrowserFind bounds a BrowserFindQuery's Text, in runes.
+const MaxBrowserFind = 200
+
 // BrowserDevToolsPort is the third: Args [BrowserDevToolsPort] answer {"port": n}, the port
 // the session's Chromium serves its debugging protocol and DevTools on, inside the VM, as
 // Chromium wrote it to DevToolsActivePort in the profile. The guest only reads the file; the

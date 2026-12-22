@@ -15,6 +15,7 @@ import {
   GitForkIcon,
   LinkIcon,
   ListChecksIcon,
+  MagnifyingGlassIcon,
   PencilSimpleIcon,
   PlusIcon,
   RepeatIcon,
@@ -551,6 +552,11 @@ export function Breadcrumbs({ env }: { env: string }) {
                     run: a.rename,
                   },
                   { label: "Copy link", lead: <LinkIcon />, run: a.copyLink },
+                  {
+                    label: "Find in chat…",
+                    lead: <MagnifyingGlassIcon />,
+                    run: a.find,
+                  },
                   {
                     label: "Continue in the terminal",
                     lead: <TerminalWindowIcon />,

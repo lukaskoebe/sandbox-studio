@@ -567,6 +567,14 @@ clears the local input buffer.
     - **Pacing:** ack pacing gives 23–28 fps at 1920×1080, as many as Chromium in the 2-vCPU
       VM makes, and 32–42 fps at 1280×800. Push pacing at 10 fps capped them. Ack and push had
       the same latency on loopback.
+- **Find.** Ctrl+F in the live view, or **Find in page** in its menu, opens Studio's
+  [find bar](frontend.md#find): the remote browser has no interface to show one. `POST
+  .../browser/find` (`Service.Find`, `find-text` in `internal/guest/browser_find.go`) runs a fixed
+  script in the page with the query as a JSON literal in it. It marks up to 1,000 matches with CSS
+  custom highlights and scrolls to the one asked for, and answers with their number and which that
+  is; an empty text takes the marks off. It scrolls the page, so it needs the takeover, which the bar
+  takes as the address bar does. It reads no form field, doesn't look into frames, and stops looking
+  after 1.5 s. A guest from before it answers with an error until its computer restarts.
 - **Cursor.** While you drive, the view shows the cursor the page shows under the mouse:
   pointer over a link, text over a field or selectable text, a page's own grab or resize
   cursor. The stream carries no cursor, and a question per move shows it late, so the view

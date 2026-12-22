@@ -33,6 +33,7 @@ import {
   HandIcon,
   KeyboardIcon,
   KeyIcon,
+  MagnifyingGlassIcon,
   MoonIcon,
   PasswordIcon,
   PowerIcon,
@@ -93,6 +94,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -116,6 +118,14 @@ import { useClaimApprovals } from "@/lib/approval-claims"
 import { isBrowserAsk } from "@/lib/approval-kinds"
 import { normalizeBrowserAddress } from "@/lib/browser-address"
 import { neverOffered, type TypedPassword } from "@/lib/browser-logins"
+import {
+  findInBrowser,
+  findText,
+  openFind,
+  useFindView,
+  type Query,
+} from "@/lib/find"
+import { modKey } from "@/lib/keys"
 import { forTeammate } from "@/lib/secrets"
 import {
   fitPreferred,
@@ -533,6 +543,32 @@ export function BrowserWindow({
   }
   // Browsing yourself takes the wheel: there is no separate step before typing an address.
   const takeWheel = async () => driving || (await setWheel(true))
+  // Ctrl+F finds in the page the live view shows, and takes the wheel, as it scrolls the page.
+  const findRoom = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    findRoom.current = room
+  }, [room])
+  const findInPage = async (q: Query, go: number) => {
+    if (q.text && !(await takeWheel()))
+      throw new Error("Take the wheel to find in the page.")
+    const { data, error } = await fetchClient.POST(
+      "/api/environments/{env}/teammates/{teammate}/browser/find",
+      { params: { path }, body: { ...q, go, session: sessionID } }
+    )
+    if (!data) throw new Error(errorMessage(error))
+    return data
+  }
+  // An open find asks as of now: who drives and the session may have changed since it opened.
+  const latestFind = useRef(findInPage)
+  useLayoutEffect(() => {
+    latestFind.current = findInPage
+  })
+  useFindView(
+    findRoom,
+    liveView && !noting
+      ? findInBrowser((q, to) => latestFind.current(q, to))
+      : findText("Find on this page")
+  )
   const open = async (raw: string) => {
     setAddressError("")
     const normalized = normalizeBrowserAddress(raw)
@@ -855,6 +891,13 @@ export function BrowserWindow({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              {liveView && !noting && (
+                <DropdownMenuItem onClick={() => openFind(room)}>
+                  <MagnifyingGlassIcon />
+                  Find in page
+                  <DropdownMenuShortcut>{modKey}F</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              )}
               {liveView && (
                 <DropdownMenuCheckboxItem
                   checked={!!devtools}

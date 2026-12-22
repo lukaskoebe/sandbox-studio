@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Find in every view.** Ctrl+F (⌘F on a Mac) finds text in the view you are in, not only in Files: in
+  a chat, with its earlier turns on request, in changes and reviews, also in the lines a long diff
+  hasn't drawn yet, in the page a teammate's browser shows, in artifacts and on every other page. The
+  matches are marked, **Enter** goes to the next one and **Esc** closes it.
+
 ## v0.52.0 — 2026-12-22
 
 - **microsandbox 0.8.7.** Fixes a rare crash of Studio while a computer starts, connections that
