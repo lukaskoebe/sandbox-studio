@@ -179,7 +179,7 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   expect(await sessions()).toEqual(["claude", "claude-2", "claude-3"])
 
   // The last one ended while another page showed: it starts one, and not a second beside it.
-  const home = page.getByRole("link", { name: "Home", exact: true })
+  const home = page.getByRole("link", { name: /^Home/ }).first()
   await home.click()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/?$`))
   const end = (session: string) =>
