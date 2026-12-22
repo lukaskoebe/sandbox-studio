@@ -412,6 +412,7 @@ type Sandbox struct {
 	WorkspaceMiB  int `json:"workspaceMiB"`
 	DockerMiB     int `json:"dockerMiB"`
 	HomeMiB       int `json:"homeMiB,omitempty" doc:"The size of the home disk at /home/agent; absent for a sandbox whose home is on its root disk, as with a template built before home disks"`
+	RootMiB       int `json:"rootMiB,omitempty" doc:"The size of the root disk at /, which holds the system and what is installed there; absent for the 4096 it is made with, until it is enlarged"`
 	// NestedVirt lets the VM run VMs of its own. msb sets it when it makes the VM, so only a
 	// rebase changes it.
 	NestedVirt bool      `json:"nestedVirt,omitempty" doc:"The VM can run VMs of its own (nested virtualization); changed by a rebase"`
@@ -451,7 +452,7 @@ type ForkDefaults struct {
 // SandboxKindBrowser marks a teammate's browser VM (internal/browser).
 const SandboxKindBrowser = "browser"
 
-const sandboxCols = "id, environment_id, IFNULL(build_job_id, ''), IFNULL(template_id, ''), name, generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, created_at, dns_port, IFNULL(teammate_id, ''), kind, IFNULL(forked_from_sandbox_id, ''), IFNULL(forked_from_generation, 0), IFNULL(forked_at, 0), IFNULL(started_at, 0), live_cpus, live_memory_mib, base_image, base_version, home_mib, IFNULL(fork_defaults, ''), nested_virt"
+const sandboxCols = "id, environment_id, IFNULL(build_job_id, ''), IFNULL(template_id, ''), name, generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, created_at, dns_port, IFNULL(teammate_id, ''), kind, IFNULL(forked_from_sandbox_id, ''), IFNULL(forked_from_generation, 0), IFNULL(forked_at, 0), IFNULL(started_at, 0), live_cpus, live_memory_mib, base_image, base_version, home_mib, IFNULL(fork_defaults, ''), nested_virt, root_mib"
 
 // firstDNSPort is where per-sandbox resolver ports start; each sandbox takes the lowest port no
 // other sandbox has and nothing on the host listens on.
@@ -462,7 +463,7 @@ func scanSandbox(row interface{ Scan(...any) error }) (Sandbox, error) {
 	var created, forkedAt, startedAt int64
 	var forkDefaults string
 	err := row.Scan(&sb.ID, &sb.EnvironmentID, &sb.BuildJobID, &sb.TemplateID, &sb.Name, &sb.Generation, &sb.CPUs, &sb.MemoryMiB, &sb.MaxMemoryMiB, &sb.WorkspaceMiB, &sb.DockerMiB, &created, &sb.DNSPort, &sb.TeammateID, &sb.Kind,
-		&sb.ForkedFromID, &sb.ForkedFromGeneration, &forkedAt, &startedAt, &sb.LiveCPUs, &sb.LiveMemoryMiB, &sb.BaseImage, &sb.BaseVersion, &sb.HomeMiB, &forkDefaults, &sb.NestedVirt)
+		&sb.ForkedFromID, &sb.ForkedFromGeneration, &forkedAt, &startedAt, &sb.LiveCPUs, &sb.LiveMemoryMiB, &sb.BaseImage, &sb.BaseVersion, &sb.HomeMiB, &forkDefaults, &sb.NestedVirt, &sb.RootMiB)
 	if err == nil && forkDefaults != "" {
 		sb.ForkDefaults = new(ForkDefaults)
 		err = json.Unmarshal([]byte(forkDefaults), sb.ForkDefaults)
@@ -540,9 +541,9 @@ func insertSandbox(ctx context.Context, tx *sql.Tx, sb Sandbox) (Sandbox, error)
 		return sb, err
 	}
 	sb.DNSPort = port
-	_, err = tx.ExecContext(ctx, "INSERT INTO sandboxes (id, environment_id, build_job_id, template_id, name, generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, created_at, dns_port, teammate_id, kind, forked_from_sandbox_id, forked_from_generation, forked_at, base_image, base_version, home_mib, nested_virt) VALUES (?, ?, NULL, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, 0), ?, ?, ?, ?)",
+	_, err = tx.ExecContext(ctx, "INSERT INTO sandboxes (id, environment_id, build_job_id, template_id, name, generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, created_at, dns_port, teammate_id, kind, forked_from_sandbox_id, forked_from_generation, forked_at, base_image, base_version, home_mib, nested_virt, root_mib) VALUES (?, ?, NULL, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, 0), ?, ?, ?, ?, ?)",
 		sb.ID, sb.EnvironmentID, sb.TemplateID, sb.Name, sb.Generation, sb.CPUs, sb.MemoryMiB, sb.MaxMemoryMiB, sb.WorkspaceMiB, sb.DockerMiB, sb.CreatedAt.Unix(), sb.DNSPort, sb.TeammateID, sb.Kind,
-		sb.ForkedFromID, sb.ForkedFromGeneration, forkedAtUnix(sb.ForkedAt), sb.BaseImage, sb.BaseVersion, sb.HomeMiB, sb.NestedVirt)
+		sb.ForkedFromID, sb.ForkedFromGeneration, forkedAtUnix(sb.ForkedAt), sb.BaseImage, sb.BaseVersion, sb.HomeMiB, sb.NestedVirt, sb.RootMiB)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return sb, fmt.Errorf("a sandbox named %q: %w", sb.Name, ErrExists)
 	}
@@ -721,6 +722,22 @@ type SandboxSize struct {
 func (s *Store) SetSandboxResources(ctx context.Context, envID, id string, size SandboxSize) error {
 	res, err := s.db.ExecContext(ctx, "UPDATE sandboxes SET cpus = ?, memory_mib = ?, max_memory_mib = ?, live_cpus = ?, live_memory_mib = ? WHERE environment_id = ? AND id = ?",
 		size.CPUs, size.MemoryMiB, size.MaxMemoryMiB, size.LiveCPUs, size.LiveMemoryMiB, envID, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetSandboxRootDisk records the size a sandbox's root disk was enlarged to.
+func (s *Store) SetSandboxRootDisk(ctx context.Context, envID, id string, mib int) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE sandboxes SET root_mib = ? WHERE environment_id = ? AND id = ?", mib, envID, id)
 	if err != nil {
 		return err
 	}

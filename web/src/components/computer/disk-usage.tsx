@@ -34,13 +34,14 @@ function sizesOf(sb: Sandbox): DiskUse[] {
       sizeMiB: sb.dockerMiB,
       measured: false,
     },
+    { name: "root", path: "/", sizeMiB: sb.rootMiB ?? 4096, measured: false },
   ]
 }
 
 /**
  * The computer's disks, each with a bar of what is used against what is free, as its guest
  * said a few seconds ago. While it doesn't run, or its agent can't say, they show their sizes
- * alone; the root disk, whose size Studio doesn't set, shows only once measured.
+ * alone.
  */
 export function DiskUsageList({
   env,

@@ -51,10 +51,10 @@ setup: |
 The editor's **Insert example** menu also has **Studio dev**
 (`web/src/lib/studio-dev-template.yaml`), for working on Sandbox Studio itself: Go 1.26,
 Node.js 22 with pnpm 11, and Debian's `chromium` for the end-to-end tests, on 4 CPUs and
-8 GiB. A sandbox runs VMs of its own only with nested virtualization, which the host may
-lack, so Studio runs there as its e2e build, with in-process fakes for the VMs and the guest
-agent ([end-to-end tests](frontend.md#end-to-end-tests)). In a sandbox from it, with the
-repository cloned:
+8 GiB, with a 16 GiB home for Go's caches. A sandbox runs VMs of its own only with nested
+virtualization, which the host may lack, so Studio runs there as its e2e build, with in-process
+fakes for the VMs and the guest agent ([end-to-end tests](frontend.md#end-to-end-tests)). In a
+sandbox from it, with the repository cloned:
 
 ```sh
 make test                                 # the Go tests
@@ -62,9 +62,8 @@ make web e2e-bin                          # the web UI and bin/studio-e2e
 cd web && PW_CHROMIUM=/usr/bin/chromium pnpm e2e
 ```
 
-The UI of a Studio running in a sandbox can't be opened through a preview yet: previews
-strip Studio's own cookies before they reach the sandbox, and the inner Studio uses the
-same names. Its Playwright tests run headless in the sandbox instead.
+A preview shows the UI of a Studio running there:
+[Studio in Studio](../CONTRIBUTING.md#studio-in-studio) has the steps.
 
 `resources` accepts `cpus`, `memory`, `max_memory`, `workspace`, `docker`, and `home` (the
 home disk, 4 GiB by default; a spec without it keeps its cache key). CPU

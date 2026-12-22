@@ -10,7 +10,6 @@ import {
   ArrowClockwiseIcon,
   AtIcon,
   CaretDownIcon,
-  CaretUpIcon,
   DownloadSimpleIcon,
   FileIcon,
   MagnifyingGlassIcon,
@@ -30,7 +29,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { PictureMenu } from "@/components/chat/chat-picture"
-import { CodeView, maxMatches, type Find } from "@/components/code-view"
+import { CodeView, type Find } from "@/components/code-view"
+import { FindBar } from "@/components/find-bar"
 import {
   absolutePath,
   ancestors,
@@ -60,7 +60,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Spinner } from "@/components/ui/spinner"
@@ -68,6 +67,8 @@ import { toast } from "sonner"
 import { $api, errorMessage, fetchClient } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { announceDownload } from "@/lib/downloads"
+import { useFindView } from "@/lib/find"
+import { around } from "@/lib/find-text"
 import { languageName } from "@/lib/highlight"
 import {
   olderGuestUploadBytes,
@@ -82,7 +83,7 @@ import {
   watchMentionTargets,
   type Mention,
 } from "@/lib/mentions"
-import { hasModKey, modKey } from "@/lib/keys"
+import { modKey } from "@/lib/keys"
 import { cn, formatBytes } from "@/lib/utils"
 
 type FileEntry = components["schemas"]["FileEntry"]
@@ -990,29 +991,19 @@ function FileView({
     setFinding(true)
     requestAnimationFrame(() => findInput.current?.select())
   }
-  // Ctrl+F (⌘F on a Mac) finds in the file while it shows, with the keys in Files (its tree
-  // too) or in nothing, but not in something else that takes them, such as the chat's composer
-  // or a terminal.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!hasModKey(e) || e.key.toLowerCase() !== "f") return
-      const el = view.current
-      if (!el?.querySelector("pre") || !el.checkVisibility()) return
-      const t = e.target
-      const panel = el.closest("[data-files-panel]") ?? el
-      if (
-        !(t instanceof Node && panel.contains(t)) &&
-        t !== document.body &&
-        t !== document.documentElement
-      )
-        return
-      e.preventDefault()
-      setFinding(true)
-      requestAnimationFrame(() => findInput.current?.select())
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
+  // Ctrl+F (⌘F on a Mac) in Files, its tree too, finds in the file while it shows as text.
+  const panel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    panel.current = view.current?.closest("[data-files-panel]") ?? view.current
   }, [])
+  useFindView(panel, {
+    fills: true,
+    open: () => {
+      if (!view.current?.querySelector("pre")) return false
+      openFind()
+      return true
+    },
+  })
   const mention = () => {
     const m: Mention = { path }
     const lines = selectedLines(body.current)
@@ -1099,9 +1090,15 @@ function FileView({
       {finding && (
         <FindBar
           input={findInput}
-          find={find}
-          matches={matches}
-          onFind={setFind}
+          label="Find in file"
+          query={{ text: find.query, matchCase: find.matchCase }}
+          found={{ count: matches, current: around(find.current, 0, matches) }}
+          onQuery={(q) =>
+            setFind({ query: q.text, matchCase: q.matchCase, current: 0 })
+          }
+          onStep={(by) =>
+            setFind((f) => ({ ...f, current: around(f.current, by, matches) }))
+          }
           onClose={() => setFinding(false)}
         />
       )}
@@ -1119,108 +1116,6 @@ function FileView({
           />
         )}
       </div>
-    </div>
-  )
-}
-
-/**
- * Find in the file shown: what to find, how many matches there are and which is current.
- * Enter goes to the next match, Shift+Enter to the one before, and Escape closes it.
- */
-function FindBar({
-  input,
-  find,
-  matches,
-  onFind,
-  onClose,
-}: {
-  input: RefObject<HTMLInputElement | null>
-  find: Find
-  matches: number
-  onFind: (f: Find) => void
-  onClose: () => void
-}) {
-  const step = (by: number) =>
-    matches > 0 &&
-    onFind({
-      ...find,
-      current: (((find.current + by) % matches) + matches) % matches,
-    })
-  const shown =
-    matches > 0 ? (((find.current % matches) + matches) % matches) + 1 : 0
-  return (
-    <div role="search" className="flex shrink-0 items-center gap-1">
-      <Input
-        ref={input}
-        autoFocus
-        aria-label="Find in file"
-        placeholder="Find in file"
-        value={find.query}
-        onChange={(e) => onFind({ ...find, query: e.target.value, current: 0 })}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault()
-            step(e.shiftKey ? -1 : 1)
-          } else if (e.key === "Escape") {
-            e.preventDefault()
-            e.stopPropagation()
-            onClose()
-          }
-        }}
-        className="h-7 min-w-0 flex-1 text-xs"
-      />
-      <span
-        aria-live="polite"
-        className="shrink-0 text-caption whitespace-nowrap text-muted-foreground tabular-nums"
-      >
-        {!find.query
-          ? ""
-          : matches === 0
-            ? "No results"
-            : `${shown} of ${matches}${matches >= maxMatches ? "+" : ""}`}
-      </span>
-      <Button
-        variant={find.matchCase ? "secondary" : "ghost"}
-        size="icon-xs"
-        aria-pressed={find.matchCase}
-        aria-label="Match case"
-        title="Match case"
-        onClick={() =>
-          onFind({ ...find, matchCase: !find.matchCase, current: 0 })
-        }
-        className="font-mono text-[0.6875rem]"
-      >
-        Aa
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Previous match"
-        title="Previous match (Shift+Enter)"
-        disabled={matches === 0}
-        onClick={() => step(-1)}
-      >
-        <CaretUpIcon />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Next match"
-        title="Next match (Enter)"
-        disabled={matches === 0}
-        onClick={() => step(1)}
-      >
-        <CaretDownIcon />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Close find"
-        title="Close (Esc)"
-        onClick={onClose}
-      >
-        <XIcon />
-      </Button>
     </div>
   )
 }

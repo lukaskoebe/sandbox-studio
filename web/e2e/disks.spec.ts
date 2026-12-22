@@ -86,3 +86,64 @@ test("The low-disk strip opens the disk resize dialog", async ({
     "Could not resize the disks: this runtime cannot copy workspaces"
   )
 })
+
+// The root disk grows in place, so its warning leads to more room without a new generation.
+test("A nearly full root disk is enlarged while the computer runs", async ({
+  page,
+  api,
+  env,
+}, testInfo) => {
+  const name = sandboxName("root-disk")
+  const id = await api.createSandbox(name)
+  await api.guestReady(id)
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, {
+    disks: [
+      { name: "home", used: 2 ** 30, free: 3 * 2 ** 30, total: 4 * 2 ** 30 },
+      {
+        name: "root",
+        used: 4 * 2 ** 30 - 120 * 2 ** 20,
+        free: 120 * 2 ** 20,
+        total: 4 * 2 ** 30,
+      },
+    ],
+  })
+  await page.goto(`/e/${env}/sandboxes/${id}`)
+  const strip = page.getByRole("status", { name: "Disk space" })
+  await expect(strip).toContainText(
+    "The root disk has 120 MB of 4.0 GB free. Installs fail when the root disk fills",
+    { timeout: 15_000 }
+  )
+  await page.screenshot({ path: testInfo.outputPath("root-disk-strip.png") })
+  await strip.getByRole("button", { name: "Resize disks…" }).click()
+
+  const dialog = page.getByRole("dialog", { name: `Disks of ${name}` })
+  const root = dialog.getByLabel("Root (/), with what apt and mise install")
+  const resize = dialog.getByRole("button", { name: "Resize" })
+  await expect(root).toHaveValue("4")
+  await root.fill("2")
+  await expect(dialog).toContainText(
+    "The root disk can only grow: enter at least 4 GiB."
+  )
+  await expect(resize).toBeDisabled()
+  await root.fill("12")
+  await expect(dialog).toContainText(
+    "The computer keeps running and has the room at once."
+  )
+  await expect(dialog).not.toContainText("Tmux sessions end")
+  await page.screenshot({ path: testInfo.outputPath("root-disk-dialog.png") })
+  await resize.click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText("Root disk enlarged")).toBeVisible()
+  await expect(strip).toBeHidden({ timeout: 15_000 })
+  const sandbox = await api.json<{
+    rootMiB?: number
+    generation: number
+    status: string
+  }>("GET", `/api/environments/${env}/sandboxes/${id}`)
+  expect(sandbox).toMatchObject({
+    rootMiB: 12 * 1024,
+    generation: 1,
+    status: "running",
+  })
+})

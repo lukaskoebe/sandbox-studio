@@ -76,6 +76,40 @@ PW_CHROMIUM=/usr/bin/chromium make e2e
 The fakes and the scenarios are described in [frontend](docs/frontend.md#end-to-end-tests).
 CI runs the suite on every push.
 
+## Studio in Studio
+
+A teammate can work on Studio in a computer of your own Studio. Build a template from the
+**Studio dev** example ([template builds](docs/template-builds.md)), create a computer from it and
+clone the repository there. The checks and the end-to-end tests above run in it as they are.
+
+To see a build, start it with a data folder of its own, as a job, so that it outlives the turn:
+
+```sh
+make web e2e-bin
+export SANDBOX_STUDIO_HOME=/workspace/studio-data
+studio job start --name studio --port 7979 -- bin/studio-e2e -addr 127.0.0.1:7979
+bin/studio-e2e -addr 127.0.0.1:7979 login-url
+```
+
+The login link opens in a chat as a preview, in the panel or in a tab. For the UI alone, run
+`STUDIO_URL=http://127.0.0.1:7979 pnpm dev` in `web` as a second job, on port 3000, and open the
+link on that port.
+
+Studio notices that it runs in a computer by `/etc/sandbox-studio`, and `internal/inner` then makes
+its login work through the outer Studio's preview. `STUDIO_IN_STUDIO=0` turns that off and `=1`
+on. What doesn't work through a preview:
+
+- Previews and DevTools of the inner Studio's computers, whose addresses lead to the outer one. The
+  teammate's own browser opens them.
+- Artifacts in the preview panel: open the inner Studio in a tab.
+- Signing in from the panel in Safari and the desktop app, which refuse its cookies: use a tab.
+
+For real computers inside, tick **Nested virtualization** when you create the computer, and give
+the host room: 8 GB of memory for it and about 30 GB of disk. A development build has no base image
+of its own, so start `bin/studio` with `-image` and a published one. Keep
+its data and microsandbox's home on `/workspace`. Nobody has started a computer in a computer yet
+([S12](docs/spikes.md#s12--studio-inside-a-studio-computer-2026-12-05)).
+
 ## Conventions
 
 - Commit messages are a single line.

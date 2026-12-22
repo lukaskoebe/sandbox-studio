@@ -40,6 +40,7 @@ import {
   type ArtifactFile,
   type ArtifactKind,
 } from "@/lib/artifacts"
+import { findText, useFindView } from "@/lib/find"
 import { cn, formatBytes } from "@/lib/utils"
 
 /** Opens a file of the same version: a relative link clicked in an artifact. */
@@ -132,6 +133,8 @@ export function ArtifactView({
   bare?: boolean
 }) {
   const kind = fileKind(path)
+  const view = useRef<HTMLDivElement>(null)
+  useFindView(view, { ...findText("Find in this file"), fills: true })
   const file = useArtifactFile(env, teammate, path, gitRef)
   const needsText =
     source || (kind !== undefined && !framed(kind) && kind !== "image")
@@ -197,7 +200,7 @@ export function ArtifactView({
     body = <Rendered kind={kind} file={f} known={known} onOpenFile={open} />
 
   return (
-    <div className={cn("flex min-h-0 min-w-0 flex-col", className)}>
+    <div ref={view} className={cn("flex min-h-0 min-w-0 flex-col", className)}>
       {missing && (
         <p
           role="status"
@@ -409,7 +412,7 @@ function MarkdownArtifact({
             aria-label={file.path.split("/").at(-1)}
             className="px-4 py-3 text-sm"
           >
-            <Markdown text={text} className="text-sm/relaxed" />
+            <Markdown file text={text} className="text-sm/relaxed" />
           </article>
         </Pictures.Provider>
       </RelativeLinks.Provider>

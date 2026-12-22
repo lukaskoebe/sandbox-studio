@@ -6,6 +6,26 @@
   a request is held for your answer. When one is skipped for that, it says which request it was.
 - **Fixed: a page could stay on an old state**, such as an MCP server on "Installing…" or a plan on
   "Drafting", when something changed while the page was opening.
+- **Markdown as on GitHub**, in chats and in the files a teammate writes: task lists with checkboxes,
+  nested lists, code in the colors of its language, strikethrough, alerts such as `> [!NOTE]`, folded
+  `<details>`, footnotes, links to a section, reference links, and `<kbd>`, `<sub>` and `<sup>`. A
+  Markdown file also has headings of different sizes and lines that fill the width, and doesn't show
+  its comments. In the terminal: checkboxes, strikethrough and alerts.
+- **Fixed: a footnote stopped a teammate's push.** Studio's checks read `[^1]: It broke twice` as a
+  link to a missing file.
+- **Enlarge a computer's own disk.** The root disk, which holds what apt and mise install, is in the
+  **Resize disks** dialog now. It grows in place: the computer keeps running, nothing is copied, and
+  later rebases and forks keep the size. Studio also warns when it is nearly full, as it does for the
+  other disks.
+- **Find in every view.** Ctrl+F (⌘F on a Mac) finds text in the view you are in, not only in Files: in
+  a chat, with its earlier turns on request, in changes and reviews, also in the lines a long diff
+  hasn't drawn yet, in the page a teammate's browser shows, in artifacts and on every other page. The
+  matches are marked, **Enter** goes to the next one and **Esc** closes it.
+- **Studio in Studio.** A teammate that works on Studio itself can show you its build: the preview of a
+  Studio running in a computer now lets you sign in. The **Studio dev** template has a larger home
+  disk, which Go's caches need, and the
+  [contributing guide](https://github.com/lukaskoebe/sandbox-studio/blob/main/CONTRIBUTING.md#studio-in-studio)
+  has the steps.
 
 ## v0.52.0 — 2026-12-22
 

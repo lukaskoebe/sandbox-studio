@@ -65,6 +65,8 @@ func (m *Manager) Rebase(ctx context.Context, envID, id, templateID string, keep
 			Kind: store.RebaseTemplate, SandboxID: sb.ID, EnvironmentID: envID, TemplateID: templateID,
 			CPUs: int(resolved.CPUs), MemoryMiB: int(resolved.MemoryMiB), MaxMemoryMiB: int(resolved.MaxMemoryMiB),
 			WorkspaceMiB: int(resolved.WorkspaceMiB), DockerMiB: int(resolved.DockerMiB), HomeMiB: targetHome,
+			// What a rebase keeps on the root disk, such as the tools, needs the room it had.
+			RootMiB:   sb.RootMiB,
 			BaseImage: m.BaseImage, BaseVersion: m.BaseVersion, NestedVirt: nested,
 		}, nil
 	})
@@ -211,7 +213,7 @@ func rebaseTarget(sb store.Sandbox, op store.RebaseOperation) store.Sandbox {
 	sb.Generation, sb.TemplateID = op.ToGeneration, op.TemplateID
 	sb.BaseImage, sb.BaseVersion = op.BaseImage, op.BaseVersion
 	sb.CPUs, sb.MemoryMiB, sb.MaxMemoryMiB = op.CPUs, op.MemoryMiB, op.MaxMemoryMiB
-	sb.WorkspaceMiB, sb.DockerMiB, sb.HomeMiB = op.WorkspaceMiB, op.DockerMiB, op.HomeMiB
+	sb.WorkspaceMiB, sb.DockerMiB, sb.HomeMiB, sb.RootMiB = op.WorkspaceMiB, op.DockerMiB, op.HomeMiB, op.RootMiB
 	sb.NestedVirt = op.NestedVirt
 	return sb
 }

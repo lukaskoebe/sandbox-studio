@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/inner"
 )
 
 // Guard rejects requests that could come from a web page instead of the local user:
@@ -22,7 +24,8 @@ func Guard(next http.Handler) http.Handler {
 			http.Error(w, "unknown host", http.StatusMisdirectedRequest)
 			return
 		}
-		if mainHost(r.Host) {
+		// Through the preview of an outer Studio, its preview panel may frame this one.
+		if mainHost(r.Host) && inner.Origin(r) == "" {
 			h := w.Header()
 			h.Set("Content-Security-Policy", "frame-ancestors 'self'")
 			h.Set("X-Frame-Options", "SAMEORIGIN")

@@ -76,6 +76,8 @@ func (r *fakeVMs) Resize(context.Context, string, runtime.Size) (runtime.Resized
 	return runtime.Resized{CPUs: runtime.AppliedNextStart, MemoryMiB: runtime.AppliedNextStart}, nil
 }
 
+func (r *fakeVMs) GrowRootDisk(context.Context, string, uint32) error { return nil }
+
 func (r *fakeVMs) Remove(_ context.Context, name string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

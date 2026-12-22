@@ -8,6 +8,8 @@ export type ThreadActions = {
   chatId: string
   rename: () => void
   copyLink: () => void
+  /** Opens the find bar on the thread. */
+  find: () => void
   toTerminal: () => void
   remove: () => void
   /** The terminal takes the chat only between turns. */

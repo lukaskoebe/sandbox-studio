@@ -58,6 +58,8 @@ import {
   type ViewZoom,
 } from "@/lib/touch-gestures"
 import { useTouchMode } from "@/lib/touch-mode"
+import { openFind } from "@/lib/find"
+import { hasModKey } from "@/lib/keys"
 
 // Chrome accepts CDP char text one Unicode code point at a time.
 const mobileInputSentinel = "\u200b"
@@ -986,6 +988,16 @@ export function BrowserLive({
     }
     e.preventDefault()
     if (eventType === "keyUp" && handledKeyUps.current.delete(keyID)) return
+    // Ctrl+F or ⌘F finds in the page with Studio's own bar: the remote browser shows none.
+    if (
+      eventType === "keyDown" &&
+      hasModKey(e) &&
+      e.key.toLowerCase() === "f"
+    ) {
+      handledKeyUps.current.add(keyID)
+      openFind(canvas.current)
+      return
+    }
     if (eventType === "keyDown" && controlLatched.current) {
       const sent = pressKey(e.key, e.code, e.keyCode, modifiers(e) | 2)
       if (sent) {

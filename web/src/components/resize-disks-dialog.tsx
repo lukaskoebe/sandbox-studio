@@ -25,10 +25,13 @@ import { formatBytes } from "@/lib/utils"
 
 type DiskName = components["schemas"]["Disk"]["name"]
 
+/** What the root disk is made with, for a sandbox whose root disk was never enlarged. */
+const defaultRootMiB = 4096
+
 /**
- * Gives a sandbox's workspace, Docker and home disks new sizes. A disk can't change its size
- * in place, so Studio moves the sandbox to a new generation, as a rebase onto its own
- * template does, and copies the three disks over.
+ * Gives a sandbox's disks new sizes. The root disk grows in place. The workspace, Docker and
+ * home disks can't, so for those Studio moves the sandbox to a new generation, as a rebase
+ * onto its own template does, and copies the disks over.
  */
 export function ResizeDisksDialog({
   env,
@@ -46,11 +49,16 @@ export function ResizeDisksDialog({
     "put",
     "/api/environments/{env}/sandboxes/{id}/disks",
     {
-      onSuccess: () => {
+      onSuccess: (_, { body }) => {
         invalidate()
-        // The resize runs in the background; the sandbox page follows its steps.
+        // The resize runs in the background; the sandbox page follows its steps. The root
+        // disk alone has grown by now.
         onOpenChange(false)
-        toast.success("Disk resize started")
+        toast.success(
+          Object.keys(body).every((key) => key === "rootMiB")
+            ? "Root disk enlarged"
+            : "Disk resize started"
+        )
       },
     }
   )
@@ -66,13 +74,7 @@ export function ResizeDisksDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent showCloseButton={!pending}>
-        {open && !sandbox.homeMiB && (
-          <NoHomeDisk
-            sandbox={sandbox}
-            onClose={() => handleOpenChange(false)}
-          />
-        )}
-        {open && !!sandbox.homeMiB && (
+        {open && (
           <DisksForm
             sandbox={sandbox}
             pending={pending}
@@ -91,37 +93,14 @@ export function ResizeDisksDialog({
   )
 }
 
-/**
- * A sandbox of a template built before the home disk has its home on the root disk, which a
- * resize replaces, so Studio doesn't offer one.
- */
-function NoHomeDisk({
-  sandbox,
-  onClose,
-}: {
-  sandbox: Sandbox
-  onClose: () => void
-}) {
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>Disks of {sandbox.name}</DialogTitle>
-        <DialogDescription>
-          This computer keeps its home on its root disk. A resize replaces the
-          root disk, so its home would be lost. Rebase it onto a rebuilt
-          template first, which gives it a home disk and copies the home over.
-        </DialogDescription>
-      </DialogHeader>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Close
-        </Button>
-      </DialogFooter>
-    </>
-  )
-}
-
 type Sizes = components["schemas"]["DiskSizes"]
+
+type DiskField = {
+  name: DiskName
+  label: string
+  key: keyof Sizes
+  mib: number
+}
 
 function DisksForm({
   sandbox,
@@ -137,66 +116,99 @@ function DisksForm({
   onSubmit: (sizes: Sizes) => void
   onCancel: () => void
 }) {
-  const disks = [
-    {
-      name: "workspace",
-      label: "Workspace (/workspace)",
-      key: "workspaceMiB",
-      mib: sandbox.workspaceMiB,
-    },
-    {
-      name: "docker",
-      label: "Docker images, containers and volumes",
-      key: "dockerMiB",
-      mib: sandbox.dockerMiB,
-    },
-    {
-      name: "home",
-      label: "Home (/home/agent)",
-      key: "homeMiB",
-      mib: sandbox.homeMiB ?? 0,
-    },
-  ] as const satisfies {
-    name: DiskName
-    label: string
-    key: keyof Sizes
-    mib: number
-  }[]
+  // A sandbox of a template built before the home disk has its home on the root disk, which
+  // a new generation replaces, so only its root disk can change.
+  const homeOnRoot = !sandbox.homeMiB
+  const root: DiskField = {
+    name: "root",
+    label: homeOnRoot
+      ? "Root (/), with the home directory"
+      : "Root (/), with what apt and mise install",
+    key: "rootMiB",
+    mib: sandbox.rootMiB ?? defaultRootMiB,
+  }
+  const disks: DiskField[] = homeOnRoot
+    ? [root]
+    : [
+        {
+          name: "workspace",
+          label: "Workspace (/workspace)",
+          key: "workspaceMiB",
+          mib: sandbox.workspaceMiB,
+        },
+        {
+          name: "docker",
+          label: "Docker images, containers and volumes",
+          key: "dockerMiB",
+          mib: sandbox.dockerMiB,
+        },
+        {
+          name: "home",
+          label: "Home (/home/agent)",
+          key: "homeMiB",
+          mib: sandbox.homeMiB ?? 0,
+        },
+        root,
+      ]
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(disks.map((d) => [d.key, gib(d.mib)]))
   )
   const asked = disks.map((d) => {
     const value = Number(values[d.key])
-    const valid = Number.isFinite(value) && value >= 1
     // A size the form shows rounded stays as it is until it is edited.
     const mib = values[d.key] === gib(d.mib) ? d.mib : Math.round(value * 1024)
-    return { ...d, valid, mib: valid ? mib : 0, was: d.mib }
+    const error =
+      !Number.isFinite(value) || value < 1
+        ? "Enter a size of at least 1 GiB."
+        : d.name === "root" && mib < d.mib
+          ? `The root disk can only grow: enter at least ${gib(d.mib)} GiB.`
+          : undefined
+    return { ...d, error, valid: !error, mib: error ? 0 : mib, was: d.mib }
   })
   const valid = asked.every((d) => d.valid)
   const changed = asked.filter((d) => d.valid && d.mib !== d.was)
   const running = sandbox.status === "running" || sandbox.status === "starting"
+  // The root disk grows in place, so alone it needs no new generation.
+  const inPlace =
+    homeOnRoot ||
+    (changed.length > 0 && changed.every((d) => d.name === "root"))
+  const resumeFirst = inPlace && sandbox.status === "suspended"
 
   return (
     <form
       className="contents"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!valid || changed.length === 0 || pending) return
+        if (!valid || changed.length === 0 || resumeFirst || pending) return
         onSubmit(Object.fromEntries(changed.map((d) => [d.key, d.mib])))
       }}
     >
       <DialogHeader>
         <DialogTitle>Disks of {sandbox.name}</DialogTitle>
-        <DialogDescription>
-          A new generation with these sizes, with the workspace, the home and
-          Docker&apos;s data copied over.{" "}
-          {running
-            ? "The computer stops for the copy and starts again. "
-            : sandbox.status === "suspended"
-              ? "The computer stops for the copy, which loses what it has in memory, and stays stopped. "
-              : "The computer starts for the copy and stays stopped. "}
-          What was installed elsewhere, such as apt packages, is lost.
-        </DialogDescription>
+        {inPlace ? (
+          <DialogDescription>
+            The root disk grows in place: nothing is copied or lost.{" "}
+            {resumeFirst
+              ? "Resume the computer first: a suspended one can't take the change."
+              : running
+                ? "The computer keeps running and has the room at once."
+                : "The computer has the room at its next start."}
+            {homeOnRoot &&
+              " Its home is on this disk, so its other disks can't change until you rebase it onto a rebuilt template, which gives it a home disk."}
+          </DialogDescription>
+        ) : (
+          <DialogDescription>
+            A new generation with these sizes, with the workspace, the home and
+            Docker&apos;s data copied over.{" "}
+            {running
+              ? "The computer stops for the copy and starts again. "
+              : sandbox.status === "suspended"
+                ? "The computer stops for the copy, which loses what it has in memory, and stays stopped. "
+                : "The computer starts for the copy and stays stopped. "}
+            What was installed elsewhere, such as apt packages, is lost.
+            Enlarging only the root disk needs none of this.
+          </DialogDescription>
+        )}
       </DialogHeader>
 
       {asked.map((d) => {
@@ -208,7 +220,7 @@ function DisksForm({
               id={`disk-${d.name}`}
               type="number"
               inputMode="decimal"
-              min={1}
+              min={d.name === "root" ? Number(gib(d.was)) : 1}
               step={1}
               value={values[d.key]}
               aria-invalid={!d.valid}
@@ -217,7 +229,7 @@ function DisksForm({
                 setValues((v) => ({ ...v, [d.key]: event.target.value }))
               }
             />
-            {d.valid ? (
+            {!d.error ? (
               <FieldDescription>
                 {low
                   ? `${formatBytes(low.free)} of ${formatBytes(low.total)} free now.`
@@ -226,16 +238,18 @@ function DisksForm({
                   " A smaller disk works as long as what it holds fits."}
               </FieldDescription>
             ) : (
-              <FieldError>Enter a size of at least 1 GiB.</FieldError>
+              <FieldError>{d.error}</FieldError>
             )}
           </Field>
         )
       })}
 
-      <p className="text-muted-foreground">
-        Tmux sessions end. While the copy runs, the data takes twice its space
-        on this machine; a big Docker disk takes a while to copy.
-      </p>
+      {!inPlace && (
+        <p className="text-muted-foreground">
+          Tmux sessions end. While the copy runs, the data takes twice its space
+          on this machine; a big Docker disk takes a while to copy.
+        </p>
+      )}
 
       {failure && (
         <p role="alert" className="text-destructive">
@@ -254,7 +268,7 @@ function DisksForm({
         </Button>
         <Button
           type="submit"
-          disabled={!valid || changed.length === 0 || pending}
+          disabled={!valid || changed.length === 0 || resumeFirst || pending}
         >
           {pending && <Spinner />}
           Resize

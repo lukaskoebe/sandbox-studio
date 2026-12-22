@@ -42,3 +42,12 @@ export function useParsers(paths: string[]) {
   // v changes when a parser loads, and with it the function.
   return useCallback((path: string) => parsers.get(languageOf(path) ?? ""), [v])
 }
+
+/** The parser of one language, undefined until it has loaded or without one. */
+export function useParser(lang?: string) {
+  useSyncExternalStore(subscribe, () => version)
+  useEffect(() => {
+    if (lang) load(lang)
+  }, [lang])
+  return lang ? parsers.get(lang) : undefined
+}

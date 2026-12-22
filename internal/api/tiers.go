@@ -92,7 +92,7 @@ var tierLists = map[remote.Tier][]string{
 		// teammates' heartbeats and tasks
 		"setTeammateHeartbeat", "clearTeammateHeartbeat", "createTeammateTask", "updateTeammateTask", "runTeammateTask",
 		// the browser
-		"controlBrowser", "goBrowser", "navigateBrowser", "setBrowserTakeover", "resizeBrowser", "unkeepBrowserSize", "closeBrowserSession",
+		"controlBrowser", "goBrowser", "navigateBrowser", "findInBrowser", "setBrowserTakeover", "resizeBrowser", "unkeepBrowserSize", "closeBrowserSession",
 		"setBrowserOwnTab", "setBrowserSharePages", "sendBrowserDownload", "pasteBrowserFile", "giveBrowserComputerFiles",
 		// forges, without changing them
 		"testForge", "dismissForgeAgentHint",

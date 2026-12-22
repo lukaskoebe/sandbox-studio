@@ -42,6 +42,7 @@ import { $api, type Sandbox, type Teammate } from "@/lib/api/client"
 import type { Chat, ChatTurn, ChatItem } from "@/lib/chats"
 import type { ScreenSearch } from "@/lib/computer"
 import { useTerminalTheme } from "@/lib/theme"
+import { findText, useFindView } from "@/lib/find"
 import { cn, formatAge } from "@/lib/utils"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { NeedsStudio, OfflineOff, useOpenedOffline } from "@/components/offline"
@@ -110,9 +111,11 @@ export function ComputerScreen({
 }) {
   const p = phase(sb)
   const previewTabRef = useRef<HTMLButtonElement>(null)
+  const section = useRef<HTMLElement>(null)
   const { on, shown, tab, counts, dots, reviews, git, previewSetting } =
     useScreenTabs(env, sb, owner, search.tab)
   const previews = previewSetting.enabled
+  useFindView(section, findText(`Find in ${tabMeta[tab].label}`))
   // On a phone a docked tab has the whole window: no bezel around it, and its menu up in the
   // header, whose count has what waits here.
   const phone = useIsMobile()
@@ -163,6 +166,7 @@ export function ComputerScreen({
 
   return (
     <section
+      ref={section}
       aria-label={`${sb.name}'s screen`}
       className={cn(
         "flex min-h-0 min-w-0 flex-col",

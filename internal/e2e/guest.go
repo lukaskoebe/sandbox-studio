@@ -85,13 +85,14 @@ type Guest struct {
 	companionWatches []chan struct{}
 	// logins are the broker's sign-ins, as its server's program keeps them in the home, and
 	// loopback what its processes listen on for a sign-in's answer (broker_login.go).
-	logins   map[string]string
-	loopback map[int]func(*http.Request) (int, string)
-	upstream *Upstream
-	browser  *browserVM // the browser of this boot, once Studio sent a browser stream
-	acp      []*acpProcess
-	noImages bool // the chat agents it starts can't take images
-	quiet    bool // the chat agents it starts answer in a line, without a tool call
+	logins    map[string]string
+	loopback  map[int]func(*http.Request) (int, string)
+	hostPorts map[int]string // ports that are another server's, such as a Studio in the computer
+	upstream  *Upstream
+	browser   *browserVM // the browser of this boot, once Studio sent a browser stream
+	acp       []*acpProcess
+	noImages  bool // the chat agents it starts can't take images
+	quiet     bool // the chat agents it starts answer in a line, without a tool call
 	// quietContext is the tokens in use a quiet agent's answers report; 0 for none.
 	quietContext int64
 	// quietFail is the error a quiet agent's first prompt fails with; "" for none.
@@ -294,13 +295,7 @@ func (g *Guest) handle(st net.Conn) {
 		}
 	case agentproto.KindDisk:
 		g.mu.Lock()
-		disks := g.disks
-		if disks == nil {
-			disks = []agentproto.Disk{{Name: agentproto.DiskHome, Used: 1 << 30, Free: 3 << 30, Total: 4 << 30},
-				{Name: agentproto.DiskWorkspace, Used: 2 << 30, Free: 18 << 30, Total: 20 << 30},
-				{Name: agentproto.DiskDocker, Used: 5 << 30, Free: 15 << 30, Total: 20 << 30},
-				{Name: agentproto.DiskRoot, Used: 3 << 30, Free: 5 << 30, Total: 8 << 30}}
-		}
+		disks := g.disksLocked()
 		g.mu.Unlock()
 		err = agentproto.WriteJSONLine(st, disks)
 	case agentproto.KindClaudeSignOut:
@@ -698,8 +693,11 @@ func (g *Guest) serveTCP(st net.Conn, br *bufio.Reader, port int) error {
 	g.mu.Lock()
 	app := g.servesLocked(port)
 	listening := app || slices.Contains(g.ports, port)
-	answer := g.loopback[port]
+	answer, forward := g.loopback[port], g.hostPorts[port]
 	g.mu.Unlock()
+	if forward != "" {
+		return forwardTCP(st, br, forward)
+	}
 	if answer != nil {
 		return serveLoopback(st, br, answer)
 	}
@@ -800,7 +798,6 @@ func (g *Guest) SetAsks(on bool) {
 	g.asks = on
 }
 
-// SetPorts replaces the ports the guest reports as listening.
 // TerminalWork is what runs in a fake terminal session, as the control API sets it.
 type TerminalWork struct {
 	Command    string   `json:"command"`              // the program tmux names, such as npm
@@ -866,6 +863,35 @@ func (g *Guest) runClaude(a []string) agentproto.RunResult {
 	return agentproto.RunResult{ExitCode: 127, Stderr: "the e2e guest doesn't run " + strings.Join(a, " ")}
 }
 
+// forwardTCP joins a connection to a port of the guest with one to addr.
+func forwardTCP(st net.Conn, br *bufio.Reader, addr string) error {
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	go func() {
+		_, _ = io.Copy(c, br)
+		_ = c.Close()
+	}()
+	_, err = io.Copy(st, c)
+	return err
+}
+
+// Forward makes port of the guest the server at addr.
+func (g *Guest) Forward(port int, addr string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.hostPorts == nil {
+		g.hostPorts = map[int]string{}
+	}
+	g.hostPorts[port] = addr
+	if !slices.Contains(g.ports, port) {
+		g.ports = append(g.ports, port)
+	}
+}
+
+// SetPorts replaces the ports the guest reports as listening.
 func (g *Guest) SetPorts(ports []int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -945,6 +971,30 @@ func (g *Guest) SetDisks(disks []agentproto.Disk) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.disks = slices.Clone(disks)
+}
+
+// disksLocked is how full the guest's disks are.
+func (g *Guest) disksLocked() []agentproto.Disk {
+	if g.disks != nil {
+		return g.disks
+	}
+	return []agentproto.Disk{{Name: agentproto.DiskHome, Used: 1 << 30, Free: 3 << 30, Total: 4 << 30},
+		{Name: agentproto.DiskWorkspace, Used: 2 << 30, Free: 18 << 30, Total: 20 << 30},
+		{Name: agentproto.DiskDocker, Used: 5 << 30, Free: 15 << 30, Total: 20 << 30},
+		{Name: agentproto.DiskRoot, Used: 1 << 30, Free: 3 << 30, Total: 4 << 30}}
+}
+
+// growRoot makes the guest's root disk total bytes large, the new room free.
+func (g *Guest) growRoot(total int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	disks := slices.Clone(g.disksLocked())
+	for i, d := range disks {
+		if d.Name == agentproto.DiskRoot && total > d.Total {
+			disks[i].Free, disks[i].Total = d.Free+total-d.Total, total
+		}
+	}
+	g.disks = disks
 }
 
 // Connect makes an HTTP request to host:port through the gateway in the background, like

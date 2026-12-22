@@ -4999,6 +4999,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "rootMiB": {
+            "description": "The size of the root disk at / in MiB. It can only grow, and grows in place: with no other size given nothing is copied, a running sandbox keeps running and has the room at once, and a stopped one has it at its next start. A suspended one is refused; resume it first",
+            "format": "int64",
+            "type": "integer"
+          },
           "workspaceMiB": {
             "description": "The size of /workspace in MiB, at least 1024",
             "format": "int64",
@@ -5056,7 +5061,7 @@
             "type": "string"
           },
           "sizeMiB": {
-            "description": "The size Studio made it with; absent for the root disk, whose size msb sets",
+            "description": "The size it was given",
             "format": "int64",
             "type": "integer"
           },
@@ -6868,6 +6873,35 @@
         ],
         "type": "object"
       },
+      "FindInBrowserInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "go": {
+            "description": "The match to go to, counting from 0 and going round; -1 for the first at or below the top of what shows",
+            "format": "int64",
+            "minimum": -1,
+            "type": "integer"
+          },
+          "matchCase": {
+            "description": "Whether capitals count",
+            "type": "boolean"
+          },
+          "session": {
+            "description": "An ephemeral session's ID; empty for the persistent profile",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "text": {
+            "description": "What to find; empty takes the marks of the last find off",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "Forge": {
         "additionalProperties": false,
         "properties": {
@@ -7270,6 +7304,26 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "FoundText": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many matches the page shows, 1,000 at most",
+            "format": "int64",
+            "type": "integer"
+          },
+          "current": {
+            "description": "The match it went to, counting from 0; -1 without one",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "current"
         ],
         "type": "object"
       },
@@ -17838,6 +17892,11 @@
             "description": "With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it",
             "type": "boolean"
           },
+          "rootMiB": {
+            "description": "The size of the root disk at /, which holds the system and what is installed there; absent for the 4096 it is made with, until it is enlarged",
+            "format": "int64",
+            "type": "integer"
+          },
           "startedAt": {
             "format": "date-time",
             "type": "string"
@@ -24184,6 +24243,11 @@
           "repairable": {
             "description": "With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it",
             "type": "boolean"
+          },
+          "rootMiB": {
+            "description": "The size of the root disk at /, which holds the system and what is installed there; absent for the 4096 it is made with, until it is enlarged",
+            "format": "int64",
+            "type": "integer"
           },
           "startedAt": {
             "format": "date-time",
@@ -36703,7 +36767,7 @@
         "x-studio-tier": "read"
       },
       "put": {
-        "description": "Gives /workspace, Docker's disk and /home/agent new sizes; a size left out stays. A disk can't change its size in place, so this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).",
+        "description": "Gives /workspace, Docker's disk, /home/agent and the root disk new sizes; a size left out stays. The root disk can only grow, and rootMiB alone grows it in place: nothing is copied or restarted, and the answer has the new size. The other disks can't change their size in place, so for them this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).",
         "operationId": "resizeSandboxDisks",
         "parameters": [
           {
@@ -44100,6 +44164,70 @@
               }
             },
             "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "browser"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/teammates/{teammate}/browser/find": {
+      "post": {
+        "description": "Finds a text in what a session's page shows, while the user drives (409 otherwise): it marks the matches and scrolls to one. It doesn't look into frames or form fields (docs/browser.md).",
+        "operationId": "findInBrowser",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Teammate ID",
+            "in": "path",
+            "name": "teammate",
+            "required": true,
+            "schema": {
+              "description": "Teammate ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindInBrowserInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundText"
+                }
+              }
+            },
+            "description": "OK"
           },
           "default": {
             "content": {

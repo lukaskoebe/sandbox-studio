@@ -350,8 +350,11 @@ The transcript:
 - Prompts are bold, after `›`. The agent's text is rendered as markdown (`markdown.go`, the
   same blocks and inline marks as `web/src/components/chat/markdown.tsx`): headings and
   `**bold**` are bold, `*italics*` italic, and a link shows its text with its address dim
-  after it; a picture, which the terminal can't show, is a dim `[picture: alt] (path)`. Bullets become `•` (`◦` nested) and items wrap under their text; quotes get a
-  `│` rule (`>` in the plain look). Code blocks drop their fences and get a dim `│` rule
+  after it; a picture, which the terminal can't show, is a dim `[picture: alt] (path)`.
+  Bullets become `•` (`◦` nested), a task's box `☐` or `☑` (`[ ]` and `[x]` in the plain
+  look), and items wrap under their text; quotes get a `│` rule (`>` in the plain look), and an
+  alert such as `> [!NOTE]` starts with its name in bold. Of the web's marks it leaves
+  footnotes, `<details>` and reference links as written. Code blocks drop their fences and get a dim `│` rule
   with their language (indented four spaces in the plain look); inline code takes the accent
   color (keeps its backticks in the plain look). Tables are boxed, each column as wide as its
   cells up to a fair share of the width, with cells wrapping inside; a table too narrow for

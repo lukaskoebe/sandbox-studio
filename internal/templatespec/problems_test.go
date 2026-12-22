@@ -173,6 +173,10 @@ func TestStudioDevTemplateParses(t *testing.T) {
 	for _, tool := range spec.Tools {
 		tools[tool.Name] = tool.Version
 	}
+	// One build of Studio fills the default home with Go's caches (docs/spikes.md, S12).
+	if spec.Resources.HomeMiB != 16384 {
+		t.Errorf("home = %d MiB", spec.Resources.HomeMiB)
+	}
 	if tools["go"] != "1.26" || tools["node"] != "22" || len(spec.Apt) != 1 || spec.Apt[0] != "chromium" {
 		t.Fatalf("studio dev spec = %+v", spec)
 	}

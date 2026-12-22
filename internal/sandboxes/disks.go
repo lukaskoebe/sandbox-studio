@@ -66,11 +66,14 @@ func (m *Manager) checkDisks(ctx context.Context, envID, id string) {
 	m.noteDisks(envID, id, disks)
 }
 
-// noteDisks keeps the sandbox's nearly full disks for its view, and publishes a change. The
-// root disk isn't one of them: a disk resize can't give it room, and what fills it, such as
-// apt's packages, fails with errors of its own.
+// noteDisks keeps the sandbox's nearly full disks for its view, and publishes a change. In a
+// sandbox without a home disk the home and the root disk are one, which the guest reports
+// twice: it is told as the home, whose filling stops the agents.
 func (m *Manager) noteDisks(envID, id string, disks []agentproto.Disk) {
-	low := slices.DeleteFunc(slices.Clone(disks), func(d agentproto.Disk) bool { return !d.Low() || d.Name == agentproto.DiskRoot })
+	home := slices.IndexFunc(disks, func(d agentproto.Disk) bool { return d.Name == agentproto.DiskHome })
+	low := slices.DeleteFunc(slices.Clone(disks), func(d agentproto.Disk) bool {
+		return !d.Low() || d.Name == agentproto.DiskRoot && home >= 0 && d.Total == disks[home].Total && d.Free == disks[home].Free
+	})
 	var before []agentproto.Disk
 	if v, ok := m.lowDisks.Load(id); ok {
 		before = v.([]agentproto.Disk)
@@ -89,6 +92,17 @@ func (m *Manager) noteDisks(envID, id string, disks []agentproto.Disk) {
 	}
 }
 
+// forgetLowDisk drops one disk from the nearly full ones, once it has been given room; the next
+// look at the disks says how full it is.
+func (m *Manager) forgetLowDisk(id, name string) {
+	low := slices.DeleteFunc(slices.Clone(m.LowDisks(id)), func(d agentproto.Disk) bool { return d.Name == name })
+	if len(low) == 0 {
+		m.lowDisks.Delete(id)
+		return
+	}
+	m.lowDisks.Store(id, low)
+}
+
 // LowDisks are the sandbox's disks that were nearly full when Studio last asked.
 func (m *Manager) LowDisks(id string) []agentproto.Disk {
 	if v, ok := m.lowDisks.Load(id); ok {
@@ -102,7 +116,7 @@ func (m *Manager) LowDisks(id string) []agentproto.Disk {
 type DiskUse struct {
 	Name     string `json:"name" enum:"workspace,home,docker,root"`
 	Path     string `json:"path" doc:"Where the sandbox mounts it"`
-	SizeMiB  int    `json:"sizeMiB,omitempty" doc:"The size Studio made it with; absent for the root disk, whose size msb sets"`
+	SizeMiB  int    `json:"sizeMiB,omitempty" doc:"The size it was given"`
 	Measured bool   `json:"measured" doc:"The guest said how full it is just now, in the bytes below"`
 	Used     int64  `json:"used,omitempty" doc:"Bytes in use"`
 	Free     int64  `json:"free,omitempty" doc:"Bytes free to the terminal user, or to root for Docker's disk"`
@@ -135,7 +149,7 @@ func (m *Manager) Disks(ctx context.Context, envID, id string) (DiskUsage, error
 		out.Disks = append(out.Disks, DiskUse{Name: agentproto.DiskHome, Path: runtime.HomePath, SizeMiB: rec.HomeMiB})
 	}
 	out.Disks = append(out.Disks, DiskUse{Name: agentproto.DiskDocker, Path: runtime.DockerPath, SizeMiB: rec.DockerMiB},
-		DiskUse{Name: agentproto.DiskRoot, Path: "/"})
+		DiskUse{Name: agentproto.DiskRoot, Path: "/", SizeMiB: rootMiB(rec)})
 	hello, connected := m.Hub.Connected(id)
 	if !connected {
 		return out, nil

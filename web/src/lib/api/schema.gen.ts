@@ -3020,7 +3020,7 @@ export interface paths {
         get: operations["getSandboxDisks"];
         /**
          * Resize a sandbox's disks
-         * @description Gives /workspace, Docker's disk and /home/agent new sizes; a size left out stays. A disk can't change its size in place, so this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).
+         * @description Gives /workspace, Docker's disk, /home/agent and the root disk new sizes; a size left out stays. The root disk can only grow, and rootMiB alone grows it in place: nothing is copied or restarted, and the answer has the new size. The other disks can't change their size in place, so for them this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).
          */
         put: operations["resizeSandboxDisks"];
         post?: never;
@@ -4777,6 +4777,23 @@ export interface paths {
         put?: never;
         /** @description Copies files of a computer into /tmp/studio-pastes of the teammate's browser VM, for the live view to give a page that asks for files, as POST …/browser/files does for a file of the user's (docs/browser.md#files-from-your-computer). The files go from the computer to the browser's VM through Studio, as bytes, and never through the user's device. The user must be driving the session (409 otherwise). A file is at most 100 MiB. */
         post: operations["giveBrowserComputerFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/teammates/{teammate}/browser/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Finds a text in what a session's page shows, while the user drives (409 otherwise): it marks the matches and scrolls to one. It doesn't look into frames or form fields (docs/browser.md). */
+        post: operations["findInBrowser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8020,6 +8037,11 @@ export interface components {
             homeMiB?: number;
             /**
              * Format: int64
+             * @description The size of the root disk at / in MiB. It can only grow, and grows in place: with no other size given nothing is copied, a running sandbox keeps running and has the room at once, and a stopped one has it at its next start. A suspended one is refused; resume it first
+             */
+            rootMiB?: number;
+            /**
+             * Format: int64
              * @description The size of /workspace in MiB, at least 1024
              */
             workspaceMiB?: number;
@@ -8045,7 +8067,7 @@ export interface components {
             path: string;
             /**
              * Format: int64
-             * @description The size Studio made it with; absent for the root disk, whose size msb sets
+             * @description The size it was given
              */
             sizeMiB?: number;
             /**
@@ -8713,6 +8735,19 @@ export interface components {
         FileVersion: {
             content: string;
         };
+        FindInBrowserInBody: {
+            /**
+             * Format: int64
+             * @description The match to go to, counting from 0 and going round; -1 for the first at or below the top of what shows
+             */
+            go?: number;
+            /** @description Whether capitals count */
+            matchCase?: boolean;
+            /** @description An ephemeral session's ID; empty for the persistent profile */
+            session?: string;
+            /** @description What to find; empty takes the marks of the last find off */
+            text: string;
+        };
         Forge: {
             /** @description The user dismissed the suggestion to use a Studio key instead */
             agentHintDismissed?: boolean;
@@ -8866,6 +8901,18 @@ export interface components {
             teammateId?: string;
             /** @description Also copy the tools installed with mise use and the global mise config. Omitted, it follows the sandbox's fork defaults. */
             tools?: boolean;
+        };
+        FoundText: {
+            /**
+             * Format: int64
+             * @description How many matches the page shows, 1,000 at most
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description The match it went to, counting from 0; -1 without one
+             */
+            current: number;
         };
         FromJob: {
             /**
@@ -12672,6 +12719,11 @@ export interface components {
             progress?: components["schemas"]["Progress"];
             /** @description With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it */
             repairable?: boolean;
+            /**
+             * Format: int64
+             * @description The size of the root disk at /, which holds the system and what is installed there; absent for the 4096 it is made with, until it is enlarged
+             */
+            rootMiB?: number;
             /** Format: date-time */
             startedAt?: string;
             /**
@@ -15055,6 +15107,11 @@ export interface components {
             progress?: components["schemas"]["Progress"];
             /** @description With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it */
             repairable?: boolean;
+            /**
+             * Format: int64
+             * @description The size of the root disk at /, which holds the system and what is installed there; absent for the 4096 it is made with, until it is enlarged
+             */
+            rootMiB?: number;
             /** Format: date-time */
             startedAt?: string;
             /**
@@ -26961,6 +27018,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ComputerFilesOutput"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    findInBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                teammate: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindInBrowserInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundText"];
                 };
             };
             /** @description Error */

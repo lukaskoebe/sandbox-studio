@@ -395,3 +395,165 @@ test("a page opens nothing without the user, and can't leave its frame", async (
   await sheet.getByRole("button", { name: "Show it again" }).click()
   await expect(doc.getByRole("heading", { name: "Tricks" })).toBeVisible()
 })
+
+const plan = `---
+title: Move the build
+owner: Iris
+---
+# Move the build
+
+<!-- a note to myself -->
+The build runs on *one* machine today. It should run on **two**, so that a
+broken one doesn't stop us[^why]. See [the open points](#open-points) or
+[the CI docs][ci].
+
+- [x] Pick a machine
+- [ ] Copy the settings
+  - [x] caches
+  - [ ] secrets, ~~by hand~~ from the vault
+- Tell everyone
+
+1. Stop the old one
+
+   \`\`\`sh
+   # wait for the last job
+   systemctl stop ci && echo "stopped"
+   \`\`\`
+
+2. Start the new one with <kbd>Ctrl</kbd>+<kbd>R</kbd>
+
+> [!NOTE]
+> Jobs that run now finish first.
+
+> [!TIP]
+> Start with the smallest repository.
+
+> [!IMPORTANT]
+> Both machines need the same Go.
+
+> [!WARNING]
+> The cache is empty at first.
+
+> [!CAUTION]
+> Never run two releases at once.
+
+> A quote, for comparison.
+
+| Machine | Cores | Ready |
+|:--|--:|:-:|
+| old | 4 | yes |
+| new | 16 | no<br>(Friday) |
+
+<details>
+<summary>The whole log</summary>
+
+- one
+- two
+
+</details>
+
+${"A line of the plan that fills the page. ".repeat(40)}
+
+## Open points
+
+Who pays? H<sub>2</sub>O &amp; coffee \\*included\\*.
+
+[ci]: https://example.com/ci "CI docs"
+[^why]: It broke twice in *November*.
+`
+
+test("a Markdown file shows as GitHub shows it", async ({
+  page: p,
+  api,
+  env,
+}, info) => {
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const tm = await addTeammate(api, env, `Plans ${suffix}`, iris)
+  const sb = await api.createSandbox(`plans-${suffix}`, tm)
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/environments/${env}/teammates/${tm}/repository`, {
+    on: true,
+  })
+  const pushed = await api.push(sb, {
+    url: remote,
+    file: "projects/move/plan.md",
+    content: plan,
+    message: "The plan",
+  })
+  expect(pushed.error, pushed.output).toBeUndefined()
+
+  const address = `/e/${env}/teammates/${tm}?tab=artifacts&artifact=${encodeURIComponent("projects/move/plan.md")}`
+  await p.goto(address)
+  const doc = p.getByRole("article", { name: "plan.md" })
+  await expect(
+    doc.getByRole("heading", { name: "Move the build", level: 1 })
+  ).toBeVisible()
+
+  // Checkboxes, which only show how the file has them.
+  const box = (name: string) => doc.getByRole("checkbox", { name })
+  await expect(box("Pick a machine")).toBeChecked()
+  await expect(box("Copy the settings")).not.toBeChecked()
+  await expect(box("Copy the settings")).toBeDisabled()
+  await expect(box("caches")).toBeChecked()
+  await expect(doc.getByRole("checkbox")).toHaveCount(4)
+  // The nested list stands in its item.
+  await expect(
+    doc.getByRole("listitem").filter({ hasText: "Copy the settings" }).first()
+  ).toContainText("caches")
+  await expect(doc.locator("del")).toHaveText("by hand")
+
+  for (const name of ["Note", "Tip", "Important", "Warning", "Caution"])
+    await expect(doc.getByRole("note", { name })).toBeVisible()
+  await expect(doc.locator("blockquote")).toHaveCount(1)
+  await expect(doc).not.toContainText("a note to myself")
+  await expect(doc).toContainText("H2O & coffee *included*.")
+  await expect(doc.locator("kbd")).toHaveText(["Ctrl", "R"])
+  // Code in its language's colors, and in its item.
+  await expect(doc.locator("li pre .tok-comment")).toHaveText(
+    "# wait for the last job"
+  )
+  await expect(doc.locator("li pre code")).toHaveText(
+    '# wait for the last job\nsystemctl stop ci && echo "stopped"'
+  )
+  await expect(doc.getByRole("cell", { name: "no (Friday)" })).toBeVisible()
+  await expect(doc.getByRole("link", { name: "the CI docs" })).toHaveAttribute(
+    "href",
+    "https://example.com/ci"
+  )
+
+  await expect(doc.getByText("two", { exact: true }).last()).toBeHidden()
+  await doc.getByText("The whole log").click()
+  await expect(
+    doc.getByRole("group").getByRole("listitem").filter({ hasText: "two" })
+  ).toBeVisible()
+
+  for (const [width, scheme] of [
+    [1280, "light"],
+    [1280, "dark"],
+    [390, "light"],
+  ] as const) {
+    await p.setViewportSize({ width, height: 1000 })
+    await p.emulateMedia({ colorScheme: scheme })
+    await p.goto(address)
+    await expect(box("Pick a machine")).toBeVisible()
+    await doc.screenshot({
+      path: info.outputPath(`markdown-${width}-${scheme}.png`),
+    })
+    // Nothing in it is wider than it.
+    expect(
+      await doc.evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBeLessThanOrEqual(0)
+  }
+
+  // A link to a section goes there, and a footnote goes there and back.
+  await p.setViewportSize({ width: 1280, height: 600 })
+  await p.goto(address)
+  const section = doc.getByRole("heading", { name: "Open points" })
+  await expect(section).not.toBeInViewport()
+  await doc.getByRole("button", { name: "the open points" }).click()
+  await expect(section).toBeInViewport()
+  const notes = doc.getByRole("region", { name: "Footnotes" })
+  await expect(notes).toContainText("It broke twice in November.")
+  await notes.getByRole("button", { name: "Back to the text" }).click()
+  await expect(doc.getByRole("button", { name: "Footnote 1" })).toBeInViewport()
+})

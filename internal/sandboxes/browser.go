@@ -127,7 +127,7 @@ func (m *Manager) renewBrowserVM(ctx context.Context, rec store.Sandbox, image s
 	return m.rebase(ctx, rt, rec, store.RebaseOperation{
 		Kind: store.RebaseTemplate, SandboxID: rec.ID, EnvironmentID: rec.EnvironmentID,
 		CPUs: rec.CPUs, MemoryMiB: rec.MemoryMiB, MaxMemoryMiB: rec.MaxMemoryMiB,
-		WorkspaceMiB: rec.WorkspaceMiB, DockerMiB: rec.DockerMiB, HomeMiB: rec.HomeMiB, BaseImage: image,
+		WorkspaceMiB: rec.WorkspaceMiB, DockerMiB: rec.DockerMiB, HomeMiB: rec.HomeMiB, RootMiB: rec.RootMiB, BaseImage: image,
 	}, nil, false, RebaseOptions{})
 }
 

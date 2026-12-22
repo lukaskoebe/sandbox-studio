@@ -242,6 +242,27 @@ func (t *tab) cursorAt(x, y float64) any {
 	return "default"
 }
 
+// find counts the elements whose name has the text, as the guest's script counts matches, and
+// goes to the first or to the one asked for.
+func (t *tab) find(q agentproto.BrowserFindQuery) map[string]int {
+	flat := func(s string) string {
+		if q.MatchCase {
+			return s
+		}
+		return strings.ToLower(s)
+	}
+	n := 0
+	for _, e := range t.elements() {
+		if q.Text != "" && strings.Contains(flat(e.name), flat(q.Text)) {
+			n++
+		}
+	}
+	if n == 0 {
+		return map[string]int{"count": 0, "current": -1}
+	}
+	return map[string]int{"count": n, "current": max(q.Go, 0) % n}
+}
+
 // cursorMap is cursorAt all over the viewport, as the guest's script answers.
 func (t *tab) cursorMap() browser.CursorMap {
 	const step = 12
@@ -503,6 +524,12 @@ func (t *tab) answer(args []string) (any, bool, error) {
 			return nil, false, errors.New("cursor-at takes the x and y of a point")
 		}
 		return map[string]any{"result": t.cursorAt(x, y), "origin": t.url()}, false, nil
+	case agentproto.BrowserFind:
+		var q agentproto.BrowserFindQuery
+		if err := json.Unmarshal([]byte(arg(1)), &q); err != nil {
+			return nil, false, err
+		}
+		return map[string]any{"result": t.find(q), "origin": t.url()}, false, nil
 	case agentproto.BrowserCursorMap:
 		return map[string]any{"result": t.cursorMap(), "origin": t.url()}, false, nil
 	}

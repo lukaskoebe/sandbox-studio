@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area"
 import type { DiffLine as FullLine } from "@/components/review-feedback"
+import { maxMatches } from "@/lib/find-text"
 import { highlightLines, languageOf, type Token } from "@/lib/highlight"
 import type {
   EncodedSide,
@@ -27,9 +28,6 @@ export type Find = { query: string; matchCase: boolean; current: number }
 
 /** A match of a find: its line's index and where it starts and ends there. */
 type Match = { line: number; start: number; end: number }
-
-/** At most this many matches are marked: past it a find counts no further. */
-export const maxMatches = 5000
 
 /** The matches of query in each line, in order, without overlaps. */
 function findMatches(texts: string[], find: Find): Match[] {

@@ -283,7 +283,9 @@ keeps the template, doesn't copy tools.
 ## Disk resize
 
 `PUT /api/environments/{env}/sandboxes/{id}/disks` with any of `workspaceMiB`, `dockerMiB` and
-`homeMiB`; a size left out stays (`Manager.ResizeDisks`). msb 0.7.8 can't change the size of
+`homeMiB`; a size left out stays (`Manager.ResizeDisks`). `rootMiB` alone
+[grows the root disk in place](sandboxes.md#disk-sizes) and is no rebase; with one of the
+others, the new VM gets the larger root disk. msb 0.7.8 can't change the size of
 a VM's disk volumes, only grow its root disk, so a resize is a rebase onto the sandbox's own
 template, or onto the default image for a sandbox without one, with other disk sizes:
 
@@ -299,7 +301,7 @@ template, or onto the default image for a sandbox without one, with other disk s
 - A sandbox without a home disk (a legacy template's) is refused with 422 too, whichever disk
   was asked for. Its home is on the root disk, which a resize replaces, so the home would be
   lost. A rebase onto a template with a home disk moves it there, and after that it can be
-  resized. The dialog says this and offers no resize.
+  resized. Its root disk can grow, which is all the dialog offers, saying why.
 - Its record is a rebase record of kind `disks` (migration 055), so failure, rollback and
   recovery are the rebase's. The progress operation is `disks`, with the rebase's steps, and
   its background run may take 2 hours instead of 30 minutes, for a big Docker disk.

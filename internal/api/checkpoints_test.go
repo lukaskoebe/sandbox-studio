@@ -79,6 +79,8 @@ func (r *checkpointFakeRuntime) Resize(context.Context, string, runtime.Size) (r
 	return runtime.Resized{CPUs: runtime.AppliedNextStart, MemoryMiB: runtime.AppliedNextStart}, nil
 }
 
+func (r *checkpointFakeRuntime) GrowRootDisk(context.Context, string, uint32) error { return nil }
+
 func (r *checkpointFakeRuntime) Remove(_ context.Context, name string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

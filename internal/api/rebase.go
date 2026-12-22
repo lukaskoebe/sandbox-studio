@@ -73,7 +73,8 @@ func (s *Server) registerTransfers(api huma.API) {
 		OperationID: "resizeSandboxDisks", Method: http.MethodPut,
 		Path: "/api/environments/{env}/sandboxes/{id}/disks", Tags: []string{"sandboxes"},
 		Summary: "Resize a sandbox's disks",
-		Description: "Gives /workspace, Docker's disk and /home/agent new sizes; a size left out stays. A disk can't change its size in place, so this is a rebase onto the sandbox's own template, " +
+		Description: "Gives /workspace, Docker's disk, /home/agent and the root disk new sizes; a size left out stays. The root disk can only grow, and rootMiB alone grows it in place: nothing is copied or restarted, and the answer has the new size. " +
+			"The other disks can't change their size in place, so for them this is a rebase onto the sandbox's own template, " +
 			"or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. " +
 			"A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. " +
 			"A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. " +
