@@ -228,6 +228,9 @@ func (s *Service) toolRestart(ctx context.Context, sb store.Sandbox, params json
 			chatID = c.ID
 		}
 	}
+	if _, other := s.otherChat(ctx, j, chatID); other && (j.Running() || j.Waiting()) {
+		chatID = "" // it stays the job of the chat that needs it, which hears of its end
+	}
 	next, err := s.Restart(ctx, j, store.JobByAgent, chatID)
 	if err != nil {
 		return nil, err

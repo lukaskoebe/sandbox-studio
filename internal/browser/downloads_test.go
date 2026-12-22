@@ -200,3 +200,11 @@ func TestAFileOpenedOrClickedIsNamed(t *testing.T) {
 		t.Errorf("a click that saved nothing: %q", got)
 	}
 }
+
+// The site names the file, and the agent's shell reads the name.
+func TestASavedFilesNameIsQuotedForAShell(t *testing.T) {
+	got := savedNote(Download{Name: "$(id) `id` it's.pdf"})
+	if want := `--name '$(id) ` + "`id`" + ` it'\''s.pdf'`; !strings.Contains(got, want) {
+		t.Errorf("%s lacks %s", got, want)
+	}
+}

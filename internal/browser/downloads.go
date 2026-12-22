@@ -179,7 +179,9 @@ func savedNote(d Download) string {
 	if d.Session != "" {
 		session = " --session " + d.Session
 	}
-	return fmt.Sprintf("The browser saved %q (%d bytes): `studio browser download-to-workspace --name %q%s` copies it into your workspace.", d.Name, d.Size, d.Name, session)
+	// The site chose the name, and the agent runs the command in its shell.
+	name := "'" + strings.ReplaceAll(d.Name, "'", `'\''`) + "'"
+	return fmt.Sprintf("The browser saved %q (%d bytes): `studio browser download-to-workspace --name %s%s` copies it into your workspace.", d.Name, d.Size, name, session)
 }
 
 // downloadPage is the session a download comes from: the persistent profile for "", else an

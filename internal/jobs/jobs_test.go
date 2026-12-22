@@ -485,6 +485,12 @@ func TestAnotherChatsJob(t *testing.T) {
 		t.Fatalf("restart: %v", err)
 	}
 	raw, _ = json.Marshal(agentproto.JobNameParams{Name: "dev", Force: true})
+	if _, err := f.s.toolRestart(ctx, f.sb, raw); err != nil {
+		t.Fatalf("forced restart: %v", err)
+	}
+	if got := owner(f.chat.ID); got != "this chat" {
+		t.Errorf("after the forced restart its own chat reads %q", got)
+	}
 	if out, err := f.s.toolStop(ctx, f.sb, raw); err != nil || out.(agentproto.JobInfo).State != store.JobStopped {
 		t.Fatalf("forced stop: %+v, %v", out, err)
 	}
