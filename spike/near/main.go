@@ -99,6 +99,12 @@ func main() {
 		},
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie") // the browser never gets the far login
+			// An artifact's policy names the address its page may load from.
+			for _, h := range []string{"Content-Security-Policy", "Allow-CSP-From"} {
+				if v := r.Header.Get(h); v != "" {
+					r.Header.Set(h, strings.ReplaceAll(v, "http://"+*far, "http://"+own))
+				}
+			}
 			return nil
 		},
 	}

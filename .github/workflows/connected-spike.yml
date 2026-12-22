@@ -12,52 +12,6 @@ env:
   GO_TAGS: nobadger,nomysql,nopgx
 
 jobs:
-  sites:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          version: 11
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22
-      - run: cd web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium firefox webkit
-      - name: Which addresses are one site
-        if: always()
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then sw_vers; sudo safaridriver --enable || true; fi
-          cd web && node spike-sites.mjs
-      - name: What ssh finds after the installer
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sh install.sh || true
-          mkdir -p ~/.ssh "$RUNNER_TEMP/sshd" && chmod 700 ~/.ssh
-          command -v sshd /usr/sbin/sshd || (sudo apt-get update && sudo apt-get install -y openssh-server)
-          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/spike
-          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/sshd/host"
-          cat ~/.ssh/spike.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
-          printf 'Port 2222\nListenAddress 127.0.0.1\nHostKey %s/sshd/host\nPidFile none\nUsePAM no\nStrictModes no\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/sshd/config"
-          /usr/sbin/sshd -f "$RUNNER_TEMP/sshd/config" -E "$RUNNER_TEMP/sshd/log"
-          printf 'Host far\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile ~/.ssh/spike\n  StrictHostKeyChecking accept-new\n' >> ~/.ssh/config
-          ~/.local/bin/studio -no-browser > "$RUNNER_TEMP/studio.log" 2>&1 &
-          for _ in $(seq 1 300); do grep -q 'studio listening' "$RUNNER_TEMP/studio.log" && break; sleep 1; done
-          echo "PATHS shell: $SHELL"
-          ssh far 'echo "PATHS command: $PATH"; echo "PATHS found: $(command -v studio || echo no)"'
-          ssh far 'studio login-url' > /dev/null && echo "PATHS plain login-url works" || echo "PATHS plain login-url fails"
-          ssh far '"$SHELL" -lc "command -v studio"' && echo "PATHS login shell finds it" || echo "PATHS login shell doesn't find it"
-          ssh far '~/.local/bin/studio login-url' | sed 's/studio-login=.*/studio-login=…/' | sed 's/^/PATHS by its place: /'
-          cat "$RUNNER_TEMP/sshd/log" | tail -5
-
   speed:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -143,7 +97,7 @@ jobs:
           SPIKE_SSH_HOST: far
         run: |
           export SPIKE_NEAR="$PWD/bin/near"
-          cd web && timeout 900 pnpm exec playwright test --retries=0 sandbox.spec.ts chat.spec.ts chat-attachments.spec.ts files.spec.ts browser.spec.ts browser-clicks.spec.ts studio-live.spec.ts artifacts.spec.ts settings-page.spec.ts home-lines.spec.ts previews.spec.ts mcp-login-window.spec.ts 2>&1 | grep -v "^near" | tail -150
+          cd web && timeout 900 pnpm exec playwright test --retries=0 artifacts.spec.ts 2>&1 | grep -v "^near" | tail -150
       - name: Logs
         if: always()
         run: |

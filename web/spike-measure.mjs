@@ -114,7 +114,7 @@ const up = (name, bytes) =>
       const b = new Uint8Array(bytes)
       for (let i = 0; i < bytes; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536))
       const t = performance.now()
-      const r = await fetch(`/api/environments/${env}/sandboxes/${sb}/files?name=${name}&conflict=replace`, {
+      const r = await fetch(`/api/environments/${env}/sandboxes/${sb}/pastes?name=${name}`, {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: new Blob([b]),
@@ -128,25 +128,31 @@ try {
   out.uploadMBs = Math.round((MB / (await up("big.bin", MB << 20))) * 1000)
   const [, busy] = await Promise.all([up("big2.bin", MB << 20), keys(60)])
   out.keyMsDuringUpload = busy
-  const down = (name, n) =>
-    page.evaluate(
-      async ([env, sb, name, n]) => {
-        const a = []
-        for (let i = 0; i < n; i++) {
-          const t = performance.now()
-          const r = await fetch(`/api/environments/${env}/sandboxes/${sb}/files/raw?path=${name}`, { cache: "no-store" })
-          await r.arrayBuffer()
-          if (!r.ok) throw new Error("download: " + r.status)
-          a.push(performance.now() - t)
-        }
-        return a
-      },
-      [env, sb, name, n]
-    )
-  out.downloadMBs = Math.round((MB / (await down("big.bin", 1))[0]) * 1000)
-  // About one frame of the live view.
-  await up("frame.bin", 192 << 10)
-  out.frame192kMs = stat(await down("frame.bin", 60))
+  // Downloads: the app's own files, the largest ones and one the size of a live view's frame.
+  Object.assign(
+    out,
+    await page.evaluate(async () => {
+      const files = performance
+        .getEntriesByType("resource")
+        .filter((r) => r.name.includes("/assets/") && r.encodedBodySize > 0)
+        .sort((a, b) => b.encodedBodySize - a.encodedBodySize)
+      const get = async (f) => {
+        const t = performance.now()
+        await (await fetch(f.name, { cache: "no-store" })).arrayBuffer()
+        return performance.now() - t
+      }
+      const frame = files.reduce((a, f) => (Math.abs(f.encodedBodySize - 150e3) < Math.abs(a.encodedBodySize - 150e3) ? f : a))
+      const times = []
+      for (let i = 0; i < 60; i++) times.push(await get(frame))
+      times.sort((a, b) => a - b)
+      let ms = 0
+      for (let i = 0; i < 20; i++) ms += await get(files[0])
+      return {
+        frame: { kB: Math.round(frame.encodedBodySize / 1e3), p50: Math.round(times[30]), p95: Math.round(times[57]) },
+        downloadMBs: Math.round((files[0].encodedBodySize * 20) / 1e3 / ms),
+      }
+    })
+  )
 } catch (e) {
   out.transferError = String(e).split("\n")[0]
 }
