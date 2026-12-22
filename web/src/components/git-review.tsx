@@ -8,16 +8,16 @@ import {
   ForgeCommentSummary,
   forgeCommentDescription,
 } from "@/components/forge-comment"
-import { useRef, useState, type ReactNode } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useMatch, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
-  ChatCircleTextIcon,
+  ChatCircleIcon,
   DotsThreeIcon,
   EyeSlashIcon,
+  FolderOpenIcon,
   GitPullRequestIcon,
-  PaperPlaneRightIcon,
   WarningIcon,
 } from "@phosphor-icons/react"
 import { Badge } from "@/components/ui/badge"
@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import {
   ForgeReview,
   ForgeReviewSummary,
@@ -489,7 +490,7 @@ export function GitReview({
         <ForgeResolve approval={approval} />
       </ReviewScroll>
     )
-  return <PushReview approval={approval} head={head} />
+  return <PushReview approval={approval} head={head} headId={headId} />
 }
 
 /** What a push review keeps of what the reader wrote, until it is sent. */
@@ -502,9 +503,11 @@ type PushDraft = {
 function PushReview({
   approval,
   head,
+  headId,
 }: {
   approval: Approval
   head: ReactNode
+  headId?: string
 }) {
   const git = approval.git
   const diffView = useRef<DiffViewHandle>(null)
@@ -541,6 +544,9 @@ function PushReview({
   const { note, comments } = saved.draft
   // The note opens under the decision when asked, and by itself when it has text.
   const [noteOpen, setNoteOpen] = useState<boolean>()
+  // The pull request's title and signature open the same way.
+  const [prOpen, setPROpen] = useState(false)
+  const switchId = useId()
   const setNote = (v: string) => saved.change({ note: v })
   const setComments = (v: LineComment[]) => saved.change({ comments: v })
   const setTarget = (v: FeedbackTarget) => saved.change({ target: v })
@@ -643,19 +649,19 @@ function PushReview({
   const pr = git.pullRequest
   const attribution = (pr ?? proposal)?.attribution
   const attributionField = attribution && (
-    <label className="flex items-center gap-2 text-xs">
+    <label className="flex items-start gap-2 text-xs">
       <Checkbox
+        className="mt-0.5"
         checked={attribute}
         onCheckedChange={(on) => {
           setAttribute(on)
           if (who) rememberAttribution(who, on, "push")
         }}
       />
-      <span className="min-w-0 break-words">
-        End the description with “{attribution}”
+      <span className="grid min-w-0 gap-0.5 wrap-anywhere">
+        Name {who || "who pushed it"} at the end of the description
         <span className="text-muted-foreground">
-          {" "}
-          · off by default, remembered per teammate
+          “{attribution}” · remembered per teammate
         </span>
       </span>
     </label>
@@ -715,7 +721,7 @@ function PushReview({
         maxLength={4000}
         value={note}
         // Opened with Add a note, it takes the keys.
-        autoFocus={!!rv && noteOpen}
+        autoFocus={noteOpen}
         onChange={(e) => setNote(e.target.value)}
         className={textareaClass}
       />
@@ -733,56 +739,69 @@ function PushReview({
     </div>
   )
 
+  const details = (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+      {origin}
+      <dt className="text-muted-foreground">Branch</dt>
+      <dd>
+        {branch && <Ident>{branch}</Ident>}
+        {rv && !rv.old && (
+          <Badge variant="outline" className="ml-1.5 font-sans">
+            new branch
+          </Badge>
+        )}
+        {forced && (
+          <Badge variant="destructive" className="ml-1.5 font-sans">
+            rewrites history
+          </Badge>
+        )}
+      </dd>
+      {rv?.base && (forced || !rv.old) && (
+        <>
+          <dt className="text-muted-foreground">Builds on</dt>
+          <dd>
+            {rv.baseBranch && <>{rv.baseBranch}&rsquo;s tip </>}
+            <Ident>{short(rv.base)}</Ident>
+          </dd>
+        </>
+      )}
+      {rv && (
+        <>
+          <dt className="text-muted-foreground">Change</dt>
+          <dd>
+            <Ident>{`${rv.old ? short(rv.old) : "∅"} → ${short(rv.new)}`}</Ident>{" "}
+            · {rv.files} {rv.files === 1 ? "file" : "files"}{" "}
+            <span className="text-emerald-600 dark:text-emerald-400">
+              +{rv.additions}
+            </span>{" "}
+            <span className="text-destructive">−{rv.deletions}</span>
+          </dd>
+        </>
+      )}
+      {!pending && (
+        <>
+          <dt className="text-muted-foreground">Outcome</dt>
+          <dd className="min-w-0">
+            <GitOutcome git={git} />
+          </dd>
+        </>
+      )}
+    </dl>
+  )
+  const updates = rv?.openPullRequest && (
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <GitPullRequestIcon className="size-3.5 shrink-0" />
+      <span>
+        The branch has an open pull request; the push updates it.{" "}
+        <PullRequestLink url={rv.openPullRequest}>Open it</PullRequestLink>
+      </span>
+    </p>
+  )
+
   const facts = (
     <>
       {head}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        {origin}
-        <dt className="text-muted-foreground">Branch</dt>
-        <dd>
-          {branch && <Ident>{branch}</Ident>}
-          {rv && !rv.old && (
-            <Badge variant="outline" className="ml-1.5 font-sans">
-              new branch
-            </Badge>
-          )}
-          {forced && (
-            <Badge variant="destructive" className="ml-1.5 font-sans">
-              rewrites history
-            </Badge>
-          )}
-        </dd>
-        {rv?.base && (forced || !rv.old) && (
-          <>
-            <dt className="text-muted-foreground">Builds on</dt>
-            <dd>
-              {rv.baseBranch && <>{rv.baseBranch}&rsquo;s tip </>}
-              <Ident>{short(rv.base)}</Ident>
-            </dd>
-          </>
-        )}
-        {rv && (
-          <>
-            <dt className="text-muted-foreground">Change</dt>
-            <dd>
-              <Ident>{`${rv.old ? short(rv.old) : "∅"} → ${short(rv.new)}`}</Ident>{" "}
-              · {rv.files} {rv.files === 1 ? "file" : "files"}{" "}
-              <span className="text-emerald-600 dark:text-emerald-400">
-                +{rv.additions}
-              </span>{" "}
-              <span className="text-destructive">−{rv.deletions}</span>
-            </dd>
-          </>
-        )}
-        {!pending && (
-          <>
-            <dt className="text-muted-foreground">Outcome</dt>
-            <dd className="min-w-0">
-              <GitOutcome git={git} />
-            </dd>
-          </>
-        )}
-      </dl>
+      {details}
 
       {pr && (
         <section className="grid gap-2">
@@ -811,13 +830,7 @@ function PushReview({
         </section>
       )}
 
-      {rv?.openPullRequest && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <GitPullRequestIcon className="size-3.5" />
-          The branch has an open pull request; the push updates it.
-          <PullRequestLink url={rv.openPullRequest}>Open it</PullRequestLink>
-        </p>
-      )}
+      {updates}
 
       {!pending && git.push.state === "failed" && !git.pullRequest && (
         <div
@@ -881,65 +894,154 @@ function PushReview({
         </div>
       )}
 
-      {rv?.forced && !pr && <Rewrite review={rv} />}
+      {rv?.forced && !pr && <Rewrite review={rv} open />}
     </>
   )
 
+  // Who hears of the decision, and what goes along: the line the note opens from.
+  const written = [
+    comments.length > 0 && plural(comments.length, "comment"),
+    note.trim() && "a note",
+  ]
+    .filter(Boolean)
+    .join(", ")
+  const named =
+    target === newChatTarget
+      ? written && "A new chat"
+      : target && (targets.names[target] ?? "Its chat")
+  const tell = named
+    ? { who: named, what: written ? `gets ${written}` : "hears about it" }
+    : written
+      ? { who: "The agent", what: `reads ${written}` }
+      : left
+        ? { who: "The agent", what: "has the comments you left" }
+        : { who: "", what: "The agent sees only the outcome" }
   const picked = commit ? rv?.commits?.find((c) => c.sha === commit) : undefined
   const showNote = noteOpen ?? !!note.trim()
-  const unviewed = progress ? progress.total - progress.viewed : 0
+
+  // A line per choice, each opening for more, and the answers under them; with the width for it
+  // the lines are one.
+  const line =
+    "flex min-h-9 min-w-0 items-center gap-2 border-b px-3 pointer-coarse:min-h-11 @3xl:border-b-0 @3xl:px-0"
+  const panel =
+    "grid gap-2.5 border-b bg-muted/30 px-3 py-2.5 @3xl:order-first @3xl:mb-1.5 @3xl:basis-full @3xl:bg-transparent @3xl:px-0"
+  const more = "shrink-0 text-xs text-primary group-hover/line:underline"
+  const titleOpen = openPR && (prOpen || !prTitle.trim())
+  const answer = "h-8 min-w-0 px-3 pointer-coarse:h-11"
+  const yes = pr
+    ? "Open pull request"
+    : proposal && openPR
+      ? forced
+        ? "Force-push, open PR"
+        : "Push and open PR"
+      : forced
+        ? "Force-push"
+        : "Approve and push"
 
   // The decision, below the review: it stays in view as the review scrolls.
-  const decision = (sticky: boolean) =>
-    pending && (
-      <DecisionRow
-        className={cn(
-          "grid gap-2 rounded-lg border bg-background/95 p-2",
-          sticky && "sticky bottom-0 z-10 shadow-md backdrop-blur"
-        )}
-      >
+  const decision = pending && (
+    <DecisionRow
+      className={cn(
+        "@container overflow-y-auto rounded-lg border bg-background text-xs",
+        rv ? "min-h-0 shrink" : "sticky bottom-0 z-10 max-h-[70dvh] shadow-md"
+      )}
+    >
+      <div className="flex flex-col @3xl:flex-row @3xl:flex-wrap @3xl:items-center @3xl:gap-x-5 @3xl:px-3 @3xl:py-1.5">
         {rv?.checkedOut && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={updateCheckedOut}
-                onCheckedChange={setUpdateCheckedOut}
-              />
-              Update the checked-out files too
+          <div className={line}>
+            <FolderOpenIcon className="size-4 shrink-0 text-muted-foreground" />
+            <label
+              htmlFor={`${switchId}-files`}
+              className="min-w-0 flex-1 py-1.5 wrap-anywhere"
+            >
+              Update the checked-out files too{" "}
+              <span className="text-muted-foreground">
+                {updateCheckedOut
+                  ? `${rv.branch} is checked out in the repository; git refuses if it has changes of its own.`
+                  : `${rv.branch} is checked out in the repository, so git refuses the push.`}
+              </span>
             </label>
-            <span className="text-muted-foreground">
-              {updateCheckedOut
-                ? `${rv.branch} is checked out in the repository; git refuses if it has changes of its own.`
-                : `${rv.branch} is checked out in the repository, so git refuses the push.`}
-            </span>
+            <Switch
+              id={`${switchId}-files`}
+              aria-label="Update the checked-out files too"
+              checked={updateCheckedOut}
+              onCheckedChange={setUpdateCheckedOut}
+            />
           </div>
         )}
         {proposal && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <label className="flex items-center gap-2">
-              <Checkbox checked={openPR} onCheckedChange={setOpenPR} />
-              Also open a pull request into <Ident>{proposal.base}</Ident>
+          <div className={line}>
+            <GitPullRequestIcon className="size-4 shrink-0 text-muted-foreground" />
+            <label
+              htmlFor={`${switchId}-pr`}
+              className="min-w-0 flex-1 truncate py-1.5"
+            >
+              Open a pull request{" "}
+              <span className="text-muted-foreground">
+                into <Ident>{proposal.base}</Ident>
+              </span>
             </label>
-            {openPR ? (
+            {openPR && (
+              <button
+                type="button"
+                aria-label="Edit the pull request"
+                aria-expanded={titleOpen}
+                className="shrink-0 self-stretch px-1.5 text-xs text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                onClick={() => setPROpen(!prOpen)}
+              >
+                {titleOpen ? "Close" : "Edit"}
+              </button>
+            )}
+            <Switch
+              id={`${switchId}-pr`}
+              aria-label={`Open a pull request into ${proposal.base}`}
+              checked={openPR}
+              onCheckedChange={setOpenPR}
+            />
+          </div>
+        )}
+        {proposal && titleOpen && (
+          <div className={panel}>
+            <label className="grid gap-1">
+              <span className="text-muted-foreground">Title</span>
               <Input
                 aria-label="Pull request title"
                 value={prTitle}
                 maxLength={200}
                 onChange={(e) => setPRTitle(e.target.value)}
-                className="h-7 min-w-48 flex-1 text-xs"
+                className="h-8 text-xs"
               />
-            ) : (
-              <span className="text-muted-foreground">
-                Approving only pushes; you can open the pull request later.
-              </span>
-            )}
+            </label>
+            {attributionField}
           </div>
         )}
-        {(pr || (proposal && openPR)) && attributionField}
-        {rv && leftField}
-        {rv && showNote && noteField}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <div className="min-w-0 flex-1 basis-56 empty:hidden">
+        {pr && attributionField && (
+          <div className={cn(line, "py-2")}>{attributionField}</div>
+        )}
+        <button
+          type="button"
+          aria-expanded={showNote}
+          className={cn(
+            line,
+            "group/line text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset @3xl:max-w-md"
+          )}
+          onClick={() => setNoteOpen(!showNote)}
+        >
+          <ChatCircleIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">
+            {tell.who && `${tell.who} `}
+            <span className="text-muted-foreground">{tell.what}</span>
+          </span>
+          <span className={more}>
+            {showNote
+              ? "Hide the note"
+              : note.trim()
+                ? "Edit the note"
+                : "Add a note"}
+          </span>
+        </button>
+        {showNote && (
+          <div className={panel}>
             {approval.sandboxId && (
               <FeedbackTargetSelect
                 env={approval.environmentId}
@@ -949,9 +1051,11 @@ function PushReview({
                 onChange={setTarget}
               />
             )}
+            {leftField}
+            {noteField}
             {targetChat(target) && (
               <label
-                className="mt-1.5 flex items-center gap-2 text-xs"
+                className="flex items-center gap-2"
                 title="Puts the message for the agent into the chat's message box and opens the chat, instead of sending it"
               >
                 <Checkbox
@@ -964,143 +1068,97 @@ function PushReview({
                 Edit the message first
               </label>
             )}
-          </div>
-          {rv && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                {comments.length
-                  ? plural(comments.length, "comment")
-                  : "No comments"}{" "}
-                · {note.trim() ? "a note" : "no note"}
-                <Button
-                  size="xs"
-                  variant="outline"
-                  aria-expanded={showNote}
-                  onClick={() => setNoteOpen(!showNote)}
-                >
-                  {showNote
-                    ? "Hide the note"
-                    : note.trim()
-                      ? "Edit the note"
-                      : "Add a note"}
-                </Button>
-              </span>
-              {!picked && unviewed > 0 && (
-                <span className="whitespace-nowrap">
-                  {plural(unviewed, "file")} not viewed
-                </span>
-              )}
-            </div>
-          )}
-          <div className="ml-auto flex items-center gap-1.5">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="More decisions"
-                  />
+            {(target || !pr) && (
+              <Button
+                variant="outline"
+                className="justify-self-start pointer-coarse:h-9"
+                disabled={feedback.isPending || writing || !fullNote()}
+                title={
+                  target
+                    ? "The note and comments; the push keeps waiting"
+                    : "For the agent to read; the push keeps waiting"
                 }
+                onClick={() => send()}
               >
-                <DotsThreeIcon weight="bold" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                {target ? (
-                  <DropdownMenuItem
-                    disabled={feedback.isPending || writing || !fullNote()}
-                    onClick={() => send()}
-                  >
-                    <PaperPlaneRightIcon />
-                    <span className="grid">
-                      {editing
-                        ? "Write without deciding"
-                        : "Send without deciding"}
-                      <span className="text-caption text-muted-foreground">
-                        {editing
-                          ? "The note and comments, into the chat's message box; the push keeps waiting"
-                          : "The note and comments; the push keeps waiting"}
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                ) : (
-                  !pr && (
-                    <DropdownMenuItem
-                      disabled={feedback.isPending || !fullNote()}
-                      onClick={() => send()}
-                    >
-                      <ChatCircleTextIcon />
-                      <span className="grid">
-                        Leave without deciding
-                        <span className="text-caption text-muted-foreground">
-                          For the agent to read; the push keeps waiting
-                        </span>
-                      </span>
-                    </DropdownMenuItem>
-                  )
-                )}
-                <DropdownMenuItem
-                  disabled={decide.isPending}
-                  onClick={() => act("dismiss")}
-                >
-                  <EyeSlashIcon />
-                  <span className="grid">
-                    Ignore
-                    <span className="text-caption text-muted-foreground">
-                      Close it without an answer to the agent
-                    </span>
-                  </span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={decide.isPending}
-              onClick={() => act("deny")}
-            >
-              {busy("deny") && <Spinner />}
-              Reject
-            </Button>
-            <Button
-              size="sm"
-              variant={forced ? "destructive" : "default"}
-              disabled={
-                !!blocked ||
-                decide.isPending ||
-                (!!proposal && openPR && !prTitle.trim())
-              }
-              title={blocked}
-              onClick={() => act("allow")}
-            >
-              {busy("allow") && <Spinner />}
-              {pr
-                ? "Open pull request"
-                : forced
-                  ? proposal && openPR
-                    ? "Force-push and open pull request"
-                    : "Force-push"
-                  : proposal && openPR
-                    ? "Push and open pull request"
-                    : "Approve and push"}
-            </Button>
+                {editing ? "Write" : target ? "Send" : "Leave"} now, decide
+                later
+              </Button>
+            )}
           </div>
+        )}
+        <div className="sticky bottom-0 flex min-w-0 items-center gap-2 bg-background p-2 @3xl:static @3xl:ml-auto @3xl:p-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="More decisions"
+                  className="pointer-coarse:h-11 pointer-coarse:w-9"
+                />
+              }
+            >
+              <DotsThreeIcon weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuItem
+                disabled={decide.isPending}
+                onClick={() => act("dismiss")}
+              >
+                <EyeSlashIcon />
+                <span className="grid">
+                  Ignore
+                  <span className="text-caption text-muted-foreground">
+                    Close it without an answer to the agent
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            variant="outline"
+            className={cn(answer, "flex-1 @3xl:flex-none")}
+            disabled={decide.isPending}
+            onClick={() => act("deny")}
+          >
+            {busy("deny") && <Spinner />}
+            Reject
+          </Button>
+          <Button
+            variant={forced ? "destructive" : "default"}
+            className={cn(answer, "flex-2 @3xl:flex-none")}
+            disabled={
+              !!blocked ||
+              decide.isPending ||
+              (!!proposal && openPR && !prTitle.trim())
+            }
+            title={blocked}
+            onClick={() => act("allow")}
+          >
+            {busy("allow") && <Spinner />}
+            {yes}
+          </Button>
         </div>
-      </DecisionRow>
-    )
+      </div>
+    </DecisionRow>
+  )
 
   if (!rv)
     return (
       <ReviewScroll>
         {facts}
-        {leftField}
-        {pending && noteField}
-        {decision(true)}
+        {decision}
       </ReviewScroll>
     )
 
   return (
     <div className={reviewPaneClass}>
+      {pending && (
+        <PushHead approval={approval} id={headId} details={details}>
+          {updates}
+          {rv.forced && <Rewrite review={rv} />}
+        </PushHead>
+      )}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <CommitPicker
           commits={rv.commits ?? []}
@@ -1137,7 +1195,8 @@ function PushReview({
       {/* Kept while a commit shows, so the place and the comments being written stay. */}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-1 flex-col",
+          // Its least height, as the decision opens and a phone's keyboard comes up.
+          "flex min-h-24 min-w-0 flex-1 flex-col",
           picked && "hidden"
         )}
       >
@@ -1146,7 +1205,7 @@ function PushReview({
           comments={comments}
           onComment={pending ? setComments : undefined}
           fill
-          header={facts}
+          header={pending ? undefined : facts}
           place={saved.place}
           onPlace={saved.onPlace}
           viewed={viewedScope(
@@ -1171,7 +1230,7 @@ function PushReview({
           onAll={() => setCommit("")}
         />
       )}
-      {decision(false)}
+      {decision}
       {!picked && (
         <ReviewKeys
           comments={pending}
@@ -1182,8 +1241,79 @@ function PushReview({
   )
 }
 
-/** What a forced push drops from the forge's branch, and the lease it is pushed with. */
-function Rewrite({ review: rv }: { review: NonNullable<GitDetail["review"]> }) {
+/**
+ * A waiting push's heading over its diff: what it asks and where it goes, with the rest behind
+ * Details, so that the diff has the height.
+ */
+function PushHead({
+  approval: a,
+  id,
+  details,
+  children,
+}: {
+  approval: Approval
+  id?: string
+  details: ReactNode
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const git = a.git
+  const rv = git?.review
+  if (!git || !rv) return null
+  const commits = (rv.commits?.length ?? 0) + rv.moreCommits
+  const where = [
+    git.push.teammateName || rv.sandbox,
+    `${git.push.forgeName}/${git.push.owner}/${git.push.repo}`,
+    !rv.old && `new branch${rv.baseBranch ? ` from ${rv.baseBranch}` : ""}`,
+    formatAge(a.createdAt),
+  ]
+  return (
+    <header className="grid min-w-0 shrink-0 gap-1.5">
+      <h2 id={id} className="text-sm font-medium wrap-anywhere">
+        {rv.forced ? "Force-push" : "Push"} {plural(commits, "commit")} to{" "}
+        <span className="inline-block max-w-full font-mono">{rv.branch}</span>
+      </h2>
+      <div className="flex min-w-0 items-baseline gap-3">
+        <p className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">
+          {where.filter(Boolean).join(" · ")}
+        </p>
+        <button
+          type="button"
+          aria-expanded={open}
+          className={showLink}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Hide details" : "Details"}
+        </button>
+      </div>
+      {open && (
+        <div className="grid max-h-56 gap-2 overflow-y-auto rounded-md bg-muted/40 p-2.5">
+          <p className="text-muted-foreground">{gitReviewDescription(a)}</p>
+          {details}
+        </div>
+      )}
+      {children}
+    </header>
+  )
+}
+
+/** A line's own way to more of it, with a finger's reach around it. */
+const showLink =
+  "relative shrink-0 text-xs text-primary underline-offset-2 outline-none after:absolute after:-inset-x-2 after:-inset-y-2.5 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+
+/**
+ * What a forced push drops from the forge's branch, and the lease it is pushed with: one line
+ * while it waits, over the diff, until it is asked for.
+ */
+function Rewrite({
+  review: rv,
+  open: always,
+}: {
+  review: NonNullable<GitDetail["review"]>
+  open?: boolean
+}) {
+  const [shown, setShown] = useState(false)
+  const open = always || shown
   const dropped = (rv.dropped ?? []).length + (rv.moreDropped ?? 0)
   const files = rv.tipFiles ?? []
   return (
@@ -1193,67 +1323,87 @@ function Rewrite({ review: rv }: { review: NonNullable<GitDetail["review"]> }) {
     >
       <p className="flex items-start gap-1.5 font-medium text-destructive">
         <WarningIcon className="mt-px size-3.5 shrink-0" />
-        <span className="min-w-0">
+        <span className="min-w-0 flex-1">
           Rewrites history · drops {dropped}{" "}
           {dropped === 1 ? "commit" : "commits"} now on the forge
         </span>
-      </p>
-      <ul className="min-w-0 divide-y rounded-md ring-1 ring-foreground/10">
-        {(rv.dropped ?? []).map((c) => (
-          // Narrow, the subject has the row to itself and wraps, the rest goes under it; with room
-          // it is one line, the subject the part that shortens.
-          <li
-            key={c.sha}
-            className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-0.5 px-2 py-1.5 @xl:flex"
+        {!always && (
+          <button
+            type="button"
+            aria-expanded={open}
+            className={cn(showLink, "text-destructive")}
+            onClick={() => setShown(!shown)}
           >
-            <span aria-hidden className="text-destructive">
-              −
-            </span>
-            <span className="min-w-0 wrap-anywhere text-muted-foreground line-through decoration-muted-foreground/40 @xl:order-1 @xl:truncate">
-              {c.subject}
-            </span>
-            <span className="col-start-2 flex min-w-0 flex-wrap items-baseline gap-x-2 text-muted-foreground @xl:contents">
-              <Ident copy value={c.sha} className="shrink-0">
-                {short(c.sha)}
-              </Ident>
-              {c.replacedBy && (
-                <span className="shrink-0 @xl:order-2">
-                  → <Ident>{short(c.replacedBy)}</Ident>
+            {open ? "Hide" : "Show"}
+          </button>
+        )}
+      </p>
+      {open && (
+        <div
+          className={cn(
+            "grid min-w-0 gap-2",
+            !always && "max-h-56 overflow-y-auto"
+          )}
+        >
+          <ul className="min-w-0 divide-y rounded-md ring-1 ring-foreground/10">
+            {(rv.dropped ?? []).map((c) => (
+              // Narrow, the subject has the row to itself and wraps, the rest goes under it; with room
+              // it is one line, the subject the part that shortens.
+              <li
+                key={c.sha}
+                className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-0.5 px-2 py-1.5 @xl:flex"
+              >
+                <span aria-hidden className="text-destructive">
+                  −
                 </span>
-              )}
-              <span className="min-w-0 wrap-anywhere @xl:order-3 @xl:ml-auto @xl:shrink-0">
-                {c.author} · {formatAge(c.when)}
-              </span>
-            </span>
-          </li>
-        ))}
-        {(rv.moreDropped ?? 0) > 0 && (
-          <li className="px-2 py-1.5 text-muted-foreground">
-            and {rv.moreDropped} more
-          </li>
-        )}
-      </ul>
-      <p className="text-muted-foreground">
-        {files.length === 0 ? (
-          "The new tip has the same files as the one it replaces: the rewrite only moves or regroups the changes."
-        ) : (
-          <>
-            The old and the new tip differ in{" "}
-            {files.map((f, i) => (
-              <span key={f}>
-                {i > 0 && ", "}
-                <Ident>{f}</Ident>
-              </span>
+                <span className="min-w-0 wrap-anywhere text-muted-foreground line-through decoration-muted-foreground/40 @xl:order-1 @xl:truncate">
+                  {c.subject}
+                </span>
+                <span className="col-start-2 flex min-w-0 flex-wrap items-baseline gap-x-2 text-muted-foreground @xl:contents">
+                  <Ident copy value={c.sha} className="shrink-0">
+                    {short(c.sha)}
+                  </Ident>
+                  {c.replacedBy && (
+                    <span className="shrink-0 @xl:order-2">
+                      → <Ident>{short(c.replacedBy)}</Ident>
+                    </span>
+                  )}
+                  <span className="min-w-0 wrap-anywhere @xl:order-3 @xl:ml-auto @xl:shrink-0">
+                    {c.author} · {formatAge(c.when)}
+                  </span>
+                </span>
+              </li>
             ))}
-            {(rv.moreTipFiles ?? 0) > 0 && <> and {rv.moreTipFiles} more</>}.
-          </>
-        )}
-      </p>
-      <p className="text-muted-foreground">
-        Studio pushes with a lease on <Ident>{short(rv.old)}</Ident>: if the
-        branch moved on the forge since, the push is refused and nothing is
-        lost. The default branch takes only fast-forward pushes.
-      </p>
+            {(rv.moreDropped ?? 0) > 0 && (
+              <li className="px-2 py-1.5 text-muted-foreground">
+                and {rv.moreDropped} more
+              </li>
+            )}
+          </ul>
+          <p className="text-muted-foreground">
+            {files.length === 0 ? (
+              "The new tip has the same files as the one it replaces: the rewrite only moves or regroups the changes."
+            ) : (
+              <>
+                The old and the new tip differ in{" "}
+                {files.map((f, i) => (
+                  <span key={f}>
+                    {i > 0 && ", "}
+                    <Ident>{f}</Ident>
+                  </span>
+                ))}
+                {(rv.moreTipFiles ?? 0) > 0 && <> and {rv.moreTipFiles} more</>}
+                .
+              </>
+            )}
+          </p>
+          <p className="text-muted-foreground">
+            Studio pushes with a lease on <Ident>{short(rv.old)}</Ident>: if the
+            branch moved on the forge since, the push is refused and nothing is
+            lost. The default branch takes only fast-forward pushes.
+          </p>
+        </div>
+      )}
     </section>
   )
 }

@@ -188,7 +188,9 @@ export function ViewedCount({
       </span>
       {!done && progress.total > 1 && (
         <Button size="xs" variant="outline" onClick={onNext}>
-          Next unviewed
+          {/* A phone's bar has the room for the arrow. */}
+          <CaretDownIcon className="hidden @max-xl:block" />
+          <span className="@max-xl:sr-only">Next unviewed</span>
         </Button>
       )}
     </span>
@@ -488,7 +490,8 @@ export const chatTarget = (id: string): FeedbackTarget => `chat:${id}`
  * new chat when the sandbox has a teammate to run it, by target. A terminal counts when an
  * agent runs in it, whether Studio started it or someone did by hand; a chat continued in
  * the terminal is reached through that terminal. A plain shell is left out, as text typed
- * into it would run as commands. loaded is false until the chats are known.
+ * into it would run as commands. names has the short ones, and loaded is false until the chats
+ * are known.
  */
 export function useFeedbackTargets(
   env: string,
@@ -513,19 +516,23 @@ export function useFeedbackTargets(
   const options: Record<string, string> = {
     "": "Its next fetch or prompt",
   }
+  // Each one's own name, without what runs in it.
+  const names: Record<string, string> = {}
   if (newChat) options[newChatTarget] = "A new chat"
   for (const c of chats.data ?? []) {
     if (c.state !== "idle" && c.state !== "running") continue
+    names[chatTarget(c.id)] = `Chat “${c.title || "Untitled"}”`
     options[chatTarget(c.id)] =
       `Chat “${c.title || "Untitled"}” · ${label(c.harness)}` +
       (c.state === "running" ? " (after its turn)" : "")
   }
   for (const t of terminals.data ?? []) {
     if (!t.agent) continue
+    names[`terminal:${t.name}`] = `Terminal ${t.name}`
     options[`terminal:${t.name}`] =
       `Terminal ${t.name} · ${label(t.harness || t.program || "")}`
   }
-  return { options, loaded: chats.isSuccess }
+  return { options, names, loaded: chats.isSuccess }
 }
 
 /**

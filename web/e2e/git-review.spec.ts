@@ -225,11 +225,10 @@ test("a rewritten branch is reviewed with what it drops and takes a force-push",
     .filter({ hasText: "Force-push 1 commit to topic" })
   await card.getByRole("button", { name: "Review" }).click()
   const pane = page.getByTestId("git-review")
-  await expect(
-    pane.getByText("rewrites history", { exact: true })
-  ).toBeVisible()
+  // One line over the diff says so, and opens to what it drops.
   const rewrite = pane.getByRole("region", { name: "Rewrites history" })
   await expect(rewrite).toContainText("drops 1 commit now on the forge")
+  await rewrite.getByRole("button", { name: "Show" }).click()
   await expect(rewrite).toContainText(
     `Add the coupon field${first.commit!.slice(0, 10)}→ ${amended.commit!.slice(0, 10)}`
   )
@@ -483,8 +482,8 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
   await expect(
     pane.getByRole("note", { name: "Comment on greeting.txt:1" })
   ).toBeInViewport()
-  await expect(pane.getByRole("combobox", { name: "Send to" })).toContainText(
-    /^Chat/
+  await expect(pane.getByRole("group", { name: "Decision" })).toContainText(
+    /Chat “.+” gets 1 comment/
   )
   await pane.getByRole("button", { name: "Reject" }).click()
   await expect(page.getByText("Feedback sent to the agent")).toBeVisible()
@@ -512,8 +511,7 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
     .fill("Use markdown for the notes")
   await pane.getByRole("combobox", { name: "Send to" }).click()
   await page.getByRole("option", { name: /^Terminal/ }).click()
-  await pane.getByRole("button", { name: "More decisions" }).click()
-  await page.getByRole("menuitem", { name: /^Send without deciding/ }).click()
+  await pane.getByRole("button", { name: "Send now, decide later" }).click()
   await expect(page.getByText("Feedback sent to the agent")).toBeVisible()
   await expect(pane.getByRole("button", { name: "Reject" })).toBeVisible()
 
@@ -526,10 +524,10 @@ test("review comments are sent to the agent's chat, terminal or a new chat", asy
 
   // A note in a new chat, the default for a teammate's sandbox.
   pane = await review("todo.txt", "Add a todo")
+  await pane.getByRole("button", { name: "Add a note" }).click()
   await expect(pane.getByRole("combobox", { name: "Send to" })).toContainText(
     "A new chat"
   )
-  await pane.getByRole("button", { name: "Add a note" }).click()
   await pane
     .getByRole("textbox", { name: "Note for the agent" })
     .fill("Keep the todo list short")
@@ -598,8 +596,8 @@ async function editFirst(page: Page, api: Api, env: string) {
     .getByRole("button", { name: "Review" })
     .click()
   const pane = page.getByTestId("git-review")
-  await expect(pane.getByRole("combobox", { name: "Send to" })).toContainText(
-    /^Chat/
+  await expect(pane.getByRole("group", { name: "Decision" })).toContainText(
+    /Chat “.+” hears about it/
   )
   await pane.getByRole("button", { name: "Add a note" }).click()
   await pane
@@ -686,8 +684,7 @@ test("comments are left on a waiting push, or typed into an agent started by han
   await pane
     .getByRole("textbox", { name: "Note for the agent" })
     .fill("Call it renamed.txt")
-  await pane.getByRole("button", { name: "More decisions" }).click()
-  await page.getByRole("menuitem", { name: /^Leave without deciding/ }).click()
+  await pane.getByRole("button", { name: "Leave now, decide later" }).click()
   await expect(page.getByText("Comments left on the push")).toBeVisible()
   await expect(
     pane.getByRole("region", { name: "Comments left for the agent" })
@@ -713,8 +710,7 @@ test("comments are left on a waiting push, or typed into an agent started by han
   await pane
     .getByRole("textbox", { name: "Note for the agent" })
     .fill("And keep its contents")
-  await pane.getByRole("button", { name: "More decisions" }).click()
-  await page.getByRole("menuitem", { name: /^Send without deciding/ }).click()
+  await pane.getByRole("button", { name: "Send now, decide later" }).click()
   await expect(page.getByText("Feedback sent to the agent")).toBeVisible()
   await page.goto(`/e/${env}/sandboxes/${id}?tab=terminal&term=work`)
   await expect(terminal(page).rows).toContainText("And keep its contents")
@@ -1107,7 +1103,7 @@ test("a push to a checked-out branch of a local repository updates its files", a
       .filter({ hasText: "proj" })
     await card.getByRole("button", { name: "Review" }).click()
     const pane = page.getByTestId("git-review")
-    const update = pane.getByRole("checkbox", {
+    const update = pane.getByRole("switch", {
       name: "Update the checked-out files too",
     })
     await expect(update).toBeChecked()
@@ -1652,7 +1648,7 @@ test("a review's lines move with the scroll across its files after expanding", a
   expect(await scrollJumps(page)).toEqual([])
 })
 
-// The push's diff is one scroll frame with its head above the first file, and a commit picked in
+// The push's diff is one scroll frame under its heading, and a commit picked in
 // the bar narrows it to that commit's own diff, keeping the whole one behind it.
 test("a push's commits narrow its diff to one of them", async ({
   page,
@@ -1688,10 +1684,14 @@ test("a push's commits narrow its diff to one of them", async ({
     pane.locator("[data-line]:visible").filter({ hasText: text })
   await expect(line("from the first commit")).toBeVisible()
   await expect(line("hello from the second commit")).toBeVisible()
-  // The head scrolls with the files, inside the diff's own scroll box.
-  await expect(
-    pane.locator(".diff-view").getByRole("heading", { level: 2 })
-  ).toBeVisible()
+  // The heading stays over the diff, with the rest behind Details.
+  await expect(pane.getByRole("heading", { level: 2 })).toHaveText(
+    "Push 2 commits to main"
+  )
+  await expect(pane.getByText("Nothing reaches the forge")).toHaveCount(0)
+  await pane.getByRole("button", { name: "Details" }).click()
+  await expect(pane.getByText("Nothing reaches the forge")).toBeVisible()
+  await pane.getByRole("button", { name: "Hide details" }).click()
 
   await pane.getByRole("combobox", { name: "Commits" }).click()
   await page.getByRole("option", { name: /Add the first file/ }).click()
@@ -1901,10 +1901,7 @@ test("a review's keys go through its files and comments, mark files viewed and c
     .click()
   await expect(note("b.txt:1")).toBeInViewport()
   await expect(pane.getByRole("group", { name: "Decision" })).toContainText(
-    "2 comments · no note"
-  )
-  await expect(pane.getByRole("group", { name: "Decision" })).toContainText(
-    "3 files not viewed"
+    "2 comments"
   )
 
   // v marks the file being read and goes to the next one not viewed. With b's first line
@@ -1919,9 +1916,6 @@ test("a review's keys go through its files and comments, mark files viewed and c
   ).toBeChecked()
   await press("v")
   await expect(pane.getByText("2 / 3 viewed", { exact: true })).toBeVisible()
-  await expect(pane.getByRole("group", { name: "Decision" })).toContainText(
-    "1 file not viewed"
-  )
 
   // ? lists the keys, as does the line under the decision.
   await press("?")
@@ -1939,7 +1933,7 @@ test("a review's keys go through its files and comments, mark files viewed and c
     .getByRole("textbox", { name: "Note for the agent" })
     .fill("Fine otherwise")
   await expect(pane.getByRole("group", { name: "Decision" })).toContainText(
-    "2 comments · a note"
+    "2 comments, a note"
   )
   await pane.getByRole("button", { name: "Hide the note" }).click()
   await expect(
@@ -2120,31 +2114,36 @@ test("a teammate's pull request names who pushed it only when that is ticked", a
   // Off by default.
   let pane = await review("feature/plain")
   await expect(
-    pane.getByRole("checkbox", { name: /Also open a pull request/ })
+    pane.getByRole("switch", { name: /Open a pull request/ })
   ).toBeChecked()
-  let credit = pane.getByRole("checkbox", { name: /End the description with/ })
+  const edit = () =>
+    pane.getByRole("button", { name: "Edit the pull request" }).click()
+  await edit()
+  let credit = pane.getByRole("checkbox", { name: /end of the description/ })
   await expect(credit).not.toBeChecked()
   await expect(pane.getByText(line, { exact: false })).toBeVisible()
-  await pane.getByRole("button", { name: "Push and open pull request" }).click()
+  await pane.getByRole("button", { name: "Push and open PR" }).click()
   await expect.poll(() => opened("feature/plain")).toBeTruthy()
   expect((await opened("feature/plain"))!.body.body).not.toContain("Pushed by")
 
   // Ticked, the description ends with it.
   pane = await review("feature/credited")
-  credit = pane.getByRole("checkbox", { name: /End the description with/ })
+  await edit()
+  credit = pane.getByRole("checkbox", { name: /end of the description/ })
   // A click the moving row lost is clicked again; one that toggled twice still fails.
   await expect(async () => {
     if (!(await credit.isChecked())) await credit.click({ timeout: 2000 })
     await expect(credit).toBeChecked({ timeout: 1000 })
   }).toPass()
-  await pane.getByRole("button", { name: "Push and open pull request" }).click()
+  await pane.getByRole("button", { name: "Push and open PR" }).click()
   await expect.poll(() => opened("feature/credited")).toBeTruthy()
   expect((await opened("feature/credited"))!.body.body).toBe(line)
 
   // And the choice is remembered for the teammate's next push.
   pane = await review("feature/again")
+  await edit()
   await expect(
-    pane.getByRole("checkbox", { name: /End the description with/ })
+    pane.getByRole("checkbox", { name: /end of the description/ })
   ).toBeChecked()
   await pane.getByRole("button", { name: "Reject" }).click()
 })
