@@ -187,7 +187,9 @@ lifecycle() {
 
 	v=$(put PUT "$id/resources" '{"cpus":3,"memoryMiB":3072}')
 	[ "$(jq -r '.applied | .cpus + " " + .memoryMiB' <<<"$v")" = "live live" ] || fail "3 CPUs and 3 GB aren't live: $(jq -c .applied <<<"$v")"
+	# shellcheck disable=SC2016 # the guest expands it
 	retry "see the third CPU in $name" guest "$name" '[ "$(nproc)" = 3 ]'
+	# shellcheck disable=SC2016 # the guest expands it
 	retry "see the added memory in $name" guest "$name" '[ "$(awk "/MemTotal/ {print \$2}" /proc/meminfo)" -gt 2500000 ]'
 	put PUT "$id/resources" '{"cpus":2,"memoryMiB":2048}' >/dev/null
 	say "$name took CPUs and memory while running."
@@ -253,6 +255,7 @@ full_before() {
 	st unknown deny
 	st allow example.com
 	st allow registry.npmjs.org
+	# shellcheck disable=SC2016 # the guest expands it
 	guest upgrade 'echo home >/home/agent/home-marker; for i in $(seq 1 60); do docker volume create upgrade-volume >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1' ||
 		fail "Couldn't make a Docker volume in the sandbox."
 	check_network upgrade
