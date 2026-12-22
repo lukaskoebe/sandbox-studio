@@ -124,7 +124,6 @@ var Modules = []Module{
 			{Match: "tasks/<name>/notes/<date>.md", Class: Free, About: "a run's notes, one file per day"},
 		}},
 	{Name: "tools", Types: []FileType{
-		{Match: "tools/shell/**", Class: Generated, About: "the commands you have, such as studio, and how to use them"},
 		{Match: "tools/mcp/*.yaml", Class: Comments, About: "an MCP server you have, a copy of the environment's file once its settings live in a repository; add a comment such as `# note (<your name>, <yyyy-mm-dd>): …` beside a tool, or propose a change on a branch propose/<name>",
 			What: "MCP server", Render: renderEnvMCP, Operation: "updateMCPServer"},
 	}},
@@ -136,18 +135,10 @@ var Modules = []Module{
 				Check: checkAppFile, Render: renderApp, Operation: "app.publish"},
 			{Match: "jobs/*.yaml", Class: Free, About: "the program of a served app: command, dir, port, restart, max-retries"},
 		}},
-	{Name: "jobs", Types: []FileType{
-		{Match: "watches/*.yaml", Class: Free, About: "lasting watches"},
-		{Match: "reminders/*.md", Class: Free, About: "reminders: due: and thread: in front matter; deleting one cancels it"},
-	}},
-	{Name: "secrets", Types: []FileType{
-		{Match: "secrets.md", Class: Generated, About: "the names, variables and scopes of the secrets you have, never their values"},
-	}},
 	{Name: "logs",
 		Readme: map[string]Readme{"activity": {Intro: "One row per decision on a request of your computers, a file per month: " +
 			"`activity/<yyyy-mm>.csv`. Studio writes it; you read it, such as `grep mcp.call activity/*.csv`.", More: activityReadme}},
 		Types: []FileType{
-			{Match: "chats/**", Class: Generated, About: "summaries of your sessions"},
 			{Match: "activity/**", Class: Generated, About: "one row per decision on your requests, a file per month (activity/<yyyy-mm>.csv), added once a day"},
 		}},
 	{Name: "network", Active: settingsActive, Lands: true, Types: []FileType{

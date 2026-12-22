@@ -44,8 +44,8 @@ func Files(teammate string) map[string][]byte {
 func rootReadme(teammate string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s's Studio repository\n\n", teammate)
-	b.WriteString(`This repository is yours: notes, reports, projects and, in later versions of Studio, your
-memory, tasks and schedules. Studio keeps it and checks every push before your branch moves.
+	b.WriteString(`This repository is yours: notes, reports, projects and, once the user moves them here, your
+memory, settings, tasks and schedules. Studio keeps it and checks every push before your branch moves.
 Commit and push to keep something; a push Studio refuses says why, line by line, as
 ` + "`remote:`" + ` lines. ` + "`studio lint`" + ` runs the same checks before you commit, and the clone's
 pre-push hook runs it for you. The user sees these files in Studio, reports rendered.

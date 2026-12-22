@@ -45,14 +45,9 @@ tasks/<name>/task.md               free       front matter (status, model, threa
 tasks/<name>/schedule              gated      one cron line (+ an options line: until= runs= jitter= thread=)
 tasks/<name>/notes/<date>.md       free       a run's notes
 tasks/check-ins/schedule           gated      check-ins as a routine
-tools/shell/<command>.md           generated  docs of studio, job, browser, propose, lint …
 tools/mcp/<server>.yaml            comments   generated tool blocks, gated policy and note keys, attributed comments
 apps/<name>/app.yaml               gated      an app the teammate keeps: a page, or a port of its computer ([apps.md](apps.md))
 jobs/<name>.yaml                   free       an app's program (command, dir, port, restart, max-retries)
-watches/<name>.yaml                free       lasting watches (the checker compiles gojq and enforces limits)
-reminders/<date>-<slug>.md         free       due: and thread: in front matter; deleting one cancels it
-secrets.md                         generated  names, variables and scopes, never values
-chats/<yyyy-mm>/<chat>.md          generated  session summaries, committed daily
 activity/<yyyy-mm>.csv             generated  one row per decision, committed daily
 network/rules.yaml                 gated
 browser/sites/<domain>.md          free
@@ -65,6 +60,10 @@ live/                              ignored    open approvals, ~/forge, index.md;
 `live/` is for what changes from outside and often: it is in the checkout, so `grep` and relative
 links reach it, but in `.gitignore`. A path that matches no line above is refused
 (`error[layout]`), with the places where anything goes: `projects/` and `one-time/`.
+
+Layout 8 took out `reminders/`, `watches/`, `secrets.md`, `chats/` and `tools/shell/`: they were
+planned here and listed in the README, and Studio never read or wrote them. A push of a reminder
+or a watch is refused with the command that sets one.
 
 ## Classes
 
@@ -1140,11 +1139,9 @@ the move, a template's edit in Files with its plan, the prices saved as a commit
 Every phase is built, and all of it is still optional. So the next steps are using it and settling on
 it, not more file formats. In this order:
 
-1. **Say only what works.** The README of every repository lists `reminders/`, `watches/`,
-   `secrets.md`, `chats/` and `tools/shell/` as if Studio acted on them. Nothing reads or writes them:
-   a push of `reminders/x.md` is accepted, and no reminder comes. Take them out of the layout, so that
-   such a push is refused with the command to use. Reminders and watches belong to one chat and pass
-   quickly, so I wouldn't build files for them. **S**
+1. **Say only what works.** Done, layout 8: the README listed `reminders/`, `watches/`, `secrets.md`,
+   `chats/` and `tools/shell/` as if Studio acted on them. Reminders and watches belong to one chat
+   and pass quickly, so they get no files.
 2. **A copy off this computer.** The repositories lie on one disk, and neither the database's backups
    nor an export holds them. Studio pushes the main branch of each to a private repository the user
    names, after every change, one way only. The checks already keep secrets out; hosts, names and
