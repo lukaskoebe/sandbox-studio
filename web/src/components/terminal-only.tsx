@@ -155,21 +155,31 @@ export function useClaudeSession(env: string, sandbox?: Sandbox) {
     "get",
     "/api/environments/{env}/sandboxes/{id}/sessions",
     { params: { path: { env, id: sandbox?.id ?? "" } } },
-    { enabled: !!sandbox && running }
+    { enabled: !!sandbox && running, refetchOnMount: "always" }
   )
+  // What another page left in the cache may have ended since, and connecting to a session that
+  // ended opens a plain shell under its name.
+  const list = sessions.isFetchedAfterMount ? sessions.data : undefined
   const queryClient = useQueryClient()
   const started = useRef<string>(undefined)
+  // A start under way is the answer to whoever asks for one meanwhile.
+  const underWay = useRef<{ id: string; term: Promise<string | undefined> }>(
+    undefined
+  )
   const [error, setError] = useState<string>()
   const [starting, setStarting] = useState(false)
   const id = sandbox?.id
-  const start = useCallback(async () => {
+  const post = useCallback(async () => {
     if (!id) return
     setStarting(true)
-    const r = await fetchClient.POST(
-      "/api/environments/{env}/sandboxes/{id}/sessions",
-      { params: { path: { env, id } } }
-    )
-    setStarting(false)
+    const r = await fetchClient
+      .POST("/api/environments/{env}/sandboxes/{id}/sessions", {
+        params: { path: { env, id } },
+      })
+      .finally(() => {
+        underWay.current = undefined
+        setStarting(false)
+      })
     setError(r.error && errorMessage(r.error))
     void queryClient.invalidateQueries({
       queryKey: ["get", "/api/environments/{env}/sandboxes/{id}/terminals"],
@@ -179,7 +189,12 @@ export function useClaudeSession(env: string, sandbox?: Sandbox) {
     })
     return r.data?.name
   }, [env, id, queryClient])
-  const none = sessions.data?.length === 0
+  const start = useCallback(() => {
+    if (!id) return Promise.resolve(undefined)
+    if (underWay.current?.id !== id) underWay.current = { id, term: post() }
+    return underWay.current.term
+  }, [id, post])
+  const none = list?.length === 0
   useEffect(() => {
     if (!id || !running || !none || started.current === id) return
     started.current = id
@@ -187,9 +202,9 @@ export function useClaudeSession(env: string, sandbox?: Sandbox) {
   }, [id, running, none, start])
   return {
     error,
-    term: sessions.data?.at(0)?.name,
+    term: list?.at(0)?.name,
     /** How many run; undefined until the computer has said. */
-    count: running ? sessions.data?.length : undefined,
+    count: running ? list?.length : undefined,
     starting,
     start,
   }

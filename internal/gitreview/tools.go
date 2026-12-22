@@ -128,6 +128,9 @@ func (s *Service) toolPullRequestStatus(ctx context.Context, sb store.Sandbox, p
 	pr := map[string]any{"status": "none"}
 	if proposed != nil {
 		pr = s.pullRequestNoted(ctx, *proposed)
+		if s.Told != nil && proposed.PRApprovalID != "" && proposed.PRResult != "" {
+			s.Told(ctx, proposed.PRApprovalID)
+		}
 	}
 	return map[string]any{"branch": branch, "forge": newest.ForgeName, "repository": repoPath(*newest),
 		"pushState": newest.State, "pullRequest": pr}, nil
@@ -193,17 +196,28 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 	if p.PRURL != "" {
 		return answer(pullRequestView(p)), nil
 	}
+	base, waiting := strings.TrimSpace(in.Base), ""
 	if p.PRApprovalID != "" && p.PRResult == "" {
-		// One waits: asked again the same it is that one, and with other words the new one takes
-		// its place.
+		// One waits: asked again the same it is that one, and with other words or another base the
+		// new one takes its place.
 		a, err := s.Store.Approval(ctx, p.EnvironmentID, p.PRApprovalID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
 		var pp prPayload
-		if err == nil && a.Status == store.StatusPending && json.Unmarshal(a.Payload, &pp) == nil && len(files) == 0 && len(pp.Pictures) == 0 &&
-			pp.PullRequest.Title == truncate(title, 200) && pp.PullRequest.separated().Body == body && (in.Base == "" || pp.PullRequest.Base == strings.TrimSpace(in.Base)) {
-			return answer(pullRequestView(p)), nil
+		switch {
+		case err != nil:
+		case a.Status == store.StatusApproved && time.Since(a.UpdatedAt) < 2*openFor:
+			return answer(pullRequestView(p)), nil // the user allowed it, and it is being opened
+		case a.Status == store.StatusPending && json.Unmarshal(a.Payload, &pp) == nil:
+			waiting = a.ID
+			if base == "" {
+				base = pp.PullRequest.Base
+			}
+			if len(files) == 0 && len(pp.Pictures) == 0 && pp.PullRequest.Title == truncate(title, 200) &&
+				pp.PullRequest.separated().Body == body && pp.PullRequest.Base == base {
+				return answer(pullRequestView(p)), nil
+			}
 		}
 	}
 	f, err := s.Store.Forge(ctx, p.EnvironmentID, p.ForgeID)
@@ -216,12 +230,21 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	if url := s.openPullRequestOf(ctx, p, branch); url != "" {
+		if waiting != "" {
+			closed, err := s.Store.CloseGitPR(ctx, p.EnvironmentID, waiting, url, PRUpdated)
+			if err != nil {
+				return nil, err
+			}
+			for _, a := range closed {
+				s.removePictures(ApprovalPictures(a))
+				s.publish(a.EnvironmentID, a.ID)
+			}
+		}
 		if err := s.Store.SetGitPushPR(ctx, p.EnvironmentID, p.ID, "", url, PRUpdated); err != nil {
 			return nil, err
 		}
 		return answer(map[string]any{"status": "opened", "url": url}), nil
 	}
-	base := strings.TrimSpace(in.Base)
 	if base == "" {
 		base = p.DefaultBranch
 	}

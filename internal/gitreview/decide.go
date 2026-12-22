@@ -540,8 +540,8 @@ func (s *Service) OpenPullRequest(ctx context.Context, envID, approvalID, title 
 	return p, nil
 }
 
-// proposePR raises the git.pr approval for an approved push. One that waits for the same branch
-// is replaced, or with keep stays, and the push waits for it too.
+// proposePR raises the git.pr approval for an approved push. One that waits for the same branch,
+// whatever its base, is replaced, or with keep stays, and the push waits for it too.
 func (s *Service) proposePR(ctx context.Context, p store.GitPush, pr PullRequest, pics []Picture, keep bool) {
 	payload, err := json.Marshal(prPayload{PushID: p.ID, PullRequest: pr, Pictures: pics})
 	if err != nil {
@@ -563,6 +563,9 @@ func (s *Service) proposePR(ctx context.Context, p store.GitPush, pr PullRequest
 	}
 	s.publish(p.EnvironmentID, a.ID)
 }
+
+// openFor bounds opening a pull request the user allowed.
+const openFor = time.Minute
 
 // decidePR settles a git.pr approval. Approving opens the pull request on the forge.
 func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations.Decision) error {
@@ -602,7 +605,7 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 	if st != store.StatusApproved {
 		return settle("", "not opened: "+st)
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openFor)
 	defer cancel()
 	pr := pp.PullRequest.separated()
 	if c := o.PullRequest; c != nil {

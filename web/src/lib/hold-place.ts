@@ -1,3 +1,10 @@
+let holding: (() => void) | undefined
+
+/** Ends a hold, as the thread goes somewhere by itself: to a message just sent. */
+export function releasePlace() {
+  holding?.()
+}
+
 /**
  * Keeps a message of a thread where it is for a few seconds, while what is around it renders:
  * being content-visibility auto, the turns off screen start at a guessed height and settle as
@@ -7,6 +14,7 @@
 export function holdPlace(viewport: HTMLElement, el = firstInView(viewport)) {
   const content = el?.parentElement
   if (!el || !content) return
+  releasePlace()
   const top = () =>
     el.getBoundingClientRect().top - viewport.getBoundingClientRect().top
   const at = top()
@@ -16,6 +24,7 @@ export function holdPlace(viewport: HTMLElement, el = firstInView(viewport)) {
     keep.disconnect()
     clearTimeout(timer)
     for (const e of intents) around.removeEventListener(e, stop)
+    if (holding === stop) holding = undefined
   }
   const keep = new ResizeObserver(() => {
     if (!el.isConnected) return stop()
@@ -25,6 +34,7 @@ export function holdPlace(viewport: HTMLElement, el = firstInView(viewport)) {
   keep.observe(content)
   for (const e of intents) around.addEventListener(e, stop, { passive: true })
   const timer = setTimeout(stop, 3000)
+  holding = stop
 }
 
 function firstInView(viewport: HTMLElement) {

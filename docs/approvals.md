@@ -120,8 +120,9 @@ that one is gone or in a terminal. A call that was allowed and still runs is tol
 Nothing is told twice: an answer that a held call, `studio wait` or `approval_status` gave, or that the
 user sent from the review, is left out, and so is one older than a week.
 
-A denial with a note is something to do, so it goes into the chat at once and starts a turn: for an
-MCP call, a comment and a resolve. A review's comments go where the review sends them.
+A denial with a note is something to do, so it goes into the chat and starts a turn: for an MCP call
+at once, for a comment and a resolve after 12 seconds, unless `studio wait` or `--wait`, which ask
+every 5, read it by then. A review's comments go where the review sends them.
 
 ## Standing answers
 

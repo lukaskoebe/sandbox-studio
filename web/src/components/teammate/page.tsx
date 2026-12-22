@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "@tanstack/react-router"
 import { MonitorIcon, PlusIcon } from "@phosphor-icons/react"
 import { OfflineOff } from "@/components/offline"
@@ -189,7 +189,11 @@ export function TeammatePage({
             ? { tab: "terminal" }
             : {}),
         })
-      else if (fold !== undefined) setOverlay(!fold)
+      else if (fold !== undefined) {
+        // The header and Back go by the tab.
+        setOverlay(!fold)
+        onSearch({ tab: fold ? undefined : (search.tab ?? "terminal") })
+      }
     }
     if (Object.keys(rest).length === 0) return
     if (!wide && rest.tab) setOverlay(true)
@@ -322,7 +326,7 @@ export function TeammatePage({
         return
       if (search.profile === "settings") leaveSettings()
       else if (search.profile) profile(undefined)
-      else if (!wide && overlay) setOverlay(false)
+      else if (!wide && overlay) screen({ fold: true })
       else if (full) screen({ full: false })
       else if (search.thread) leaveThread()
       else return
@@ -632,10 +636,19 @@ function TerminalOnlyPage({
   const signIn = useClaudeSignIn(env, computer)
   const session = useClaudeSession(env, computer)
   const studioModel = useStudioModel(env)
+  // A session takes seconds to start: by then another page may show, which stays.
+  const shown = useRef<string>(undefined)
+  const computerId = computer?.id
+  useEffect(() => {
+    shown.current = computerId
+    return () => {
+      shown.current = undefined
+    }
+  }, [computerId])
   const newSession = async () => {
     const term = await session.start()
-    if (term && computer)
-      onScreen({ tab: "terminal", term, computer: computer.id })
+    if (term && computerId && shown.current === computerId)
+      onScreen({ tab: "terminal", term, computer: computerId })
   }
   useNewSessionAsked(teammate.id, session.count, () => void newSession())
   const signedOut =
@@ -677,7 +690,7 @@ function TerminalOnlyPage({
               className="ml-1.5"
               aria-label="New session"
               title="Start Claude Code again beside the sessions that run, with a fresh context"
-              disabled={!session.count || session.starting}
+              disabled={session.count === undefined || session.starting}
               onClick={() => void newSession()}
             >
               <PlusIcon />

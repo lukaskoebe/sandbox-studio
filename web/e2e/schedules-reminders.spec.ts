@@ -504,7 +504,7 @@ test("a chat holds several reminders: each shows with Cancel, and two due togeth
   })
 })
 
-test("work nobody started that hit the model's limit says when Studio tries it again, until the user writes", async ({
+test("work nobody started that hit the model's limit says when Studio tries it again", async ({
   page,
   api,
   env,

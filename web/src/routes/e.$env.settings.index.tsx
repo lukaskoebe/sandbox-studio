@@ -1,4 +1,9 @@
-import { Link, createFileRoute, redirect } from "@tanstack/react-router"
+import {
+  Link,
+  Navigate,
+  createFileRoute,
+  redirect,
+} from "@tanstack/react-router"
 import { CaretRightIcon } from "@phosphor-icons/react"
 import { EnvironmentLabel } from "@/components/page-header"
 import { settingsGroups, settingsPaths } from "@/components/settings/link"
@@ -21,7 +26,8 @@ export const Route = createFileRoute("/e/$env/settings/")({
 function SettingsList() {
   const { env } = Route.useParams()
   // The window grew: the nav beside the page has the list now.
-  if (!useIsMobile()) return null
+  if (!useIsMobile())
+    return <Navigate to="/e/$env/settings/general" params={{ env }} replace />
   return (
     <ScrollArea className="min-h-0 flex-1" viewportClassName="pb-6">
       <h1 className="sr-only">Settings</h1>

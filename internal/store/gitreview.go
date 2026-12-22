@@ -680,10 +680,40 @@ func (s *Store) SettleGitPushPRs(ctx context.Context, envID, approvalID, url, re
 // GitPRReplaced is the pull request result of a push whose proposal a newer one took the place of.
 const GitPRReplaced = "not opened: replaced by a newer proposal"
 
+// samePR picks the git.pr approvals that wait for the pull request of one branch, whatever branch it
+// is to merge into: the subject up to its base names the repository and the branch, and the payload
+// the branch alone. Its arguments are samePRArgs.
+const samePR = `environment_id = ? AND IFNULL(sandbox_id, '') = ? AND kind = ? AND status = 'pending' AND
+	substr(subject, 1, length(?)) = ? AND json_extract(payload, '$.pullRequest.head') IS json_extract(?, '$.pullRequest.head')`
+
+func samePRArgs(a Approval) []any {
+	branch := a.Subject[:strings.LastIndex(a.Subject, "->")+len("->")]
+	return []any{a.EnvironmentID, a.SandboxID, a.Kind, branch, branch, string(a.Payload)}
+}
+
+// replaceGitPRs dismisses, as replaced, the approvals that where picks, and returns them.
+func replaceGitPRs(ctx context.Context, tx *sql.Tx, where string, args ...any) (replaced []Approval, err error) {
+	t := now()
+	rows, err := tx.QueryContext(ctx, "UPDATE approvals SET status = ?, payload = json_set(payload, '$.state', ?), decided_at = ?, updated_at = ? WHERE "+where+" RETURNING "+approvalCols,
+		append([]any{StatusDismissed, ApprovalReplaced, t, t}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		r, err := scanApproval(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		replaced = append(replaced, r)
+	}
+	return replaced, errors.Join(rows.Err(), rows.Close())
+}
+
 // ProposeGitPR raises a, the git.pr approval of push pushID, and records it on the push. One that
-// waits with the same subject and another payload is dismissed as replaced and returned, and its
-// pushes settled, so that a card always shows what it opens. With keep, that one stays and the
-// push waits for it too.
+// waits for the same branch with another payload, such as another base, is dismissed as replaced and
+// returned, and its pushes settled, so that a branch has one card and it shows what it opens. With
+// keep, that one stays and the push waits for it too.
 func (s *Store) ProposeGitPR(ctx context.Context, a Approval, pushID string, keep bool) (out Approval, replaced []Approval, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -691,23 +721,15 @@ func (s *Store) ProposeGitPR(ctx context.Context, a Approval, pushID string, kee
 	}
 	defer tx.Rollback()
 	t := now()
-	if !keep {
-		// The write comes first: it takes the lock, so no decision slips between.
-		const old = `environment_id = ? AND IFNULL(sandbox_id, '') = ? AND kind = ? AND subject = ? AND status = 'pending' AND payload <> ?`
-		rows, err := tx.QueryContext(ctx, "UPDATE approvals SET status = ?, payload = json_set(payload, '$.state', ?), decided_at = ?, updated_at = ? WHERE "+old+" RETURNING "+approvalCols,
-			StatusDismissed, ApprovalReplaced, t, t, a.EnvironmentID, a.SandboxID, a.Kind, a.Subject, string(a.Payload))
-		if err != nil {
+	if keep {
+		// The write comes first here too.
+		err := tx.QueryRowContext(ctx, "UPDATE approvals SET updated_at = updated_at WHERE "+samePR+" RETURNING subject", samePRArgs(a)...).Scan(&a.Subject)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return a, nil, err
 		}
-		for rows.Next() {
-			r, err := scanApproval(rows)
-			if err != nil {
-				rows.Close()
-				return a, nil, err
-			}
-			replaced = append(replaced, r)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+	} else {
+		// The write comes first: it takes the lock, so no decision slips between.
+		if replaced, err = replaceGitPRs(ctx, tx, samePR+" AND (subject <> ? OR payload <> ?)", append(samePRArgs(a), a.Subject, string(a.Payload))...); err != nil {
 			return a, nil, err
 		}
 		for _, r := range replaced {
@@ -725,4 +747,24 @@ func (s *Store) ProposeGitPR(ctx context.Context, a Approval, pushID string, kee
 		return a, nil, err
 	}
 	return out, replaced, tx.Commit()
+}
+
+// CloseGitPR dismisses a git.pr approval that still waits, as its branch has the pull request url by
+// now, and records that one on the pushes that waited. It returns the approval, or none when it was
+// answered meanwhile.
+func (s *Store) CloseGitPR(ctx context.Context, envID, approvalID, url, result string) ([]Approval, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	closed, err := replaceGitPRs(ctx, tx, "environment_id = ? AND id = ? AND status = 'pending'", envID, approvalID)
+	if err != nil || len(closed) == 0 {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE git_pushes SET pr_url = ?, pr_result = ?, updated_at = ? WHERE environment_id = ? AND pr_approval_id = ? AND pr_result = ''",
+		url, result, now(), envID, approvalID); err != nil {
+		return nil, err
+	}
+	return closed, tx.Commit()
 }

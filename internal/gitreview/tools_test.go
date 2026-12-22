@@ -236,6 +236,84 @@ func TestPullRequestCreateReplacesAWaitingProposal(t *testing.T) {
 	}
 }
 
+// A branch has one card, whatever branch it is to merge into: another base replaces the one that
+// waits, and without a base the one that waits keeps its own.
+func TestPullRequestCreateWithAnotherBase(t *testing.T) {
+	h := newHarness(t)
+	g := h.guest(t, h.env.ID, "one")
+	repo := g.clone(t)
+	pushed := func(name string) {
+		t.Helper()
+		commitFile(t, repo, name, "x\n", "Add "+name)
+		if err := push(repo, "refs/heads/main:refs/heads/feature", false); err != nil {
+			t.Fatalf("push: %v", err)
+		}
+		h.decide(t, h.approvals(t, KindPush, store.StatusPending)[0], integrations.Allow, "")
+	}
+	create := func(args string) store.Approval {
+		t.Helper()
+		if _, err := callTool(t, h, g.sb, "git_pull_request_create", `{"branch":"feature","body":"Adds a.",`+args+`}`); err != nil {
+			t.Fatal(err)
+		}
+		a := h.approvals(t, KindPR, store.StatusPending)
+		if len(a) != 1 {
+			t.Fatalf("waiting proposals = %d, want 1", len(a))
+		}
+		return a[0]
+	}
+	pushed("a.txt")
+	first := create(`"title":"First"`)
+	next := create(`"title":"First","base":"next"`)
+	if next.ID == first.ID || !strings.HasSuffix(next.Subject, "->next") {
+		t.Fatalf("with another base = %s", next.Subject)
+	}
+	if same := create(`"title":"First"`); same.ID != next.ID {
+		t.Fatal("without a base the card was replaced")
+	}
+	pushed("b.txt") // Studio's own proposal, to the default branch, leaves the agent's
+	if a := h.approvals(t, KindPR, store.StatusPending); len(a) != 1 || a[0].ID != next.ID {
+		t.Fatalf("after a second push: %+v", a)
+	}
+	worded := create(`"title":"Second"`)
+	if !strings.HasSuffix(worded.Subject, "->next") {
+		t.Fatalf("other words changed the base: %s", worded.Subject)
+	}
+	// Allowed, it is being opened: asked again, there is no second card.
+	if err := h.st.DecideApproval(h.ctx, h.env.ID, worded.ID, store.StatusApproved, ""); err != nil {
+		t.Fatal(err)
+	}
+	out, err := callTool(t, h, g.sb, "git_pull_request_create", `{"branch":"feature","title":"Third"}`)
+	if err != nil || !strings.Contains(out, worded.ID) || len(h.approvals(t, KindPR, store.StatusPending)) != 0 {
+		t.Fatalf("while it opens = %s, %v", out, err)
+	}
+}
+
+// A pull request opened by hand while a proposal of the branch waits closes the proposal's card.
+func TestPullRequestCreateClosesTheCardOfOneOpenAlready(t *testing.T) {
+	h := newHarness(t)
+	g := h.guest(t, h.env.ID, "one")
+	repo := g.clone(t)
+	commitFile(t, repo, "a.txt", "a\n", "Add a")
+	if err := push(repo, "refs/heads/main:refs/heads/feature", false); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	h.decide(t, h.approvals(t, KindPush, store.StatusPending)[0], integrations.Allow, "")
+	card := proposed(t, h, g, "First")
+	h.forge.mu.Lock()
+	h.forge.pulls = []PullRequest{{Head: "feature", Base: "main"}}
+	h.forge.mu.Unlock()
+	out, err := callTool(t, h, g.sb, "git_pull_request_create", `{"branch":"feature","title":"Second"}`)
+	if err != nil || !strings.Contains(out, "/pulls/1") {
+		t.Fatalf("answer = %s, %v", out, err)
+	}
+	if a := h.approvals(t, KindPR, store.StatusPending); len(a) != 0 {
+		t.Fatalf("still waiting: %+v", a)
+	}
+	if old, err := h.st.Approval(h.ctx, h.env.ID, card.ID); err != nil || !store.Replaced(old) {
+		t.Fatalf("the old card = %+v, %v", old, err)
+	}
+}
+
 // Studio before v0.51.0 settled only the push a proposal was made for: a start settles the others.
 func TestRecoverSettlesPushesOfADecidedProposal(t *testing.T) {
 	h := newHarness(t)

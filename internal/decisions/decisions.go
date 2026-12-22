@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
@@ -27,6 +29,11 @@ const (
 	// maxLines is how many answers one prompt starts with; the oldest are only counted.
 	maxLines = 10
 	maxWords = 600
+	// tellAfter is how long an answer the agent read is remembered: its answer may be kept to tell
+	// only then, as when the agent read a push's result while its pull request still opened.
+	tellAfter = 10 * time.Minute
+	// NoteAfter is Service.NoteAfter outside tests: a command that waits asks every five seconds.
+	NoteAfter = 12 * time.Second
 )
 
 // kinds are what an agent asks for and goes on without, as its next prompt names them. The other
@@ -47,8 +54,15 @@ type Service struct {
 	Kinds   func(kind string) (integrations.ApprovalKind, bool)
 	// SendNote writes the user's note on something they declined into a chat, which starts a turn.
 	SendNote func(ctx context.Context, env, chatID, note, approval, title string) error
-	Log      *slog.Logger
-	Now      func() time.Time // time.Now when nil
+	// NoteAfter is how long a note waits for a command of the agent's that polls for the answer,
+	// such as `studio git comment --wait`, which says the note itself.
+	NoteAfter time.Duration
+	Log       *slog.Logger
+	Now       func() time.Time // time.Now when nil
+
+	mu      sync.Mutex
+	told    map[string]time.Time // the answers the agent read lately, by approval
+	sending map[string]bool      // the answers whose note is on its way to the chat
 }
 
 func (s *Service) now() time.Time {
@@ -75,34 +89,63 @@ func (s *Service) Decided(ctx context.Context, a store.Approval, d integrations.
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	chatID := s.asker(ctx, a)
-	if note := strings.TrimSpace(d.Note); note != "" && d.Action == integrations.Deny && chatID != "" {
-		switch a.Kind {
-		case mcp.KindCall, mcp.KindConnect:
-			return // their own service sends the note
-		case gitreview.KindComment, gitreview.KindResolve:
-			if s.SendNote != nil && s.takesPrompts(ctx, a.EnvironmentID, chatID) {
-				go s.sendNote(a, chatID, note)
-				return
-			}
-		}
+	chatID, note := s.asker(ctx, a), ""
+	if d.Action == integrations.Deny && chatID != "" {
+		note = strings.TrimSpace(d.Note)
+	}
+	if note != "" && (a.Kind == mcp.KindCall || a.Kind == mcp.KindConnect) {
+		return // their own service sends the note
 	}
 	if err := s.Store.AddUntold(ctx, a, chatID, s.now()); err != nil {
 		s.log().Warn("decisions: keep an answer to tell", "approval", a.ID, "err", err)
+		return
+	}
+	if s.toldLately(a.ID) {
+		s.Told(ctx, a.ID)
+		return
+	}
+	if note != "" && (a.Kind == gitreview.KindComment || a.Kind == gitreview.KindResolve) && s.SendNote != nil && s.takesPrompts(ctx, a.EnvironmentID, chatID) {
+		go s.sendNote(a, chatID, note)
 	}
 }
 
+// sendNote sends the note of a denial into the chat that asked, unless the agent reads the answer
+// first. It stays kept until then, so a note that couldn't be sent, or that Studio's stop cut off,
+// goes with the chat's next prompt.
 func (s *Service) sendNote(a store.Approval, chatID, note string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // its computer may start
+	ctx, cancel := context.WithTimeout(context.Background(), s.NoteAfter+5*time.Minute) // its computer may start
 	defer cancel()
-	err := s.SendNote(ctx, a.EnvironmentID, chatID, note, a.ID, what(a))
-	if err == nil {
+	time.Sleep(s.NoteAfter)
+	s.mu.Lock()
+	kept, err := s.Store.IsUntold(ctx, a.ID)
+	if err == nil && kept {
+		if s.sending == nil {
+			s.sending = map[string]bool{}
+		}
+		s.sending[a.ID] = true
+	}
+	s.mu.Unlock()
+	if err != nil || !kept {
 		return
 	}
-	s.log().Warn("decisions: send a note", "approval", a.ID, "chat", chatID, "err", err)
-	if err := s.Store.AddUntold(context.Background(), a, chatID, s.now()); err != nil {
-		s.log().Warn("decisions: keep an answer to tell", "approval", a.ID, "err", err)
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.sending, a.ID)
+	}()
+	if err := s.SendNote(ctx, a.EnvironmentID, chatID, note, a.ID, what(a)); err != nil {
+		s.log().Warn("decisions: send a note", "approval", a.ID, "chat", chatID, "err", err)
+		return
 	}
+	s.Told(ctx, a.ID)
+}
+
+// toldLately reports whether the agent read a's answer in the last minutes.
+func (s *Service) toldLately(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.told[id]
+	return ok && s.now().Sub(at) < tellAfter
 }
 
 // what names what a asked for: "the comment on acme/app#3".
@@ -154,6 +197,13 @@ func (s *Service) Told(ctx context.Context, id string) {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	if s.told == nil {
+		s.told = map[string]time.Time{}
+	}
+	maps.DeleteFunc(s.told, func(_ string, at time.Time) bool { return s.now().Sub(at) >= tellAfter })
+	s.told[id] = s.now()
+	s.mu.Unlock()
 	if err := s.Store.ClearUntold(context.WithoutCancel(ctx), id); err != nil {
 		s.log().Warn("decisions: an answer was told", "approval", id, "err", err)
 	}
@@ -170,6 +220,12 @@ func (s *Service) PromptNote(ctx context.Context, envID, sandboxID, chatID strin
 	for _, u := range list {
 		if u.ChatID != "" && u.ChatID != chatID && s.takesPrompts(ctx, envID, u.ChatID) {
 			continue
+		}
+		s.mu.Lock()
+		sending := s.sending[u.ApprovalID]
+		s.mu.Unlock()
+		if sending {
+			continue // its note is this prompt, or one on its way
 		}
 		if s.now().Sub(u.DecidedAt) > keepFor {
 			told = append(told, u.ApprovalID)

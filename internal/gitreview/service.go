@@ -77,8 +77,11 @@ type Service struct {
 	// HostEmail is the git email of the user Studio runs as, which the commits Studio signs
 	// must be in (sign.go); nil or empty means Studio signs nothing.
 	HostEmail func(ctx context.Context) string
-	Log       *slog.Logger
-	Limits    Limits
+	// Told is told that an agent read what became of a pull request it proposed, by the approval's
+	// ID (internal/decisions).
+	Told   func(ctx context.Context, id string)
+	Log    *slog.Logger
+	Limits Limits
 	// Pictures reads the pictures an agent attaches to what it posts on a forge, and PictureDir
 	// keeps Studio's copies until the user decides (pictures.go).
 	Pictures   PictureReader

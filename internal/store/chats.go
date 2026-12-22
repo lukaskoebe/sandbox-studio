@@ -498,6 +498,11 @@ func (s *Store) ChatTurns(ctx context.Context, chatID string) ([]ChatTurn, error
 	return s.chatTurns(ctx, "SELECT "+chatTurnCols+" FROM chat_turns WHERE chat_id = ? ORDER BY seq", chatID)
 }
 
+// ChatTurnsFrom lists a chat's turns from the one with seq on, in order.
+func (s *Store) ChatTurnsFrom(ctx context.Context, chatID string, seq int) ([]ChatTurn, error) {
+	return s.chatTurns(ctx, "SELECT "+chatTurnCols+" FROM chat_turns WHERE chat_id = ? AND seq >= ? ORDER BY seq", chatID, seq)
+}
+
 // LastChatTurn returns a chat's latest turn.
 func (s *Store) LastChatTurn(ctx context.Context, chatID string) (ChatTurn, error) {
 	return scanChatTurn(s.db.QueryRowContext(ctx, "SELECT "+chatTurnCols+" FROM chat_turns WHERE chat_id = ? ORDER BY seq DESC LIMIT 1", chatID))

@@ -473,8 +473,8 @@ The breadcrumb row is a header of two lines (`components/phone-header.tsx`): **B
 name, under it what the page belongs to ("Iris on `web`"), the count of what needs you, and Search.
 It has the page's only visible title, so `PageHeader` and `ColumnPage` keep theirs for screen
 readers. A tap on the name opens a sheet with what the breadcrumbs' menus hold; a new crumb menu
-needs nothing more to be in it. Back goes to the page this one belongs to, from a thread to the
-page before it, and else to the bar's page last open (`lib/phone-back.ts`). The requests come up
+needs nothing more to be in it. Back goes to the page this one belongs to, from a tab over a thread
+to the thread, from a thread to the page before it, and else to the bar's page last open (`lib/phone-back.ts`). The requests come up
 as a sheet too.
 
 The bar makes way at work: in a thread, at a computer, and while the keyboard is open. A thread

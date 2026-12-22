@@ -1,9 +1,11 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -64,6 +66,33 @@ func TestServerOnThisMachine(t *testing.T) {
 	_, err = f.svc.Create(f.ctx, f.vault, Setup{EnvironmentID: f.sb.EnvironmentID, Parsed: p, Slug: "again", AssignAll: true})
 	if err == nil || !strings.Contains(err.Error(), "not open to sandboxes") {
 		t.Fatalf("a closed port: %v", err)
+	}
+}
+
+// A server that redirects to its full address names localhost, as it was asked by that name; another
+// port is another server.
+func TestRedirectOnThisMachine(t *testing.T) {
+	to := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" {
+			http.Redirect(w, r, cmp.Or(to, "http://"+r.Host+"/mcp/"), http.StatusTemporaryRedirect)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := &Service{DialHost: func(ctx context.Context, _, network string, _ int) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+	}}
+	at := "http://" + dnsproxy.HostName + ":8765/mcp"
+	c := s.httpClient(endpoint{URL: at}, &statusLog{})
+	for _, tc := range []struct{ to, want string }{{"", ""}, {"http://127.0.0.1:8765/mcp/", ""}, {"http://localhost:9999/mcp/", "another host"}, {"http://example.com:8765/mcp/", "another host"}} {
+		to = tc.to
+		res, err := c.Post(at, "application/json", strings.NewReader("{}"))
+		if err == nil {
+			res.Body.Close()
+		}
+		if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("redirected to %q: %v", tc.to, err)
+		}
 	}
 }
 

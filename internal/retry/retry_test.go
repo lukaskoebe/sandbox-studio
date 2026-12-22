@@ -123,16 +123,22 @@ func (f *fixture) turn(c store.Chat, p chat.UserBody, alone bool, tools int, fai
 	return t
 }
 
+// due is when the chat's first retry is due; zero for none, and while it runs.
 func (f *fixture) due(c store.Chat) time.Time {
 	f.t.Helper()
-	r, err := f.st.TurnRetry(context.Background(), c.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return time.Time{}
+	if list := f.retries(c); len(list) > 0 {
+		return list[0].DueAt
 	}
+	return time.Time{}
+}
+
+func (f *fixture) retries(c store.Chat) []store.TurnRetry {
+	f.t.Helper()
+	list, err := f.st.TurnRetries(context.Background(), c.ID)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return r.DueAt
+	return list
 }
 
 func (f *fixture) tick() {
@@ -169,8 +175,8 @@ func TestALimitIsTriedAgainAtItsReset(t *testing.T) {
 		t.Error("sent twice")
 	}
 	f.turn(c, run(f.now), true, 1, "")
-	if _, err := f.st.TurnRetry(context.Background(), c.ID); !errors.Is(err, store.ErrNotFound) {
-		t.Errorf("a retry after it went well: %v", err)
+	if list := f.retries(c); len(list) != 0 {
+		t.Errorf("a retry after it went well: %+v", list)
 	}
 }
 
@@ -307,5 +313,130 @@ func TestWaitsForAnotherChat(t *testing.T) {
 	f.now = f.now.Add(busyFor)
 	if f.tick(); len(f.sent) != 1 {
 		t.Error("not sent after an hour")
+	}
+}
+
+func news(text string) chat.UserBody {
+	return chat.UserBody{Text: text, Reminder: &chat.FromReminder{}}
+}
+
+func TestEachTurnOfAChatIsTriedAgain(t *testing.T) {
+	f := newFixture(t)
+	c := f.chat("")
+	f.turn(c, news("Look at the build"), true, 1, limitText)
+	f.turn(c, news("Water the plants"), true, 0, limitText)
+	f.turn(c, news("Stretch"), true, 1, "") // one that goes well calls off neither
+	if list := f.retries(c); len(list) != 2 {
+		t.Fatalf("kept %+v", list)
+	}
+	f.now = f.retries(c)[1].DueAt
+	f.tick()
+	if len(f.sent) != 1 || !strings.HasPrefix(f.sent[0].Text, goOnWith) || !strings.HasSuffix(f.sent[0].Text, "Look at the build") {
+		t.Fatalf("sent %+v", f.sent)
+	}
+	f.turn(c, news(f.sent[0].Text), true, 1, "")
+	f.tick()
+	// The agent worked in the chat since, though not on this one: the message is quoted all the same.
+	if len(f.sent) != 2 || !strings.HasSuffix(f.sent[1].Text, "Water the plants") {
+		t.Fatalf("sent %+v", f.sent)
+	}
+	f.turn(c, news(f.sent[1].Text), true, 1, "")
+	if list := f.retries(c); len(list) != 0 {
+		t.Errorf("left %+v", list)
+	}
+
+	f.turn(c, news("Look at the build"), true, 0, limitText)
+	f.turn(c, news("Water the plants"), true, 0, limitText)
+	f.turn(c, chat.UserBody{Text: "hi"}, false, 0, "")
+	if list := f.retries(c); len(list) != 0 {
+		t.Errorf("kept %+v after the user wrote", list)
+	}
+}
+
+func TestALaterRunTakesTheRetrysPlace(t *testing.T) {
+	f := newFixture(t)
+	c := f.chat("")
+	f.turn(c, run(f.now), true, 0, limitText)
+	later := run(f.now)
+	later.Run.RunID = "run-2"
+	f.turn(c, later, true, 1, "")
+	f.now = f.due(c)
+	if f.tick(); len(f.sent) != 0 || len(f.retries(c)) != 0 {
+		t.Errorf("sent %+v, kept %+v", f.sent, f.retries(c))
+	}
+}
+
+func TestWaitsForTheChatsOwnTurn(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	c := f.chat("")
+	f.turn(c, news("Look at the build"), true, 0, limitText)
+	if _, err := f.st.SetChatState(ctx, f.env, c.ID, store.ChatRunning, store.ChatIdle); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.due(c).Add(2 * busyFor)
+	if f.tick(); len(f.sent) != 0 || len(f.retries(c)) != 1 {
+		t.Fatalf("sent %+v, kept %+v", f.sent, f.retries(c))
+	}
+	if _, err := f.st.SetChatState(ctx, f.env, c.ID, store.ChatIdle, store.ChatRunning); err != nil {
+		t.Fatal(err)
+	}
+	if f.tick(); len(f.sent) != 1 {
+		t.Error("not sent once the chat was idle")
+	}
+}
+
+func TestNewsInARoutinesChat(t *testing.T) {
+	f := newFixture(t)
+	next := f.now.Add(3 * time.Minute)
+	task, err := f.st.CreateTask(context.Background(), store.Task{EnvironmentID: f.env, TeammateID: f.mate.ID, Title: "Inbox", Status: store.TaskOpen, CreatedBy: store.TaskByUser,
+		Schedule: &store.TaskSchedule{Repeat: "days", Time: "09:00", Days: []string{"mon"}, Paused: true}, NextRunAt: &next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := f.chat(task.ID)
+	f.turn(c, news("Look at the build"), true, 0, limitText)
+	f.now = f.due(c)
+	if f.tick(); len(f.sent) != 1 {
+		t.Error("the routine's schedule held back a reminder")
+	}
+}
+
+func TestATryThatMayNotGo(t *testing.T) {
+	f := newFixture(t)
+	c := f.chat("")
+	f.turn(c, run(f.now), true, 0, limitText)
+	until := f.due(c).Add(9 * time.Hour)
+	f.now, f.sendErr = f.due(c), NotNow{Until: until, Reason: "the turns of the day are used"}
+	f.tick()
+	if list := f.retries(c); len(list) != 1 || !list[0].DueAt.Equal(until) || list[0].Tries != 1 {
+		t.Fatalf("kept %+v", list)
+	}
+	f.now, f.sendErr = until, Never{Reason: "it no longer takes steps"}
+	f.tick()
+	if len(f.retries(c)) != 0 || !strings.Contains(f.markers[len(f.markers)-1], "it no longer takes steps") {
+		t.Errorf("kept %+v, markers %q", f.retries(c), f.markers)
+	}
+}
+
+func TestATryCutOffByAStop(t *testing.T) {
+	ctx := context.Background()
+	for _, began := range []bool{false, true} {
+		f := newFixture(t)
+		c := f.chat("")
+		f.turn(c, run(f.now), true, 0, limitText)
+		f.now = f.due(c)
+		f.tick() // claimed, and Studio stops
+		if began {
+			if _, err := f.st.StartChatTurnAlone(ctx, c.ID, store.OriginChat, "", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.s.Recover(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if f.tick(); len(f.sent) == 2 == began {
+			t.Errorf("its turn began: %v; sent %d times", began, len(f.sent))
+		}
 	}
 }

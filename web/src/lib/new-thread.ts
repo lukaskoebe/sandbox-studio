@@ -39,8 +39,8 @@ export function useNewThreadFocus(
 
 /**
  * Calls start when a new thread with a terminal-only teammate was asked for, once its computer
- * says which sessions run there. Without one the page starts the first by itself, which is the
- * new one. An ask that found no running computer is forgotten after a minute.
+ * says which sessions run there: then start knows whether the page starts the first by itself,
+ * which is the new one. An ask that found no running computer is forgotten after a minute.
  */
 export function useNewSessionAsked(
   teammate: string,
@@ -56,6 +56,6 @@ export function useNewSessionAsked(
     if (sessions === undefined || ask?.teammate !== teammate || asked !== ask)
       return
     asked = undefined
-    if (sessions > 0 && Date.now() - ask.at < 60_000) run.current()
+    if (Date.now() - ask.at < 60_000) run.current()
   }, [ask, sessions, teammate])
 }

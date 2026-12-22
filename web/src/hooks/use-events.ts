@@ -109,6 +109,7 @@ const stale: Record<string, string[]> = {
   terminals: [
     "/api/environments/{env}/terminals",
     "/api/environments/{env}/sandboxes/{id}/terminals",
+    "/api/environments/{env}/sandboxes/{id}/sessions",
     "/api/environments/{env}/sandboxes/{id}/mcp",
   ],
   // A new step in the action log can come from a run that just started: the status too.

@@ -72,7 +72,7 @@ function ChatsPage() {
             ] as const
           ).map(([what, label]) => (
             <button
-              key={label}
+              key={what ?? "all"}
               type="button"
               aria-pressed={only === what}
               onClick={() => setOnly(what)}

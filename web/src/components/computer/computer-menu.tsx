@@ -87,6 +87,7 @@ export function ComputerMenu({
     resume,
     phase: p,
   } = useSandboxLifecycle(env, sb)
+  const up = p === "ready" || p === "booting"
   const building = sb.status === "creating" || sb.status === "failed"
   const available = sb.status === "running" || sb.status === "stopped"
   const running = sb.status === "running"
@@ -184,13 +185,13 @@ export function ComputerMenu({
                 Resume
               </DropdownMenuItem>
             )}
-            {large && !building && (p === "ready" || p === "stopped") && (
+            {large && !building && (up || p === "stopped") && (
               <DropdownMenuItem
                 disabled={start.isPending || stop.isPending}
-                onClick={() => (p === "ready" ? stop : start).mutate(path)}
+                onClick={() => (up ? stop : start).mutate(path)}
               >
                 <PowerIcon />
-                {p === "ready" ? "Stop" : "Start"}
+                {up ? "Stop" : "Start"}
               </DropdownMenuItem>
             )}
             {!building && p === "ready" && (

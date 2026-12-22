@@ -261,7 +261,21 @@ func (t localhostTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			req.Host += ":" + port
 		}
 	}
-	return t.base.RoundTrip(req)
+	resp, err := t.base.RoundTrip(req)
+	if err != nil || resp.StatusCode/100 != 3 {
+		return resp, err
+	}
+	// A server builds a redirect from the name it was asked by: that is this one, at its own port.
+	if to, perr := url.Parse(resp.Header.Get("Location")); perr == nil && to.Scheme == req.URL.Scheme && to.Port() == req.URL.Port() && localName(to.Hostname()) {
+		to.Host = req.URL.Host
+		resp.Header.Set("Location", to.String())
+	}
+	return resp, nil
+}
+
+func localName(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 func (s *Service) httpClient(e endpoint, st *statusLog) *http.Client {
