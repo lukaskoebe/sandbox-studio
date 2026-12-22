@@ -127,7 +127,7 @@ A spike of a day answers these before stage 1:
 
 | # | Question | Recommended |
 |---|---|---|
-| Q1 | What are the other computers: servers you reach by SSH, or desktops without it? | SSH first; paired after it |
+| Q1 | What are the other computers: servers you reach by SSH, or desktops without it? | Answered 2026-12-22: SSH. Paired devices come after it, if at all |
 | Q2 | Should a far Studio open in the same window, or as a frame inside the near one? | The same window: the back button, notifications and full height work as usual |
 | Q3 | Answer simple approvals on the near Home, without opening the far Studio? | Not at first: only the count and the way there |
 | Q4 | Should Lead's day cover the other Studios too? | Later, once the summaries exist |
