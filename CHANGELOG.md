@@ -7,6 +7,8 @@
   `<details>`, footnotes, links to a section, reference links, and `<kbd>`, `<sub>` and `<sup>`. A
   Markdown file also has headings of different sizes and lines that fill the width, and doesn't show
   its comments. In the terminal: checkboxes, strikethrough and alerts.
+- **Fixed: a footnote stopped a teammate's push.** Studio's checks read `[^1]: It broke twice` as a
+  link to a missing file.
 
 ## v0.52.0 — 2026-12-22
 

@@ -313,12 +313,14 @@ func TestLinks(t *testing.T) {
 		"`[in a span](nowhere.md)` and [live](../../../live/forge/index.md)\n" +
 		"[out](../../../../etc/passwd)\n" +
 		"[ref]: ../../../memory/missing.md\n" +
-		"[old](../../../memory/gone.md \"stale since 3f2a9c1: page removed\")\n"
+		"[old](../../../memory/gone.md \"stale since 3f2a9c1: page removed\")\n" +
+		"[^why]: It broke twice; see [that](../../../memory/lost.md).\n" // a footnote, whose links count
 	expect(t, tr.push(Branch, tr.commit(tr.tip, map[string]string{"tasks/brief/notes/2026-12-12.md": note})),
 		"tasks/brief/notes/2026-12-12.md:4: error[link]: ../../../memory/deploy.md does not exist; did you mean deploys.md?",
 		"tasks/brief/notes/2026-12-12.md:9: error[link]: ../../../../etc/passwd leads out of the repository",
 		"tasks/brief/notes/2026-12-12.md:10: error[link]: ../../../memory/missing.md does not exist",
-		"tasks/brief/notes/2026-12-12.md:11: warning[link]")
+		"tasks/brief/notes/2026-12-12.md:11: warning[link]",
+		"tasks/brief/notes/2026-12-12.md:12: error[link]: ../../../memory/lost.md does not exist")
 
 	// Removing a page that others link to names them; changing them in the same push is fine.
 	expect(t, tr.push(Branch, tr.commit(tr.tip, map[string]string{"memory/deploys.md": "<deleted>"})),

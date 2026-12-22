@@ -259,8 +259,8 @@ export function readDefinitions(
       const name = refName(link[1])
       if (!defs.links.has(name))
         defs.links.set(name, {
-          href: link[2] ?? link[3] ?? "",
-          title: link[4] ?? link[5] ?? link[6],
+          href: link[2] || link[3] || "",
+          title: link[4] || link[5] || link[6],
         })
       continue
     }
@@ -328,7 +328,7 @@ export function parseBlocks(text: string, { file }: Reading = {}): Block[] {
       out.push({
         kind: "heading",
         level: heading[1].length,
-        text: heading[2] ?? "",
+        text: heading[2] || "",
       })
       i++
       continue
@@ -453,7 +453,7 @@ function detailsAt(lines: string[], i: number, start: RegExpExecArray) {
  */
 function listAt(lines: string[], i: number, file: boolean) {
   const first = listMarker.exec(lines[i])
-  const ordered = first?.[3] !== undefined
+  const ordered = !!first?.[3]
   const items: ListItem[] = []
   let loose = false
   let gap = false // the line above is blank
@@ -495,7 +495,7 @@ function listAt(lines: string[], i: number, file: boolean) {
       continue
     }
     const m = rule.test(line) ? null : listMarker.exec(line)
-    if (m && (m[3] !== undefined) === ordered) {
+    if (m && !!m[3] === ordered) {
       if (at > i) {
         close()
         if (gap) loose = true
@@ -522,7 +522,7 @@ function listAt(lines: string[], i: number, file: boolean) {
     list: {
       kind: "list",
       ordered,
-      start: ordered ? Number(first?.[3]) : 1,
+      start: first?.[3] ? Number(first[3]) : 1,
       loose: loose && items.length > 0,
       items,
     } satisfies Block,
