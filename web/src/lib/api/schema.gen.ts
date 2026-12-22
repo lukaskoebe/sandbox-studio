@@ -3020,7 +3020,7 @@ export interface paths {
         get: operations["getSandboxDisks"];
         /**
          * Resize a sandbox's disks
-         * @description Gives /workspace, Docker's disk and /home/agent new sizes; a size left out stays. A disk can't change its size in place, so this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).
+         * @description Gives /workspace, Docker's disk, /home/agent and the root disk new sizes; a size left out stays. The root disk can only grow, and rootMiB alone grows it in place: nothing is copied or restarted, and the answer has the new size. The other disks can't change their size in place, so for them this is a rebase onto the sandbox's own template, or onto the current base image for a sandbox without one, that keeps its CPUs and memory and copies Docker's images, containers and volumes as well as the workspace and the home. A disk may shrink as long as what it holds fits. Software installed outside the three disks, such as apt packages, is lost, and tmux sessions end. A running sandbox is stopped for the copy and started again; a stopped one stays stopped. It returns at once in state creating, with the steps in progress. If the resize fails, the sandbox stays as it was, and its progress names the step that failed until it is dismissed (DELETE …/progress).
          */
         put: operations["resizeSandboxDisks"];
         post?: never;
@@ -8020,6 +8020,11 @@ export interface components {
             homeMiB?: number;
             /**
              * Format: int64
+             * @description The size of the root disk at / in MiB. It can only grow, and grows in place: with no other size given nothing is copied, a running sandbox keeps running and has the room at once, and a stopped one has it at its next start. A suspended one is refused; resume it first
+             */
+            rootMiB?: number;
+            /**
+             * Format: int64
              * @description The size of /workspace in MiB, at least 1024
              */
             workspaceMiB?: number;
@@ -8045,7 +8050,7 @@ export interface components {
             path: string;
             /**
              * Format: int64
-             * @description The size Studio made it with; absent for the root disk, whose size msb sets
+             * @description The size it was given
              */
             sizeMiB?: number;
             /**
@@ -12672,6 +12677,11 @@ export interface components {
             progress?: components["schemas"]["Progress"];
             /** @description With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it */
             repairable?: boolean;
+            /**
+             * Format: int64
+             * @description The size of the root disk at /, which holds the system and what is installed there; absent for the 4096 it is made with, until it is enlarged
+             */
+            rootMiB?: number;
             /** Format: date-time */
             startedAt?: string;
             /**
@@ -15055,6 +15065,11 @@ export interface components {
             progress?: components["schemas"]["Progress"];
             /** @description With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it */
             repairable?: boolean;
+            /**
+             * Format: int64
+             * @description The size of the root disk at /, which holds the system and what is installed there; absent for the 4096 it is made with, until it is enlarged
+             */
+            rootMiB?: number;
             /** Format: date-time */
             startedAt?: string;
             /**

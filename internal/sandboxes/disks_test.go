@@ -10,6 +10,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/version"
 )
@@ -75,7 +76,7 @@ func TestDisksOfASandboxThatDoesNotRunHaveTheirSizes(t *testing.T) {
 		{Name: "workspace", Path: "/workspace", SizeMiB: 1024},
 		{Name: "home", Path: "/home/agent", SizeMiB: DefaultHomeMiB},
 		{Name: "docker", Path: "/var/lib/docker", SizeMiB: 1024},
-		{Name: "root", Path: "/"},
+		{Name: "root", Path: "/", SizeMiB: runtime.DefaultRootMiB},
 	}
 	if len(got.Disks) != len(want) || got.Outdated {
 		t.Fatalf("disks = %+v", got)
@@ -121,11 +122,13 @@ func TestDisksSayHowFullEachIs(t *testing.T) {
 	}
 }
 
-// A full root disk shows in Details, but isn't one of the low disks Studio warns about: a
-// disk resize can't give it room.
-func TestARootDiskIsNeverLow(t *testing.T) {
+// A nearly full root disk is one Studio warns about, as it can be enlarged.
+func TestAFullRootDiskIsLow(t *testing.T) {
 	f := newCheckpointFixture(t)
-	diskGuest(t, f, version.Version, []agentproto.Disk{{Name: "root", Used: 8 << 30, Free: 1 << 20, Total: 8 << 30}})
+	diskGuest(t, f, version.Version, []agentproto.Disk{
+		{Name: "home", Used: 1 << 30, Free: 3 << 30, Total: 4 << 30},
+		{Name: "root", Used: 8 << 30, Free: 1 << 20, Total: 8 << 30},
+	})
 	got, err := f.manager.Disks(f.ctx, f.env.ID, f.sandbox.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +136,24 @@ func TestARootDiskIsNeverLow(t *testing.T) {
 	if d := got.Disks[len(got.Disks)-1]; d.Name != "root" || !d.Low {
 		t.Errorf("root = %+v, want low", d)
 	}
-	if low := f.manager.LowDisks(f.sandbox.ID); len(low) != 0 {
-		t.Errorf("low disks = %+v, want none", low)
+	if low := f.manager.LowDisks(f.sandbox.ID); len(low) != 1 || low[0].Name != "root" {
+		t.Errorf("low disks = %+v, want the root disk", low)
+	}
+}
+
+// Without a home disk the home is on the root disk, and the one full disk is told once.
+func TestAFullRootDiskWithTheHomeOnItIsToldAsTheHome(t *testing.T) {
+	f := newCheckpointFixture(t)
+	setHomeMiB(t, f, 0)
+	diskGuest(t, f, version.Version, []agentproto.Disk{
+		{Name: "home", Used: 4 << 30, Free: 1 << 20, Total: 4 << 30},
+		{Name: "root", Used: 4 << 30, Free: 1 << 20, Total: 4 << 30},
+	})
+	if _, err := f.manager.Disks(f.ctx, f.env.ID, f.sandbox.ID); err != nil {
+		t.Fatal(err)
+	}
+	if low := f.manager.LowDisks(f.sandbox.ID); len(low) != 1 || low[0].Name != "home" {
+		t.Errorf("low disks = %+v, want the home alone", low)
 	}
 }
 

@@ -294,13 +294,7 @@ func (g *Guest) handle(st net.Conn) {
 		}
 	case agentproto.KindDisk:
 		g.mu.Lock()
-		disks := g.disks
-		if disks == nil {
-			disks = []agentproto.Disk{{Name: agentproto.DiskHome, Used: 1 << 30, Free: 3 << 30, Total: 4 << 30},
-				{Name: agentproto.DiskWorkspace, Used: 2 << 30, Free: 18 << 30, Total: 20 << 30},
-				{Name: agentproto.DiskDocker, Used: 5 << 30, Free: 15 << 30, Total: 20 << 30},
-				{Name: agentproto.DiskRoot, Used: 3 << 30, Free: 5 << 30, Total: 8 << 30}}
-		}
+		disks := g.disksLocked()
 		g.mu.Unlock()
 		err = agentproto.WriteJSONLine(st, disks)
 	case agentproto.KindClaudeSignOut:
@@ -945,6 +939,30 @@ func (g *Guest) SetDisks(disks []agentproto.Disk) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.disks = slices.Clone(disks)
+}
+
+// disksLocked is how full the guest's disks are.
+func (g *Guest) disksLocked() []agentproto.Disk {
+	if g.disks != nil {
+		return g.disks
+	}
+	return []agentproto.Disk{{Name: agentproto.DiskHome, Used: 1 << 30, Free: 3 << 30, Total: 4 << 30},
+		{Name: agentproto.DiskWorkspace, Used: 2 << 30, Free: 18 << 30, Total: 20 << 30},
+		{Name: agentproto.DiskDocker, Used: 5 << 30, Free: 15 << 30, Total: 20 << 30},
+		{Name: agentproto.DiskRoot, Used: 1 << 30, Free: 3 << 30, Total: 4 << 30}}
+}
+
+// growRoot makes the guest's root disk total bytes large, the new room free.
+func (g *Guest) growRoot(total int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	disks := slices.Clone(g.disksLocked())
+	for i, d := range disks {
+		if d.Name == agentproto.DiskRoot && total > d.Total {
+			disks[i].Free, disks[i].Total = d.Free+total-d.Total, total
+		}
+	}
+	g.disks = disks
 }
 
 // Connect makes an HTTP request to host:port through the gateway in the background, like

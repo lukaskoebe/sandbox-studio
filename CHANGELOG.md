@@ -13,6 +13,10 @@
   its comments. In the terminal: checkboxes, strikethrough and alerts.
 - **Fixed: a footnote stopped a teammate's push.** Studio's checks read `[^1]: It broke twice` as a
   link to a missing file.
+- **Enlarge a computer's own disk.** The root disk, which holds what apt and mise install, is in the
+  **Resize disks** dialog now. It grows in place: the computer keeps running, nothing is copied, and
+  later rebases and forks keep the size. Studio also warns when it is nearly full, as it does for the
+  other disks.
 
 ## v0.52.0 — 2026-12-22
 

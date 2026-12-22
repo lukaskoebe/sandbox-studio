@@ -210,12 +210,11 @@ test("Details shows how full each disk is, and their sizes while it is off", asy
   )
   await expect(meter("Root")).toHaveAttribute(
     "aria-valuetext",
-    "3.0 GB used, 5.0 GB free"
+    "1.0 GB used, 3.0 GB free"
   )
-  // The root disk's size is its filesystem's, as Studio doesn't set it.
   await expect(
     disks.getByRole("listitem").filter({ hasText: "Root" })
-  ).toContainText("8.0 GB")
+  ).toContainText("4 GiB")
 
   // A nearly full disk says so in words as well as in its colour.
   await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, {
@@ -245,16 +244,19 @@ test("Details shows how full each disk is, and their sizes while it is off", asy
   await expect(
     disks.getByRole("listitem").filter({ hasText: "Workspace" })
   ).not.toContainText("nearly full")
-  // A disk the guest didn't name keeps its size, and the root disk goes without one.
+  // A disk the guest didn't name keeps its size, without a bar.
+  const root = disks.getByRole("listitem").filter({ hasText: "Root" })
   await expect(meter("Home")).toHaveCount(0)
   await expect(disks).toContainText("/home/agent")
-  await expect(disks).not.toContainText("Root")
+  await expect(meter("Root")).toHaveCount(0)
+  await expect(root).toContainText("4 GiB")
 
   await api.json("POST", `/api/environments/${env}/sandboxes/${id}/stop`)
   await expect(disks).toContainText("How full each is shows while it runs.")
   await expect(disks.getByRole("meter")).toHaveCount(0)
   for (const path of ["/workspace", "/home/agent", "/var/lib/docker"])
     await expect(disks).toContainText(path)
+  await expect(root).toContainText("4 GiB")
 })
 
 // Several connections to one registrable domain are one row that opens to them, while what

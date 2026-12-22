@@ -170,6 +170,7 @@ func transferSpec(rec store.Sandbox, image *runtime.ImageSource, egress runtime.
 	spec := runtime.Spec{
 		CPUs: uint8(rec.CPUs), MemoryMiB: uint32(rec.MemoryMiB), MaxMemoryMiB: uint32(rec.MaxMemoryMiB),
 		WorkspaceMiB: uint32(rec.WorkspaceMiB), DockerMiB: uint32(rec.DockerMiB), HomeMiB: uint32(rec.HomeMiB),
+		RootMiB:    uint32(rec.RootMiB),
 		NestedVirt: rec.NestedVirt, Image: image, Egress: egress,
 	}
 	if rec.Kind == store.SandboxKindBrowser {
@@ -292,7 +293,7 @@ func (m *Manager) fork(ctx context.Context, envID, id, name string, pick func(st
 	rec, err := m.Store.CreateSandbox(ctx, store.Sandbox{
 		EnvironmentID: envID, TemplateID: sb.TemplateID, TeammateID: owner, Name: name,
 		CPUs: sb.CPUs, MemoryMiB: sb.MemoryMiB, MaxMemoryMiB: sb.MaxMemoryMiB,
-		WorkspaceMiB: sb.WorkspaceMiB, DockerMiB: sb.DockerMiB, HomeMiB: sb.HomeMiB,
+		WorkspaceMiB: sb.WorkspaceMiB, DockerMiB: sb.DockerMiB, HomeMiB: sb.HomeMiB, RootMiB: sb.RootMiB,
 		NestedVirt:   sb.NestedVirt,
 		ForkedFromID: sb.ID, ForkedFromGeneration: sb.Generation,
 		// A fork without a template is made from the default image, not its source's.

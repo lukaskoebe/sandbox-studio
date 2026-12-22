@@ -260,6 +260,24 @@ func (r *Runtime) Resize(_ context.Context, name string, size runtime.Size) (run
 	return out, nil
 }
 
+// GrowRootDisk enlarges a VM's root disk in place. A running one's guest reports the room at
+// once, as it does in a real VM.
+func (r *Runtime) GrowRootDisk(_ context.Context, name string, sizeMiB uint32) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v, ok := r.vms[name]
+	if !ok {
+		return errors.New("no VM named " + name)
+	}
+	if v.status == runtime.StatusSuspended {
+		return runtime.ErrRootDiskNeedsResume
+	}
+	if g, ok := r.guests[v.sandboxID]; ok {
+		g.growRoot(int64(sizeMiB) << 20)
+	}
+	return nil
+}
+
 // PlanResize answers what Resize would do.
 func (r *Runtime) PlanResize(_ context.Context, name string, size runtime.Size) (runtime.Resized, error) {
 	r.mu.Lock()

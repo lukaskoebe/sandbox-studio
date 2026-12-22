@@ -137,6 +137,10 @@ func (r *apiTemplateRuntime) Create(_ context.Context, _ string, spec runtime.Sp
 
 func (*apiTemplateRuntime) Remove(context.Context, string) error { return nil }
 
+func (*apiTemplateRuntime) GrowRootDisk(context.Context, string, uint32) error {
+	return errors.New("the template runtime has no VMs to resize")
+}
+
 func (*apiTemplateRuntime) Resize(context.Context, string, runtime.Size) (runtime.Resized, error) {
 	return runtime.Resized{}, errors.New("the template runtime has no VMs to resize")
 }

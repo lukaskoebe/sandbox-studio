@@ -68,22 +68,23 @@ instructions do. A guest older than v0.10.1 can't say.
 
 The guest's answer also has the root disk (`/`, the image's layers under what the sandbox
 wrote, such as apt's packages) and each disk's `used` bytes, counted as root does, so the
-blocks ext4 keeps for root are neither used nor free. The root disk comes even when the home
-is on it, as in a sandbox without a home disk. It is never one of the `lowDisks` and never
-named by a failed request, since a disk resize can't give it room and what fills it fails
-with errors of its own. A guest older than v0.34.0 leaves out the root disk and `used`, and
-Studio counts what isn't free as used.
+blocks ext4 keeps for root are neither used nor free. A nearly full one is one of the
+`lowDisks` too, and the strip's advice is to [enlarge it](#disk-sizes); a failed request
+doesn't name it, as what fills it fails with errors of its own. The root disk comes even when
+the home is on it, as in a sandbox without a home disk, and is then told once, as the home. A
+guest older than v0.34.0 leaves out the root disk and `used`, and Studio counts what isn't
+free as used.
 
 `GET /api/environments/{env}/sandboxes/{id}/disks` lists the workspace, home (with a home
-disk), Docker and root disks, each with its mount, the size Studio made it with (`sizeMiB`,
-none for the root disk, whose size msb sets) and, while the guest is connected and answers
+disk), Docker and root disks, each with its mount, the size it was given (`sizeMiB`)
+and, while the guest is connected and answers
 within 3 s, `measured` with `used`, `free`, `total` and `low`. A sandbox that doesn't run
 answers with the sizes alone. `outdated` says the root disk is missing because the guest's
 hello names another version than Studio's (`internal/agentchan`'s usual check), so a restart
 brings the rest. Each answer also updates `lowDisks`, so Details and the strip agree without
 waiting for the minute. The Details tab's **Disks** card polls it every 10 seconds while the
 sandbox runs and draws a bar per disk, used against its size, amber and "nearly full" while
-`low` (`web/src/components/computer/disk-usage.tsx`); the root disk shows only once measured.
+`low` (`web/src/components/computer/disk-usage.tsx`).
 
 A sandbox made from a template built before the home skeleton (exporter version 1) has no
 home disk: its home stays on the root layer next to the toolchains that template keeps
@@ -327,6 +328,16 @@ both and took effect at the next start. Under msb 0.7.7 every change to a runnin
 runtime boots with room for twice its size).
 
 ### Disk sizes
+
+The root disk grows in place. `PUT /api/environments/{env}/sandboxes/{id}/disks` with
+`rootMiB` alone has msb enlarge it (`runtime.GrowRootDisk`): a running sandbox keeps running
+and has the room at once, a stopped one at its next start, and nothing is copied or lost. msb
+plans the change as unsupported for a suspended VM, so that is refused until the sandbox is
+resumed, and msb never shrinks a root disk. Tried on 2026-12-22 with msb 0.8.7: 4 to 8 GiB in
+0.2 s with the VM running, its files unchanged. Every VM starts with msb's own 4096 MiB; the
+sandbox's `rootMiB` is set once it was enlarged, and each VM made from it later (a rebase, a
+disk resize, a fork) is made with that size. A checkpoint from before is enlarged when it is
+restored. An export doesn't carry the size, as it doesn't carry the root disk.
 
 The workspace, Docker and home disks keep the size they were made with: msb 0.7.8 can grow a
 VM's root disk but not its other volumes. `PUT /api/environments/{env}/sandboxes/{id}/disks`

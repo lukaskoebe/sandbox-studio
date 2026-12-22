@@ -13,7 +13,6 @@ const diskNames: Record<Disk["name"], string> = {
   home: "home disk",
   workspace: "workspace disk",
   docker: "Docker disk",
-  // Studio leaves the root disk out of the low disks; named in case one comes.
   root: "root disk",
 }
 
@@ -29,7 +28,7 @@ export function lowDiskText(disks: Disk[]) {
 
 /**
  * What to do about each nearly full disk: agents stop when the home disk fills, and Docker's
- * builds and pulls fail when its disk does.
+ * builds and pulls fail when its disk does, and installs when the root disk does.
  */
 export function LowDiskAdvice({ disks }: { disks: Disk[] }) {
   const has = (name: Disk["name"]) => disks.some((d) => d.name === name)
@@ -47,9 +46,11 @@ export function LowDiskAdvice({ disks }: { disks: Disk[] }) {
         <>
           Free Docker&apos;s space with{" "}
           <code className="font-mono">docker builder prune</code> and{" "}
-          <code className="font-mono">docker image prune -a</code>.
+          <code className="font-mono">docker image prune -a</code>.{" "}
         </>
       )}
+      {has("root") &&
+        "Installs fail when the root disk fills: enlarge it under Disks, which takes a moment and no restart."}
     </>
   )
 }

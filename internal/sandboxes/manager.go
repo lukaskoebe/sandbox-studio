@@ -148,6 +148,8 @@ type SandboxRuntime interface {
 	Pause(context.Context, string) error
 	Resume(context.Context, string) error
 	Resize(context.Context, string, runtime.Size) (runtime.Resized, error)
+	// GrowRootDisk enlarges the VM's root disk in place, or leaves one that has the size.
+	GrowRootDisk(ctx context.Context, name string, sizeMiB uint32) error
 	Remove(context.Context, string) error
 	Status(context.Context, string) (runtime.Status, error)
 	Statuses(context.Context, string) (map[string]runtime.Status, error)
@@ -511,6 +513,7 @@ func (m *Manager) bootSandbox(ctx context.Context, rec store.Sandbox, resolved r
 	spec := runtime.Spec{
 		CPUs: uint8(resolved.CPUs), MemoryMiB: uint32(resolved.MemoryMiB), MaxMemoryMiB: uint32(resolved.MaxMemoryMiB),
 		WorkspaceMiB: uint32(rec.WorkspaceMiB), DockerMiB: uint32(rec.DockerMiB), HomeMiB: uint32(rec.HomeMiB),
+		RootMiB:    uint32(rec.RootMiB),
 		NestedVirt: rec.NestedVirt, Image: image, Egress: egress, Progress: m.runtimeProgress(rec.ID),
 	}
 	labels := sandboxLabels(rec)

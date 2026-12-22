@@ -26,6 +26,7 @@ type RebaseOperation struct {
 	WorkspaceMiB   int
 	DockerMiB      int
 	HomeMiB        int // the new generation's home disk; 0 for none
+	RootMiB        int // the new generation's root disk; 0 for the size every VM starts with
 	BaseImage      string
 	BaseVersion    string
 	NestedVirt     bool // the new generation's VM runs VMs of its own
@@ -37,13 +38,13 @@ const (
 	RebaseDisks    = "disks"  // onto its own, with other disk sizes
 )
 
-const rebaseCols = "sandbox_id, environment_id, IFNULL(template_id, ''), from_generation, to_generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, base_image, base_version, home_mib, kind, nested_virt"
-const rebaseInsertCols = "sandbox_id, environment_id, template_id, from_generation, to_generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, base_image, base_version, home_mib, kind, nested_virt"
+const rebaseCols = "sandbox_id, environment_id, IFNULL(template_id, ''), from_generation, to_generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, base_image, base_version, home_mib, kind, nested_virt, root_mib"
+const rebaseInsertCols = "sandbox_id, environment_id, template_id, from_generation, to_generation, cpus, memory_mib, max_memory_mib, workspace_mib, docker_mib, base_image, base_version, home_mib, kind, nested_virt, root_mib"
 
 func scanRebase(row interface{ Scan(...any) error }) (RebaseOperation, error) {
 	var op RebaseOperation
 	err := row.Scan(&op.SandboxID, &op.EnvironmentID, &op.TemplateID, &op.FromGeneration, &op.ToGeneration,
-		&op.CPUs, &op.MemoryMiB, &op.MaxMemoryMiB, &op.WorkspaceMiB, &op.DockerMiB, &op.BaseImage, &op.BaseVersion, &op.HomeMiB, &op.Kind, &op.NestedVirt)
+		&op.CPUs, &op.MemoryMiB, &op.MaxMemoryMiB, &op.WorkspaceMiB, &op.DockerMiB, &op.BaseImage, &op.BaseVersion, &op.HomeMiB, &op.Kind, &op.NestedVirt, &op.RootMiB)
 	return op, err
 }
 
@@ -90,9 +91,9 @@ func (s *Store) BeginRebase(ctx context.Context, op RebaseOperation) (RebaseOper
 	}
 	op.FromGeneration, op.ToGeneration = generation, generation+1
 	op.Kind = cmp.Or(op.Kind, RebaseTemplate)
-	if _, err := tx.ExecContext(ctx, "INSERT INTO rebases ("+rebaseInsertCols+") VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	if _, err := tx.ExecContext(ctx, "INSERT INTO rebases ("+rebaseInsertCols+") VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		op.SandboxID, op.EnvironmentID, op.TemplateID, op.FromGeneration, op.ToGeneration,
-		op.CPUs, op.MemoryMiB, op.MaxMemoryMiB, op.WorkspaceMiB, op.DockerMiB, op.BaseImage, op.BaseVersion, op.HomeMiB, op.Kind, op.NestedVirt); err != nil {
+		op.CPUs, op.MemoryMiB, op.MaxMemoryMiB, op.WorkspaceMiB, op.DockerMiB, op.BaseImage, op.BaseVersion, op.HomeMiB, op.Kind, op.NestedVirt, op.RootMiB); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return RebaseOperation{}, ErrConflict
 		}
@@ -149,8 +150,8 @@ func (s *Store) CommitRebase(ctx context.Context, op RebaseOperation) error {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE sandboxes SET generation = ?, template_id = NULLIF(?, ''), cpus = ?, memory_mib = ?, max_memory_mib = ?, workspace_mib = ?, docker_mib = ?,
-		home_mib = ?, base_image = ?, base_version = ?, nested_virt = ? WHERE environment_id = ? AND id = ? AND generation = ?`,
-		op.ToGeneration, op.TemplateID, op.CPUs, op.MemoryMiB, op.MaxMemoryMiB, op.WorkspaceMiB, op.DockerMiB, op.HomeMiB, op.BaseImage, op.BaseVersion, op.NestedVirt,
+		home_mib = ?, base_image = ?, base_version = ?, nested_virt = ?, root_mib = ? WHERE environment_id = ? AND id = ? AND generation = ?`,
+		op.ToGeneration, op.TemplateID, op.CPUs, op.MemoryMiB, op.MaxMemoryMiB, op.WorkspaceMiB, op.DockerMiB, op.HomeMiB, op.BaseImage, op.BaseVersion, op.NestedVirt, op.RootMiB,
 		op.EnvironmentID, op.SandboxID, op.FromGeneration)
 	if err != nil {
 		return err
