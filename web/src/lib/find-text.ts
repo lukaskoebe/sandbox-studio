@@ -166,7 +166,7 @@ export function unmark() {
 }
 
 /** The room kept above and below a match that is scrolled to, which the find bar may cover. */
-const margin = 64
+const margin = 88
 
 /** Scrolls what scrolls around a range until it shows, and leaves it alone when it does. */
 export function reveal(range: Range) {

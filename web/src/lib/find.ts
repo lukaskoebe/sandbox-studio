@@ -106,6 +106,9 @@ export function moreOf(el: HTMLElement) {
   return view && !("open" in view) ? view.more?.() : undefined
 }
 
+/** For how many frames a match that was gone to is kept in view while the page takes shape. */
+const settling = 40
+
 /** Finds in the text an element shows. */
 export function findText(label: string): FindView {
   return {
@@ -114,6 +117,9 @@ export function findText(label: string): FindView {
       let query: Query = { text: "", matchCase: false }
       let ranges: Range[] = []
       let current = -1
+      // Which match is being gone to; it changes when the reader scrolls instead.
+      let going = 0
+      const leave = () => void going++
       const show = () => {
         mark(ranges, current < 0 ? [] : [ranges[current]])
         return { count: ranges.length, current }
@@ -121,12 +127,14 @@ export function findText(label: string): FindView {
       const go = () => {
         if (current < 0) return
         const to = ranges[current]
-        reveal(to)
+        const nth = ++going
         // A message off the screen takes its real height as it scrolls in, which moves the rest.
-        requestAnimationFrame(() => {
+        const keep = (frames: number) => {
+          if (nth !== going || !to.startContainer.isConnected) return
           reveal(to)
-          requestAnimationFrame(() => reveal(to))
-        })
+          if (frames > 0) requestAnimationFrame(() => keep(frames - 1))
+        }
+        keep(settling)
       }
       const search = (from?: Range) => {
         ranges = rangesOf(el, query.text, query.matchCase)
@@ -147,6 +155,8 @@ export function findText(label: string): FindView {
         }, 250)
       })
       watch.observe(el, { childList: true, characterData: true, subtree: true })
+      const moves = ["wheel", "touchmove", "pointerdown"] as const
+      for (const m of moves) el.addEventListener(m, leave, { passive: true })
       return {
         look: (q) => {
           const was = current < 0 ? undefined : ranges[current]
@@ -161,6 +171,8 @@ export function findText(label: string): FindView {
           return show()
         },
         end: () => {
+          leave()
+          for (const m of moves) el.removeEventListener(m, leave)
           watch.disconnect()
           window.clearTimeout(due)
           unmark()

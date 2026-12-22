@@ -21,6 +21,21 @@ const marked = (page: Page, name = "studio-find") =>
     name
   )
 
+/** Waits until the find bar leaves the current match uncovered. */
+const clear = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(() => {
+        const [match] = CSS.highlights.get("studio-find-current") ?? []
+        const bar = document.querySelector("[data-find-bar]")
+        if (!(match instanceof Range) || !bar) return undefined
+        return (
+          match.getBoundingClientRect().top - bar.getBoundingClientRect().bottom
+        )
+      })
+    )
+    .toBeGreaterThan(0)
+
 test("Ctrl+F finds in a chat, and in its earlier turns once they are loaded", async ({
   page,
   api,
@@ -55,6 +70,7 @@ test("Ctrl+F finds in a chat, and in its earlier turns once they are loaded", as
   await expect(bar).toContainText("of 10")
   expect(await marked(page)).toEqual(Array(10).fill("Answer 1"))
   await expect(bar).toContainText("5 earlier turns not loaded")
+  await clear(page)
   await page.screenshot({ path: test.info().outputPath("find-chat.png") })
 
   await bar.getByRole("button", { name: "Search them too" }).click()
@@ -69,6 +85,7 @@ test("Ctrl+F finds in a chat, and in its earlier turns once they are loaded", as
   await expect(
     messages.getByText("Answer 12", { exact: true })
   ).toBeInViewport()
+  await clear(page)
 
   await find.press("Escape")
   await expect(find).toHaveCount(0)
@@ -83,7 +100,7 @@ test("Ctrl+F finds a line of a long diff that isn't drawn", async ({
   await api.dismissApprovals()
   const suffix = Math.random().toString(36).slice(2, 8)
   const host = `forge-${suffix}.example.com`
-  await api.createUpstream(`${host}/team/app`)
+  await api.createUpstream(`${host}/team/steps`)
   await api.json("POST", `/api/environments/${env}/forges`, {
     name: `up-${suffix}`,
     kind: "https",
@@ -93,7 +110,7 @@ test("Ctrl+F finds a line of a long diff that isn't drawn", async ({
   const id = await api.createSandbox(sandboxName("find-diff"))
   await api.guestReady(id)
   await api.push(id, {
-    url: `https://git.studio.internal/up-${suffix}/team/app.git`,
+    url: `https://git.studio.internal/up-${suffix}/team/steps.git`,
     file: "steps.txt",
     content: Array.from({ length: 900 }, (_, i) => `step ${i} done\n`).join(""),
     message: "Many steps",
@@ -101,7 +118,7 @@ test("Ctrl+F finds a line of a long diff that isn't drawn", async ({
   await page.goto(`/e/${env}`)
   await approvals(page)
     .getByTestId("approval-card")
-    .filter({ hasText: "team/app" })
+    .filter({ hasText: "team/steps" })
     .getByRole("button", { name: "Review" })
     .click()
   const pane = page.getByTestId("git-review")
