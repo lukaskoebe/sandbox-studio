@@ -133,6 +133,9 @@ stopped() {
 	[ "$(view "$1" | jq -r .status)" = stopped ] || st stop "$2" || [ "$(view "$1" | jq -r .status)" = stopped ]
 }
 
+# shellcheck disable=SC2317 # run through retry
+fork_docker() { put POST "$1/fork" "{\"name\":\"$2\",\"docker\":true}" >/dev/null; }
+
 boot_id() { guest "$1" cat /proc/sys/kernel/random/boot_id; }
 
 # same_boot NAME FILE checks that the sandbox still runs the VM whose boot ID the file has.
@@ -209,14 +212,14 @@ lifecycle() {
 		api GET /api/system/images --max-time "0.0$((i % 9 + 1))" >/dev/null 2>&1 || true
 		api GET "/api/environments/$env/sandboxes/$id/disks" --max-time "0.0$((i % 9 + 1))" >/dev/null 2>&1 || true
 	done
-	st stop "$name" &
-	local stopping=$!
-	sleep 0.3
-	kill "$stopping" 2>/dev/null || true
-	wait "$stopping" 2>/dev/null || true
+	# The API's own call, not st: killing a function in the background leaves its command running.
+	if api POST "/api/environments/$env/sandboxes/$id/stop" --max-time 0.1 >/dev/null 2>&1; then
+		fail "The stop of $name was done before its client could leave."
+	fi
 	retry "stop $name after a stop that was cut off" stopped "$id" "$name"
 	# Docker's data goes into a fork only when asked, and only from a stopped sandbox.
-	put POST "$id/fork" "{\"name\":\"$name-docker\",\"docker\":true}" >/dev/null
+	# The stop that was cut off may still hold the sandbox for a moment, which refuses the fork.
+	retry "fork $name with Docker's data" fork_docker "$id" "$name-docker"
 	settled "$(sandbox_id "$name-docker")" "The fork of $name with Docker's data" 0
 	check_disks "$name-docker"
 	st rm "$name-docker" --yes
