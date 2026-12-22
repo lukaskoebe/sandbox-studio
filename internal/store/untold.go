@@ -25,6 +25,12 @@ func (s *Store) ClearUntold(ctx context.Context, approvalID string) error {
 	return err
 }
 
+// IsUntold reports whether an approval's answer is still to be told.
+func (s *Store) IsUntold(ctx context.Context, approvalID string) (kept bool, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM untold_decisions WHERE approval_id = ?)", approvalID).Scan(&kept)
+	return kept, err
+}
+
 // Untold lists the answers a sandbox's agents haven't heard of, the oldest first.
 func (s *Store) Untold(ctx context.Context, envID, sandboxID string) ([]Untold, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT approval_id, chat_id, decided_at FROM untold_decisions

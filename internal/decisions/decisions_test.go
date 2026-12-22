@@ -189,3 +189,56 @@ func TestAnAnswerWhoseChatIsGoneGoesToAnother(t *testing.T) {
 		t.Errorf("told %q", got)
 	}
 }
+
+// A command that waits asks every few seconds, which nothing of Studio's watches: it reads a
+// denial's note before the note goes to the chat, and that is enough.
+func TestANoteTheAgentReadIsNotSent(t *testing.T) {
+	f := newFixture(t)
+	f.s.NoteAfter = 200 * time.Millisecond
+	c := f.chat()
+	d := deny
+	d.Note = "Say it shorter."
+	a := f.answer(gitreview.KindComment, c, map[string]any{"owner": "acme", "repo": "app", "number": 3}, d, false)
+	f.s.Told(f.ctx, a.ID)
+	select {
+	case got := <-f.notes:
+		t.Errorf("sent %q", got)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if got := f.prompt(c); got != "" {
+		t.Errorf("told again: %q", got)
+	}
+}
+
+func TestANoteThatWasNotSentGoesWithTheNextPrompt(t *testing.T) {
+	f := newFixture(t)
+	f.s.NoteAfter = time.Hour // as when Studio stops before
+	c := f.chat()
+	d := deny
+	d.Note = "Say it shorter."
+	a := f.answer(gitreview.KindComment, c, map[string]any{"owner": "acme", "repo": "app", "number": 3}, d, false)
+	f.out[a.ID] = map[string]any{"status": "denied", "note": d.Note}
+	if got := f.prompt(c); !strings.Contains(got, d.Note) {
+		t.Errorf("told %q", got)
+	}
+}
+
+// The agent may read a push's result while its pull request still opens, before the answer is kept.
+func TestAnAnswerReadBeforeItIsKept(t *testing.T) {
+	f := newFixture(t)
+	c := f.chat()
+	raw, _ := json.Marshal(map[string]any{"owner": "acme", "repo": "app", "number": 3, "chatId": c})
+	a, _, err := f.st.RequestApproval(f.ctx, store.Approval{EnvironmentID: f.env, SandboxID: f.sb.ID, Kind: gitreview.KindComment, Subject: "s", Payload: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.DecideApproval(f.ctx, f.env, a.ID, store.StatusApproved, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.out[a.ID] = map[string]any{"status": "posted"}
+	f.s.Told(f.ctx, a.ID)
+	f.s.Decided(f.ctx, a, allow, false)
+	if got := f.prompt(c); got != "" {
+		t.Errorf("told again: %q", got)
+	}
+}
