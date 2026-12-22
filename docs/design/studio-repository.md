@@ -1134,3 +1134,30 @@ the move, a template's edit in Files with its plan, the prices saved as a commit
 - `thread:` in task.md's front matter (L3).
 - Retiring the memory tools after their wrapper release, and the database rows of moved
   teammates after the release that keeps them.
+
+## What comes next (proposal, 2026-12-22)
+
+Every phase is built, and all of it is still optional. So the next steps are using it and settling on
+it, not more file formats. In this order:
+
+1. **Say only what works.** The README of every repository lists `reminders/`, `watches/`,
+   `secrets.md`, `chats/` and `tools/shell/` as if Studio acted on them. Nothing reads or writes them:
+   a push of `reminders/x.md` is accepted, and no reminder comes. Take them out of the layout, so that
+   such a push is refused with the command to use. Reminders and watches belong to one chat and pass
+   quickly, so I wouldn't build files for them. **S**
+2. **A copy off this computer.** The repositories lie on one disk, and neither the database's backups
+   nor an export holds them. Studio pushes the main branch of each to a private repository the user
+   names, after every change, one way only. The checks already keep secrets out; hosts, names and
+   memory do go there, and Studio says so before the first push. **M**
+3. **Start from that copy.** A new computer, or a second Studio, sets an environment up from it:
+   settings, teammates, tasks and memory, with a list of the secrets and sign-ins still to enter.
+   With this, Studio as code is real. **M**
+4. **Measure, then make it the default** for new teammates and environments: the retrieval check on
+   real memories, and the token comparison of the memory tools against files, which is still open. **S**
+5. **One storage.** Settings and memory each have two homes now, the database and the files, so every
+   feature that touches them is built and tested twice. Once the default has held for a release, move
+   the rest and remove the database as a home (the rows stay as an index), then the memory tools'
+   wrappers. **L**, and it makes everything after it smaller.
+
+Not now: Lead's own repository, an MCP server's companions and forge tokens from a file, and rules with
+an end. None of them is in anyone's way.
