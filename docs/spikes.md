@@ -830,6 +830,41 @@ Trade-offs:
 - **Names later:** fully separate sites need names, such as per-preview `.local` names at home or
   flat `home.arpa` names from the owner's DNS. They can come later, with the same hand-over.
 
+## S17 — Another Studio over SSH (2026-12-22)
+
+For [connected Studios](design/connected-studios.md). A throwaway proxy forwarded a Unix socket to
+the far Studio's port with the system's `ssh`, fetched a login with `studio login-url`, and served
+that Studio at `studio-<name>.localhost`. It ran on GitHub's Linux runner against a Studio behind the
+runner's own SSH server, the same with 20 ms added to the round trip, and Studio 0.52.0 inside a
+Studio computer.
+
+The forward is up after about 0.2 s and the login after another 0.3 s. Medians, over three runs:
+
+| | Direct | Over SSH, same machine | 20 ms away | Inside a computer |
+|---|---|---|---|---|
+| Open a page | 0.45–0.58 s | 0.53–1.16 s | 1.52–1.57 s | 0.55–1.20 s |
+| One request | 1 ms | 1–2 ms | 23–24 ms | 2–4 ms |
+| A key until it shows | 9–10 ms | 9–10 ms | 21 ms | 9–10 ms |
+| The same during an upload | 9.5 ms | 9 ms | 21 ms | 11 ms |
+| Upload (one run) | 359 MB/s | 202 MB/s | 67 MB/s | 52 MB/s |
+
+- **The browser tests through it:** of 98, 89 passed as they are. Three about artifacts failed until
+  the proxy put its own address into `Content-Security-Policy` and `Allow-CSP-From`; then they
+  passed. The other six are previews and DevTools, which use the far Studio's own `*.localhost`
+  names.
+- **Inside a Studio computer:** `ssh <computer>.studio` reaches it. `studio` there is the agent's
+  command, which has no `login-url`, so the inner Studio needs its full path.
+- **Browsers:** in Chromium 156 and Firefox 157, `studio-nas.localhost`, a preview's name,
+  `localhost` and `127.0.0.1` are different sites, and no login crosses. WebKit 27.2 on Linux sends
+  the login from a page on `localhost`, though it marks the request cross-site. Safari 27.2 resolves
+  no `*.localhost` name on macOS 15. On macOS 26 it does and keeps logins apart, but a page there
+  can set a cookie for `localhost` that every such name gets. It sends no strict cookie on the first
+  navigation from another site.
+- **`PATH`:** a command over SSH on Linux doesn't find `~/.local/bin/studio`. The macOS runner did,
+  but its `PATH` is set up for that; zsh reads only `.zshenv` there.
+
+Not tried: two real computers, a far Studio on Windows, a slow or lossy line.
+
 ## Still open
 
 - S1–S3 on the Mac: GitHub's macOS runners have no Hypervisor.framework, so this needs a

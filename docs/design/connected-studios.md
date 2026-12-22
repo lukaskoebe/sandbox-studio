@@ -1,7 +1,8 @@
 # Connected Studios (concept)
 
-Status: a concept, 2026-12-22. Nothing here is built. It asks for a decision on the questions at the
-end. It builds on [remote access](remote-access.md), which is.
+Status: a concept, 2026-12-22. Nothing here is built. The way over SSH was tried the same day
+([S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22)) and works, also to a Studio inside a
+Studio computer. It asks for a decision on the questions at the end. It builds on [remote access](remote-access.md), which is.
 
 ## Goal
 
@@ -45,7 +46,16 @@ browser ── http://studio-nas.localhost:7878 ──► near Studio ── SSH
    addresses.
 
 What it does to a request (the Host and Origin it presents, the login it adds) is what
-`internal/inner` does for a Studio inside a computer, in the other direction.
+`internal/inner` does for a Studio inside a computer, in the other direction. Three things come on
+top:
+
+- **The far address in headers.** An artifact's policy names the address that may frame it, so the
+  near Studio puts its own address in the place of the far one's.
+- **Requests from other sites.** The local address refuses what `Sec-Fetch-Site` calls cross-site,
+  but for opening a page. WebKit on Linux sends the login along from any page on `localhost`.
+- **Opening it.** Safari doesn't send a strict login cookie on the way from the near Studio's page
+  to the far one's, as they are different sites. The switcher hands over with a one-time ticket, as
+  a preview does.
 
 ### What the user sees
 
@@ -73,7 +83,10 @@ What it does to a request (the Host and Origin it presents, the login it adds) i
 
 **SSH** runs the system's `ssh` with the user's own config, keys and known hosts, and never asks for
 a password: a host that needs one says so. It forwards to the far Studio's loopback port and gets a
-login with `studio login-url` there. The far Studio needs no new listener and no change.
+login with `studio login-url` there. The far Studio needs no new listener and no change. A host that
+doesn't find `studio` is asked at the installer's place, `~/.local/bin/studio`; the connection can
+name another path, as a Studio inside a Studio computer needs, where `studio` is the agent's own
+command.
 
 **Paired** uses `internal/remoteclient` as it is: the certificate pinned, the cookie in the keychain.
 
@@ -96,14 +109,16 @@ address and the last counts.
 | The near computer is taken over | A paired connection gives what a device may, until revoked there. An SSH connection gives what the SSH key gave before. |
 | A web page or a preview calls `studio-nas.localhost` | The address wants a login of its own (as a preview's does), and writes and sockets want its exact Origin. |
 | An agent reaches a far Studio through the near one | The address is loopback only. Connections are the host's to make: their routes are local only. |
+| A page on another `.localhost` name plants a login cookie for all of them, which Safari allows | It can only lock the user out: Studio refuses two cookies of one name. The near one takes the one it signed and ignores the rest. |
 | The wrong computer answers | SSH checks the known host key; a paired one checks the pinned certificate. |
 
 ## Stages
 
-1. **Over SSH** (about as large as the terminal's `-connect`): add by SSH name, the local address, the
-   switcher, reachable or not.
+1. **Over SSH** (about as large as the terminal's `-connect`): add by SSH name, the local address with
+   the three points above, the switcher, reachable or not. Previews and DevTools say they need
+   stage 3.
 2. **Counts, Home and notifications:** `GET /api/summary`, the Home section.
-3. **Previews over SSH.** A preview's address names the computer by an ID that is random and so
+3. **Previews and DevTools over SSH.** Both use names of the far Studio's own. A preview's address names the computer by an ID that is random and so
    unique across Studios. The near Studio can send one it doesn't know to the far Studio that does.
    It works at once when both use port 7878; otherwise the far one has to be told the near one's
    port when it writes addresses.
@@ -111,17 +126,19 @@ address and the last counts.
 5. Perhaps later: copying a teammate or a computer from one Studio to another in one step. Today it
    is an export there and an import here.
 
-## To check first
+## Checked
 
-A spike of a day answers these before stage 1:
+[S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22) has the numbers.
 
-- Chromium, Firefox and Safari treat `studio-nas.localhost` and a preview's `*.localhost` as
-  different sites. Safari resolves such names only in its newer versions.
-- Studio as a service sees the SSH agent. Commit signing already needs it, but a desktop login may
-  set it later than the service starts.
-- `ssh host studio login-url` finds `studio`: a command over SSH gets a shorter `PATH` than a login
-  shell. The fallback is the installer's own location.
-- Terminals, the live view and uploads stay fast through both hops.
+- **It works and stays fast.** A key shows after 9 ms on the same machine and 21 ms on a server
+  20 ms away, also during an upload. A page takes 1.5 s to open from that server.
+- **Browsers.** Chromium, Firefox and Safari keep the logins apart. Safari on macOS 15 opens no
+  `*.localhost` name at all, so there it takes macOS 26, or another browser.
+- **`studio` over SSH.** Linux doesn't find `~/.local/bin/studio` by name; by its path it runs.
+- **The SSH agent.** The service had it on the desktop tried. An agent that a shell starts is still
+  missing there: the message and fix that commit signing has apply.
+
+Still to try: two real computers, and Windows as the far one.
 
 ## Questions
 
