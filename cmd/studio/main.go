@@ -757,6 +757,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// What the user answers once nothing of the agent's waits for it, its chat's next prompt says.
 	answered := &decisions.Service{Store: st, Waiters: waits, Log: log.With("component", "decisions"),
 		Kinds: func(kind string) (integrations.ApprovalKind, bool) { return integs.Kind(kind) }}
+	answered.NoteAfter, gitRemote.Told = decisions.NoteAfter, answered.Told
 	integs = append(integs, &sandboxinfo.Service{Store: st, Ports: hub.Ports, Level: engine.Level, Kinds: answered.Kinds, Told: answered.Told})
 	// A teammate's chats see each other's work, and teammates ask each other; settles teammate.ask.
 	mates := &peers.Service{Store: st, Bus: bus, Log: log, Waiters: waits, Presence: presence, Level: engine.Level}
@@ -870,6 +871,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		OnTerminal: mcpServers.SessionStarted, Images: filepath.Join(p.Data, "chat-images")}
 	if err := chats.Recover(ctx); err != nil {
 		return fmt.Errorf("chats: %w", err)
+	}
+	if err := retries.Recover(ctx); err != nil {
+		log.Warn("retry: go on with the tries of the last run", "err", err)
 	}
 	defer chats.Close()
 	integs = append(integs, chats)         // settles chat.permission approvals; it serves no hosts
@@ -1038,7 +1042,14 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	nexts.SetMessenger(apiServer.StepMessenger())
 	// A turn nobody is behind goes again after its model's limit or outage.
 	retries.Use(chats, apiServer.WhyFailed, apiServer.SendRetry)
-	go retries.Run(ctx)
+	retriesDone := make(chan struct{})
+	go func() { defer close(retriesDone); retries.Run(ctx) }()
+	defer func() {
+		select {
+		case <-retriesDone:
+		case <-time.After(5 * time.Second):
+		}
+	}()
 	mates.SetMessenger(apiServer.PeerMessenger())
 	// A network scan the gateway refused is told to the computer's running chat, once.
 	engine.SetScanNews(apiServer.ScanNews)

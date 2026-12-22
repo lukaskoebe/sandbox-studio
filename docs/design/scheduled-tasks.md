@@ -242,7 +242,7 @@ each time. Now a schedule's `thread` is `same` (the default, for existing schedu
 
 A turn nobody is behind (a scheduled run, a check-in, a reminder, a job's or a watch's news, a next
 step the agent set itself) that ends because the model's provider is at a limit or down is kept in
-`turn_retries` (migration 131, `internal/retry`), one a chat, and tried again:
+`turn_retries` (migrations 131 and 133, `internal/retry`), a row for each such turn, and tried again:
 
 - **When.** A minute after the limit resets: what the provider's answer says, or the agent's error
   ("resets 11:10am (UTC)", "try again in 4 hours"), else after 30 minutes. After an outage in 5
@@ -250,12 +250,17 @@ step the agent set itself) that ends because the model's provider is at a limit 
   [fallback](../teammates.md#fallback) goes on with that instead, and is tried again only when the
   fallback fails too.
 - **What.** The same message with the same run ID, when the agent had done nothing; else a note to go
-  on where it stopped and not to do things twice.
-- **Not.** When the routine's next run comes first, once anyone wrote in the chat, once the schedule
-  is paused, removed or its task done. Run now and the user's messages aren't tried again, nor is
-  another teammate's question, which is told at once that there is no answer.
-- A try waits up to an hour while another chat works on the computer, starts the computer when it is
-  off, and counts toward the turns of the day.
+  on where it stopped and not to do things twice, which quotes the message when the chat had other
+  turns since.
+- **Not.** Once anyone wrote in the chat. A run also not when the routine's next run comes first or
+  came since, nor once the schedule is paused, removed or its task done; that holds for runs only, not
+  for a reminder or a job's news in the same thread. Run now and the user's messages aren't tried
+  again, nor is another teammate's question, which is told at once that there is no answer.
+- A try waits up to an hour while another chat works on the computer, and always for a turn of its own
+  chat; it starts the computer when it is off, and counts toward the turns of the day. Past those it
+  goes tomorrow, or an hour later while the card asking for more waits, without using up a try.
+- A try that Studio's stop kept from its chat goes at the next start. One whose turn had begun was cut
+  off like any other turn, and the chat says so.
 - The chat says "Studio tries this again at 11:11, unless you write here first", and Home says it
   after the failure.
 

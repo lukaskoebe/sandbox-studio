@@ -31,9 +31,28 @@ const (
 	sendFor = 20 * time.Minute
 )
 
-// GoOn is the message of a try whose turn had begun its work.
+// GoOn is the message of a try whose turn had begun its work, while the chat did nothing else since.
 const GoOn = "This message is from Sandbox Studio, not the user. Your last request to the model failed, as its provider was at a limit or down, " +
 	"and it is tried again now. Go on with the last message where you stopped. What you finished is done: don't do it twice."
+
+// goOnWith begins the message of a try whose turn had begun its work before others: it names the
+// message, which isn't the chat's last any more.
+const goOnWith = "This message is from Sandbox Studio, not the user. Your request to the model for the message below failed earlier, as its provider was at a limit or down, " +
+	"and it is tried again now. Go on with it where you stopped. What you finished is done: don't do it twice.\n\n"
+
+// NotNow keeps a try back until a time, without counting it, as when the teammate used its turns of
+// the day.
+type NotNow struct {
+	Until  time.Time
+	Reason string
+}
+
+func (e NotNow) Error() string { return e.Reason }
+
+// Never ends a retry, as when the teammate may not do that by itself any more.
+type Never struct{ Reason string }
+
+func (e Never) Error() string { return e.Reason }
 
 // Chats is the part of the chat service retries use.
 type Chats interface {
@@ -72,8 +91,9 @@ func (s *Service) log() *slog.Logger {
 	return s.Log
 }
 
-// Run sends the due retries until ctx ends.
+// Run sends the due retries until ctx ends, and returns once the tries under way have ended too.
 func (s *Service) Run(ctx context.Context) {
+	defer s.Wait()
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -84,6 +104,31 @@ func (s *Service) Run(ctx context.Context) {
 			s.sendDue(ctx)
 		}
 	}
+}
+
+// Recover runs at startup, after the chats': a try that Studio's stop kept from its chat goes again.
+// One whose turn began was cut off like any other turn, which the chat says.
+func (s *Service) Recover(ctx context.Context) error {
+	list, err := s.Store.RunningTurnRetries(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range list {
+		turns, err := s.Store.ChatTurnsFrom(ctx, r.ChatID, r.TrySeq)
+		if err != nil {
+			return err
+		}
+		if len(turns) > 0 {
+			err = s.Store.ClearTurnRetry(ctx, r.ChatID, r.TurnSeq)
+		} else {
+			r.DueAt, r.TrySeq = s.now(), 0
+			err = s.Store.SetTurnRetry(ctx, r)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Use gives the service what it needs of the API server, which is made after the chats.
@@ -105,7 +150,8 @@ func (s *Service) ready() bool {
 func (s *Service) Wait() { s.wg.Wait() }
 
 // TurnEnded is told that a turn of a chat ended (chat.Service.OnTurnEnd). One nobody is behind that
-// failed for its model is kept to be tried again; any other end forgets the chat's retry.
+// failed for its model is kept to be tried again. The end of one with a message of the user's
+// forgets the chat's retries.
 func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -115,17 +161,33 @@ func (s *Service) TurnEnded(c store.Chat, t store.ChatTurn) {
 }
 
 func (s *Service) turnEnded(ctx context.Context, c store.Chat, t store.ChatTurn) error {
-	had, err := s.Store.TurnRetry(ctx, c.ID)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	if !t.Alone {
+		return s.Store.ClearTurnRetries(ctx, c.ID)
+	}
+	list, err := s.Store.TurnRetries(ctx, c.ID)
+	if err != nil {
 		return err
 	}
+	// The retry whose try ended, or a new one of this turn.
+	r, had := store.TurnRetry{ChatID: c.ID, EnvironmentID: c.EnvironmentID, TurnSeq: t.Seq}, false
+	for _, o := range list {
+		switch {
+		case !o.DueAt.IsZero() || o.TrySeq > t.Seq:
+		case o.TrySeq == t.Seq:
+			r, had = o, true
+		default: // its try's end passed Studio by
+			if err := s.Store.ClearTurnRetry(ctx, c.ID, o.TurnSeq); err != nil {
+				return err
+			}
+		}
+	}
 	forget := func() error {
-		if had.ChatID == "" {
+		if !had {
 			return nil
 		}
-		return s.Store.ClearTurnRetry(ctx, c.ID)
+		return s.Store.ClearTurnRetry(ctx, c.ID, r.TurnSeq)
 	}
-	if !t.Alone || t.StopReason != chat.StopInterrupted || !s.ready() {
+	if t.StopReason != chat.StopInterrupted || !s.ready() {
 		return forget()
 	}
 	it, err := s.Store.LastChatItemOfTurn(ctx, c.ID, chat.KindMarker, t.Seq)
@@ -143,16 +205,14 @@ func (s *Service) turnEnded(ctx context.Context, c store.Chat, t store.ChatTurn)
 	if !ok {
 		return forget()
 	}
-	if p, err := s.prompt(ctx, c.ID, t); err != nil || p.Text == "" || p.Peer != nil || p.Run != nil && p.Run.Compact {
+	p, over, err := s.prompt(ctx, r)
+	if err != nil || over || p.Text == "" || p.Peer != nil || p.Run != nil && p.Run.Compact {
 		// Nothing was sent, as when the harness went on by itself; the teammate who asked hears at
 		// once that there is no answer; and Studio's /compact is no work.
 		return errors.Join(err, forget())
 	}
-	tries := 1
-	if had.DueAt.IsZero() && t.Seq == had.TurnSeq+1 { // the end of a try, not of another run meanwhile
-		tries = had.Tries + 1
-	}
-	if tries > MaxTries {
+	r.Tries, r.TrySeq = r.Tries+1, 0
+	if r.Tries > MaxTries {
 		return errors.Join(forget(), s.Chats.AddRetryMarker(ctx, c.EnvironmentID, c.ID,
 			fmt.Sprintf("Studio tried this again %d times and leaves it now.", MaxTries)))
 	}
@@ -160,16 +220,17 @@ func (s *Service) turnEnded(ctx context.Context, c store.Chat, t store.ChatTurn)
 	due := now.Add(why.For + margin)
 	if !why.Limit {
 		// An outage: 5 minutes, then 10, 20 … up to an hour.
-		due = now.Add(min(5*time.Minute<<(tries-1), time.Hour))
+		due = now.Add(min(5*time.Minute<<(r.Tries-1), time.Hour))
 	}
-	next, on, err := s.nextRun(ctx, c, now)
+	next, on, err := s.nextRun(ctx, c, p, now)
 	if err != nil {
 		return err
 	}
 	if !on || !next.IsZero() && !next.After(due) {
 		return forget() // the routine's next run comes first, and does its work
 	}
-	if err := s.Store.SetTurnRetry(ctx, store.TurnRetry{ChatID: c.ID, EnvironmentID: c.EnvironmentID, TurnSeq: t.Seq, Tries: tries, DueAt: due}); err != nil {
+	r.DueAt = due
+	if err := s.Store.SetTurnRetry(ctx, r); err != nil {
 		return err
 	}
 	return s.Chats.AddRetryMarker(ctx, c.EnvironmentID, c.ID, fmt.Sprintf("Studio tries this again at %s, unless you write here first.", clock(due, now)))
@@ -184,10 +245,12 @@ func clock(t, now time.Time) string {
 	return t.Format("15:04")
 }
 
-// nextRun is when the routine whose chat c is runs next by itself; zero for none, and for any other
-// chat. on is false once the user paused or ended the routine.
-func (s *Service) nextRun(ctx context.Context, c store.Chat, now time.Time) (next time.Time, on bool, err error) {
+// nextRun is when the routine whose run p is runs next by itself; zero for none, and for a prompt
+// that is no run, such as a job's news in the routine's chat. on is false once the user paused or
+// ended the routine.
+func (s *Service) nextRun(ctx context.Context, c store.Chat, p chat.Prompt, now time.Time) (next time.Time, on bool, err error) {
 	switch {
+	case p.Run == nil:
 	case c.TaskID != "":
 		t, err := s.Store.Task(ctx, c.EnvironmentID, c.TaskID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -216,13 +279,54 @@ func (s *Service) nextRun(ctx context.Context, c store.Chat, now time.Time) (nex
 }
 
 // prompt is what a failed turn is tried again with: its own message while the agent had done
-// nothing, else GoOn, as the agent's session has the message.
-func (s *Service) prompt(ctx context.Context, chatID string, t store.ChatTurn) (p chat.Prompt, err error) {
-	items, err := s.Store.ChatItems(ctx, chatID, t.ID)
+// nothing since, else GoOn, or the message under goOnWith when the chat went on with others. over is
+// set once there is nothing to try again: the user wrote in the chat or undid the turn, or the
+// routine ran again since.
+func (s *Service) prompt(ctx context.Context, r store.TurnRetry) (p chat.Prompt, over bool, err error) {
+	turns, err := s.Store.ChatTurnsFrom(ctx, r.ChatID, r.TurnSeq)
 	if err != nil {
-		return p, err
+		return p, false, err
 	}
-	failure, begun := "", false
+	if len(turns) == 0 || turns[0].Seq != r.TurnSeq || turns[0].UndoneAt != nil {
+		return p, true, nil
+	}
+	begun, others := false, false
+	for i, t := range turns {
+		if !t.Alone {
+			return p, true, nil
+		}
+		said, worked, err := s.turn(ctx, t)
+		if err != nil {
+			return p, false, err
+		}
+		begun = begun || worked
+		if i == 0 {
+			p = said
+			continue
+		}
+		if p.Run != nil && said.Run != nil && !said.Run.Compact && said.Run.RunID != p.Run.RunID {
+			return p, true, nil
+		}
+		// A try has the message itself, or one of the two that go on with it.
+		others = others || said.Text != p.Text && said.Text != GoOn && !strings.HasPrefix(said.Text, goOnWith)
+	}
+	switch {
+	case p.Text == "" || !begun:
+	case others:
+		p.Text = goOnWith + p.Text
+	default:
+		p.Text = GoOn
+	}
+	return p, false, nil
+}
+
+// turn is the message a turn began with, and whether the agent did anything in it.
+func (s *Service) turn(ctx context.Context, t store.ChatTurn) (p chat.Prompt, worked bool, err error) {
+	items, err := s.Store.ChatItems(ctx, t.ChatID, t.ID)
+	if err != nil {
+		return p, false, err
+	}
+	failure := ""
 	for _, it := range items {
 		if m := chat.ItemView(it).Marker; m != nil && m.Kind == chat.MarkerError {
 			failure = m.Text
@@ -233,21 +337,22 @@ func (s *Service) prompt(ctx context.Context, chatID string, t store.ChatTurn) (
 		case v.User != nil && p.Text == "":
 			p = v.User.Prompt()
 		case v.Tool != nil:
-			begun = true
+			worked = true
 		case it.Kind == chat.KindAgent && v.Text != nil:
 			// Some agents also write the failure as their message.
 			said := strings.TrimSpace(v.Text.Text)
-			begun = begun || said != "" && !strings.Contains(failure, said)
+			worked = worked || said != "" && !strings.Contains(failure, said)
 		}
 	}
-	if begun && p.Text != "" {
-		p.Text = GoOn
-	}
-	return p, nil
+	return p, worked, nil
 }
 
-// errOver keeps a try back whose turn isn't the chat's last any more.
-var errOver = errors.New("the chat went on")
+var (
+	// errOver keeps a try back for good: the user wrote in the chat, say.
+	errOver = errors.New("the chat went on")
+	// errLater keeps it back until the chat's own turn ended.
+	errLater = errors.New("the chat works on something else")
+)
 
 // sendDue starts the tries that are due, one at a time on each computer.
 func (s *Service) sendDue(ctx context.Context) {
@@ -258,15 +363,20 @@ func (s *Service) sendDue(ctx context.Context) {
 		return
 	}
 	for _, r := range list {
-		c, ok, err := s.stands(ctx, r)
-		if err == nil && !ok {
-			err = s.Store.ClearTurnRetry(ctx, r.ChatID)
+		c, p, err := s.next(ctx, r)
+		if errors.Is(err, errOver) {
+			err = s.Store.ClearTurnRetry(ctx, r.ChatID, r.TurnSeq)
+			if err == nil {
+				continue
+			}
 		}
 		if err != nil {
-			s.log().Warn("retry: a due retry", "chat", r.ChatID, "err", err)
+			if !errors.Is(err, errLater) {
+				s.log().Warn("retry: a due retry", "chat", r.ChatID, "err", err)
+			}
 			continue
 		}
-		if !ok || !s.enter(c.SandboxID) {
+		if !s.enter(c.SandboxID) {
 			continue
 		}
 		if busy, err := s.busy(ctx, c); err != nil || busy && now.Sub(r.DueAt) < busyFor {
@@ -275,34 +385,46 @@ func (s *Service) sendDue(ctx context.Context) {
 		}
 		s.wg.Go(func() {
 			defer s.leave(c.SandboxID)
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendFor)
+			ctx, cancel := context.WithTimeout(ctx, sendFor)
 			defer cancel()
-			if err := s.send(ctx, r); err != nil {
+			if err := s.send(ctx, r, p); err != nil {
 				s.log().Warn("retry: try a turn again", "chat", r.ChatID, "err", err)
 			}
 		})
 	}
 }
 
-// stands reports whether a retry is still to go: its turn is the chat's last, the chat takes
-// prompts, and its routine wasn't paused or ended.
-func (s *Service) stands(ctx context.Context, r store.TurnRetry) (store.Chat, bool, error) {
-	c, err := s.Store.Chat(ctx, r.EnvironmentID, r.ChatID)
+// next is the chat a due retry goes to and its message; errOver when it isn't to go any more, as
+// its routine was paused or the chat takes no prompts, and errLater while a turn runs in the chat.
+func (s *Service) next(ctx context.Context, r store.TurnRetry) (c store.Chat, p chat.Prompt, err error) {
+	c, err = s.Store.Chat(ctx, r.EnvironmentID, r.ChatID)
 	if errors.Is(err, store.ErrNotFound) {
-		return c, false, nil
+		return c, p, errOver
 	}
 	if err != nil {
-		return c, false, err
+		return c, p, err
 	}
-	last, err := s.Store.LastChatTurn(ctx, r.ChatID)
+	if c.State != store.ChatIdle && c.State != store.ChatRunning {
+		return c, p, errOver
+	}
+	p, over, err := s.prompt(ctx, r)
 	if err != nil {
-		return c, false, err
+		return c, p, err
 	}
-	if c.State != store.ChatIdle || last.Seq != r.TurnSeq || last.UndoneAt != nil {
-		return c, false, nil
+	if over || p.Text == "" {
+		return c, p, errOver
 	}
-	_, on, err := s.nextRun(ctx, c, s.now())
-	return c, on, err
+	_, on, err := s.nextRun(ctx, c, p, s.now())
+	if err != nil {
+		return c, p, err
+	}
+	if !on {
+		return c, p, errOver
+	}
+	if c.State == store.ChatRunning {
+		return c, p, errLater
+	}
+	return c, p, nil
 }
 
 // busy reports whether another chat works on c's computer: the try waits for it, as a run does.
@@ -319,42 +441,57 @@ func (s *Service) busy(ctx context.Context, c store.Chat) (bool, error) {
 	return false, nil
 }
 
-func (s *Service) send(ctx context.Context, r store.TurnRetry) error {
-	last, err := s.Store.LastChatTurn(ctx, r.ChatID)
-	if err != nil {
-		return err
-	}
-	p, err := s.prompt(ctx, r.ChatID, last)
-	if err != nil {
-		return err
-	}
-	claimed := false
-	err = s.Send(ctx, r.EnvironmentID, r.ChatID, p, func(ctx context.Context) error {
+func (s *Service) send(ctx context.Context, r store.TurnRetry, p chat.Prompt) error {
+	try := 0 // the turn of the try, once it was about to go
+	err := s.Send(ctx, r.EnvironmentID, r.ChatID, p, func(ctx context.Context) error {
 		// Starting the computer may have taken minutes.
-		if _, ok, err := s.stands(ctx, r); err != nil || !ok {
-			return errors.Join(err, errOver)
+		_, again, err := s.next(ctx, r)
+		if err != nil {
+			return err
 		}
-		claimed = true
+		if again.Text != p.Text {
+			return errLater // the chat went on: the next round has the message for that
+		}
+		last, err := s.Store.LastChatTurn(ctx, r.ChatID)
+		if err != nil {
+			return err
+		}
 		tried := r
-		tried.DueAt = time.Time{} // its end says what comes next
-		return s.Store.SetTurnRetry(ctx, tried)
-	})
-	if err == nil {
+		tried.DueAt, tried.TrySeq = time.Time{}, last.Seq+1 // its end says what comes next
+		if err := s.Store.SetTurnRetry(ctx, tried); err != nil {
+			return err
+		}
+		try = tried.TrySeq
 		return nil
-	}
-	if errors.Is(err, errOver) {
-		return s.Store.ClearTurnRetry(ctx, r.ChatID)
+	})
+	var later NotNow
+	var never Never
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errLater):
+		return nil // it stays due
+	case errors.Is(err, errOver):
+		return s.Store.ClearTurnRetry(ctx, r.ChatID, r.TurnSeq)
+	case errors.As(err, &never):
+		return errors.Join(s.Store.ClearTurnRetry(ctx, r.ChatID, r.TurnSeq),
+			s.Chats.AddRetryMarker(ctx, r.EnvironmentID, r.ChatID, "Studio doesn't try this again: "+never.Reason))
+	case errors.As(err, &later):
+		r.DueAt = later.Until
+		return s.Store.SetTurnRetry(ctx, r)
+	case errors.Is(ctx.Err(), context.Canceled):
+		return err // Studio stops, and its next start goes on (Recover)
 	}
 	// It didn't go, as when the computer didn't start: another try later, within the same count.
 	ctx = context.WithoutCancel(ctx)
-	if r.Tries++; r.Tries > MaxTries {
-		return errors.Join(err, s.Store.ClearTurnRetry(ctx, r.ChatID), s.Chats.AddRetryMarker(ctx, r.EnvironmentID, r.ChatID,
-			"Studio couldn't try this again: "+err.Error()))
-	}
-	if claimed {
-		if last, lerr := s.Store.LastChatTurn(ctx, r.ChatID); lerr == nil && last.Seq != r.TurnSeq {
+	if try > 0 {
+		if last, lerr := s.Store.LastChatTurn(ctx, r.ChatID); lerr == nil && last.Seq >= try {
 			return err // a turn began after all, whose end decides
 		}
+	}
+	if r.Tries++; r.Tries > MaxTries {
+		return errors.Join(err, s.Store.ClearTurnRetry(ctx, r.ChatID, r.TurnSeq), s.Chats.AddRetryMarker(ctx, r.EnvironmentID, r.ChatID,
+			"Studio couldn't try this again: "+err.Error()))
 	}
 	r.DueAt = s.now().Add(5 * time.Minute)
 	return errors.Join(err, s.Store.SetTurnRetry(ctx, r))
