@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,16 @@ func (c hangUpConn) Close() error {
 		_ = cw.CloseWrite()
 	}
 	return c.Conn.Close()
+}
+
+// hangUpHeard is how long the other end may take to hear that a connection closed. Windows now
+// and then never completes a Unix socket's pending read when its peer closes, about once in
+// 200 times under load; the session then ends at yamux's next keepalive, every 30 s.
+func hangUpHeard() <-chan time.Time {
+	if runtime.GOOS == "windows" {
+		return time.After(45 * time.Second)
+	}
+	return time.After(5 * time.Second)
 }
 
 func fakeGuest(t *testing.T, path string, configs chan<- agentproto.Config) *yamux.Session {
@@ -257,7 +268,7 @@ func TestHub(t *testing.T) {
 		if id != "sb1" {
 			t.Fatalf("OnDisconnect(%q)", id)
 		}
-	case <-ctx.Done():
+	case <-hangUpHeard():
 		t.Fatal("OnDisconnect not called")
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -299,10 +310,12 @@ func TestHubDisconnect(t *testing.T) {
 	}
 	select {
 	case <-g.CloseChan():
-	case <-ctx.Done():
+	case <-hangUpHeard():
 		t.Fatal("guest session not closed")
 	}
 
+	ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	g2 := fakeGuest(t, path, make(chan agentproto.Config, 1))
 	defer g2.Close()
 	if err := h.WaitConnected(ctx, "sb1"); err != nil {
