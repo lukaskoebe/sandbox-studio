@@ -6,7 +6,20 @@ const origin = new URL(link).origin
 const browser = await chromium.launch({ args: ["--disable-webgl"] })
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
 const page = await ctx.newPage()
-const out = { label }
+const started = performance.now()
+const out = new Proxy({ label }, {
+  set(o, k, v) {
+    o[k] = v
+    console.log(`PART ${label} ${k} ${JSON.stringify(v)} at ${Math.round(performance.now() - started)} ms`)
+    return true
+  },
+})
+const step = (what) => console.log(`PART ${label} … ${what} at ${Math.round(performance.now() - started)} ms`)
+page.setDefaultTimeout(20_000)
+setTimeout(async () => {
+  console.log("RESULT " + JSON.stringify({ ...out, stuckAt: page.url(), text: (await page.locator("body").innerText().catch(() => "")).slice(0, 300) }))
+  process.exit(1)
+}, 100_000)
 const stat = (a) => {
   a.sort((x, y) => x - y)
   const r = (n) => Math.round(n * 10) / 10
@@ -25,7 +38,8 @@ await ctx.addInitScript(() => {
   }
 })
 await page.goto(link)
-await page.waitForLoadState("networkidle").catch(() => {})
+step("opened")
+await page.getByText(/./).first().waitFor()
 const post = (path, data, method = "POST") =>
   page.evaluate(
     async ([path, data, method]) => {
@@ -50,6 +64,7 @@ for (let i = 0; i < 100; i++) {
   await page.waitForTimeout(200)
 }
 
+step("computer runs")
 // A page load without a cache.
 const loads = []
 for (let i = 0; i < 5; i++) {
@@ -76,6 +91,7 @@ out.requestMs = stat(
 )
 
 await page.goto(`${origin}/e/${env}/sandboxes/${sb}`)
+step("terminal")
 const term = page.locator(".xterm").filter({ visible: true })
 await term.locator(".xterm-rows").filter({ hasText: "$" }).waitFor()
 await term.click()
@@ -90,7 +106,8 @@ const keys = async (n) => {
 }
 out.keyMs = await keys(100)
 
-const MB = 64
+step("keys done")
+const MB = 32
 const up = (name, bytes) =>
   page.evaluate(
     async ([env, sb, name, bytes]) => {
@@ -134,4 +151,4 @@ try {
   out.transferError = String(e).split("\n")[0]
 }
 console.log("RESULT " + JSON.stringify(out))
-await browser.close()
+process.exit(0)

@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-15]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -98,7 +98,7 @@ jobs:
           nohup bin/studio-e2e -addr 127.0.0.1:7979 > "$RUNNER_TEMP/far.log" 2>&1 &
           for _ in $(seq 1 60); do curl -fs http://127.0.0.1:7979/api/auth/status > /dev/null && break; sleep 0.5; done
           login="SANDBOX_STUDIO_HOME=$SANDBOX_STUDIO_HOME DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS $PWD/bin/studio-e2e -addr 127.0.0.1:7979 login-url"
-          measure() { (cd web && timeout 240 node spike-measure.mjs "$1" "$2") || echo "RESULT $1 failed"; }
+          measure() { (cd web && timeout 120 node spike-measure.mjs "$1" "$2") || echo "RESULT $1 failed"; }
           measure direct "$(sh -c "$login")"
           port=7900
           for host in far far-20ms; do
@@ -108,13 +108,6 @@ jobs:
             measure "$host" "http://studio-far.localhost:$port/"
             port=$((port + 1))
           done
-      - name: Studio's own browser tests through ssh
-        if: always()
-        env:
-          SPIKE_SSH_HOST: far
-        run: |
-          export SPIKE_NEAR="$PWD/bin/near"
-          cd web && timeout 900 pnpm exec playwright test --retries=0 sandbox.spec.ts chat.spec.ts chat-attachments.spec.ts files.spec.ts browser.spec.ts browser-clicks.spec.ts studio-live.spec.ts artifacts.spec.ts settings-page.spec.ts home-lines.spec.ts previews.spec.ts mcp-login-window.spec.ts 2>&1 | grep -v "^near" | tail -150
       - name: Give the runner user access to /dev/kvm
         if: always()
         run: |
@@ -143,7 +136,14 @@ jobs:
           nohup bin/near -listen 127.0.0.1:7950 -name inside -host inside.studio -login 'SANDBOX_STUDIO_HOME=/workspace/studio-data /workspace/studio-e2e -addr 127.0.0.1:7979 login-url' > "$RUNNER_TEMP/near-inside.log" 2>&1 &
           for _ in $(seq 1 120); do grep -q ready "$RUNNER_TEMP/near-inside.log" && break; sleep 0.5; done
           cat "$RUNNER_TEMP/near-inside.log"
-          (cd web && timeout 300 node spike-measure.mjs inside "http://studio-inside.localhost:7950/") || echo "RESULT inside failed"
+          (cd web && timeout 120 node spike-measure.mjs inside "http://studio-inside.localhost:7950/") || echo "RESULT inside failed"
+      - name: Studio's own browser tests through ssh
+        if: always()
+        env:
+          SPIKE_SSH_HOST: far
+        run: |
+          export SPIKE_NEAR="$PWD/bin/near"
+          cd web && timeout 900 pnpm exec playwright test --retries=0 sandbox.spec.ts chat.spec.ts chat-attachments.spec.ts files.spec.ts browser.spec.ts browser-clicks.spec.ts studio-live.spec.ts artifacts.spec.ts settings-page.spec.ts home-lines.spec.ts previews.spec.ts mcp-login-window.spec.ts 2>&1 | grep -v "^near" | tail -150
       - name: Logs
         if: always()
         run: |
