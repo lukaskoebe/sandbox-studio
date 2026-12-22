@@ -37,9 +37,10 @@ func sdkContext(ctx context.Context) (msb.Context, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Any call that reads the catalog opens it. Failing, or cancelled, it leaves nothing kept, and
-	// the next call tries again.
-	page, err := c.Sandboxes().List(ctx, msb.WithListLimit(1))
+	// Any call that reads the catalog opens it. Failing, it leaves nothing kept, and the next call
+	// tries again. It is never cancelled: msb creates a new catalog's tables without a transaction,
+	// and one cut off halfway fails every open after it.
+	page, err := c.Sandboxes().List(context.WithoutCancel(ctx), msb.WithListLimit(1))
 	if err != nil {
 		return nil, err
 	}
