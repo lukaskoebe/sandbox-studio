@@ -160,13 +160,33 @@ check_disks() {
 	say "$1 has its Docker volume."
 }
 
+# cut_off SECONDS METHOD PATH calls Studio's API and leaves after SECONDS; it fails when the answer,
+# or an error, came before.
+cut_off() {
+	local code=0
+	api "$2" "$3" --max-time "$1" >/dev/null 2>&1 || code=$?
+	[ "$code" = 28 ] # curl's exit status for a timeout
+}
+
+# blocked NAME COMMAND: the command fails in the guest by itself, rather than for want of the
+# program, the connection to the guest or its time.
+blocked() {
+	local code=0
+	guest "$1" "$2" 2>/dev/null || code=$?
+	case $code in
+	0) return 1 ;;
+	124 | 126 | 127 | 255) fail "$1 couldn't run a network check (exit status $code): $2" ;;
+	esac
+}
+
 # check_network NAME: with the level locked and unanswered hosts denied, the guest reaches the
 # hosts a rule allows and no other, by name, by address or through a resolver of its own.
 check_network() {
 	guest "$1" 'curl -fsS --max-time 60 -o /dev/null https://example.com' || fail "$1 can't reach example.com, which a rule allows."
-	if guest "$1" 'curl -fsS --max-time 20 -o /dev/null https://example.org' 2>/dev/null; then fail "$1 reached example.org, which no rule allows."; fi
-	if guest "$1" 'curl -fsSk --max-time 20 -o /dev/null https://1.1.1.1' 2>/dev/null; then fail "$1 reached 1.1.1.1, which no rule allows."; fi
-	if guest "$1" 'dig +tcp +time=5 +tries=1 +short example.com @1.1.1.1 | grep -q "^[0-9]"' 2>/dev/null; then fail "$1 asked a resolver of its own over TCP."; fi
+	blocked "$1" 'curl -fsS --max-time 20 -o /dev/null https://example.org' || fail "$1 reached example.org, which no rule allows."
+	blocked "$1" 'curl -fsSk --max-time 20 -o /dev/null https://1.1.1.1' || fail "$1 reached 1.1.1.1, which no rule allows."
+	guest "$1" 'dig +time=5 +tries=3 +short example.com | grep -q "^[0-9]"' || fail "$1 can't ask its own resolver with dig."
+	blocked "$1" 'dig +tcp +time=5 +tries=1 +short example.com @1.1.1.1 | grep -q "^[0-9]"' || fail "$1 asked a resolver of its own over TCP."
 	# Three large downloads at once; npm checks each against the registry's checksum.
 	# shellcheck disable=SC2016 # the guest expands it
 	guest "$1" 'set -e; d=$(mktemp -d); cd "$d"; p=; for i in 1 2 3; do mkdir $i; (cd $i && npm pack --silent --cache "$d/cache$i" typescript@5.9.2 >/dev/null) & p="$p $!"; done; for i in $p; do wait $i; done; cmp 1/*.tgz 2/*.tgz; cmp 1/*.tgz 3/*.tgz; rm -rf "$d"' ||
@@ -208,14 +228,15 @@ lifecycle() {
 	same_boot "$name" "$work/boot-now"
 
 	# Requests whose client leaves halfway once left microsandbox's database locked for 30 minutes.
+	local cut=0
 	for i in $(seq 1 60); do
-		api GET /api/system/images --max-time "0.0$((i % 9 + 1))" >/dev/null 2>&1 || true
-		api GET "/api/environments/$env/sandboxes/$id/disks" --max-time "0.0$((i % 9 + 1))" >/dev/null 2>&1 || true
+		cut_off "0.0$((i % 9 + 1))" GET /api/system/images && cut=$((cut + 1))
+		cut_off "0.0$((i % 9 + 1))" GET "/api/environments/$env/sandboxes/$id/disks" && cut=$((cut + 1))
 	done
+	[ "$cut" -gt 0 ] || fail "None of 120 requests was cut off."
+	say "$cut of 120 requests were cut off."
 	# The API's own call, not st: killing a function in the background leaves its command running.
-	if api POST "/api/environments/$env/sandboxes/$id/stop" --max-time 0.1 >/dev/null 2>&1; then
-		fail "The stop of $name was done before its client could leave."
-	fi
+	cut_off 0.1 POST "/api/environments/$env/sandboxes/$id/stop" || fail "The stop of $name wasn't cut off."
 	retry "stop $name after a stop that was cut off" stopped "$id" "$name"
 	# Docker's data goes into a fork only when asked, and only from a stopped sandbox.
 	# The stop that was cut off may still hold the sandbox for a moment, which refuses the fork.
