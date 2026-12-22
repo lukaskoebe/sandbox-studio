@@ -143,13 +143,18 @@ same_boot() {
 	say "$1 still runs the same VM."
 }
 
+check_home() {
+	[ "$(guest "$1" cat /home/agent/home-marker)" = home ] || fail "The home of $1 lost its file."
+	say "$1 has its home."
+}
+
 # check_disks NAME checks the files outside the workspace: the home's, and Docker's volume.
 check_disks() {
-	[ "$(guest "$1" cat /home/agent/home-marker)" = home ] || fail "The home of $1 lost its file."
+	check_home "$1"
 	# shellcheck disable=SC2016 # the guest expands it
 	guest "$1" 'for i in $(seq 1 60); do docker volume inspect upgrade-volume >/dev/null 2>&1 && exit 0; sleep 1; done; docker volume ls; exit 1' ||
 		fail "Docker in $1 doesn't have its volume."
-	say "$1 has its home and its Docker volume."
+	say "$1 has its Docker volume."
 }
 
 # check_network NAME: with the level locked and unanswered hosts denied, the guest reaches the
@@ -208,6 +213,11 @@ lifecycle() {
 	kill "$stopping" 2>/dev/null || true
 	wait "$stopping" 2>/dev/null || true
 	retry "stop $name after a stop that was cut off" stopped "$id" "$name"
+	# Docker's data goes into a fork only when asked, and only from a stopped sandbox.
+	put POST "$id/fork" "{\"name\":\"$name-docker\",\"docker\":true}" >/dev/null
+	settled "$(sandbox_id "$name-docker")" "The fork of $name with Docker's data" 0
+	check_disks "$name-docker"
+	st rm "$name-docker" --yes
 	st start "$name"
 	check_marker "$id" "$name, stopped and started,"
 	check_disks "$name"
@@ -339,7 +349,7 @@ after() {
 	[ -n "$fork" ] || fail "The fork isn't listed."
 	check_marker "$fork" "Its fork"
 
-	if [ "$full" = true ]; then check_disks upgrade-fork; fi
+	if [ "$full" = true ]; then check_home upgrade-fork; fi
 	st rm upgrade-fork --yes
 	st rm upgrade --yes
 	if [ "$full" = true ] && grep -rhE "install operation in progress|database disk image is malformed|^fatal error:|^panic:" \
