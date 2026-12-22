@@ -25,7 +25,7 @@ func ImageCacheDir() string {
 
 // List returns every name microsandbox keeps an image under.
 func (ImageCache) List(ctx context.Context) ([]imagecache.Image, error) {
-	handles, err := imageList(ctx)
+	handles, err := msb.Image.List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func (ImageCache) List(ctx context.Context) ([]imagecache.Image, error) {
 // Remove drops a name of an image, unforced: microsandbox refuses one a VM, stopped ones too, or
 // a checkpoint stands on, and takes the files only once nothing has them open.
 func (ImageCache) Remove(ctx context.Context, reference string) error {
-	err := imageRemove(ctx, reference)
+	err := msb.Image.Remove(ctx, reference, false)
 	if msb.IsKind(err, msb.ErrImageInUse) {
 		return fmt.Errorf("%w: %w", imagecache.ErrInUse, err)
 	}

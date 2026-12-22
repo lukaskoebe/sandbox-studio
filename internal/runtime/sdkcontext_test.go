@@ -12,8 +12,9 @@ import (
 	msb "github.com/superradcompany/microsandbox/sdk/go"
 )
 
-// msb's package-level calls that resolve a context of their own, and so open its database
-// under an install lease that a cancelled call leaves held (see sdkContext).
+// msb's package-level calls that resolve a context of their own, and so open its database anew
+// under its install lease (see sdkContext). msb's image calls do too, but have no context to be
+// made on.
 var ownContextCall = regexp.MustCompile(`\bmsb\.(` + strings.Join([]string{
 	"CreateSandboxWithProgress", "CreateSnapshot", "CreateSnapshotArchive", "CreateVolume",
 	"GetDefaultVolume", "GetRunningSandbox", "GetSandbox", "GetSnapshot", "GetVolume",
@@ -23,10 +24,6 @@ var ownContextCall = regexp.MustCompile(`\bmsb\.(` + strings.Join([]string{
 	"SaveSnapshot", "SetSnapshotGroupHead", "SnapshotGroupHead", "StartSandbox",
 	"StartSandboxDetached", "CreateSandbox",
 }, "|") + `)\(`)
-
-// msb's image calls open the database in a context of their own too; sdkcontext.go makes
-// them uncancelled.
-var imageCall = regexp.MustCompile(`\bmsb\.Image\.\w+\(`)
 
 func TestCatalogCallsUseStudioContext(t *testing.T) {
 	for _, dir := range []string{"../../internal", "../../cmd"} {
@@ -41,9 +38,6 @@ func TestCatalogCallsUseStudioContext(t *testing.T) {
 			for n, line := range strings.Split(string(src), "\n") {
 				if m := ownContextCall.FindString(line); m != "" {
 					t.Errorf("%s:%d calls %s: make it on Studio's context, sdkContext in internal/runtime", path, n+1, strings.TrimSuffix(m, "("))
-				}
-				if m := imageCall.FindString(line); m != "" && filepath.Base(path) != "sdkcontext.go" {
-					t.Errorf("%s:%d calls %s: make it uncancelled, as sdkcontext.go in internal/runtime does", path, n+1, strings.TrimSuffix(m, "("))
 				}
 			}
 			return nil

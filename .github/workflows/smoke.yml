@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
+    inputs:
+      image:
+        description: A base image for every host to boot instead of the default
+        type: string
+        default: ""
   workflow_call:
     inputs:
       image:
@@ -249,7 +254,7 @@ jobs:
           - { runner: macos-15, platform: darwin_arm64, exe: studio }
           - { runner: windows-2025, platform: windows_amd64, exe: studio.exe }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -336,9 +341,10 @@ jobs:
             echo "boot=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Before the upgrade, under the previous release
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           BOOT: ${{ steps.doctor.outputs.boot != 'false' }}
+          FULL: ${{ runner.os == 'Linux' }}
         run: STUDIO="$BIN/$EXE" scripts/upgrade-test.sh before
       - name: Build this commit as a release would
         env:
@@ -370,9 +376,10 @@ jobs:
         shell: pwsh
         run: ./scripts/start-studio-windows.ps1
       - name: After the upgrade, under the new build
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           BOOT: ${{ steps.doctor.outputs.boot != 'false' }}
+          FULL: ${{ runner.os == 'Linux' }}
         run: |
           STUDIO="$BIN/$EXE" scripts/upgrade-test.sh after
           "$BIN/$EXE" doctor || true

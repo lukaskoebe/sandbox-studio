@@ -9,10 +9,13 @@ import (
 	msb "github.com/superradcompany/microsandbox/sdk/go"
 )
 
-// A graceful stop has msb drain the VM: its guest agent unmounts the disks and powers off. That
-// teardown can hang and never power off (msb 0.8.3 to 0.8.5, fixed after in #2344: "teardown: deadline reached, skipping
-// remaining mounts" and then nothing). msb then shows the VM draining for good, waits for it
-// without end, and every later stop, start or rebase of the computer fails the same way.
+// A graceful stop has msb drain the VM: its guest agent unmounts the disks and powers off. In a
+// VM that msb 0.8.3 to 0.8.5 started, that teardown can hang and never power off ("teardown:
+// deadline reached, skipping remaining mounts" and then nothing). msb then shows the VM draining
+// for good, waits for it without end, and every later stop, start or rebase of the computer fails
+// the same way. msb 0.8.6 fixed it (#2344), but in the guest's agent, and a VM that runs on
+// through Studio's update keeps the one it started with: drop this once no VM from before can be
+// running.
 //
 // So once a VM has drained for stuckAfter, and its disks have written nothing for stuckQuiet,
 // Studio kills it. By then its kernel has written back what it held: Linux writes a dirty page

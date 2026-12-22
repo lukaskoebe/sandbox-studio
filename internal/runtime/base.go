@@ -575,7 +575,7 @@ func prewarmSandboxOptions(request prewarmRequest) []msb.SandboxOption {
 }
 
 func (sdkTemplateBaseEngine) inspectImage(ctx context.Context, reference string) (inspectedBaseImage, error) {
-	detail, err := imageInspect(ctx, reference)
+	detail, err := msb.Image.Inspect(ctx, reference)
 	if err != nil {
 		return inspectedBaseImage{}, err
 	}

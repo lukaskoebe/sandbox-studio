@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **microsandbox 0.8.7.** Fixes a rare crash of Studio while a computer starts, connections that
+  stalled when both sides sent a lot at once, and computers that hung while they shut down. Studio
+  installs it at its first start; a running computer gets it when it restarts.
+
 ## v0.51.0 — 2026-12-22
 
 - **WebGPU in the agents' browser.** Turn it on under **Browser** in a teammate's settings, for pages
