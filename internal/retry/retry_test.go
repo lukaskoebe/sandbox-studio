@@ -58,7 +58,7 @@ func newFixture(t *testing.T) *fixture {
 	f.s.Use(f, func(_ context.Context, c store.Chat, text string) (fallback.Failure, bool) {
 		return answers.Why(c.SandboxID, "", text)
 	},
-		func(ctx context.Context, _, _ string, p chat.Prompt, claim func(context.Context) error) error {
+		func(ctx context.Context, envID, chatID string, p chat.Prompt, claim func(context.Context) error) error {
 			if f.sendErr != nil {
 				return f.sendErr
 			}
@@ -69,7 +69,9 @@ func newFixture(t *testing.T) *fixture {
 				return err
 			}
 			f.sent = append(f.sent, p)
-			return nil
+			// The chat works from here on, until turn ends one in it.
+			_, err := st.SetChatState(ctx, envID, chatID, store.ChatRunning, store.ChatIdle)
+			return err
 		})
 	return f
 }
@@ -117,6 +119,9 @@ func (f *fixture) turn(c store.Chat, p chat.UserBody, alone bool, tools int, fai
 		add(chat.KindMarker, chat.MarkerBody{Kind: chat.MarkerError, Text: failure})
 	}
 	if t, err = f.st.EndChatTurn(ctx, c.ID, t.ID, reason, nil); err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := f.st.SetChatState(ctx, f.env, c.ID, store.ChatIdle, store.ChatRunning); err != nil && !errors.Is(err, store.ErrConflict) {
 		f.t.Fatal(err)
 	}
 	f.s.TurnEnded(c, t)
@@ -431,6 +436,10 @@ func TestATryCutOffByAStop(t *testing.T) {
 			if _, err := f.st.StartChatTurnAlone(ctx, c.ID, store.OriginChat, "", ""); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// At its next start the chats come first: none works any more.
+		if _, err := f.st.SetChatState(ctx, f.env, c.ID, store.ChatIdle, store.ChatRunning); err != nil {
+			t.Fatal(err)
 		}
 		if err := f.s.Recover(ctx); err != nil {
 			t.Fatal(err)
