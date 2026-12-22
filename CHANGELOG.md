@@ -26,6 +26,11 @@
   disk, which Go's caches need, and the
   [contributing guide](https://github.com/lukaskoebe/sandbox-studio/blob/main/CONTRIBUTING.md#studio-in-studio)
   has the steps.
+- **Fixed: a chat stayed on its old model** after you changed its teammate's model. Existing chats now
+  go on with the new one from their next message, also with Claude Code.
+- **Fixed: Open on an artifact's new version showed the old one** when the artifact was already open.
+- **Stopping a job no longer moves its chat to the top of the list**, and neither does an idle agent
+  that Studio puts away. A job that ends by itself still does.
 
 ## v0.52.0 — 2026-12-22
 

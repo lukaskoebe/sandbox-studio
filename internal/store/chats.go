@@ -153,7 +153,8 @@ type execQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// nextChatRev takes the chat's next rev.
+// nextChatRev takes the chat's next rev, for something new in it: updated_at, which orders the
+// chats, is now.
 func nextChatRev(ctx context.Context, q execQuerier, chatID string) (int64, error) {
 	var rev int64
 	err := q.QueryRowContext(ctx, "UPDATE chats SET rev = rev + 1, updated_at = ? WHERE id = ? RETURNING rev", now(), chatID).Scan(&rev)
@@ -171,6 +172,28 @@ func (s *Store) inChatTx(ctx context.Context, chatID string, fn func(tx *sql.Tx,
 	}
 	defer tx.Rollback()
 	rev, err := nextChatRev(ctx, tx, chatID)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx, rev); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// inQuietChatTx is inChatTx for what isn't news, such as an idle agent that is put away: the chat
+// keeps its place among the others.
+func (s *Store) inQuietChatTx(ctx context.Context, chatID string, fn func(tx *sql.Tx, rev int64) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var rev int64
+	err = tx.QueryRowContext(ctx, "UPDATE chats SET rev = rev + 1 WHERE id = ? RETURNING rev", chatID).Scan(&rev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
@@ -288,11 +311,21 @@ func (s *Store) chats(ctx context.Context, query string, args ...any) ([]Chat, e
 // SetChatState moves a chat to state if it is in one of from (any state if from is
 // empty), or fails with ErrConflict.
 func (s *Store) SetChatState(ctx context.Context, envID, id, state string, from ...string) (Chat, error) {
+	return s.setChatState(ctx, s.inChatTx, envID, id, state, from)
+}
+
+// HoldChatState is SetChatState for holding a chat while Studio puts its agent away, and letting
+// go of it: nothing happened in the chat, so it keeps its place among the others.
+func (s *Store) HoldChatState(ctx context.Context, envID, id, state string, from ...string) (Chat, error) {
+	return s.setChatState(ctx, s.inQuietChatTx, envID, id, state, from)
+}
+
+func (s *Store) setChatState(ctx context.Context, in func(context.Context, string, func(*sql.Tx, int64) error) error, envID, id, state string, from []string) (Chat, error) {
 	c, err := s.Chat(ctx, envID, id)
 	if err != nil {
 		return c, err
 	}
-	err = s.inChatTx(ctx, id, func(tx *sql.Tx, _ int64) error {
+	err = in(ctx, id, func(tx *sql.Tx, _ int64) error {
 		var cur string
 		if err := tx.QueryRowContext(ctx, "SELECT state FROM chats WHERE id = ?", id).Scan(&cur); err != nil {
 			return err
@@ -535,10 +568,20 @@ func (s *Store) chatTurns(ctx context.Context, query string, args ...any) ([]Cha
 // AddChatItem appends it to its chat; the store picks the ID unless it has one, the
 // seq and the rev.
 func (s *Store) AddChatItem(ctx context.Context, it ChatItem) (ChatItem, error) {
+	return s.addChatItem(ctx, s.inChatTx, it)
+}
+
+// AddQuietChatItem is AddChatItem for a line that isn't news, such as that the user stopped a job:
+// the chat keeps its place among the others.
+func (s *Store) AddQuietChatItem(ctx context.Context, it ChatItem) (ChatItem, error) {
+	return s.addChatItem(ctx, s.inQuietChatTx, it)
+}
+
+func (s *Store) addChatItem(ctx context.Context, in func(context.Context, string, func(*sql.Tx, int64) error) error, it ChatItem) (ChatItem, error) {
 	if it.ID == "" {
 		it.ID = NewID()
 	}
-	err := s.inChatTx(ctx, it.ChatID, func(tx *sql.Tx, rev int64) error {
+	err := in(ctx, it.ChatID, func(tx *sql.Tx, rev int64) error {
 		var err error
 		it, err = scanChatItem(tx.QueryRowContext(ctx, `INSERT INTO chat_items (id, chat_id, turn_id, seq, kind, tool_call_id, status, approval_id, body, updated_at, rev)
 			VALUES (?, ?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM chat_items WHERE chat_id = ?), ?, ?, ?, ?, ?, ?, ?) RETURNING `+chatItemCols,

@@ -611,7 +611,9 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 }
 
 // useModel puts the chat's session on the launch's model before a prompt, with
-// session/set_config_option. Back to a default the harness picks, which has no name to switch
+// session/set_config_option. The default is named like any other: an agent reads it from its
+// settings only for a new session, and a session keeps the model it was on when it is reopened or
+// the teammate's model changes. Back to a default the harness picks, which has no name to switch
 // to, the agent starts again: a new process starts on the default and resumes the session. An
 // agent that refuses the model says so, and the prompt isn't sent. A session that was on the
 // teammate's fallback may keep that model's name, so the way back names the default too.
@@ -626,7 +628,7 @@ func (s *Service) useModel(ctx context.Context, c store.Chat, l *live, launch La
 		}
 	}
 	back := was && !launch.Fallback
-	if launch.Model == l.model && !back {
+	if l.modelSet && cmp.Or(launch.Model, launch.DefaultModel) == l.model && !back {
 		return l, nil
 	}
 	// Without a name for the default, the mark stays for when there is one.
@@ -637,12 +639,9 @@ func (s *Service) useModel(ctx context.Context, c store.Chat, l *live, launch La
 }
 
 func (s *Service) switchModel(ctx context.Context, c store.Chat, l *live, launch Launch) (*live, error) {
-	target := launch.Model
+	target := cmp.Or(launch.Model, launch.DefaultModel)
 	if target == "" {
-		target = launch.DefaultModel
-	}
-	if target == "" {
-		if l.model == "" { // it started on the default
+		if l.model == "" { // it started on the default, or nobody can say otherwise
 			return l, nil
 		}
 		l.shutdown(ctx)
@@ -650,7 +649,12 @@ func (s *Service) switchModel(ctx context.Context, c store.Chat, l *live, launch
 	}
 	err := l.conn.SetModel(ctx, l.session, target)
 	var ae *acp.Error
-	if errors.As(err, &ae) {
+	if errors.As(err, &ae) && !l.modelSet && launch.Model == "" {
+		// Nobody asked for another model, so a reopened session goes on with the one it has.
+		s.log().Info("chat: the agent doesn't take its default model by name", "chat", l.chatID, "model", target, "err", ae.Message)
+		err, ae = nil, nil
+	}
+	if ae != nil {
 		name := launch.ModelName
 		if name == "" {
 			name = "its default model"
@@ -660,7 +664,7 @@ func (s *Service) switchModel(ctx context.Context, c store.Chat, l *live, launch
 	if err != nil {
 		return nil, fmt.Errorf("switching the model: %w", err)
 	}
-	l.model = launch.Model
+	l.model, l.modelSet = target, true
 	return l, nil
 }
 
@@ -1212,7 +1216,8 @@ type live struct {
 	offers    acp.Offers // what Initialize offers beyond elicitation (harness.CompactionReporter)
 	late      bool       // the agent may not know an existing session at first (harness.LateSessions)
 	session   string
-	model     string // the model the session was switched to (Launch.Model); "" while it runs on the default
+	model     string // the model the session is on, as the agent names it; "" for a default without a name
+	modelSet  bool   // model is what the session is on; not yet for a reopened one, which may keep an earlier model
 	effort    string // the thinking level asked for (Launch.Effort) when effortOn was the model
 	effortOn  string
 	harness   string // the harness's name, which a background task's end names
@@ -1437,11 +1442,11 @@ func (s *Service) retire(l *live, why string) bool {
 	if !l.resting() {
 		return false
 	}
-	if _, err := s.Store.SetChatState(ctx, l.envID, l.chatID, store.ChatRunning, store.ChatIdle); err != nil {
+	if _, err := s.Store.HoldChatState(ctx, l.envID, l.chatID, store.ChatRunning, store.ChatIdle); err != nil {
 		return false
 	}
 	defer func() {
-		if _, err := s.Store.SetChatState(ctx, l.envID, l.chatID, store.ChatIdle, store.ChatRunning); err == nil {
+		if _, err := s.Store.HoldChatState(ctx, l.envID, l.chatID, store.ChatIdle, store.ChatRunning); err == nil {
 			go s.sendQueued(l.chatID)
 		}
 	}()
@@ -1575,7 +1580,11 @@ func (s *Service) AddJobMarker(ctx context.Context, envID, chatID string, m JobM
 		return err
 	}
 	it := store.ChatItem{ChatID: chatID, TurnID: t.ID, Kind: KindMarker, Body: encodeBody(&MarkerBody{Kind: MarkerJob, Text: m.Text(), Job: &m})}
-	if _, err := s.Store.AddChatItem(ctx, it); err != nil {
+	add := s.Store.AddChatItem
+	if m.stopped() {
+		add = s.Store.AddQuietChatItem
+	}
+	if _, err := add(ctx, it); err != nil {
 		return err
 	}
 	s.changed(envID, chatID, false)
@@ -1599,6 +1608,12 @@ func (s *Service) AddRetryMarker(ctx context.Context, envID, chatID, text string
 
 // harnessTitles name the harnesses in a job marker's text.
 var harnessTitles = map[string]string{"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
+
+// stopped says the job didn't end by itself: the user or its agent stopped it, or it went with its
+// agent or computer. That is no news, so it doesn't move the chat up.
+func (m JobMarker) stopped() bool {
+	return m.State == store.JobStopped || m.EndReason == EndAgent || m.EndReason == store.JobEndComputer
+}
 
 // Text is the marker as a sentence, for what shows markers as text.
 func (m JobMarker) Text() string {
@@ -1666,11 +1681,11 @@ func (s *Service) EndBackground(ctx context.Context, envID, chatID string) error
 	}
 	// As retire does, the chat is held running meanwhile, so no turn starts on the agent going
 	// away: a message sent then waits in the queue.
-	if _, err := s.Store.SetChatState(ctx, envID, chatID, store.ChatRunning, store.ChatIdle); err != nil {
+	if _, err := s.Store.HoldChatState(ctx, envID, chatID, store.ChatRunning, store.ChatIdle); err != nil {
 		return Conflict("the agent is working on a turn: stop it first")
 	}
 	defer func() {
-		if _, err := s.Store.SetChatState(context.Background(), envID, chatID, store.ChatIdle, store.ChatRunning); err == nil {
+		if _, err := s.Store.HoldChatState(context.Background(), envID, chatID, store.ChatIdle, store.ChatRunning); err == nil {
 			s.changed(envID, chatID, true)
 			go s.sendQueued(chatID)
 		}
@@ -1733,6 +1748,7 @@ func (l *live) open(ctx context.Context, c store.Chat, servers []acp.MCPServer, 
 			return nil, fmt.Errorf("new session: %w", err)
 		}
 		l.session = id
+		l.model, l.modelSet = l.launched.DefaultModel, true // from the settings it just read
 		return nil, l.s.Store.SetChatSession(ctx, c.ID, id)
 	}
 	if c.ACPSessionID == "" {

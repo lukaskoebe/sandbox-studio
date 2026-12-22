@@ -415,6 +415,7 @@ type session struct {
 	turn  *turn      // the prompt being answered, if any
 	cycle *cycle     // the model cycle Claude Code runs on its own, if any
 	model string     // what --model Claude Code runs with; empty for the settings' model
+	named bool       // a model was asked for, if only the settings' own: a resumed session goes on that one
 	// effort is what --effort Claude Code runs with; empty for the settings' or the model's own.
 	effort string
 	// asking counts the permission requests waiting on Studio: a message steered in meanwhile
@@ -635,8 +636,8 @@ func (s *session) setModel(model string) error {
 		return errors.New("invalid model")
 	}
 	s.mu.Lock()
-	changed := s.model != model
-	s.model = model
+	changed := s.model != model || !s.named
+	s.model, s.named = model, true
 	p := s.proc
 	s.mu.Unlock()
 	if !changed || p == nil {
@@ -798,13 +799,17 @@ func (s *session) start() (*process, error) {
 		"--permission-prompt-tool", PermissionTool,
 		"--plugin-dir", s.plugin,
 	}
-	if transcriptExists(s.id) {
+	resume := transcriptExists(s.id)
+	if resume {
 		args = append(args, "--resume", s.id)
 	} else {
 		args = append(args, "--session-id", s.id)
 	}
 	if s.model != "" {
 		args = append(args, "--model", s.model)
+	} else if resume && s.named {
+		// Without a name a resumed session stays on the model it ran on last.
+		args = append(args, "--model", "default")
 	}
 	if s.effort != "" {
 		args = append(args, "--effort", s.effort)
