@@ -492,7 +492,11 @@ Codex `model_context_window` (which compacts at 90% of it, 0.162.1).
 A chat runs on its teammate's default model unless the user picked one of the others it offers
 ([teammates](teammates.md#models)). Before a prompt goes on another model than the agent's,
 Studio sends `session/set_config_option` with `configId: "model"` and the value for the
-harness; the agent's session goes on with its history.
+harness; the agent's session goes on with its history. The default is sent by name too, when the
+teammate's model changed since or the session was reopened (`useModel`): the harness's settings
+set the model of a new session only. Claude Code keeps an existing one on the model it ran on last
+(checked with 2.1.325 and 2.1.355), so `claude-acp` resumes with `--model default` when that is
+what the chat runs on.
 
 | Harness | Value | What it takes (adapter sources checked 2026-11-12) |
 |---|---|---|

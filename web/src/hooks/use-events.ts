@@ -134,6 +134,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/apps",
     "/api/environments/{env}/apps/{id}",
     "/api/environments/{env}/teammates/{id}/artifact",
+    "/api/environments/{env}/teammates/{id}/artifacts",
   ],
   builds: [
     "/api/environments/{env}/builds",
