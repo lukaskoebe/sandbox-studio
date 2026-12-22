@@ -150,7 +150,7 @@ func (s *Service) Jobs() []integrations.Job {
 
 // ApprovalKinds: the records Activity shows; nothing waits on them.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, NoWait: true, Decide: func(context.Context, store.Approval, integrations.Decision) error {
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: func(context.Context, store.Approval, integrations.Decision) error {
 		return errors.New("a reminder's record has nothing to decide")
 	}}}
 }

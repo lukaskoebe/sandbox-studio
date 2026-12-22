@@ -159,7 +159,7 @@ func (s *Service) Tools() []integrations.Tool    { return nil }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return []integrations.ApprovalKind{
 		{Kind: KindToken, Decide: s.decideToken},
-		{Kind: KindSignIn, Decide: s.seen, NoWait: true},
+		{Kind: KindSignIn, Decide: s.seen},
 	}
 }
 

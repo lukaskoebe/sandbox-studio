@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/budget"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
@@ -83,9 +84,9 @@ type Service struct {
 	Plan func(ctx context.Context, sb store.Sandbox, model string) (chat.Launch, error)
 	Bus  *events.Bus
 	Log  *slog.Logger
-	// NoWait are the approval kinds the agent waits on no answer to: a card of one doesn't
-	// hold up a check-in or a run (integrations.Set.NoWaitKinds).
-	NoWait []string
+	// Waiters says which approvals hold an action now: one that does holds up a check-in or a run
+	// in its sandbox. Any other card, such as one whose request gave up, doesn't. Nil: none does.
+	Waiters *approvals.Waiters
 	// Budget counts the runs of scheduled tasks against their teammate's turns of the day
 	// (internal/budget); nil counts none. Run now and check-ins, which the user starts or set,
 	// don't count.
@@ -303,10 +304,10 @@ func (s *Service) decide(ctx context.Context, t store.Teammate, id string, now t
 		if slices.ContainsFunc(chats, func(c store.Chat) bool { return c.State == store.ChatRunning }) {
 			return quiet, nil
 		}
-		if n, err := s.Store.PendingApprovals(ctx, env, sb.ID, s.NoWait...); err != nil {
+		if held, err := s.held(ctx, sb); err != nil {
 			return verdict{}, err
-		} else if n > 0 {
-			return skip("%d approvals in sandbox %s wait for a decision", n, sb.Name), nil
+		} else if held != "" {
+			return skip("%s", held), nil
 		}
 		view, err := s.Sandboxes.Get(ctx, env, sb.ID)
 		if err != nil {

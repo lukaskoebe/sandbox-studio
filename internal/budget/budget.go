@@ -167,7 +167,7 @@ func (s *Service) Jobs() []integrations.Job {
 // ApprovalKinds: the card holds no agent's call, so it doesn't hold up scheduled runs and
 // check-ins; what it holds waits through Spend.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, NoWait: true}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide}}
 }
 
 func (s *Service) now() time.Time {

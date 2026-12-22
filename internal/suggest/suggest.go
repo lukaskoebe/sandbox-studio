@@ -231,7 +231,7 @@ func (s *Service) Tools() []integrations.Tool {
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	out := make([]integrations.ApprovalKind, 0, len(Kinds))
 	for _, k := range Kinds {
-		kind := integrations.ApprovalKind{Kind: k, Decide: s.decide, Outcome: s.outcome, NoWait: true, Proposed: s.proposed}
+		kind := integrations.ApprovalKind{Kind: k, Decide: s.decide, Outcome: s.outcome, Proposed: s.proposed}
 		if k == KindRuleAdd || k == KindRuleChange || k == KindToolNote {
 			kind.Options = Options{}
 		}

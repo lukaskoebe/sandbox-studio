@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
@@ -305,6 +306,25 @@ type fixture struct {
 	lastNews  bool   // what the last endTurn's TurnEnded said
 }
 
+// asked is an approval from sb that the user hasn't answered.
+func (f *fixture) asked(sb store.Sandbox, subject string) store.Approval {
+	f.t.Helper()
+	a, _, err := f.st.RequestApproval(context.Background(), store.Approval{EnvironmentID: f.env.ID, SandboxID: sb.ID,
+		Kind: "network", Subject: subject, Payload: []byte("{}")})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return a
+}
+
+// held has something wait for a's answer until the returned function is called.
+func (f *fixture) held(a store.Approval) (release func()) {
+	if f.svc.Waiters == nil {
+		f.svc.Waiters = &approvals.Waiters{}
+	}
+	return f.svc.Waiters.Hold(a.ID, time.Time{})
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
@@ -540,15 +560,18 @@ func TestBeatDecisions(t *testing.T) {
 			want: expect{logged: "needs its API key"},
 		},
 		{
-			name: "pending approvals of the sandbox are logged",
+			name: "a request held for the user's answer is logged",
 			setup: func(f *fixture) {
-				sb := f.sandbox(runtime.StatusRunning, true)
-				if _, _, err := f.st.RequestApproval(context.Background(), store.Approval{EnvironmentID: f.env.ID, SandboxID: sb.ID,
-					Kind: "network.request", Subject: "example.com:443", Payload: []byte("{}")}); err != nil {
-					f.t.Fatal(err)
-				}
+				f.held(f.asked(f.sandbox(runtime.StatusRunning, true), "example.com:443"))
 			},
-			want: expect{logged: "approvals in sandbox dev wait"},
+			want: expect{logged: "sandbox dev waits for your answer on example.com"},
+		},
+		{
+			name: "a card nothing waits on any more holds nothing up",
+			setup: func(f *fixture) {
+				f.asked(f.sandbox(runtime.StatusRunning, true), "example.com:443")
+			},
+			want: expect{logged: "started", chat: true},
 		},
 		{
 			name: "a heartbeat already running is silent",

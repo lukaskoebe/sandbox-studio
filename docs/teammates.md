@@ -419,11 +419,11 @@ A due run:
   instead (a 409). Only the thread counts: another chat of the task's that works (a run's of a
   schedule whose thread is `new`, one from before threads) holds the run up as the busy
   sandbox below does;
-- waits while the teammate is busy: a turn running in the sandbox or approvals waiting there.
-  Cards the agent waits on no answer to don't count:
-  a watch's news, a report to send, a refused secret, memory to share or a memory conflict
-  (`NoWait` on the approval kind). It tries again every minute for up to 30 minutes, then
-  is skipped and logged with why;
+- waits while the teammate is busy: a turn running in the sandbox, or a request there that is held
+  for the user's answer right now ([approvals](approvals.md#waiting-for-an-answer)), as of an agent
+  in a terminal. A card nothing waits on, such as one whose request gave up or a watch's news,
+  doesn't count. It tries again every minute for up to 30 minutes, then is skipped and logged with
+  why, which names the first request;
 - otherwise sends the run into the task's thread, or a new chat titled after the task and the
   time ("CI triage · Mon 20 Oct 09:00") for `thread: new`, with the fixed message "Scheduled
   run of your task below. Do it now, then report what you did in a short final message. Record
@@ -697,7 +697,7 @@ check-in:
   settled each tick as a queued task run is: `started` once it went, `skipped` with why once it
   is off the queue;
 - is skipped, and logged with the reason, when the teammate has no sandbox, has no provider or
-  its provider has no key, approvals wait
+  its provider has no key, a request is held for the user's answer
   in its sandbox, its sandbox has no VM (it needs to be created), its sandbox is not ready
   (creating, failed or draining), or its chat can't be planned or doesn't take the prompt;
 - is skipped quietly when another check-in chat of the teammate is still running (one of its

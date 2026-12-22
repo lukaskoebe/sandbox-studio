@@ -131,7 +131,7 @@ func (s *Service) Tools() []integrations.Tool {
 // ApprovalKinds: the agent goes on with its work while a proposal waits, so the card holds up
 // no scheduled run or check-in.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: KindSchedule, Decide: s.decideProposal, Outcome: s.proposalOutcome, NoWait: true, Proposed: s.proposed}}
+	return []integrations.ApprovalKind{{Kind: KindSchedule, Decide: s.decideProposal, Outcome: s.proposalOutcome, Proposed: s.proposed}}
 }
 
 // proposed is a schedule proposal as the proposals' frame shows it: a schedule added to,

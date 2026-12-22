@@ -69,7 +69,7 @@ func (s *Service) Tools() []integrations.Tool {
 	return []integrations.Tool{{Def: agentcall.ReportTool, Handle: s.report}}
 }
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide, NoWait: true}}
+	return []integrations.ApprovalKind{{Kind: Kind, Decide: s.decide}}
 }
 
 // Result is what the agent hears back.

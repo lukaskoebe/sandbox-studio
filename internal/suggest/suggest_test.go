@@ -153,9 +153,6 @@ func (f *fixture) decide(t *testing.T, a store.Approval, d integrations.Decision
 	if !ok {
 		t.Fatalf("no kind %s", a.Kind)
 	}
-	if !k.NoWait {
-		t.Errorf("%s: the agent waits on it", a.Kind)
-	}
 	return k.Decide(context.Background(), a, d)
 }
 
@@ -449,8 +446,8 @@ func TestToolNote(t *testing.T) {
 		return tool
 	}
 	k, _ := integrations.Set{f.svc}.Kind(KindToolNote)
-	if _, ok := k.Options.(Options); !ok || !k.NoWait {
-		t.Fatalf("a suggested note: options %T, no wait %v", k.Options, k.NoWait)
+	if _, ok := k.Options.(Options); !ok {
+		t.Fatalf("a suggested note: options %T", k.Options)
 	}
 	for _, c := range []struct {
 		args map[string]any

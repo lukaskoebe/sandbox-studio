@@ -193,29 +193,29 @@ func TestABusyRunWaitsThenRuns(t *testing.T) {
 	}
 }
 
-// TestNewsDoesNotHoldARun: a card the agent waits on no answer to, such as a watch's news,
-// doesn't hold up a scheduled run.
-func TestNewsDoesNotHoldARun(t *testing.T) {
+// TestOldCardsDontHoldARun: a run waits while something waits for the user's answer, and goes once
+// that gave up, though the cards stay.
+func TestOldCardsDontHoldARun(t *testing.T) {
 	f := newFixture(t)
-	f.svc.NoWait = []string{"mcp.watched"}
 	sb := f.sandbox(runtime.StatusRunning, true)
-	if _, _, err := f.st.RequestApproval(context.Background(), store.Approval{EnvironmentID: f.env.ID, SandboxID: sb.ID,
-		Kind: "mcp.watched", Subject: "news", Payload: []byte("{}")}); err != nil {
-		t.Fatal(err)
-	}
+	f.asked(sb, "old.example.com:443")
+	release := f.held(f.asked(sb, "example.com:443"))
 	task := f.due(f.scheduled("CI triage", daily, f.now))
-	if runs := f.runs(task); len(runs) != 1 || runs[0].Outcome != store.RunStarted {
-		t.Fatalf("runs with only news pending: %+v", runs)
+	if runs := f.runs(task); len(runs) != 0 {
+		t.Fatalf("runs beside a held request: %+v", runs)
+	}
+	release()
+	f.now = f.now.Add(time.Minute)
+	if runs := f.runs(f.due(task)); len(runs) != 1 || runs[0].Outcome != store.RunStarted {
+		t.Fatalf("runs once it gave up: %+v", runs)
 	}
 }
 
 func TestABusyRunIsSkippedAfterTheWait(t *testing.T) {
 	f := newFixture(t)
 	sb := f.sandbox(runtime.StatusRunning, true)
-	if _, _, err := f.st.RequestApproval(context.Background(), store.Approval{EnvironmentID: f.env.ID, SandboxID: sb.ID,
-		Kind: "network.request", Subject: "example.com:443", Payload: []byte("{}")}); err != nil {
-		t.Fatal(err)
-	}
+	f.held(f.asked(sb, "example.com:443"))
+	f.held(f.asked(sb, "example.com:8080"))
 	task := f.scheduled("CI triage", daily, f.now)
 	start := f.now
 	f.due(task)
@@ -226,7 +226,7 @@ func TestABusyRunIsSkippedAfterTheWait(t *testing.T) {
 	f.now = start.Add(RunWait)
 	task = f.due(task)
 	runs := f.runs(task)
-	if len(runs) != 1 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "approvals in sandbox dev wait") {
+	if len(runs) != 1 || runs[0].Outcome != store.RunSkipped || !strings.Contains(runs[0].Reason, "sandbox dev waits for your answer on example.com") || !strings.HasSuffix(runs[0].Reason, " and 1 more") {
 		t.Fatalf("runs: %+v", runs)
 	}
 	if !task.NextRunAt.Equal(time.Date(2026, 10, 14, 10, 0, 0, 0, time.Local).Add(jitter(task))) {

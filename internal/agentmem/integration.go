@@ -18,8 +18,8 @@ func (s *Service) ID() string                    { return "memory" }
 func (s *Service) Routes() []gateway.VirtualHost { return nil }
 
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
-	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide, NoWait: true, Proposed: shareProposed},
-		{Kind: ConflictApprovalKind, Decide: s.decideConflict, NoWait: true}}
+	return []integrations.ApprovalKind{{Kind: ApprovalKind, Decide: s.decide, Proposed: shareProposed},
+		{Kind: ConflictApprovalKind, Decide: s.decideConflict}}
 }
 
 // shareProposed is a proposal for shared memory as the proposals' frame shows it. Memory

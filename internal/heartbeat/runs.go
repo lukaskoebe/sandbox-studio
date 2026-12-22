@@ -326,10 +326,10 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 		if slices.ContainsFunc(chats, func(c store.Chat) bool { return c.State == store.ChatRunning }) {
 			return busy("a turn is running in sandbox %s", sb.Name), nil
 		}
-		if n, err := s.Store.PendingApprovals(ctx, env, sb.ID, s.NoWait...); err != nil {
+		if held, err := s.held(ctx, sb); err != nil {
 			return verdict{}, err
-		} else if n > 0 {
-			return busy("%d approvals in sandbox %s wait for a decision", n, sb.Name), nil
+		} else if held != "" {
+			return busy("%s", held), nil
 		}
 		view, err := s.Sandboxes.Get(ctx, env, sb.ID)
 		if err != nil {
@@ -377,6 +377,28 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 		return s.sendInto(ctx, env, working.ID, launch, r, from)
 	}
 	return s.sendRun(ctx, sb, launch, model, r, from)
+}
+
+// held says what in sb waits for the user's answer right now, as an agent someone started in a
+// terminal does while Studio holds its request; empty when nothing does. A card nothing waits on any
+// more, as once its request gave up, holds up nothing.
+func (s *Service) held(ctx context.Context, sb store.Sandbox) (string, error) {
+	list, err := s.Store.PendingApprovals(ctx, sb.EnvironmentID, sb.ID)
+	if err != nil {
+		return "", err
+	}
+	list = slices.DeleteFunc(list, func(a store.Approval) bool {
+		_, held := s.Waiters.HeldUntil(a.ID)
+		return !held
+	})
+	if len(list) == 0 {
+		return "", nil
+	}
+	more := ""
+	if n := len(list) - 1; n > 0 {
+		more = fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("sandbox %s waits for your answer on %s%s", sb.Name, strings.TrimSuffix(list[0].Subject, ":443"), more), nil
 }
 
 // logRun logs a run of t, or, with update, rewrites the skip logged with run's ID. A one-off

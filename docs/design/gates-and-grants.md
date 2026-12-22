@@ -31,7 +31,7 @@ which the API fills from the common one.
 
 ## Three classes in one table
 
-The `approvals` table holds three different things. Naming them removes flags such as `NoWait`.
+The `approvals` table holds three different things. Naming them removes flags such as `NoWait` (gone since 2026-12-22: only what is held holds up a run).
 
 - **Gates** hold an action until someone answers: `network`, `network.request`, `mcp.call`,
   `browser.action`, `browser.credential`, `browser.control`, `credential.issue`,
@@ -42,7 +42,7 @@ The `approvals` table holds three different things. Naming them removes flags su
   object, refused when its base changed, as `suggest` does now.
 - **Notices** hold nothing up and ask nothing that an action waits on: `chat.reminder`,
   `git.sign`, `secret.rejected`. `studio.report` and `teammate.budget` are requests only the
-  user acts on (`NoWait` today); they sit between the two and stay as they are for now.
+  user acts on; they sit between the two and stay as they are for now.
 
 ## The model for gates
 

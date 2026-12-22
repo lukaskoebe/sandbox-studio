@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -155,21 +154,23 @@ func (s *Store) RunningHeartbeats(ctx context.Context, envID, teammateID string)
 	return n, err
 }
 
-// PendingApprovals counts the approvals of a sandbox that wait for a decision, leaving out
-// those of the kinds in except and those refused while its teammate worked on its own, which no
-// agent waits on.
-func (s *Store) PendingApprovals(ctx context.Context, envID, sandboxID string, except ...string) (int, error) {
-	q := "SELECT COUNT(*) FROM approvals WHERE environment_id = ? AND sandbox_id = ? AND status = 'pending' AND alone = 0"
-	args := []any{envID, sandboxID}
-	if len(except) > 0 {
-		q += " AND kind NOT IN (?" + strings.Repeat(", ?", len(except)-1) + ")"
-		for _, k := range except {
-			args = append(args, k)
-		}
+// PendingApprovals lists the approvals of a sandbox that the user hasn't answered, the oldest first.
+func (s *Store) PendingApprovals(ctx context.Context, envID, sandboxID string) ([]Approval, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+approvalCols+` FROM approvals
+		WHERE environment_id = ? AND sandbox_id = ? AND status = 'pending' ORDER BY created_at, id`, envID, sandboxID)
+	if err != nil {
+		return nil, err
 	}
-	var n int
-	err := s.db.QueryRowContext(ctx, q, args...).Scan(&n)
-	return n, err
+	defer rows.Close()
+	var out []Approval
+	for rows.Next() {
+		a, err := scanApproval(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // TeammateSandbox returns a teammate's most recently created sandbox that users see: not a
