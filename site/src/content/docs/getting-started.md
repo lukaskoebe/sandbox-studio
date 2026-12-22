@@ -145,6 +145,8 @@ Updates are supported from Studio 0.20.0 or later. To move from an older version
 
 The bar at the top names where you are; each part of it opens a menu that switches teammate, computer or settings section. Alt+← and Alt+→ go back and forward through Studio's pages, and so do ⌘[ and ⌘] on a Mac.
 
+**Ctrl+F** (**⌘F** on a Mac) finds text in the view you are in: a chat, changes and reviews, a file, an artifact, the page a teammate's browser shows, or any other page. **Enter** goes to the next match, **Shift+Enter** to the one before, **Aa** matches case, and **Esc** closes it. In a long chat, **Search them too** looks in the earlier turns as well. In the agents' browser it takes the wheel. Folded steps and pages shown in a frame, such as a preview, aren't searched, and in a terminal the key goes to the program there.
+
 ## Prepare your first agent
 
 The guided setup adds the provider, adds a teammate named Iris on it, and gives Iris the first computer. To do the same by hand:

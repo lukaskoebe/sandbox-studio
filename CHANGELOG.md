@@ -17,6 +17,10 @@
   **Resize disks** dialog now. It grows in place: the computer keeps running, nothing is copied, and
   later rebases and forks keep the size. Studio also warns when it is nearly full, as it does for the
   other disks.
+- **Find in every view.** Ctrl+F (⌘F on a Mac) finds text in the view you are in, not only in Files: in
+  a chat, with its earlier turns on request, in changes and reviews, also in the lines a long diff
+  hasn't drawn yet, in the page a teammate's browser shows, in artifacts and on every other page. The
+  matches are marked, **Enter** goes to the next one and **Esc** closes it.
 
 ## v0.52.0 — 2026-12-22
 

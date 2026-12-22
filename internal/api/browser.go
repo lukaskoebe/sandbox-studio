@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
@@ -44,7 +45,7 @@ type BrowserDownloadInput struct {
 func (s *Server) browserError(err error) error {
 	switch {
 	case errors.Is(err, browser.ErrBadPattern), errors.Is(err, browser.ErrBadURL), errors.Is(err, browser.ErrBadMove),
-		errors.Is(err, browser.ErrBadPoint), errors.Is(err, browser.ErrBadViewport):
+		errors.Is(err, browser.ErrBadPoint), errors.Is(err, browser.ErrBadViewport), errors.Is(err, browser.ErrLongFind):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, browser.ErrNotLive), errors.Is(err, browser.ErrNoTakeover), errors.Is(err, browser.ErrHidden),
 		errors.Is(err, browser.ErrBusy), errors.Is(err, browser.ErrNoDevTools), errors.Is(err, browser.ErrKept), errors.Is(err, browser.ErrFilesNeedTakeover):
@@ -411,6 +412,32 @@ func (s *Server) registerBrowser(api huma.API) {
 			return nil, s.browserError(err)
 		}
 		return &struct{ Body browser.CursorMap }{m}, nil
+	})
+
+	type findInBrowserIn struct {
+		Env      string `path:"env" doc:"Environment ID"`
+		Teammate string `path:"teammate" doc:"Teammate ID"`
+		Body     struct {
+			Text      string `json:"text" maxLength:"200" doc:"What to find; empty takes the marks of the last find off"`
+			MatchCase bool   `json:"matchCase,omitempty" doc:"Whether capitals count"`
+			Go        int    `json:"go,omitempty" minimum:"-1" doc:"The match to go to, counting from 0 and going round; -1 for the first at or below the top of what shows"`
+			Session   string `json:"session,omitempty" maxLength:"32" doc:"An ephemeral session's ID; empty for the persistent profile"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "findInBrowser", Method: http.MethodPost, Path: "/api/environments/{env}/teammates/{teammate}/browser/find", Tags: []string{"browser"},
+		Description: "Finds a text in what a session's page shows, while the user drives (409 otherwise): it marks the matches and scrolls to one. " +
+			"It doesn't look into frames or form fields (docs/browser.md).",
+	}, func(ctx context.Context, in *findInBrowserIn) (*struct{ Body browser.FoundText }, error) {
+		if err := need(); err != nil {
+			return nil, err
+		}
+		f, err := s.Browser.Find(ctx, in.Env, in.Teammate, in.Body.Session,
+			agentproto.BrowserFindQuery{Text: in.Body.Text, MatchCase: in.Body.MatchCase, Go: in.Body.Go})
+		if err != nil {
+			return nil, s.browserError(err)
+		}
+		return &struct{ Body browser.FoundText }{f}, nil
 	})
 
 	type devToolsIn struct {

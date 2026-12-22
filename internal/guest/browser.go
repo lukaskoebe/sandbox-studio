@@ -273,6 +273,10 @@ func (a *Agent) browser(st net.Conn, br *bufio.Reader) error {
 		if args, err = cursorMapArgs(req); err != nil {
 			return replyError(st, err)
 		}
+	} else if len(args) > 0 && args[0] == agentproto.BrowserFind {
+		if args, err = findTextArgs(req); err != nil {
+			return replyError(st, err)
+		}
 	} else if len(args) > 0 && args[0] == agentproto.BrowserDevToolsPort {
 		// The user's DevTools: the port is read from the profile, agent-browser isn't run.
 		out, err := devToolsPort(req, slot.profile)

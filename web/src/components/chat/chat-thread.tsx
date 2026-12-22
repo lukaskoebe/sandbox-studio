@@ -83,6 +83,8 @@ import {
 } from "@/lib/first-message"
 import type { Artifact } from "@/lib/artifacts"
 import { useOffline } from "@/lib/offline/state"
+import { plural } from "@/lib/approval-kinds"
+import { findText, useFindView } from "@/lib/find"
 import { cn } from "@/lib/utils"
 
 /**
@@ -234,6 +236,18 @@ function ChatLog({
     [every, items, turnById, open?.id]
   )
   const [opened, setOpened] = useState<Record<string, boolean>>({})
+  // Ctrl+F looks in the turns that are loaded, and offers to load the rest.
+  const thread = useRef<HTMLDivElement>(null)
+  useFindView(thread, {
+    ...findText("Find in chat"),
+    more: () =>
+      earlier.length > 0 && !offline
+        ? {
+            label: `${plural(earlier.length, "earlier turn")} not loaded`,
+            load: onLoadEarlier,
+          }
+        : undefined,
+  })
   // A task's thread: each run starts with its divider, and a quiet run folds to it.
   const runs = useMemo(() => runTurns(items), [items])
   const [openRuns, setOpenRuns] = useState<Record<string, boolean>>({})
@@ -274,7 +288,7 @@ function ChatLog({
     <PreviewSandbox.Provider value={previews}>
       <OpenWorkspaceFile.Provider value={onOpenFile ?? null}>
         <MessageScrollerProvider defaultScrollPosition="end" autoScroll>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div ref={thread} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <MessageScroller className="min-h-0 flex-1">
               <MessageScrollerViewport
                 aria-label="Messages"

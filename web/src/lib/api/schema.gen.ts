@@ -4783,6 +4783,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/teammates/{teammate}/browser/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Finds a text in what a session's page shows, while the user drives (409 otherwise): it marks the matches and scrolls to one. It doesn't look into frames or form fields (docs/browser.md). */
+        post: operations["findInBrowser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/teammates/{teammate}/browser/go": {
         parameters: {
             query?: never;
@@ -8718,6 +8735,19 @@ export interface components {
         FileVersion: {
             content: string;
         };
+        FindInBrowserInBody: {
+            /**
+             * Format: int64
+             * @description The match to go to, counting from 0 and going round; -1 for the first at or below the top of what shows
+             */
+            go?: number;
+            /** @description Whether capitals count */
+            matchCase?: boolean;
+            /** @description An ephemeral session's ID; empty for the persistent profile */
+            session?: string;
+            /** @description What to find; empty takes the marks of the last find off */
+            text: string;
+        };
         Forge: {
             /** @description The user dismissed the suggestion to use a Studio key instead */
             agentHintDismissed?: boolean;
@@ -8871,6 +8901,18 @@ export interface components {
             teammateId?: string;
             /** @description Also copy the tools installed with mise use and the global mise config. Omitted, it follows the sandbox's fork defaults. */
             tools?: boolean;
+        };
+        FoundText: {
+            /**
+             * Format: int64
+             * @description How many matches the page shows, 1,000 at most
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description The match it went to, counting from 0; -1 without one
+             */
+            current: number;
         };
         FromJob: {
             /**
@@ -26976,6 +27018,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ComputerFilesOutput"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    findInBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Teammate ID */
+                teammate: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindInBrowserInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundText"];
                 };
             };
             /** @description Error */

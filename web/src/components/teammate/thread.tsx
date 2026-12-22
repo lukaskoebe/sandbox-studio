@@ -8,6 +8,7 @@ import { Strips } from "@/components/strips"
 import { type Teammate } from "@/lib/api/client"
 import { chatTitle, type Chat, type useChat } from "@/lib/chats"
 import { useOffline } from "@/lib/offline/state"
+import { openFind } from "@/lib/find"
 import { cn } from "@/lib/utils"
 import { usePublishThreadActions } from "@/lib/thread-actions"
 
@@ -132,6 +133,7 @@ function ThreadOptions({
       chatId: chat.id,
       rename: () => latest.current.rename(),
       copyLink: () => latest.current.copyLink(),
+      find: () => openFind(),
       toTerminal: () => void latest.current.toTerminal(),
       remove: () => latest.current.remove(),
       handable: a.handable,

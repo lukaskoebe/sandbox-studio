@@ -9,6 +9,7 @@ import {
 } from "react"
 import { XIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { findText, useFindView } from "@/lib/find"
 import { cn } from "@/lib/utils"
 
 const wideQuery = "(min-width: 1024px)"
@@ -57,6 +58,7 @@ export function SidePanel({
   const wide = useWideScreen()
   const ref = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  useFindView(ref, findText("Find in this panel"))
   const [width, setWidth] = useState(() => {
     const stored = Number(localStorage.getItem(storageKey))
     return Number.isFinite(stored) && stored >= minWidth ? stored : defaultWidth

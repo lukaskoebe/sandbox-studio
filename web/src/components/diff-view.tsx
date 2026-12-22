@@ -39,6 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
+import { findInDiff, type DiffFindHost } from "@/components/diff-find"
 import { DiffStyleSwitch } from "@/components/diff-style-switch"
 import { textareaClass } from "@/components/memory-dialogs"
 import {
@@ -53,6 +54,8 @@ import {
 } from "@/components/review-feedback"
 import { plural } from "@/lib/approval-kinds"
 import { useDiffStyle } from "@/lib/diff-style"
+import { useFindView } from "@/lib/find"
+import { markCSS } from "@/lib/find-text"
 import type { DiffPlace } from "@/lib/review-drafts"
 import { cn } from "@/lib/utils"
 import { useTextSize } from "@/lib/theme"
@@ -852,7 +855,7 @@ export default function DiffView({
       // The lines between hunks expand from the files' versions, fetched on the first click.
       loadDiffFiles: expanding ? loadDiffFiles : undefined,
       expansionLineCount: expansionLines,
-      unsafeCSS: expanding ? expanderCSS : undefined,
+      unsafeCSS: expanding ? expanderCSS + markCSS : markCSS,
       onPostRender: expanding
         ? (node: HTMLElement) => {
             const root = linesRoot(node)
@@ -1128,6 +1131,25 @@ export default function DiffView({
     setOpened((o) => new Set(o).add(files[l.fileNo].name))
     pending.current = () => goToLine(i)
   }
+  // Ctrl+F looks in the whole diff, of which only the lines near the reader are drawn.
+  const findHost: DiffFindHost = {
+    lines,
+    names: fill ? files.map((f) => f.name) : [],
+    drawn: () =>
+      (view.current?.getInstance()?.getRenderedItems() ?? []).flatMap((r) => {
+        const root = linesRoot(r.element)
+        return root ? [{ fileNo: Number(r.id), root }] : []
+      }),
+    lineOf: (fileNo, row) =>
+      indexes.get(lineKey(fileNo, drawnSide(row), Number(row.dataset.line))),
+    goToLine,
+    goToFile: jumpToFile,
+    firstShown,
+  }
+  const finds = useRef(findHost)
+  finds.current = findHost
+  const [find] = useState(() => findInDiff(finds))
+  useFindView(box, fill ? find : { ...find, fills: false })
   const onKey = useRef<(e: KeyboardEvent) => void>(undefined)
   onKey.current = (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return

@@ -170,6 +170,10 @@
   --code-string: oklch(0.55 0.13 60);
   --code-variable: oklch(0.52 0.2 260);
   --code-operator: oklch(0.55 0.18 25);
+  /* What a find marks (lib/find-text.ts): every match, and the one gone to. */
+  --find-mark: oklch(0.9 0.15 98 / 0.65);
+  --find-current: oklch(0.76 0.17 60);
+  --find-current-fg: oklch(0.2 0.03 60);
   --radius: 0;
   --sidebar: #eef1f2;
   --sidebar-foreground: var(--foreground);
@@ -277,6 +281,7 @@
   --chart-3: oklch(0.546 0.245 262.881);
   --chart-4: oklch(0.488 0.243 264.376);
   --chart-5: oklch(0.424 0.199 265.638);
+  --find-mark: oklch(0.75 0.14 95 / 0.38);
   --code-keyword: oklch(0.79 0.09 205);
   --code-meta: oklch(0.76 0.14 300);
   --code-string: oklch(0.82 0.12 75);
@@ -505,4 +510,13 @@ diffs-container {
 }
 .dark diffs-container {
   color-scheme: dark;
+}
+
+/* The matches of a find (components/find-host.tsx), marked without changing the page. */
+::highlight(studio-find) {
+  background-color: var(--find-mark);
+}
+::highlight(studio-find-current) {
+  background-color: var(--find-current);
+  color: var(--find-current-fg);
 }

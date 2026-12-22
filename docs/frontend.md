@@ -238,6 +238,32 @@ has them gets the key handled once. They stay with a text field (word moves), th
 shell) and the live view of a browser you drive (the remote page). Back stops at Studio's first
 page; there the key is the browser's again.
 
+### Find
+
+Ctrl+F (⌘F on a Mac) opens one find bar for every view (`components/find-host.tsx`, mounted by the
+root route): the desktop app's webview has no find, and a browser's misses what a view doesn't have
+on the page. A view registers its element with `useFindView` (`lib/find.ts`) and says how to find
+in it. The bar goes to the view that has the keys, or was clicked last: the one around that place,
+or else the first one something further out holds. A view that `fills` its surroundings, such as a
+review's diff, is found from the tabs over it too. Without any, `main` is searched.
+
+- **Text on the page** (`findText`): chats, the side panel, artifacts, the screen's tabs. It walks
+  the text nodes, a block at a time, so a match runs over a bold word but not into the next
+  paragraph, and marks matches with CSS custom highlights, which leave the elements to React. What
+  isn't shown isn't found: folded steps, a hidden tab, a page in a frame. It looks again when the
+  view changes and keeps the current match. A chat says how many earlier turns aren't loaded
+  (`more`), and **Search them too** loads them.
+- **Diffs** (`components/diff-find.ts`): the view draws only the lines near the reader, so this looks
+  in the parsed diff and in its files' names, goes to a match as to any line, opening a file folded
+  as viewed, and marks the drawn rows inside the library's shadow roots every 120 ms.
+- **The agents' browser** (`findInBrowser`): the guest finds and marks in the page
+  ([browser](browser.md#live-view-and-takeover)), after taking the wheel, as it scrolls
+  the page.
+- **Files** has its bar in the file's own header; the key opens that.
+
+Terminals, dialogs and text editors keep the key. Pressed again in the bar, it opens the browser's
+own find.
+
 Home and every Settings section are a `ColumnPage` (`components/column-page.tsx`): the title
 row and the page in one centred column, without a rule under the header. Home's title is for
 screen readers only, as the crumb says Home; its row shows where things stand ("2 need you ·

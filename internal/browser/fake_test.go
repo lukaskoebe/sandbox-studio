@@ -61,6 +61,7 @@ type fakeBrowser struct {
 	element any
 	// cursor is what the page's script answers to cursor-at and cursor-map, which nil leaves null.
 	cursor any
+	found  any
 	// unscaled refuses a scale on set viewport, as a guest agent from before scales does.
 	unscaled bool
 	// devtoolsPort is what devtools-port answers, as Chromium wrote it; 0 is a browser
@@ -157,6 +158,8 @@ func (f *fakeBrowser) answer(args []string) (any, error) {
 		return map[string]any{"result": f.element, "origin": f.url}, nil
 	case agentproto.BrowserCursorAt:
 		return map[string]any{"result": f.cursor, "origin": f.url}, nil
+	case agentproto.BrowserFind:
+		return map[string]any{"result": f.found, "origin": f.url}, nil
 	case agentproto.BrowserCursorMap:
 		return map[string]any{"result": f.cursor, "origin": f.url}, nil
 	case agentproto.BrowserDevToolsPort:
