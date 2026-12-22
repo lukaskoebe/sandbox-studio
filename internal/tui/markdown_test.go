@@ -69,6 +69,23 @@ func TestMarkdownListsNestAndHang(t *testing.T) {
 	})
 }
 
+func TestMarkdownTasksAndAlerts(t *testing.T) {
+	text := "- [ ] open\n  - [x] done twice over\n- [y] no\n\n> [!WARNING]\n> mind it"
+	sameLines(t, plainMarkdown(text, 16), []string{
+		"[ ] open",
+		"    [x] done",
+		"        twice",
+		"        over",
+		"• [y] no",
+		"",
+		"> Warning",
+		"> mind it",
+	})
+	if got := stripANSI(strings.Join(renderMarkdown(text, 40, true), "\n")); !strings.HasPrefix(got, "☐ open\n  ☑ done twice over\n") {
+		t.Errorf("visual tasks:\n%s", got)
+	}
+}
+
 func TestMarkdownQuotesRulesAndBlankLines(t *testing.T) {
 	got := plainMarkdown("Intro\n\n> quoted **text**\n> more\n\n---\nend", 20)
 	sameLines(t, got, []string{"Intro", "", "> quoted text", "> more", "", strings.Repeat("─", 20), "end"})
@@ -91,6 +108,7 @@ func TestMarkdownInline(t *testing.T) {
 		{"see https://x.dev/a_b_c.", []mdSpan{{"see https://x.dev/a_b_c.", mdStyle{}}}},
 		{"[docs](https://x.dev)", []mdSpan{{"docs", mdStyle{}}, {" (https://x.dev)", mdStyle{dim: true}}}},
 		{`\*not\*`, []mdSpan{{"*not*", mdStyle{}}}},
+		{"~~old~~ new, ~/x and ~~~", []mdSpan{{"old", mdStyle{strike: true}}, {" new, ~/x and ~~~", mdStyle{}}}},
 		{"**`code` bold**", []mdSpan{{"code", mdStyle{bold: true, code: true}}, {" bold", mdStyle{bold: true}}}},
 	}
 	for _, c := range cases {

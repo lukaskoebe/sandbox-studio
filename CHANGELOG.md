@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Markdown as on GitHub**, in chats and in the files a teammate writes: task lists with checkboxes,
+  nested lists, code in the colors of its language, strikethrough, alerts such as `> [!NOTE]`, folded
+  `<details>`, footnotes, links to a section, reference links, and `<kbd>`, `<sub>` and `<sup>`. A
+  Markdown file also has headings of different sizes and lines that fill the width, and doesn't show
+  its comments. In the terminal: checkboxes, strikethrough and alerts.
+
 ## v0.52.0 — 2026-12-22
 
 - **microsandbox 0.8.7.** Fixes a rare crash of Studio while a computer starts, connections that

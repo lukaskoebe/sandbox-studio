@@ -33,6 +33,13 @@ binary embeds (`//go:embed`) and serves at `/`.
   characters stays plain. Toasts: sonner (`src/components/ui/sonner.tsx`). A toast swipes away
   up or sideways. Sonner fixes a swipe's direction at its first pixel, so a touch's moves reach
   it only after 10 px: a thumb's swipe up starts a little sideways.
+- Markdown (chats, memory, artifacts, reports): GitHub's flavour, by hand. `src/lib/markdown.ts`
+  parses the blocks and `src/components/chat/markdown.tsx` renders them with the inline marks, as
+  React elements and never as HTML. `<Markdown file>` reads a text as GitHub shows a file (soft
+  line breaks, underlined headings, hidden comments, front matter); without it, as a comment.
+  Checkboxes only show the file. Raw HTML beyond a few tags, math, Mermaid and emoji names stay as
+  written. The parser and the inline pattern must stay linear on hostile text
+  (`e2e/markdown.spec.ts`).
 - Diffs (the Changes panel, a review, a message's changes): `@pierre/diffs`, in
   `src/components/diff-view.tsx`, loaded when one first shows. It keeps only the rows in view, in
   a Shadow DOM, and highlights with Shiki in two workers that stay once started. Its theme's

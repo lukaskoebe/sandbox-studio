@@ -590,7 +590,11 @@ function FileView({
               aria-label={name}
               className="rounded-md border px-4 py-3 text-sm"
             >
-              <Markdown text={data?.text ?? ""} className="text-sm/relaxed" />
+              <Markdown
+                file
+                text={data?.text ?? ""}
+                className="text-sm/relaxed"
+              />
             </article>
           </Pictures.Provider>
         </RelativeLinks.Provider>
@@ -709,7 +713,7 @@ function MemoryFileView({ path, text }: { path: string; text: string }) {
           {fields.source && <MemoryTag>{fields.source}</MemoryTag>}
         </header>
       )}
-      <Markdown text={body} className="text-sm/relaxed" />
+      <Markdown file text={body} className="text-sm/relaxed" />
     </article>
   )
 }
