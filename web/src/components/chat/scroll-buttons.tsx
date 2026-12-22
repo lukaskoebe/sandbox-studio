@@ -75,12 +75,16 @@ export function ScrollButtons({
         const viewport = viewportOf(ref.current)
         if (viewport) holdPlace(viewport)
         await load()
-        // The turns are on the page, and the reading place kept, after the next paint.
-        await new Promise((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(done))
+        // The turns are on the page, and the reading place kept, after the next paint, or later on
+        // a busy machine.
+        for (
+          let i = 0;
+          i < 60 && (i < 2 || latest.current.earlier >= left);
+          i++
         )
-        // Nothing came when the thread was closed, or scrolling loads them already.
+          await new Promise((done) => requestAnimationFrame(done))
         const now = latest.current.earlier
+        // None came when the thread was closed.
         if (!ref.current || jump() || now === 0 || now >= left) return
       }
     } catch (err) {

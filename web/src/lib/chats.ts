@@ -388,12 +388,12 @@ export function useChat(env: string, chatId: string | undefined) {
     state.from,
   ])
 
-  // Loads the turns before the first loaded one, once at a time.
+  // Loads the turns before the first loaded one, once at a time: asked again meanwhile, it is the
+  // load under way.
   const from = state.from
-  const loading = useRef(false)
-  const loadEarlier = useCallback(async () => {
-    if (!chatId || from === undefined || loading.current) return
-    loading.current = true
+  const loading = useRef<Promise<void>>(undefined)
+  const load = useCallback(async () => {
+    if (!chatId || from === undefined) return
     dispatch({ type: "loadingEarlier", loading: true })
     try {
       const { data, error } = await fetchClient.GET(
@@ -416,10 +416,14 @@ export function useChat(env: string, chatId: string | undefined) {
     } catch (err) {
       dispatch({ type: "loadingEarlier", loading: false })
       throw err
-    } finally {
-      loading.current = false
     }
   }, [env, chatId, from])
+  const loadEarlier = useCallback(() => {
+    loading.current ??= load().finally(() => {
+      loading.current = undefined
+    })
+    return loading.current
+  }, [load])
 
   const turns = [...state.turns.values()].sort((a, b) => a.seq - b.seq)
   // Items the stream brings for a turn not loaded yet wait for it, so the thread doesn't show
