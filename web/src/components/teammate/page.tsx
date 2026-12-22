@@ -138,26 +138,9 @@ export function TeammatePage({
   // shows it again.
   const [changeFile, setChangeFile] = useState<{ path: string; at: number }>()
   const wide = useWideScreen()
-  // On narrow screens the screen is a strip that opens over the conversation. A link that
-  // names a tab, such as a thread's Go to the terminal, opens it.
-  const [overlay, setOverlay] = useState(!!search.tab)
-  const [shownTab, setShownTab] = useState(search.tab)
-  if (shownTab !== search.tab) {
-    setShownTab(search.tab)
-    // Back from a tab shows what it covered.
-    if (!wide) setOverlay(!!search.tab)
-  }
-  // A link to another thread that names no tab, such as review feedback put in its message box,
-  // shows the thread.
-  const [shownThread, setShownThread] = useState(search.thread)
-  if (shownThread !== search.thread) {
-    setShownThread(search.thread)
-    if (!wide && search.thread && !search.tab) setOverlay(false)
-  }
-  // Without a thread the screen opens only for a tab: the home has the page otherwise.
-  const folded = wide
-    ? !!search.fold || (!search.thread && !search.tab)
-    : !overlay
+  // Without a thread the screen opens only for a tab: the home has the page otherwise. On narrow
+  // screens it covers the conversation, so there a thread needs a tab for it too.
+  const folded = !!search.fold || (!search.tab && (!wide || !search.thread))
   // On narrow screens the open screen covers the conversation anyway.
   const full = wide && !folded && !!search.full
 
@@ -181,28 +164,24 @@ export function TeammatePage({
     const along = enlarge !== undefined && Object.keys(rest).length > 0
     // Folding and enlarging undo each other. Opening the screen from the home opens a tab.
     if (!along && (fold !== undefined || enlarge !== undefined)) {
-      if (wide)
+      // Folded on a narrow screen it keeps its tab and place, such as the push in review: they
+      // are there again when it opens.
+      if (wide || fold !== undefined)
         onSearch({
           fold: fold || undefined,
-          full: enlarge || undefined,
+          ...(wide ? { full: enlarge || undefined } : {}),
           ...(folded && !fold && !rest.tab && !search.tab
             ? { tab: "terminal" }
             : {}),
         })
-      else if (fold !== undefined) {
-        // The header and Back go by the tab.
-        setOverlay(!fold)
-        onSearch({ tab: fold ? undefined : (search.tab ?? "terminal") })
-      }
     }
     if (Object.keys(rest).length === 0) return
-    if (!wide && rest.tab) setOverlay(true)
     onSearch(
       {
         // Unless the change names them.
         ...(rest.computer ? leaving(rest.computer) : {}),
         ...rest,
-        ...(wide && rest.tab ? { fold: undefined } : {}),
+        ...(rest.tab ? { fold: undefined } : {}),
         ...(wide && along ? { full: enlarge || undefined } : {}),
       },
       push && "quiet"
@@ -326,7 +305,7 @@ export function TeammatePage({
         return
       if (search.profile === "settings") leaveSettings()
       else if (search.profile) profile(undefined)
-      else if (!wide && overlay) screen({ fold: true })
+      else if (!wide && !folded) screen({ fold: true })
       else if (full) screen({ full: false })
       else if (search.thread) leaveThread()
       else return
@@ -594,10 +573,7 @@ export function TeammatePage({
           computer={computer}
           tab={search.tab}
           open={!folded}
-          onChat={() => {
-            setOverlay(false)
-            onSearch({ tab: undefined })
-          }}
+          onChat={() => screen({ fold: true })}
           // Opened over the chat it is a step in the history, so Back shows the chat again.
           onTab={(tab) => screen({ tab, push: folded })}
         />

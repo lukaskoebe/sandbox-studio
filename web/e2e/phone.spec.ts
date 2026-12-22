@@ -216,6 +216,95 @@ test("a thread's bar switches between the chat and the computer", async ({
   await api.dismissApprovals()
 })
 
+test("Back leaves a thread and a home that a push was reviewed over", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const { tm, sb } = await worker(api, env, "Pushes")
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!
+  const name = `up-${Math.random().toString(36).slice(2, 8)}`
+  const host = `${name}.example.com`
+  await api.createUpstream(`${host}/team/app`)
+  await api.json("POST", `/api/environments/${env}/forges`, {
+    name,
+    kind: "https",
+    baseUrl: `https://${host}`,
+    token: "e2e-forge-token",
+  })
+  const pushed = await api.push(sb, {
+    url: `https://git.studio.internal/${name}/team/app.git`,
+    file: "hello.txt",
+    content: "hello\n",
+    message: "Say hello",
+  })
+  expect(pushed.error, pushed.output).toBeUndefined()
+  const review = /approval (\S+)\)/.exec(pushed.output)![1]
+
+  const header = page.getByRole("navigation", { name: "Where you are" })
+  const back = header.getByRole("button", { name: "Back" })
+  const pane = page.getByTestId("git-review")
+
+  // From a thread: the request is in the header's count.
+  await page.goto(`/e/${env}/chats`)
+  await expect(header).toContainText("Threads")
+  await page.getByRole("main").locator(`a[href*="${chat.id}"]`).first().tap()
+  await expect(dock(page)).toBeVisible()
+  await approvalsButton(page).tap()
+  await approvals(page)
+    .getByRole("button", { name: /^Review/ })
+    .first()
+    .tap()
+  await expect(pane).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`review=${review}`))
+
+  // Chat shows the chat, and Changes the push again.
+  const chatTab = dock(page).getByRole("button", { name: "Chat" })
+  await chatTab.tap()
+  await expect(pane).toHaveCount(0)
+  await dock(page)
+    .getByRole("button", { name: /^Changes/ })
+    .tap()
+  await expect(pane).toBeVisible()
+  // Back over the push shows the chat, then leaves it.
+  await back.tap()
+  await expect(pane).toHaveCount(0)
+  await expect(chatTab).toHaveAttribute("aria-pressed", "true")
+  await back.tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/chats$`))
+
+  // A file opened from a chat keeps its place the same way.
+  await page.goto(
+    `/e/${env}/teammates/${tm}?thread=${chat.id}&tab=files&file=README.md`
+  )
+  await expect(dock(page)).toBeVisible()
+  await chatTab.tap()
+  await expect(chatTab).toHaveAttribute("aria-pressed", "true")
+  await back.tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}/chats$`))
+
+  // From Home, with no thread: the header's switch shows the teammate's home, which has the bar
+  // of every page, and Back leads to Home.
+  await page.goto(`/e/${env}`)
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Review/ })
+    .first()
+    .tap()
+  await expect(pane).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  await page.getByRole("button", { name: "Desk only" }).tap()
+  await expect(pane).toHaveCount(0)
+  await expect(bar(page)).toBeVisible()
+  await back.tap()
+  await expect(page).toHaveURL(new RegExp(`/e/${env}$`))
+  await api.dismissApprovals()
+})
+
 test("a computer that hangs while it starts can be stopped from its thread", async ({
   page,
   api,

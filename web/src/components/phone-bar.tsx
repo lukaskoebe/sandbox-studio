@@ -37,6 +37,7 @@ export function PhoneBar({ env }: { env: string }) {
   const atWork =
     !!search.thread ||
     (!!search.tab &&
+      !search.fold &&
       !!matchRoute({ to: "/e/$env/teammates/$id", params: { env } })) ||
     !!matchRoute({ to: "/e/$env/sandboxes/$id", params: { env } })
   const at = (
