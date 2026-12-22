@@ -157,7 +157,8 @@ export function useClaudeSession(env: string, sandbox?: Sandbox) {
     { params: { path: { env, id: sandbox?.id ?? "" } } },
     { enabled: !!sandbox && running, refetchOnMount: "always" }
   )
-  // What another page left in the cache may have ended since.
+  // What another page left in the cache may have ended since, and connecting to a session that
+  // ended opens a plain shell under its name.
   const list = sessions.isFetchedAfterMount ? sessions.data : undefined
   const queryClient = useQueryClient()
   const started = useRef<string>(undefined)
@@ -201,7 +202,7 @@ export function useClaudeSession(env: string, sandbox?: Sandbox) {
   }, [id, running, none, start])
   return {
     error,
-    term: sessions.data?.at(0)?.name,
+    term: list?.at(0)?.name,
     /** How many run; undefined until the computer has said. */
     count: running ? list?.length : undefined,
     starting,

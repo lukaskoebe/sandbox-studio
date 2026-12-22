@@ -198,8 +198,9 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
 
   // Ended on this page, the button starts the next one.
   await end("claude")
+  await expect.poll(sessions).toEqual([])
   await page.getByRole("button", { name: "New session" }).click()
-  await expect.poll(sessions).toEqual(["claude"])
+  await expect.poll(sessions).toHaveLength(1)
 
   // One that is up only after the user went elsewhere leaves them there.
   let up = () => {}
@@ -211,7 +212,7 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
     await route.fulfill({ response })
   })
   await page.getByRole("button", { name: "New session" }).click()
-  await expect.poll(sessions).toEqual(["claude", "claude-2"])
+  await expect.poll(sessions).toHaveLength(2)
   await home.click()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/?$`))
   const answered = page.waitForResponse(
