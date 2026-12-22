@@ -120,8 +120,6 @@ test("a change made while a page reads for the first time shows once the page is
   env,
 }) => {
   const host = freshHost("meanwhile")
-  let connected!: () => void
-  const live = new Promise<void>((resolve) => (connected = resolve))
   let told!: () => void
   const notice = new Promise<void>((resolve) => (told = resolve))
   await page.routeWebSocket("**/api/live", (ws) => {
@@ -130,7 +128,10 @@ test("a change made while a page reads for the first time shows once the page is
       ws.send(message)
       if (String(message).includes('"topic":"rules"')) told()
     })
-    connected()
+  })
+  let environments = 0
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/environments")) environments++
   })
   let answered!: () => void
   const firstRead = new Promise<void>((resolve) => (answered = resolve))
@@ -145,10 +146,9 @@ test("a change made while a page reads for the first time shows once the page is
     await route.fulfill({ response })
   })
 
-  // The socket is open, and what it had read again has been, before the page reads the rules.
+  // The socket has opened, and had the environments read again, before the page reads the rules.
   await page.goto(`/e/${env}/secrets`)
-  await live
-  await page.waitForLoadState("networkidle")
+  await expect.poll(() => environments).toBeGreaterThan(1)
   expect(reads).toBe(0)
   await page.getByRole("link", { name: "Network", exact: true }).click()
   await firstRead
