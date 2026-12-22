@@ -228,12 +228,13 @@ lifecycle() {
 	same_boot "$name" "$work/boot-now"
 
 	# Requests whose client leaves halfway once left microsandbox's database locked for 30 minutes.
+	# Studio answers most within 10 ms, so these leave after 1 to 9.
 	local cut=0
 	for i in $(seq 1 60); do
-		cut_off "0.0$((i % 9 + 1))" GET /api/system/images && cut=$((cut + 1))
-		cut_off "0.0$((i % 9 + 1))" GET "/api/environments/$env/sandboxes/$id/disks" && cut=$((cut + 1))
+		cut_off "0.00$((i % 9 + 1))" GET /api/system/images && cut=$((cut + 1))
+		cut_off "0.00$((i % 9 + 1))" GET "/api/environments/$env/sandboxes/$id/disks" && cut=$((cut + 1))
 	done
-	[ "$cut" -gt 0 ] || fail "None of 120 requests was cut off."
+	[ "$cut" -ge 20 ] || fail "Only $cut of 120 requests were cut off."
 	say "$cut of 120 requests were cut off."
 	# The API's own call, not st: killing a function in the background leaves its command running.
 	cut_off 0.1 POST "/api/environments/$env/sandboxes/$id/stop" || fail "The stop of $name wasn't cut off."
