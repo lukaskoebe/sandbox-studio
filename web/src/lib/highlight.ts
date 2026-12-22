@@ -224,6 +224,36 @@ export function languageOf(path: string) {
   return dot > 0 ? extensions[name.slice(dot + 1)] : undefined
 }
 
+// What people name a language after a code block's ```, where it isn't its file extension.
+const fenceNames: Record<string, string> = {
+  javascript: "js",
+  node: "js",
+  typescript: "ts",
+  golang: "go",
+  "c++": "cpp",
+  "c#": "csharp",
+  "objective-c": "cpp",
+  python3: "python",
+  console: "shell",
+  terminal: "shell",
+  "shell-session": "shell",
+  powershell: "shell",
+  docker: "dockerfile",
+  postgres: "sql",
+  postgresql: "sql",
+  mysql: "sql",
+  sqlite: "sql",
+  dotenv: "properties",
+}
+
+/** The language a code block names, or undefined for one shown plain. */
+export function languageOfFence(name: string) {
+  const n = name.toLowerCase()
+  if (Object.hasOwn(loaders, n)) return n
+  if (Object.hasOwn(fenceNames, n)) return fenceNames[n]
+  return Object.hasOwn(extensions, n) ? extensions[n] : undefined
+}
+
 /** Past this, a file shows plain: highlighting it would hold up the page. */
 const maxLength = 256 * 1024
 

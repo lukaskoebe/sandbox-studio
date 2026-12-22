@@ -13,8 +13,8 @@ import (
 
 // An agent's answer is markdown, and renderMarkdown draws it the way the web's renderer
 // (web/src/components/chat/markdown.tsx) reads it: headings, paragraphs, lists, quotes, code
-// blocks, tables, rules, and inline code, bold, italics and links. Anything it doesn't know
-// stays plain text. Blocks keep the blank lines written between them.
+// blocks, tables, rules, task lists, alerts, and inline code, bold, italics, strikethrough and
+// links. Anything it doesn't know stays plain text. Blocks keep the blank lines written between them.
 
 type mdKind int
 
@@ -51,6 +51,7 @@ type mdBlock struct {
 // mdItem is a list item; level is how deep it is nested.
 type mdItem struct {
 	marker string // "-" for a bullet, else the item's number and its . or )
+	task   byte   // 0, or a task's box: ' ' open, 'x' done
 	level  int
 	text   string
 }
@@ -61,6 +62,8 @@ var (
 	mdRuleRe    = regexp.MustCompile(`^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$`)
 	mdQuoteRe   = regexp.MustCompile(`^\s{0,3}>\s?`)
 	mdListItem  = regexp.MustCompile(`^(\s*)(?:[-*+]|(\d{1,9})([.)]))\s+(.*)$`)
+	mdTask      = regexp.MustCompile(`^\[([ xX])\]\s+(\S.*)$`)
+	mdAlert     = regexp.MustCompile(`(?i)^\[!(note|tip|important|warning|caution)\]\s*$`)
 	mdMore      = regexp.MustCompile(`^\s{2,}\S`)
 	// A table's delimiter row, as in GitHub's markdown: |---|:---:|, with at least one pipe.
 	mdDelimiter = regexp.MustCompile(`^\s{0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
@@ -149,7 +152,11 @@ func parseMarkdown(text string) []mdBlock {
 				if m[2] != "" {
 					marker = m[2] + m[3]
 				}
-				b.items = append(b.items, mdItem{marker: marker, level: len(indents) - 1, text: m[4]})
+				it := mdItem{marker: marker, level: len(indents) - 1, text: m[4]}
+				if t := mdTask.FindStringSubmatch(it.text); t != nil {
+					it.task, it.text = strings.ToLower(t[1])[0], t[2]
+				}
+				b.items = append(b.items, it)
 			}
 			add(b)
 			continue
@@ -266,7 +273,15 @@ func (r md) blocks(blocks []mdBlock, w int) []string {
 			if r.ruled {
 				mark = r.dim("│ ")
 			}
-			for _, l := range r.blocks(parseMarkdown(b.text), w-2) {
+			// An alert, such as > [!NOTE], starts with its name.
+			text := b.text
+			if head, rest, _ := strings.Cut(text, "\n"); rest != "" {
+				if a := mdAlert.FindStringSubmatch(head); a != nil {
+					name := strings.ToUpper(a[1][:1]) + strings.ToLower(a[1][1:])
+					lines, text = append(lines, mark+r.render(mdSpan{name, mdStyle{bold: true}})), rest
+				}
+			}
+			for _, l := range r.blocks(parseMarkdown(text), w-2) {
 				lines = append(lines, mark+l)
 			}
 		case mdRule:
@@ -297,8 +312,8 @@ func (r md) code(b mdBlock, w int) []string {
 	return lines
 }
 
-// list draws bullets as • (◦ nested), numbers as written, and hangs an item's next lines under
-// its text.
+// list draws bullets as • (◦ nested), numbers as written, a task's box as ☐ or ☑ ([ ] or [x] in
+// the plain look), and hangs an item's next lines under its text.
 func (r md) list(items []mdItem, w int) []string {
 	var lines []string
 	indents := []int{0} // where each level's items start
@@ -314,6 +329,14 @@ func (r md) list(items []mdItem, w int) []string {
 			if it.level > 0 {
 				marker = "◦"
 			}
+		}
+		switch {
+		case it.task != 0 && !r.ruled:
+			marker = "[" + string(it.task) + "]"
+		case it.task == 'x':
+			marker = "☑"
+		case it.task != 0:
+			marker = "☐"
 		}
 		mark := strings.Repeat(" ", indent) + r.dim(marker) + " "
 		hang := strings.Repeat(" ", indent+ansi.StringWidth(marker)+1)
@@ -448,7 +471,7 @@ func alignCell(s string, w int, a mdAlign) string {
 }
 
 // mdStyle is how a run of inline text looks.
-type mdStyle struct{ bold, italic, code, dim bool }
+type mdStyle struct{ bold, italic, code, dim, strike bool }
 
 type mdSpan struct {
 	text string
@@ -501,6 +524,9 @@ func (r md) style(s mdStyle) lipgloss.Style {
 	if s.dim {
 		st = st.Faint(true)
 	}
+	if s.strike {
+		st = st.Strikethrough(true)
+	}
 	if s.code && r.ruled {
 		st = st.Foreground(lipgloss.Color("6"))
 	}
@@ -508,7 +534,7 @@ func (r md) style(s mdStyle) lipgloss.Style {
 }
 
 // inline splits text into its runs: code spans first, so markup inside backticks stays
-// literal, then bold, italics and links. A link shows its text and then, dim, its address. A
+// literal, then bold, italics, strikethrough and links. A link shows its text and then, dim, its address. A
 // picture, which a terminal can't show, says what it shows and where it is, dim.
 func (r md) inline(s string, st mdStyle) []mdSpan {
 	var out []mdSpan
@@ -553,6 +579,16 @@ func (r md) inline(s string, st mdStyle) []mdSpan {
 				bs := st
 				bs.bold = true
 				out = append(out, r.inline(s[i+2:i+2+j], bs)...)
+				i += j + 4
+				continue
+			}
+		}
+		if c == '~' && runOf(s, i, '~') == 2 {
+			if j := strings.Index(s[i+2:], "~~"); j > 0 && s[i+2] != ' ' && s[i+1+j] != ' ' {
+				flush()
+				ds := st
+				ds.strike = true
+				out = append(out, r.inline(s[i+2:i+2+j], ds)...)
 				i += j + 4
 				continue
 			}

@@ -27,10 +27,11 @@ type mdLink struct {
 
 var (
 	inlineLink = regexp.MustCompile(`!?\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+("[^"]*"|'[^']*'))?\s*\)`)
-	refDef     = regexp.MustCompile(`^ {0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)(?:\s+("[^"]*"|'[^']*'))?`)
-	fence      = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
-	codeSpan   = regexp.MustCompile("`+[^`]*`+")
-	scheme     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+	// A footnote ([^1]: text) looks like a reference definition and is none.
+	refDef   = regexp.MustCompile(`^ {0,3}\[[^\]^][^\]]*\]:\s*(<[^>]*>|\S+)(?:\s+("[^"]*"|'[^']*'))?`)
+	fence    = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
+	codeSpan = regexp.MustCompile("`+[^`]*`+")
+	scheme   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 )
 
 // mdLines calls fn with each line of a markdown file outside code blocks: its number, the

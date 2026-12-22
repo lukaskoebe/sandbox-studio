@@ -409,7 +409,7 @@ function MarkdownArtifact({
             aria-label={file.path.split("/").at(-1)}
             className="px-4 py-3 text-sm"
           >
-            <Markdown text={text} className="text-sm/relaxed" />
+            <Markdown file text={text} className="text-sm/relaxed" />
           </article>
         </Pictures.Provider>
       </RelativeLinks.Provider>

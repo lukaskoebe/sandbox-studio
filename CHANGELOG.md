@@ -6,6 +6,13 @@
   a request is held for your answer. When one is skipped for that, it says which request it was.
 - **Fixed: a page could stay on an old state**, such as an MCP server on "Installing…" or a plan on
   "Drafting", when something changed while the page was opening.
+- **Markdown as on GitHub**, in chats and in the files a teammate writes: task lists with checkboxes,
+  nested lists, code in the colors of its language, strikethrough, alerts such as `> [!NOTE]`, folded
+  `<details>`, footnotes, links to a section, reference links, and `<kbd>`, `<sub>` and `<sup>`. A
+  Markdown file also has headings of different sizes and lines that fill the width, and doesn't show
+  its comments. In the terminal: checkboxes, strikethrough and alerts.
+- **Fixed: a footnote stopped a teammate's push.** Studio's checks read `[^1]: It broke twice` as a
+  link to a missing file.
 
 ## v0.52.0 — 2026-12-22
 
