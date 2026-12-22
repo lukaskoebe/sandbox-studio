@@ -21,6 +21,11 @@
   a chat, with its earlier turns on request, in changes and reviews, also in the lines a long diff
   hasn't drawn yet, in the page a teammate's browser shows, in artifacts and on every other page. The
   matches are marked, **Enter** goes to the next one and **Esc** closes it.
+- **Studio in Studio.** A teammate that works on Studio itself can show you its build: the preview of a
+  Studio running in a computer now lets you sign in. The **Studio dev** template has a larger home
+  disk, which Go's caches need, and the
+  [contributing guide](https://github.com/lukaskoebe/sandbox-studio/blob/main/CONTRIBUTING.md#studio-in-studio)
+  has the steps.
 
 ## v0.52.0 — 2026-12-22
 

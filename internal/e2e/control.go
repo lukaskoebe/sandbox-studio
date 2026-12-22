@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"sync/atomic"
@@ -101,6 +102,7 @@ func HostDiskFree() (uint64, bool) {
 //	POST /api/e2e/sandboxes/{id}/connect  {"host": "example.com", "port": 80}: an HTTP request
 //	                                    through the gateway, in the background
 //	PUT  /api/e2e/sandboxes/{id}/ports    {"ports": [3000]}: the listening ports
+//	PUT  /api/e2e/sandboxes/{id}/forward  {"port": 7878}: the port is what this machine serves on it
 //	PUT  /api/e2e/sandboxes/{id}/disks    {"disks": [{"name": "home", "free": 1, "total": 4}]}: how
 //	                                    full its disks are, in bytes; null is plenty of room
 //	PUT  /api/e2e/sandboxes/{id}/tools    {"tools": {"harnesses": [...], "mise": [...]}, "old": false}:
@@ -714,6 +716,22 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		g.SetPorts(body.Ports)
+		writeJSON(w, http.StatusOK, g.State())
+	})
+	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/forward", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		var body struct {
+			Port int `json:"port"`
+		}
+		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil || body.Port == 0 {
+			http.Error(w, "want {port}", http.StatusBadRequest)
+			return
+		}
+		g.Forward(body.Port, net.JoinHostPort("127.0.0.1", strconv.Itoa(body.Port)))
 		writeJSON(w, http.StatusOK, g.State())
 	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/tools", func(w http.ResponseWriter, req *http.Request) {

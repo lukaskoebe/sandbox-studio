@@ -84,11 +84,14 @@ export async function logInTo(
  * Starts a Studio with its own data directory on port. The invalid D-Bus address keeps
  * it away from the OS keychain: its vault key must land in a file in the data directory.
  * With keychainLocked, the e2e build's keychain is locked (cmd/studio/runtime_e2e.go), and
- * Studio waits for it until unlockKeychain.
+ * Studio waits for it until unlockKeychain. inner is a Studio in a computer of another.
  */
 export async function startStudio(
   port: number,
-  { keychainLocked = false }: { keychainLocked?: boolean } = {}
+  {
+    keychainLocked = false,
+    inner = false,
+  }: { keychainLocked?: boolean; inner?: boolean } = {}
 ): Promise<Studio> {
   const home = await mkdtemp(path.join(tmpdir(), "studio-e2e-"))
   const lock = path.join(home, "e2e-keychain-locked")
@@ -98,6 +101,8 @@ export async function startStudio(
   const env = {
     ...process.env,
     SANDBOX_STUDIO_HOME: home,
+    // The suite may run in a computer itself.
+    STUDIO_IN_STUDIO: inner ? "1" : "0",
     DBUS_SESSION_BUS_ADDRESS:
       "unix:path=/nonexistent/sandbox-studio-scratch-bus",
   }

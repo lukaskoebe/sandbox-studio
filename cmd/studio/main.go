@@ -68,6 +68,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostsleep"
 	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
+	"github.com/lukaskoebe/sandbox-studio/internal/inner"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
 	"github.com/lukaskoebe/sandbox-studio/internal/jobs"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
@@ -1070,6 +1071,14 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		return hello.Hostname
 	}}
 	handler := api.Guard(auth.Middleware(browser.DevToolsRoute(brw, appSvc.Route(preview.Route(mgr.DialPreviewTCP, mgr.CountPreview, previewLogins, redirects, mux)))))
+	if inner.Detect() {
+		// This Studio runs in a computer of another one, whose preview shows it.
+		log.Info("running in a computer of another Studio: its preview of this port shows this one")
+		handler = inner.Handler(addr, func(ctx context.Context, computer string) bool {
+			_, err := st.LookupSandbox(ctx, computer)
+			return !errors.Is(err, store.ErrNotFound)
+		}, handler)
+	}
 
 	// Long-lived reads (event streams, terminals) end with the server instead of holding up
 	// the shutdown, while a write runs to its end: run returns, and closes the databases, only

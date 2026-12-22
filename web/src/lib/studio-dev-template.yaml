@@ -1,11 +1,13 @@
 # Studio dev: work on Sandbox Studio itself. Go, Node.js with pnpm, and Chromium for the
-# end-to-end tests. Sandboxes can't run VMs of their own yet, so Studio runs here as its
-# e2e build (make e2e-bin), with in-process fakes for the VMs and the guest agent.
+# end-to-end tests. Studio runs here as its e2e build (make e2e-bin), with in-process fakes for
+# the VMs and the guest agent, or for real if you tick Nested virtualization when you create the
+# computer. Its preview shows it. Go's caches need the larger home disk.
 resources:
   cpus: 4
   memory: 8GiB
   workspace: 30GiB
   docker: 10GiB
+  home: 16GiB
 tools:
   go: "1.26"
   node: "22"

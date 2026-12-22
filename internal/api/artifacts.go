@@ -21,6 +21,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/artifacts"
+	"github.com/lukaskoebe/sandbox-studio/internal/inner"
 	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
@@ -291,8 +292,11 @@ func (s *Server) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 }
 
 // requestOrigin is the scheme and host a request came to, which Guard (loopback) or the remote
-// listener's guard (its own names) checked.
+// listener's guard (its own names) checked, or the outer Studio's preview it came through.
 func requestOrigin(r *http.Request) string {
+	if o := inner.Origin(r); o != "" {
+		return o
+	}
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
