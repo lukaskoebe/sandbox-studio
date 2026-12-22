@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a page could stay on an old state**, such as an MCP server on "Installing…" or a plan on
+  "Drafting", when something changed while the page was opening.
+
 ## v0.52.0 — 2026-12-22
 
 - **microsandbox 0.8.7.** Fixes a rare crash of Studio while a computer starts, connections that

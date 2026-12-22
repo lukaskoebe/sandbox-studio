@@ -1,5 +1,10 @@
 import { useEffect } from "react"
-import { useQueryClient, type QueryClient } from "@tanstack/react-query"
+import {
+  useQueryClient,
+  type Query,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query"
 import { listen, stopLive } from "@/lib/live"
 import { ask } from "@/lib/offline/connection"
 import { studioQuit } from "@/lib/power"
@@ -138,19 +143,13 @@ const stale: Record<string, string[]> = {
 }
 
 /**
- * Reads each query that is still on its first read again once that read lands. Invalidating
+ * Reads the queries that are still on their first read again once that read lands. Invalidating
  * leaves a first read under way to finish rather than start it over (React Query restarts only
- * a query with data), and its answer may be from before the stream opened. Returns what stops
- * the waiting.
+ * a query with data), and its answer may be from before what made it stale.
  */
-function rereadFirstReads(queryClient: QueryClient): () => void {
+function firstReads(queryClient: QueryClient) {
   const cache = queryClient.getQueryCache()
-  const waiting = new Set(
-    cache
-      .findAll({ fetchStatus: "fetching" })
-      .filter((query) => query.state.data === undefined)
-  )
-  if (waiting.size === 0) return () => {}
+  const waiting = new Set<Query>()
   const stop = cache.subscribe(({ type, query }) => {
     if (!waiting.has(query)) return
     if (type !== "removed" && query.state.fetchStatus !== "idle") return
@@ -160,9 +159,15 @@ function rereadFirstReads(queryClient: QueryClient): () => void {
         queryKey: query.queryKey,
         exact: true,
       })
-    if (waiting.size === 0) stop()
   })
-  return stop
+  return {
+    /** Has those under way now read again, all of them or the ones under queryKey. */
+    again: (queryKey?: QueryKey) => {
+      for (const query of cache.findAll({ queryKey, fetchStatus: "fetching" }))
+        if (query.state.data === undefined) waiting.add(query)
+    },
+    stop,
+  }
 }
 
 /**
@@ -173,15 +178,14 @@ function rereadFirstReads(queryClient: QueryClient): () => void {
 export function useEvents() {
   const queryClient = useQueryClient()
   useEffect(() => {
-    let stopRereads = () => {}
+    const reads = firstReads(queryClient)
     const stop = listen({
       open: () => {
         // Studio sends this tab the changes from here on. What was read before, or is still
         // being read, may have missed one in between: at the start a page's first queries
         // race the socket, and a later open follows a drop. Those read again.
         void queryClient.invalidateQueries()
-        stopRereads()
-        stopRereads = rereadFirstReads(queryClient)
+        reads.again()
       },
       change: (change) => {
         // Studio is quitting, from wherever it was told to: the page says so, and the app
@@ -194,12 +198,14 @@ export function useEvents() {
         // How long a device may keep its offline copies is in Studio's word on the device.
         if (change.topic === "remote" && onDevice()) void ask()
         for (const path of stale[change.topic] ?? []) {
-          void queryClient.invalidateQueries({ queryKey: ["get", path] })
+          const queryKey = ["get", path]
+          void queryClient.invalidateQueries({ queryKey })
+          reads.again(queryKey)
         }
       },
     })
     return () => {
-      stopRereads()
+      reads.stop()
       stop()
     }
   }, [queryClient])
