@@ -21,6 +21,11 @@
   a chat, with its earlier turns on request, in changes and reviews, also in the lines a long diff
   hasn't drawn yet, in the page a teammate's browser shows, in artifacts and on every other page. The
   matches are marked, **Enter** goes to the next one and **Esc** closes it.
+- **A copy of the Studio repositories elsewhere.** They were on this computer's disk only. Name a
+  private repository on one of your forges under **Settings → Name and file → A copy elsewhere**, and
+  Studio pushes the environment's repository and each teammate's to a branch of it, within a minute or
+  two of a change. It checks that the repository is private before every push, never overwrites what it
+  didn't push, and keeps it out of reach of your teammates' computers.
 - **Fixed: a teammate's repository listed folders that did nothing**, such as `reminders/`: a reminder
   written there never came. They are gone from its README, and a push of one says which command sets it.
 - **Studio in Studio.** A teammate that works on Studio itself can show you its build: the preview of a

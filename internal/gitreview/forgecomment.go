@@ -122,7 +122,7 @@ func (s *Service) toolPullRequestComment(ctx context.Context, sb store.Sandbox, 
 			return nil, integrations.ToolError("%s", err)
 		}
 	}
-	owner, repo, err := in.split(f.Kind)
+	owner, repo, err := in.split(ctx, s, f)
 	if err != nil {
 		return nil, err
 	}

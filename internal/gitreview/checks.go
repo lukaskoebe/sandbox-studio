@@ -509,7 +509,7 @@ func (s *Service) toolPullRequestChecks(ctx context.Context, sb store.Sandbox, p
 	if !ok {
 		return nil, integrations.ToolError("Studio can't read the checks of %s", f.Name)
 	}
-	owner, repo, err := splitRepository(f.Kind, in.Repository)
+	owner, repo, err := s.splitRepository(ctx, f, in.Repository)
 	if err != nil {
 		return nil, err
 	}

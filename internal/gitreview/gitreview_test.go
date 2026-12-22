@@ -52,12 +52,13 @@ type fakeForge struct {
 	repo *git.Repository
 	srv  *httptest.Server
 
-	mu     sync.Mutex
-	auths  []string
-	upload int // upload-pack advertisements served: fetches, the mirror's included
-	pulls  []PullRequest
-	merges []mergeRequest // GitLab merge requests
-	repos  int            // repositories the user's list has besides owner/repo
+	mu      sync.Mutex
+	auths   []string
+	upload  int // upload-pack advertisements served: fetches, the mirror's included
+	pulls   []PullRequest
+	merges  []mergeRequest // GitLab merge requests
+	repos   int            // repositories the user's list has besides owner/repo
+	private bool           // the repository is private, as the API says
 	// readOnly refuses pushes with 403, as a forge does for a token that can only read.
 	readOnly bool
 }
@@ -229,7 +230,9 @@ func (f *fakeForge) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/user":
 		_, _ = io.WriteString(w, `{"login":"studio-bot"}`)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/owner/repo":
-		_, _ = io.WriteString(w, `{"default_branch":"main"}`)
+		f.mu.Lock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"default_branch": "main", "private": f.private})
+		f.mu.Unlock()
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/user/repos":
 		out := []map[string]any{}
 		for _, p := range f.repoPage(r, "limit") {
@@ -503,7 +506,7 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) addForge(t *testing.T, envID, name string, secrets fakeSecrets) store.Forge {
 	t.Helper()
-	sec := store.Secret{ID: store.NewID(), Name: "FORGE_" + strings.ToUpper(name) + "_TOKEN", Sealed: []byte("sealed"), Hosts: []string{"127.0.0.1"}}
+	sec := store.Secret{ID: store.NewID(), Name: "FORGE_" + strings.ToUpper(name) + "_TOKEN", Sealed: []byte("sealed"), Hosts: []string{"127.0.0.1"}, Placeholder: "placeholder-" + store.NewID()}
 	f, err := h.st.CreateForge(h.ctx, store.Forge{ID: store.NewID(), EnvironmentID: envID, Name: name, Kind: KindForgejo, BaseURL: h.forge.srv.URL}, sec)
 	if err != nil {
 		t.Fatal(err)

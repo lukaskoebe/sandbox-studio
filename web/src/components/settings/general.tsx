@@ -45,6 +45,7 @@ import { RemoveOldImages } from "@/components/old-images"
 import { SettingsPage } from "@/components/settings/page"
 import { NotifyElsewhere } from "@/components/settings/notify-elsewhere"
 import { EnvironmentRepositorySection } from "@/components/settings/environment-repository"
+import { RepositoryCopySection } from "@/components/settings/repository-copy"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Spinner } from "@/components/ui/spinner"
 import { Ident } from "@/components/ident"
@@ -121,6 +122,7 @@ export function EnvironmentSettings({ env }: { env: string }) {
         <EnvironmentNameSection key={env} env={env} />
         <EnvironmentFilesSection env={env} />
         <EnvironmentRepositorySection env={env} />
+        <RepositoryCopySection env={env} />
         <EnvironmentDeleteSection key={`delete-${env}`} env={env} />
       </SettingsGroup>
     </SettingsPage>

@@ -452,7 +452,7 @@ func (s *Service) fillForgeRepo(ctx context.Context, envID string, r *forgeRepo,
 		r.note = f.Name + " has no API for pull requests"
 		return
 	}
-	owner, name, err := splitRepository(api.Kind, r.repo)
+	owner, name, err := s.splitRepository(ctx, api, r.repo)
 	if err != nil {
 		r.note = err.Error()
 		return
@@ -494,7 +494,7 @@ func (s *Service) fillForgeDetails(ctx context.Context, r *forgeRepo, want map[i
 		return
 	}
 	api, _ := apiForge(r.forge)
-	owner, name, err := splitRepository(api.Kind, r.repo)
+	owner, name, err := s.splitRepository(ctx, api, r.repo)
 	if err != nil {
 		return
 	}
@@ -553,7 +553,7 @@ func (s *Service) fillForgeChecks(ctx context.Context, r *forgeRepo) {
 		return
 	}
 	api, _ := apiForge(r.forge)
-	owner, name, err := splitRepository(api.Kind, r.repo)
+	owner, name, err := s.splitRepository(ctx, api, r.repo)
 	if err != nil {
 		return
 	}

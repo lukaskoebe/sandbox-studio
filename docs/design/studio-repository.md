@@ -1125,6 +1125,34 @@ back; `TestEnvironmentFileTiers`), prices in what calls cost (`TestCallEnvironme
 (`environment-templates.spec.ts`: a saved template and a new one kept under a name, the prices,
 the move, a template's edit in Files with its plan, the prices saved as a commit, the way back).
 
+### A copy off this computer
+
+The repositories lie on one disk, and neither the database's backups nor an export holds them. So the
+user can name a private repository on one of the environment's forges (**Settings → Name and file → A
+copy elsewhere**, `PUT …/settings/repository/copy`, only on this computer), and Studio pushes to it
+(`gitreview/studio_copy.go`, migration 135):
+
+- **One repository per environment, a branch per repository:** `environment` for the environment's
+  own while its settings live in one, `teammate/<name>` for each teammate's that is on. Only `main`:
+  `wip/` and `propose/` branches stay here. A branch keeps its name when the teammate is renamed, and a
+  new teammate with a name another had gets `teammate/<name>-2`.
+- **When:** once a minute Studio compares each `main` with the commit it last pushed. That covers every
+  way `main` moves, also Studio's own commits. After a failure it waits 5 minutes, then twice as long
+  each time, up to an hour; **Copy now** doesn't wait.
+- **One way, never by force.** A branch with commits this Studio doesn't have is left as it is, and the
+  settings say so. An `environment` branch like that refuses the repository from the start: it is
+  another Studio's copy.
+- **Private.** Studio asks the forge's API before every push, not only the first, and pushes nothing to
+  a repository others may read (internal ones on GitHub and GitLab included). A forge without an API
+  can't be asked: there the user confirms it.
+- **No computer reaches it.** The copy holds what a computer may not read here: the environment's
+  settings and the other teammates' memory. The virtual remote, `~/forge` and the pull request tools
+  refuse it, for every environment, and through any forge entry that leads to the same host and path
+  (`isCopy`). A token given to a computer in another way, such as an MCP server's, isn't covered: it
+  shouldn't reach that repository.
+- **What it says when it fails:** the settings page per repository, and the doctor after an hour. The
+  forge can't be removed while the copy goes there.
+
 ### Not built yet
 
 - Phase 5: MCP companions and extras, forge tokens and SSH host keys from a file; moving the
@@ -1142,10 +1170,7 @@ it, not more file formats. In this order:
 1. **Say only what works.** Done, layout 8: the README listed `reminders/`, `watches/`, `secrets.md`,
    `chats/` and `tools/shell/` as if Studio acted on them. Reminders and watches belong to one chat
    and pass quickly, so they get no files.
-2. **A copy off this computer.** The repositories lie on one disk, and neither the database's backups
-   nor an export holds them. Studio pushes the main branch of each to a private repository the user
-   names, after every change, one way only. The checks already keep secrets out; hosts, names and
-   memory do go there, and Studio says so before the first push. **M**
+2. **A copy off this computer.** Done: [below](#a-copy-off-this-computer).
 3. **Start from that copy.** A new computer, or a second Studio, sets an environment up from it:
    settings, teammates, tasks and memory, with a list of the secrets and sign-ins still to enter.
    With this, Studio as code is real. **M**

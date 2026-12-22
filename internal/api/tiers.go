@@ -35,7 +35,7 @@ var tierLists = map[remote.Tier][]string{
 		"listPrivateHosts", "listHostPorts",
 		// chats, teammates, tasks and Lead
 		"listChats", "listSandboxChats", "getChat", "listTeammates", "getTeammate", "teammateTimeline",
-		"getTeammateRepository", "readTeammateRepositoryFile", "getEnvironmentSettingsRepository", "getEnvironmentRepository",
+		"getTeammateRepository", "readTeammateRepositoryFile", "getEnvironmentSettingsRepository", "getRepositoryCopy", "getEnvironmentRepository",
 		"readEnvironmentRepositoryFile", "getEnvironmentRepositoryLog", "planEnvironmentRepositoryFile", "getTeammateRepositoryLog", "downloadTeammateRepositoryFile", "getTeammateMemoryStorage", "getTeammateSettingsApplied",
 		"listTeammateArtifacts", "getTeammateArtifact", "downloadTeammateArtifact", "downloadTeammateActivity", "listHeartbeats", "listTeammateTasks",
 		"listTeammateTaskRuns", "listTaskRuns", "listRoutines", "getTeammateTurns", "getTeammateFallback", "getLead", "getLeadDay", "getLeadPlan", "listLeadAsks", "listLeadOrders", "listLeadPlans",
@@ -96,6 +96,8 @@ var tierLists = map[remote.Tier][]string{
 		"setBrowserOwnTab", "setBrowserSharePages", "sendBrowserDownload", "pasteBrowserFile", "giveBrowserComputerFiles",
 		// forges, without changing them
 		"testForge", "dismissForgeAgentHint",
+		// the copy of the Studio repositories, where the user sent it
+		"pushRepositoryCopy",
 		// the UI's own state
 		"setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setPreviewSetting", "checkUpdates",
 		// remote access: a device may revoke devices, itself included. Removing a passkey asks
@@ -147,6 +149,8 @@ var tierLists = map[remote.Tier][]string{
 		"getSecretValue", "listHostFolders", "getHostLogins", "getHostCodexAccount", "listHostOpencodeKeys", "importOpencodeKey",
 		// what opens the host and the LAN to computers, and commit signing
 		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
+		// where a copy of the settings, the memory and the work of every teammate goes
+		"setRepositoryCopy", "stopRepositoryCopy",
 		// what opens a computer's app to devices
 		"setAppDevices",
 		// the environment's settings repository: moving them, and the clone's password

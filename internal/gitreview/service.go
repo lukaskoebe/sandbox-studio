@@ -130,6 +130,9 @@ type Service struct {
 	// live is live/approvals' state (studio_live.go).
 	liveOnce sync.Once
 	live     *studioLive
+	// copy is the state of the copies of the Studio repositories (studio_copy.go).
+	copyOnce sync.Once
+	copy     *copyState
 }
 
 func (s *Service) httpClient() *http.Client {
@@ -322,6 +325,9 @@ func (s *Service) parse(r *http.Request, sb store.Sandbox) (target, int, string)
 	}
 	if badOwner(f.Kind, owner) {
 		return t, http.StatusNotFound, fmt.Sprintf("Repositories on %s are <owner>/<repo>: use https://%s/%s/<owner>/<repo>.git", f.Name, Host, f.Name)
+	}
+	if s.isCopy(r.Context(), f, t.path()) {
+		return t, http.StatusForbidden, copyRefusal
 	}
 	return t, 0, ""
 }

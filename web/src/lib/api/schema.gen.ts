@@ -3831,6 +3831,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/settings/repository/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the copy of the Studio repositories goes, and what of it is up to date
+         * @description forgeId is empty without a copy; repositories then lists what one would hold.
+         */
+        get: operations["getRepositoryCopy"];
+        /**
+         * Keep a copy of the Studio repositories on a forge
+         * @description Studio pushes main of the environment's repository (branch environment) and of each teammate's (teammate/<name>) to one private repository, within a minute or two of a change, one way and never by force. It looks at the repository first: Studio's credential may push to it, and nobody else may read it, which it asks again before every push. No computer reaches it through Studio. Only on this computer.
+         */
+        put: operations["setRepositoryCopy"];
+        post?: never;
+        /** Stop copying the Studio repositories; what was copied stays there. Only on this computer. */
+        delete: operations["stopRepositoryCopy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/repository/copy/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy what changed now, also what failed a moment ago; why something still fails is in the answer */
+        post: operations["pushRepositoryCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/settings/repository/file": {
         parameters: {
             query?: never;
@@ -7642,6 +7684,24 @@ export interface components {
             teammateId: string;
             teammateName: string;
         };
+        CopyBranch: {
+            /** @description The branch it is copied to, once it was */
+            branch?: string;
+            /** @description The commit last copied */
+            commit?: string;
+            /** @description Why the last try failed */
+            error?: string;
+            /** Format: date-time */
+            failingSince?: string;
+            /** @description The environment's or the teammate's name */
+            name: string;
+            /** @description It changed since it was last copied */
+            pending: boolean;
+            /** Format: date-time */
+            pushedAt?: string;
+            /** @description Empty for the environment's own repository */
+            teammateId?: string;
+        };
         CopyProgress: {
             /**
              * Format: int64
@@ -7655,6 +7715,16 @@ export interface components {
             totalBytes: number;
             /** @enum {string} */
             tree: "workspace" | "home" | "tools" | "docker";
+        };
+        CopyStatus: {
+            /** @description Its name */
+            forge: string;
+            /** @description The forge the copy is on; empty without a copy */
+            forgeId: string;
+            /** @description What is copied: the environment's repository, if its settings live in one, and each teammate's */
+            repositories: components["schemas"]["CopyBranch"][];
+            /** @description The repository there */
+            repository: string;
         };
         CopyTeammateInBody: {
             /** @description The environment to copy the teammate to; not the one it is in */
@@ -12619,6 +12689,14 @@ export interface components {
             noBase?: boolean;
             /** Format: int64 */
             unchanged: number;
+        };
+        RepositoryCopyInBody: {
+            /** @description One of the environment's forges */
+            forgeId: string;
+            /** @description You know nobody else reads it: needed for a forge without an API, which Studio can't ask */
+            private?: boolean;
+            /** @description The repository's path there, such as owner/repo. It must exist and be private */
+            repository: string;
         };
         ResizeApplied: {
             /** @enum {string} */
@@ -24611,6 +24689,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvRepoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getRepositoryCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setRepositoryCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepositoryCopyInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopRepositoryCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    pushRepositoryCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyStatus"];
                 };
             };
             /** @description Error */
