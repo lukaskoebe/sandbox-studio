@@ -1,0 +1,151 @@
+name: connected-spike
+
+# Throwaway: the checks of docs/design/connected-studios.md, "To check first".
+on:
+  push:
+    branches: [spike/connected-ssh]
+
+permissions:
+  contents: read
+
+env:
+  GO_TAGS: nobadger,nomysql,nopgx
+
+jobs:
+  sites:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 11
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - run: cd web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Which addresses are one site
+        if: always()
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then sw_vers; sudo safaridriver --enable || true; fi
+          cd web && node spike-sites.mjs
+      - name: What ssh finds after the installer
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh install.sh || true
+          mkdir -p ~/.ssh "$RUNNER_TEMP/sshd" && chmod 700 ~/.ssh
+          command -v sshd /usr/sbin/sshd || (sudo apt-get update && sudo apt-get install -y openssh-server)
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/spike
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/sshd/host"
+          cat ~/.ssh/spike.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          printf 'Port 2222\nListenAddress 127.0.0.1\nHostKey %s/sshd/host\nPidFile none\nUsePAM no\nStrictModes no\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/sshd/config"
+          /usr/sbin/sshd -f "$RUNNER_TEMP/sshd/config" -E "$RUNNER_TEMP/sshd/log"
+          printf 'Host far\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile ~/.ssh/spike\n  StrictHostKeyChecking accept-new\n' >> ~/.ssh/config
+          ~/.local/bin/studio -no-browser > "$RUNNER_TEMP/studio.log" 2>&1 &
+          for _ in $(seq 1 300); do grep -q 'studio listening' "$RUNNER_TEMP/studio.log" && break; sleep 1; done
+          echo "PATHS shell: $SHELL"
+          ssh far 'echo "PATHS command: $PATH"; echo "PATHS found: $(command -v studio || echo no)"'
+          ssh far 'studio login-url' > /dev/null && echo "PATHS plain login-url works" || echo "PATHS plain login-url fails"
+          ssh far '"$SHELL" -lc "command -v studio"' && echo "PATHS login shell finds it" || echo "PATHS login shell doesn't find it"
+          ssh far '~/.local/bin/studio login-url' | sed 's/studio-login=.*/studio-login=…/' | sed 's/^/PATHS by its place: /'
+          cat "$RUNNER_TEMP/sshd/log" | tail -5
+
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 11
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - run: cd web && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - run: make web e2e-bin && mkdir -p bin && go build -o bin/near ./spike/near && go build -o bin/delay ./spike/delay
+      - name: An SSH server of the runner's own, and one 20 ms away
+        run: |
+          mkdir -p ~/.ssh "$RUNNER_TEMP/sshd" && chmod 700 ~/.ssh
+          test -x /usr/sbin/sshd || (sudo apt-get update && sudo apt-get install -y openssh-server)
+          sudo mkdir -p /run/sshd
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/spike
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/sshd/host"
+          cat ~/.ssh/spike.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          printf 'Port 2222\nListenAddress 127.0.0.1\nHostKey %s/sshd/host\nPidFile none\nUsePAM no\nStrictModes no\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/sshd/config"
+          /usr/sbin/sshd -f "$RUNNER_TEMP/sshd/config" -E "$RUNNER_TEMP/sshd/log"
+          nohup bin/delay -listen 127.0.0.1:2223 -to 127.0.0.1:2222 -rtt 20ms > /dev/null 2>&1 &
+          for n in far:2222 far-20ms:2223; do
+            printf 'Host %s\n  HostName 127.0.0.1\n  Port %s\n  IdentityFile ~/.ssh/spike\n  StrictHostKeyChecking accept-new\n' "${n%%:*}" "${n##*:}" >> ~/.ssh/config
+          done
+          sleep 1; ssh far true && ssh far-20ms true
+      - name: Speed, without a computer
+        run: |
+          export SANDBOX_STUDIO_HOME="$RUNNER_TEMP/far-home" DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/bus STUDIO_IN_STUDIO=0
+          mkdir -p "$SANDBOX_STUDIO_HOME"
+          nohup bin/studio-e2e -addr 127.0.0.1:7979 > "$RUNNER_TEMP/far.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -fs http://127.0.0.1:7979/api/auth/status > /dev/null && break; sleep 0.5; done
+          login="SANDBOX_STUDIO_HOME=$SANDBOX_STUDIO_HOME DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS $PWD/bin/studio-e2e -addr 127.0.0.1:7979 login-url"
+          measure() { (cd web && timeout 240 node spike-measure.mjs "$1" "$2") || echo "RESULT $1 failed"; }
+          measure direct "$(sh -c "$login")"
+          port=7900
+          for host in far far-20ms; do
+            nohup bin/near -listen 127.0.0.1:$port -host $host -login "$login" > "$RUNNER_TEMP/near-$host.log" 2>&1 &
+            for _ in $(seq 1 60); do grep -q ready "$RUNNER_TEMP/near-$host.log" && break; sleep 0.5; done
+            cat "$RUNNER_TEMP/near-$host.log"
+            measure "$host" "http://studio-far.localhost:$port/"
+            port=$((port + 1))
+          done
+      - name: Studio's own browser tests through ssh
+        if: always()
+        env:
+          SPIKE_SSH_HOST: far
+        run: |
+          export SPIKE_NEAR="$PWD/bin/near"
+          cd web && timeout 900 pnpm exec playwright test --retries=0 sandbox.spec.ts chat.spec.ts chat-attachments.spec.ts files.spec.ts browser.spec.ts browser-clicks.spec.ts studio-live.spec.ts artifacts.spec.ts settings-page.spec.ts home-lines.spec.ts previews.spec.ts mcp-login-window.spec.ts 2>&1 | grep -v "^near" | tail -150
+      - name: Give the runner user access to /dev/kvm
+        if: always()
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm && sudo udevadm settle
+          sudo chmod 0666 /dev/kvm
+      - name: A computer of a real Studio, with a Studio in it
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          name="sandbox-studio_${tag}_linux_amd64"; dir="$RUNNER_TEMP/release"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name.tar.gz" --pattern checksums.txt --dir "$dir"
+          (cd "$dir" && grep "  $name.tar.gz\$" checksums.txt | sha256sum -c - && tar -xzf "$name.tar.gz")
+          STUDIO="$dir/$name/studio"
+          export SANDBOX_STUDIO_HOME="$RUNNER_TEMP/studio-home"; mkdir -p "$SANDBOX_STUDIO_HOME"
+          nohup "$STUDIO" -no-browser > "$RUNNER_TEMP/studio.log" 2>&1 &
+          for _ in $(seq 1 600); do grep -q 'studio listening' "$RUNNER_TEMP/studio.log" && break; sleep 1; done
+          "$STUDIO" ssh enable
+          timeout 900 "$STUDIO" create inside --cpus 2 --memory 4
+          "$STUDIO" show inside
+          ssh inside.studio 'echo "INSIDE user $(id -un), PATH $PATH"; echo "INSIDE studio is $(command -v studio)"; studio login-url 2>&1 | head -3 | sed "s/^/INSIDE login-url: /"' || true
+          time ssh inside.studio 'cat > /workspace/studio-e2e && chmod +x /workspace/studio-e2e && ls -l /workspace' < bin/studio-e2e
+          ssh inside.studio 'mkdir -p /workspace/studio-data; SANDBOX_STUDIO_HOME=/workspace/studio-data setsid nohup /workspace/studio-e2e -addr 127.0.0.1:7979 > /workspace/far.log 2>&1 < /dev/null & sleep 8; curl -s http://127.0.0.1:7979/api/auth/status; tail -5 /workspace/far.log'
+          nohup bin/near -listen 127.0.0.1:7950 -name inside -host inside.studio -login 'SANDBOX_STUDIO_HOME=/workspace/studio-data /workspace/studio-e2e -addr 127.0.0.1:7979 login-url' > "$RUNNER_TEMP/near-inside.log" 2>&1 &
+          for _ in $(seq 1 120); do grep -q ready "$RUNNER_TEMP/near-inside.log" && break; sleep 0.5; done
+          cat "$RUNNER_TEMP/near-inside.log"
+          (cd web && timeout 300 node spike-measure.mjs inside "http://studio-inside.localhost:7950/") || echo "RESULT inside failed"
+      - name: Logs
+        if: always()
+        run: |
+          tail -5 "$RUNNER_TEMP/sshd/log" "$RUNNER_TEMP/far.log" "$RUNNER_TEMP"/near-*.log || true
+          tail -20 "$RUNNER_TEMP/studio.log" || true

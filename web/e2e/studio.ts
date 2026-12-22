@@ -168,8 +168,35 @@ export async function startStudio(
     )
   }
 
+  // Spike: the tests reach this Studio through spike/near, over ssh.
+  let farURL = url
+  if (process.env.SPIKE_SSH_HOST && !keychainLocked && !inner) {
+    const login = `SANDBOX_STUDIO_HOME=${home} DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/bus ${studioBinary} -addr ${addr} login-url`
+    const near = spawn(
+      process.env.SPIKE_NEAR!,
+      ["-listen", `127.0.0.1:${port + 5}`, "-host", process.env.SPIKE_SSH_HOST, "-far", addr, "-login", login],
+      { stdio: ["ignore", "pipe", "inherit"], detached: true }
+    )
+    const killNear = () => {
+      try {
+        process.kill(-near.pid!, "SIGKILL")
+      } catch {
+        // gone
+      }
+    }
+    process.once("exit", killNear)
+    proc.once("exit", killNear)
+    farURL = await new Promise<string>((resolve, reject) => {
+      near.stdout.on("data", (d: Buffer) => {
+        const m = /ready (\S+)/.exec(d.toString())
+        if (m) resolve(m[1])
+      })
+      near.once("exit", () => reject(new Error("near ended")))
+    })
+  }
+
   return {
-    url,
+    url: farURL,
     home,
     stop,
     unlockKeychain: () => rm(lock, { force: true }),
