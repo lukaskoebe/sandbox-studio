@@ -210,12 +210,11 @@ test("Details shows how full each disk is, and their sizes while it is off", asy
   )
   await expect(meter("Root")).toHaveAttribute(
     "aria-valuetext",
-    "3.0 GB used, 5.0 GB free"
+    "1.0 GB used, 3.0 GB free"
   )
-  // The root disk's size is its filesystem's, as Studio doesn't set it.
   await expect(
     disks.getByRole("listitem").filter({ hasText: "Root" })
-  ).toContainText("8.0 GB")
+  ).toContainText("4 GiB")
 
   // A nearly full disk says so in words as well as in its colour.
   await api.json("PUT", `/api/e2e/sandboxes/${id}/disks`, {

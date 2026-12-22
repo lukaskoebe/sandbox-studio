@@ -233,6 +233,12 @@ func (m *Manager) RestoreCheckpoint(ctx context.Context, envID, id, checkpointID
 			return View{}, m.rollbackRestore(ctx, sb, op, candidateName, ErrCheckpointState)
 		}
 	}
+	// A checkpoint from before the root disk was enlarged has the smaller one.
+	if sb.RootMiB > 0 {
+		if err := m.Runtime.GrowRootDisk(ctx, candidateName, uint32(sb.RootMiB)); err != nil {
+			return View{}, m.rollbackRestore(ctx, sb, op, candidateName, err)
+		}
+	}
 	// Drop any candidate session that connected during SDK restoration, then leave the
 	// listener available for a later Start.
 	if err := m.resetHub(sb.ID); err != nil {

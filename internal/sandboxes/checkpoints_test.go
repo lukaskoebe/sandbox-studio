@@ -545,6 +545,7 @@ type fakeSandboxRuntime struct {
 	onRemove           func(string)
 	guestBoots         bool                    // a created VM's agent connects to its socket and answers, see answerGuest
 	sizes              map[string]runtime.Size // by VM name: the CPUs and memory it is configured with
+	roots              map[string]uint32       // by VM name: the root disk it was made with or enlarged to
 	liveResize         bool                    // a running VM takes a resize live, see Resize
 }
 
@@ -554,6 +555,7 @@ func newFakeSandboxRuntime() *fakeSandboxRuntime {
 		checkpoints: make(map[string]bool),
 		failures:    make(map[string]error),
 		sizes:       make(map[string]runtime.Size),
+		roots:       make(map[string]uint32),
 	}
 }
 
@@ -561,6 +563,7 @@ func (f *fakeSandboxRuntime) Create(_ context.Context, name string, spec runtime
 	f.record("create:" + name)
 	f.mu.Lock()
 	f.sizes[name] = runtime.Size{CPUs: spec.CPUs, MemoryMiB: spec.MemoryMiB}
+	f.roots[name] = spec.RootMiB
 	f.mu.Unlock()
 	f.setStatus(name, runtime.StatusRunning)
 	if err := f.failure("create:" + name); err != nil {
@@ -690,6 +693,24 @@ func (f *fakeSandboxRuntime) configuredSize(name string) runtime.Size {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.sizes[name]
+}
+
+// GrowRootDisk enlarges a VM's root disk in place.
+func (f *fakeSandboxRuntime) GrowRootDisk(_ context.Context, name string, sizeMiB uint32) error {
+	f.record("grow-root:" + name)
+	if err := f.failure("grow-root:" + name); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.roots[name] = sizeMiB
+	return nil
+}
+
+func (f *fakeSandboxRuntime) root(name string) uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.roots[name]
 }
 
 func (f *fakeSandboxRuntime) Remove(_ context.Context, name string) error {
