@@ -821,6 +821,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Studio repositories: live/approvals in the computers' checkouts, and the activity log
 	// committed once a day, and what waits of it as Studio stops.
 	go gitRemote.RunStudioLive(ctx)
+	go gitRemote.RunRepositoryCopies(ctx) // the copies off this computer, where the user has one
 	activityDone := make(chan struct{})
 	go func() { defer close(activityDone); gitRemote.RunStudioActivity(ctx) }()
 	defer func() {
@@ -925,7 +926,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 				log.Warn("doctor: count SSH agent forges", "err", err)
 			}
 			r := doctorCheck(ctx, p.Data, image, addr, true, agentForges, embedder, st.AllSandboxes)
-			return r.With(remoteAccess.Checks(ctx)...)
+			return r.With(remoteAccess.Checks(ctx)...).With(gitRemote.CopyChecks(ctx)...)
 		}}
 	// The old base images the user can remove (docs/sandboxes.md#freeing-space): never what new
 	// computers and browsers are made from.

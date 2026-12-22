@@ -207,6 +207,7 @@ func (s *Server) registerEnvironmentRepo(api huma.API, mux *http.ServeMux) {
 		return &struct{ Body store.Environment }{e}, nil
 	})
 
+	s.registerRepositoryCopy(api)
 	huma.Register(api, huma.Operation{
 		OperationID: "getEnvironmentRepositoryRemote", Method: http.MethodGet, Path: "/api/environments/{env}/settings/repository/remote", Tags: tags,
 		Summary:     "Clone the environment's repository",

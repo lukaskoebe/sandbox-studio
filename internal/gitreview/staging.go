@@ -220,12 +220,29 @@ func (rm *remote) pushUpstream(ctx context.Context, r *git.Repository, p store.G
 		return "", fmt.Errorf("staged objects: %w", err)
 	}
 	ignore = append(ignore, hashes(mirror)...)
-	objs, err := revlist.Objects(r.Storer, []plumbing.Hash{newHash}, ignore)
+	n, err := send(ctx, sess, ar, r, name, current, newHash, ignore)
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		// The push left out what a branch of the forge had, and the forge lists it no more.
+		return "", errors.New("the push builds on commits the forge no longer lists; the agent has to fetch and push again")
+	}
 	if err != nil {
-		return "", fmt.Errorf("staged objects: %w", err)
+		return "", err
+	}
+	if err := r.Storer.SetReference(plumbing.NewHashReference(name, newHash)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("pushed %s to %s (%d objects)", short(p.NewSHA), name.Short(), n), nil
+}
+
+// send moves the forge's branch name from old to new over sess, whose advertisement was ar, with
+// a pack of r's objects that nothing in ignore reaches. It returns how many it sent.
+func send(ctx context.Context, sess transport.ReceivePackSession, ar *packp.AdvRefs, r *git.Repository, name plumbing.ReferenceName, old, new plumbing.Hash, ignore []plumbing.Hash) (int, error) {
+	objs, err := revlist.Objects(r.Storer, []plumbing.Hash{new}, ignore)
+	if err != nil {
+		return 0, fmt.Errorf("the objects to send: %v", err)
 	}
 	req := packp.NewReferenceUpdateRequestFromCapabilities(ar.Capabilities)
-	req.Commands = []*packp.Command{{Name: name, Old: current, New: newHash}}
+	req.Commands = []*packp.Command{{Name: name, Old: old, New: new}}
 	pr, pw := io.Pipe()
 	req.Packfile = pr
 	done := make(chan error, 1)
@@ -239,20 +256,13 @@ func (rm *remote) pushUpstream(ctx context.Context, r *git.Repository, p store.G
 	if encErr := <-done; encErr != nil && !errors.Is(encErr, io.ErrClosedPipe) && (err == nil || errors.Is(encErr, plumbing.ErrObjectNotFound)) {
 		err = encErr
 	}
-	if errors.Is(err, plumbing.ErrObjectNotFound) {
-		// The push left out what a branch of the forge had, and the forge lists it no more.
-		return "", errors.New("the push builds on commits the forge no longer lists; the agent has to fetch and push again")
-	}
 	if err != nil {
-		return "", err
+		return 0, err
 	}
 	if rs != nil {
 		if err := rs.Error(); err != nil {
-			return "", err
+			return 0, err
 		}
 	}
-	if err := r.Storer.SetReference(plumbing.NewHashReference(name, newHash)); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("pushed %s to %s (%d objects)", short(p.NewSHA), name.Short(), len(objs)), nil
+	return len(objs), nil
 }

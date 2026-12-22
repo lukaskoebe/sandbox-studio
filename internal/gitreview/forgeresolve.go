@@ -130,7 +130,7 @@ func (s *Service) toolPullRequestResolve(ctx context.Context, sb store.Sandbox, 
 	if _, ok := rv.(ThreadResolver); !ok {
 		return nil, integrations.ToolError("%s has no API to resolve review threads with; reply on the pull request with `studio pr comment` instead", f.Name)
 	}
-	owner, repo, err := in.split(f.Kind)
+	owner, repo, err := in.split(ctx, s, f)
 	if err != nil {
 		return nil, err
 	}

@@ -176,7 +176,7 @@ func TestEditRepoFileTiers(t *testing.T) {
 		{path: "README.md", never: true},
 		{path: "memory/README.md", never: true},
 		{path: "memory/shared/project/webshop.md", never: true},
-		{path: "secrets.md", never: true},
+		{path: "activity/2026-12.csv", never: true},
 		{path: "live/approvals.md", never: true},
 		{path: "memory/../soul.md", never: true},
 		{path: "../outside.md", never: true},

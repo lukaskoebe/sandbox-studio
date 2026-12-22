@@ -157,6 +157,11 @@ func TestClasses(t *testing.T) {
 		"notes.txt: error[layout]")
 	expect(t, tr.push(Branch, tr.commit(tr.tip, map[string]string{"live/index.md": "x"})),
 		"live/index.md: error[layout]: live/ is written by Studio")
+	// What Studio never read has no place, and the refusal names the command that works.
+	expect(t, tr.push(Branch, tr.commit(tr.tip, map[string]string{"reminders/call.md": "x"})),
+		"reminders/call.md: error[layout]: Studio reads no reminders from files: `studio remind` sets one")
+	expect(t, tr.push(Branch, tr.commit(tr.tip, map[string]string{"secrets.md": "x"})),
+		"secrets.md: error[layout]: nothing in the Studio repository goes here")
 
 	soul := tr.commit(tr.tip, map[string]string{"soul.md": "Be brief.\n"})
 	expect(t, tr.push(Branch, soul), "soul.md: error[gated]: this file changes on main only with the user's approval: `studio soul propose`")

@@ -3966,6 +3966,48 @@
         ],
         "type": "object"
       },
+      "CopyBranch": {
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "description": "The branch it is copied to, once it was",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit last copied",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the last try failed",
+            "type": "string"
+          },
+          "failingSince": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The environment's or the teammate's name",
+            "type": "string"
+          },
+          "pending": {
+            "description": "It changed since it was last copied",
+            "type": "boolean"
+          },
+          "pushedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "teammateId": {
+            "description": "Empty for the environment's own repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pending"
+        ],
+        "type": "object"
+      },
       "CopyProgress": {
         "additionalProperties": false,
         "properties": {
@@ -3993,6 +4035,37 @@
           "tree",
           "bytes",
           "totalBytes"
+        ],
+        "type": "object"
+      },
+      "CopyStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "forge": {
+            "description": "Its name",
+            "type": "string"
+          },
+          "forgeId": {
+            "description": "The forge the copy is on; empty without a copy",
+            "type": "string"
+          },
+          "repositories": {
+            "description": "What is copied: the environment's repository, if its settings live in one, and each teammate's",
+            "items": {
+              "$ref": "#/components/schemas/CopyBranch"
+            },
+            "type": "array"
+          },
+          "repository": {
+            "description": "The repository there",
+            "type": "string"
+          }
+        },
+        "required": [
+          "forgeId",
+          "forge",
+          "repository",
+          "repositories"
         ],
         "type": "object"
       },
@@ -17682,6 +17755,30 @@
           "branches",
           "installs",
           "conflicts"
+        ],
+        "type": "object"
+      },
+      "RepositoryCopyInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "forgeId": {
+            "description": "One of the environment's forges",
+            "type": "string"
+          },
+          "private": {
+            "description": "You know nobody else reads it: needed for a forge without an API, which Studio can't ask",
+            "type": "boolean"
+          },
+          "repository": {
+            "description": "The repository's path there, such as owner/repo. It must exist and be private",
+            "maxLength": 800,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "forgeId",
+          "repository"
         ],
         "type": "object"
       },
@@ -40040,6 +40137,183 @@
           "environments"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/settings/repository/copy": {
+      "delete": {
+        "operationId": "stopRepositoryCopy",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop copying the Studio repositories; what was copied stays there. Only on this computer.",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "local"
+      },
+      "get": {
+        "description": "forgeId is empty without a copy; repositories then lists what one would hold.",
+        "operationId": "getRepositoryCopy",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Where the copy of the Studio repositories goes, and what of it is up to date",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Studio pushes main of the environment's repository (branch environment) and of each teammate's (teammate/\u003cname\u003e) to one private repository, within a minute or two of a change, one way and never by force. It looks at the repository first: Studio's credential may push to it, and nobody else may read it, which it asks again before every push. No computer reaches it through Studio. Only on this computer.",
+        "operationId": "setRepositoryCopy",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryCopyInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Keep a copy of the Studio repositories on a forge",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/settings/repository/copy/push": {
+      "post": {
+        "operationId": "pushRepositoryCopy",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Copy what changed now, also what failed a moment ago; why something still fails is in the answer",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/environments/{env}/settings/repository/file": {

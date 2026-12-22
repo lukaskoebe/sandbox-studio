@@ -376,6 +376,13 @@ func (s *Store) DeleteForge(ctx context.Context, envID, id string) error {
 	if err != nil {
 		return err
 	}
+	var copied string
+	if err := tx.QueryRowContext(ctx, "SELECT IFNULL(MAX(repository), '') FROM repo_copies WHERE forge_id = ?", id).Scan(&copied); err != nil {
+		return err
+	}
+	if copied != "" {
+		return errForgeKeepsCopy(copied)
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM forges WHERE environment_id = ? AND id = ?", envID, id); err != nil {
 		return err
 	}

@@ -14,7 +14,7 @@ import (
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
 // A release that changes a format raises it and commits the migration as Studio (Upgrade).
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 // schemaNotes say what each layout version changed, as the message of the commit that brings
 // a repository to it.
@@ -42,6 +42,8 @@ var schemaNotes = map[int]string{
 	7: "apps/<name>/app.yaml is an app you keep for the user: a page of this repository, or a program in your\n" +
 		"computer, which jobs/<name>.yaml describes. The user approves the app; its page, its code and its job\n" +
 		"are yours to change. apps/README.md has the format.",
+	8: "reminders/, watches/, secrets.md, chats/ and tools/shell/ are gone from the layout: Studio never read or\n" +
+		"wrote them. `studio remind` sets a reminder; a watch is started with the MCP tool it watches.",
 }
 
 // Class says who may change a file and how.
@@ -180,6 +182,10 @@ func layoutHint(p string) string {
 		return "a task has task.md, schedule and notes/<yyyy-mm-dd>.md in tasks/<name>/"
 	case "apps":
 		return "an app is one file, apps/<name>/app.yaml; its page and its code go in projects/<name>/"
+	case "reminders":
+		return "Studio reads no reminders from files: `studio remind` sets one"
+	case "watches":
+		return "Studio reads no watches from files: `studio mcp watch` starts one"
 	case "jobs":
 		return "a job is one file, jobs/<name>.yaml"
 	}

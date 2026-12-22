@@ -288,6 +288,10 @@ commands and hooks in `internal/agentcall/lint.go` and `studiohook.go`, the view
 `internal/api/studio_repo.go`; design and phases in
 [the Studio repository](design/studio-repository.md).
 
+A private repository on one of the environment's forges can hold a copy of these repositories
+([a copy off this computer](design/studio-repository.md#a-copy-off-this-computer)). Studio pushes
+to it with the forge's credential, and the virtual remote refuses it to every computer.
+
 ## Cloning into a sandbox
 
 The setup's sandbox step can clone repositories of a forge into the new sandbox, so it

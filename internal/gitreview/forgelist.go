@@ -148,7 +148,7 @@ func (s *Service) toolPullRequestList(ctx context.Context, sb store.Sandbox, par
 	if err != nil {
 		return nil, err
 	}
-	owner, repo, err := splitRepository(f.Kind, in.Repository)
+	owner, repo, err := s.splitRepository(ctx, f, in.Repository)
 	if err != nil {
 		return nil, err
 	}

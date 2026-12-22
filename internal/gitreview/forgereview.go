@@ -123,11 +123,15 @@ func (s *Service) reviewForge(ctx context.Context, envID, name string) (store.Fo
 	return f, rv, nil
 }
 
-// splitRepository splits a tool's repository argument, owner/repo, on a forge of kind.
-func splitRepository(kind, repository string) (string, string, error) {
+// splitRepository splits a tool's repository argument, owner/repo, on f. It refuses the user's
+// copy of the Studio repositories, which computers don't reach.
+func (s *Service) splitRepository(ctx context.Context, f store.Forge, repository string) (string, string, error) {
 	owner, repo, ok := splitPath(strings.Trim(repository, "/"))
-	if !ok || badOwner(kind, owner) {
+	if !ok || badOwner(f.Kind, owner) {
 		return "", "", integrations.ToolError("repository is owner/repo, not %q", repository)
+	}
+	if s.isCopy(ctx, f, target{owner: owner, repo: repo}.path()) {
+		return "", "", integrations.ToolError("%s", copyRefusal)
 	}
 	return owner, repo, nil
 }
@@ -139,8 +143,8 @@ type pullRequestArgs struct {
 	Number     int    `json:"number"`
 }
 
-func (in pullRequestArgs) split(kind string) (string, string, error) {
-	owner, repo, err := splitRepository(kind, in.Repository)
+func (in pullRequestArgs) split(ctx context.Context, s *Service, f store.Forge) (string, string, error) {
+	owner, repo, err := s.splitRepository(ctx, f, in.Repository)
 	if err != nil {
 		return "", "", err
 	}
@@ -164,7 +168,7 @@ func (s *Service) toolPullRequestRead(ctx context.Context, sb store.Sandbox, par
 	if err != nil {
 		return nil, err
 	}
-	owner, repo, err := in.split(f.Kind)
+	owner, repo, err := in.split(ctx, s, f)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +251,7 @@ func (s *Service) toolPullRequestReview(ctx context.Context, sb store.Sandbox, p
 	if err != nil {
 		return nil, err
 	}
-	owner, repo, err := in.split(f.Kind)
+	owner, repo, err := in.split(ctx, s, f)
 	if err != nil {
 		return nil, err
 	}
