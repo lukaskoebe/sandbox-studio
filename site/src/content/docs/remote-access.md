@@ -92,6 +92,21 @@ A passkey belongs to the name the phone opens Studio by, such as `my-pc.lan`. A 
 
 While a Studio page is open on the phone, it notifies you of new approvals, as on the computer: allow notifications when Studio asks, or in **Settings → Notifications**. On an iPhone, add Studio to the Home Screen first: Safari notifies only for Home Screen apps. Studio doesn't send push notifications to a closed page, since those go through Apple's or Google's push service.
 
+### Previews on the phone
+
+A phone can open what runs on a computer's port, such as the website your teammate is working on. It is off until you turn it on:
+
+1. On the computer running Studio, tick **Open previews on your devices** in **Settings → Remote access**. Studio needs a name there, such as `my-pc.lan`. [Previews](../sandboxes/#open-a-preview) have to be on too, in **Settings → General**.
+2. On the phone, open the computer's **Preview** tab, choose the port, and tap **Open in new tab**. A link to `localhost:3000` in a chat opens it too.
+
+- Each preview gets its own port, from 17900 to 18099. If the computer has a firewall, let these ports in on your home network.
+- While this is on, devices reach Studio by its name only, no longer by an address such as `192.168.178.20`. A phone paired by the address pairs again by the name.
+- The phone needs Studio's certificate, also if Studio itself uses [your own](#your-own-certificate-such-as-tailscales).
+- After eight hours, open the preview from Studio again.
+- A page whose script calls another port as `localhost` doesn't reach it from the phone. Let the development server pass those calls on, as Vite's `server.proxy` does. Scripts see no cookies there, and service workers don't run.
+
+What runs in a computer is your teammate's work, so treat it like any other website: it can't reach Studio or the other previews, but don't type a password of yours into it. If you open other services at the same address, such as a home automation server on this computer, the page may be able to read cookies they leave for scripts. Untick the switch to close all previews on all devices at once.
+
 ### Without a connection
 
 A paired phone keeps what it last showed, so Studio still opens when the phone has no network or the computer is off. A bar at the top says **Offline: as of 14:02**. You can read Home, what needs you, your teammates and their artifact lists, and the last 200 entries of the 20 most recent chats. Pictures, files, changes, terminals and settings need Studio.

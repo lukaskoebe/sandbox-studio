@@ -8,6 +8,10 @@
   page is that Studio's own, so the versions may differ. When a connection is gone, Studio says why
   and connects again by itself. Previews, apps with a program and DevTools of the other Studio still
   open on its own computer only.
+- **Previews on your phone.** With **Open previews on your devices** in Settings → Remote access, a
+  paired phone or tablet opens what runs on a computer's port, such as the website a teammate works
+  on, in a tab of its own. It is off until you turn it on, and each preview is kept apart from Studio
+  and from the others.
 
 ## v0.53.0 — 2026-12-23
 

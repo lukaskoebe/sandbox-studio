@@ -213,6 +213,8 @@ type statusView struct {
 	// OfflineDays is how many days after this answer the device may show what it kept of Studio
 	// without a connection; 0, also for a device that isn't signed in, is not at all.
 	OfflineDays int `json:"offlineDays"`
+	// Previews: devices may open previews of the ports of computers.
+	Previews bool `json:"previews"`
 }
 
 func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) {
@@ -222,7 +224,7 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) 
 	}
 	rpID, _, _ := relyingParty(r)
 	out := statusView{Remote: true, Tier: Steer, PasskeyName: rpID, URL: s.URL()}
-	offlineDays := s.OfflineDays()
+	offlineDays, previews := s.OfflineDays(), s.previewsOpen()
 	ds := &s.Devices
 	ds.mu.Lock()
 	d, state := ds.fromCookieLocked(w, r, ip)
@@ -231,7 +233,7 @@ func (s *Server) serveStatus(w http.ResponseWriter, r *http.Request, ip string) 
 		out.Device = &v
 		out.Authenticated, out.SignIn = state != cookieSignedOut, state == cookieSignedOut
 		if out.Authenticated {
-			out.OfflineDays = offlineDays
+			out.OfflineDays, out.Previews = offlineDays, previews
 		}
 		if rpID != "" && d.usable(rpID) {
 			out.Tier = StepUp

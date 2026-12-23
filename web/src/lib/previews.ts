@@ -2,6 +2,7 @@ import { toast } from "sonner"
 import { errorMessage, fetchClient } from "@/lib/api/client"
 import { connected, notHereYet } from "@/lib/connected"
 import { inApp, openExternal } from "@/lib/desktop"
+import { onDevice } from "@/lib/remote"
 
 /** Preview URLs live on *.localhost, which only resolves on the machine running Studio. */
 export const onStudioMachine = ["localhost", "127.0.0.1", "[::1]"].includes(
@@ -64,6 +65,23 @@ export async function previewLoginURL(
   return target.href
 }
 
+/** The one-time address at which this paired device opens a preview (docs/design/apps.md). */
+async function devicePreviewURL(
+  env: string,
+  id: string,
+  port: number,
+  path?: string
+): Promise<string> {
+  const { data, error } = await fetchClient.POST(
+    "/api/environments/{env}/sandboxes/{id}/previews/{port}/device-login",
+    { params: { path: { env, id, port }, query: path ? { path } : undefined } }
+  )
+  if (error) throw new Error(errorMessage(error))
+  if (new URL(data.url).protocol !== "https:")
+    throw new Error("Studio returned an invalid preview address.")
+  return data.url
+}
+
 /**
  * Opens a preview in a new tab. The tab opens first, while the click still counts as a
  * user gesture, and goes to the login URL once Studio returns it.
@@ -87,7 +105,10 @@ export async function openPreviewTab(
     return
   }
   await openInTab(
-    () => previewLoginURL(env, id, port, { fresh, path }),
+    () =>
+      onDevice()
+        ? devicePreviewURL(env, id, port, path)
+        : previewLoginURL(env, id, port, { fresh, path }),
     "Could not open preview"
   )
 }

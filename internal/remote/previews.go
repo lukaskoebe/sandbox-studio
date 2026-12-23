@@ -115,6 +115,13 @@ func (s *Server) SetPreviews(ctx context.Context, on bool) (Access, error) {
 	return s.View(ctx)
 }
 
+// previewsOpen reports whether devices may open previews now.
+func (s *Server) previewsOpen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.previewsOn && s.byName
+}
+
 const noNameForPreviews = "devices open Studio by this computer's address, which previews need for themselves. Give Studio a name first"
 
 // ErrPreviewsOff is a device asking for a preview while the switch is off.

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
+  BroadcastIcon,
   CertificateIcon,
   CloudSlashIcon,
   DeviceMobileIcon,
@@ -139,14 +140,15 @@ export function RemoteSettings() {
               role="note"
               className="max-w-3xl text-xs/relaxed text-muted-foreground"
             >
-              Apps are open to your devices at this computer&apos;s address, so
-              Studio answers by its name only.
+              Apps or previews are open to your devices at this computer&apos;s
+              address, so Studio answers by its name only.
             </p>
           )}
           <ListenSection v={v} />
           {v.ca && <CertificateSection v={v} />}
           {v.ca && <OwnCertificateSection v={v} />}
           <DevicesSection v={v} />
+          {v.ca && <PreviewsSection v={v} />}
           <OfflineSection v={v} />
           <LogSection />
         </>
@@ -1295,6 +1297,44 @@ function DevicesSection({ v }: { v?: RemoteAccess }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </section>
+  )
+}
+
+/** Whether paired devices open previews of the ports of computers. */
+function PreviewsSection({ v }: { v: RemoteAccess }) {
+  const refresh = useRefresh()
+  const save = $api.useMutation("put", "/api/remote/previews", {
+    onSuccess: refresh,
+    onError: (err) =>
+      toast.error("Could not change previews on devices", {
+        description: errorMessage(err),
+      }),
+  })
+  const on = save.isPending ? save.variables.body.on : v.previews
+  return (
+    <section className="grid gap-2" aria-label="Previews">
+      <SectionHeader title="Previews" icon={BroadcastIcon} />
+      <label className="flex items-start gap-2 text-xs/relaxed">
+        <Checkbox
+          checked={on}
+          disabled={save.isPending || (!v.on && !on)}
+          onCheckedChange={(next) =>
+            save.mutate({ body: { on: next === true } })
+          }
+          className="mt-0.5"
+        />
+        <span className="grid gap-0.5">
+          <span className="font-medium">Open previews on your devices</span>
+          <span className="text-muted-foreground">
+            A paired device can then open what runs on a computer&apos;s port,
+            in a tab of its own. Each preview gets a port here, from{" "}
+            {v.defaultPort + 10019} on, which a firewall has to let in. Devices
+            reach Studio by its name only, no longer by its address: one paired
+            by the address pairs again.
+          </span>
+        </span>
+      </label>
     </section>
   )
 }
