@@ -653,7 +653,7 @@ func (s *Service) dialStdio(ctx context.Context, e endpoint, computer string, op
 		}
 		return nil, maskErr(err, e.Secrets)
 	}
-	u := &upstream{cs: cs, config: e.hash(), status: &statusLog{}, idle: processIdleFor(m),
+	u := &upstream{cs: cs, config: e.hash(), idle: processIdleFor(m),
 		proc: &brokerProc{server: m, brokerID: sb.ID, computer: req.Computer, started: time.Now()}}
 	u.used.Store(time.Now().Unix())
 	return u, nil

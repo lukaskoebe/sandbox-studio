@@ -12,6 +12,8 @@
   for more. **Send without deciding** is now **Send now, decide later**, under the note.
 - **Fixed: Back did nothing on a phone** in a chat you had switched to from a push, a file or an
   artifact. It leaves the chat now, and the tab still opens where you were.
+- **Fixed: an MCP server that asks for more access could show as a plain error**, without the card
+  to sign in again, when another request to it was answered at the same moment.
 - **Fixed: a browser action allowed once could go through twice.** An agent that was quick to go on
   after your answer could repeat the same click or entry within five minutes without asking.
 - **Markdown as on GitHub**, in chats and in the files a teammate writes: task lists with checkboxes,

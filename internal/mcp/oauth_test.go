@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -513,6 +515,46 @@ func TestOAuthStepUp(t *testing.T) {
 		t.Fatalf("after the step-up: %q", got)
 	}
 }
+
+// A call the server refuses is told so, though another request of its session is answered
+// before the call reads the refusal.
+func TestRefusalIsTheCallsOwn(t *testing.T) {
+	answer := func(code int) *headerTransport {
+		return &headerTransport{status: &statusLog{}, base: roundTrip(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: code, Header: http.Header{"Www-Authenticate": {`Bearer error="insufficient_scope", scope="admin"`}},
+				Body: http.NoBody, Request: req}, nil
+		})}
+	}
+	refuse, accept := answer(http.StatusForbidden), answer(http.StatusAccepted)
+	accept.status = refuse.status
+	send := func(ctx context.Context, tr *headerTransport) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://mcp.example.com/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := tr.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	call, refusal := withRefusal(t.Context())
+	other, none := withRefusal(t.Context())
+	send(call, refuse)
+	send(call, accept) // a notification of the call's own
+	send(other, accept)
+	var re *refusedError
+	if err := refusal.err(); !errors.As(err, &re) || re.code != http.StatusForbidden || parseChallenge(re.header).Scope != "admin" {
+		t.Fatalf("the refused call got %v", err)
+	}
+	if err := none.err(); err != nil {
+		t.Fatalf("the other call got %v", err)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // TestOAuthSignOut: Sign out revokes both tokens and deletes them.
 func TestOAuthSignOut(t *testing.T) {
