@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.54.0 — 2026-12-24
 
 - **A teammate's browser is much smoother to watch and to use.** The live view shows up to 60 pictures
   a second instead of 30, a mouse wheel glides instead of jumping, and moves and clicks go out without
