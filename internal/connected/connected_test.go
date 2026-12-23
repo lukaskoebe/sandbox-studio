@@ -692,6 +692,19 @@ func TestPreviewsOfOthers(t *testing.T) {
 	if _, got := get("3000-mine"); strings.Contains(got, "opened") || strings.Contains(got, "Open this preview again") {
 		t.Errorf("a preview of a computer here: %s", got)
 	}
+	// Nor does what a third Studio says about one of the second's.
+	f2 := newFar(t)
+	other, err := n.Add(t.Context(), New{Host: "office", Port: portOf(f2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head2 := map[string]string{"Cookie": n.open(other.ID), "Origin": "http://" + n.host(other.ID)}
+	if resp, _ := n.do("POST", other.ID, "/api/environments/main/sandboxes/theirs/previews/3000/open", head2); resp.StatusCode != 200 {
+		t.Fatalf("open at the third: %d", resp.StatusCode)
+	}
+	if _, got := get("3000-theirs"); !strings.Contains(got, "at="+n.host(id)) {
+		t.Errorf("the third Studio took the preview: %s", got)
+	}
 	// They go with the connection.
 	if err := n.Remove(t.Context(), id); err != nil {
 		t.Fatal(err)

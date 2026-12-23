@@ -94,6 +94,12 @@ func (s *Service) learn(resp *http.Response, k *conn) {
 	if s.owners.m == nil || len(s.owners.m) >= maxOwners {
 		s.owners.m = map[string]string{}
 	}
+	// Nor does one Studio take over the address of another that is still connected.
+	if id := s.owners.m[name]; id != "" {
+		if _, err := s.conn(id); err == nil {
+			return
+		}
+	}
 	s.owners.m[name] = k.studio().ID
 }
 
