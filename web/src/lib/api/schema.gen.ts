@@ -3384,6 +3384,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/sandboxes/{id}/previews/{port}/device-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the address at which this paired device opens a preview
+         * @description The preview has an origin of its own there, with a sign-in of its own for 8 hours. 409 when devices may not open previews (setRemotePreviews), and for a request from the computer running Studio, which uses openPreview.
+         */
+        post: operations["openPreviewOnDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/sandboxes/{id}/previews/{port}/open": {
         parameters: {
             query?: never;
@@ -5642,6 +5662,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/remote/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let paired devices open previews
+         * @description Each preview a device opens gets a port of its own at this computer's address, from where it reaches neither Studio nor another preview (docs/design/apps.md). Studio then answers devices by its names only, and needs one (422). Off ends what devices have open. Only on the host.
+         */
+        put: operations["setRemotePreviews"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/remote/unticked": {
         parameters: {
             query?: never;
@@ -6314,7 +6354,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Access: {
-            /** @description Apps are open to devices at this computer's address, so Studio answers by its names only */
+            /** @description Apps or previews are open to devices at this computer's address, so Studio answers by its names only */
             byName: boolean;
             /** @description The CA devices trust; absent before the first is made */
             ca?: components["schemas"]["CAView"];
@@ -6349,6 +6389,8 @@ export interface components {
             on: boolean;
             /** @description Your own certificate, such as tailscale cert's for a tailnet name; absent without one */
             ownCert?: components["schemas"]["OwnCertView"];
+            /** @description Paired devices may open previews of the ports of computers */
+            previews: boolean;
             /** @description Why an address isn't listened on, such as a port in use */
             problems: string[];
             /** @description The router's name for this computer, when one resolves to an address the listener binds */
@@ -8144,6 +8186,10 @@ export interface components {
         DeviceCode: {
             code: string;
             host: string;
+            url: string;
+        };
+        DevicePreviewOut: {
+            /** @description Opens the preview in a tab of its own; works once, within a minute */
             url: string;
         };
         Diagnostic: {
@@ -12679,6 +12725,10 @@ export interface components {
             ip?: string;
             /** @enum {string} */
             kind: "paired" | "denied" | "revoked" | "expired" | "new-ip" | "failed" | "passkey-added" | "passkey-removed" | "signed-in" | "step-up";
+        };
+        RemotePreviewsInBody: {
+            /** @description Paired devices may open previews */
+            on: boolean;
         };
         Removal: {
             /** Format: date-time */
@@ -23811,6 +23861,45 @@ export interface operations {
             };
         };
     };
+    openPreviewOnDevice: {
+        parameters: {
+            query?: {
+                /** @description The page to land on, a path such as /login; the root when empty */
+                path?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+                /** @description Preview port */
+                port: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePreviewOut"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     openPreview: {
         parameters: {
             query?: {
@@ -29237,6 +29326,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PairingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setRemotePreviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemotePreviewsInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
                 };
             };
             /** @description Error */

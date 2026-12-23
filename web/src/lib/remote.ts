@@ -46,6 +46,8 @@ export type RemoteState = {
   passkeyName?: string
   /** The address devices should open, by the listener's name. */
   url?: string
+  /** The host lets devices open previews of the ports of computers. */
+  previews?: boolean
 }
 
 /** What a device is told about a control only the host has. */
@@ -95,6 +97,7 @@ export function remoteStateOf(result: unknown): RemoteState {
     signIn?: unknown
     passkeyName?: unknown
     url?: unknown
+    previews?: unknown
   }
   const device =
     r.device && typeof r.device === "object" && "id" in r.device
@@ -108,6 +111,7 @@ export function remoteStateOf(result: unknown): RemoteState {
     signIn: r.signIn === true,
     passkeyName: typeof r.passkeyName === "string" ? r.passkeyName : undefined,
     url: typeof r.url === "string" ? r.url : undefined,
+    previews: r.previews === true,
   }
 }
 

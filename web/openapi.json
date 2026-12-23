@@ -5,7 +5,7 @@
         "additionalProperties": false,
         "properties": {
           "byName": {
-            "description": "Apps are open to devices at this computer's address, so Studio answers by its names only",
+            "description": "Apps or previews are open to devices at this computer's address, so Studio answers by its names only",
             "type": "boolean"
           },
           "ca": {
@@ -77,6 +77,10 @@
             "$ref": "#/components/schemas/OwnCertView",
             "description": "Your own certificate, such as tailscale cert's for a tailnet name; absent without one"
           },
+          "previews": {
+            "description": "Paired devices may open previews of the ports of computers",
+            "type": "boolean"
+          },
           "problems": {
             "description": "Why an address isn't listened on, such as a port in use",
             "items": {
@@ -113,6 +117,7 @@
           "offByFlag",
           "names",
           "byName",
+          "previews",
           "urlTrusted",
           "listening",
           "problems",
@@ -4943,6 +4948,19 @@
           "url",
           "host",
           "code"
+        ],
+        "type": "object"
+      },
+      "DevicePreviewOut": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "Opens the preview in a tab of its own; works once, within a minute",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -17376,6 +17394,19 @@
           "at",
           "kind",
           "count"
+        ],
+        "type": "object"
+      },
+      "RemotePreviewsInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "description": "Paired devices may open previews",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
         ],
         "type": "object"
       },
@@ -38567,6 +38598,85 @@
         "x-studio-tier": "step-up"
       }
     },
+    "/api/environments/{env}/sandboxes/{id}/previews/{port}/device-login": {
+      "post": {
+        "description": "The preview has an origin of its own there, with a sign-in of its own for 8 hours. 409 when devices may not open previews (setRemotePreviews), and for a request from the computer running Studio, which uses openPreview.",
+        "operationId": "openPreviewOnDevice",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Preview port",
+            "in": "path",
+            "name": "port",
+            "required": true,
+            "schema": {
+              "description": "Preview port",
+              "format": "int64",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The page to land on, a path such as /login; the root when empty",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "The page to land on, a path such as /login; the root when empty",
+              "maxLength": 2000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePreviewOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the address at which this paired device opens a preview",
+        "tags": [
+          "previews"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
     "/api/environments/{env}/sandboxes/{id}/previews/{port}/open": {
       "post": {
         "operationId": "openPreview",
@@ -47408,6 +47518,49 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "remote"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/remote/previews": {
+      "put": {
+        "description": "Each preview a device opens gets a port of its own at this computer's address, from where it reaches neither Studio nor another preview (docs/design/apps.md). Studio then answers devices by its names only, and needs one (422). Off ends what devices have open. Only on the host.",
+        "operationId": "setRemotePreviews",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemotePreviewsInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let paired devices open previews",
         "tags": [
           "remote"
         ],

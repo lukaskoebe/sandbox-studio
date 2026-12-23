@@ -64,6 +64,11 @@ type DeviceApp struct {
 	ID    string
 	Title string
 	Port  int
+	// SandboxID and SandboxPort are the computer and port of a preview (previews.go). An app of a
+	// teammate has none: Apps says where it runs. Reused: its port was another preview's.
+	SandboxID   string
+	SandboxPort int
+	Reused      bool
 }
 
 // Apps are the apps of teammates (apps.Service).
@@ -121,26 +126,28 @@ func (s *Server) CloseApp(id string) {
 	s.door.forget(id)
 }
 
-// deviceApps are the apps to open ports for. One that can't be told counts as closed.
+// deviceApps are the apps and previews to open ports for. An app that can't be told counts as
+// closed.
 func (s *Server) deviceApps(ctx context.Context) []DeviceApp {
+	previews := s.openPreviews(s.Devices.clock())
 	if s.Apps == nil {
-		return nil
+		return previews
 	}
 	list, err := s.Apps.ForDevices(ctx)
 	if err != nil {
 		s.logger().Warn("remote access: list the apps devices may open; none is open", "err", err)
-		return nil
+		return previews
 	}
-	return list
+	return append(list, previews...)
 }
 
 const noNameForApps = "Devices open Studio by this computer's address, which apps need for themselves. Give Studio a name in Settings → Remote access first."
 
 // openAppsLocked brings the ports of apps in line with the list and the addresses: those that
 // should be closed close, and new ones open. Studio gives up its address for them (byName), so
-// without a name for Studio none opens.
+// without a name for Studio none opens. It does so as soon as devices may open previews.
 func (s *Server) openAppsLocked(addrs []netip.Addr, apps []DeviceApp) (changed bool) {
-	byName := len(addrs) > 0 && len(apps) > 0 && len(s.names) > 0 && !isAddr(s.names[0])
+	byName := len(addrs) > 0 && (len(apps) > 0 || s.previewsOn) && len(s.names) > 0 && !isAddr(s.names[0])
 	changed = s.byName != byName
 	s.byName = byName
 	problems := map[string]string{}
@@ -211,6 +218,12 @@ func (s *Server) newAppPort(a DeviceApp, host string, raw net.Listener) *appPort
 				return nil, err
 			}
 			n, _ := strconv.Atoi(port)
+			if a.preview() {
+				if s.DialPreview == nil {
+					return nil, errors.New("previews aren't available")
+				}
+				return s.DialPreview(ctx, id, n)
+			}
 			return s.Apps.DialApp(ctx, id, n)
 		},
 		MaxIdleConnsPerHost:    8,
@@ -243,12 +256,7 @@ func (s *Server) FreeAppPort(used map[int]bool) (int, error) {
 	if len(s.names) == 0 || isAddr(s.names[0]) {
 		return 0, errors.New(noNameForApps)
 	}
-	var addrs []netip.Addr
-	for key := range s.listeners {
-		if ap, err := netip.ParseAddrPort(key); err == nil {
-			addrs = append(addrs, ap.Addr())
-		}
-	}
+	addrs := s.addrsLocked()
 	first := s.FirstAppPort
 	if first == 0 {
 		first = s.DefaultPort + 19 // 7900
@@ -288,6 +296,11 @@ func (s *Server) AppProblem(id string) string {
 // AppLogin returns the address at which the device opens an app: it works once, within a
 // minute. local is the address the device reached Studio on, whose port of the app it gets.
 func (s *Server) AppLogin(device, app string, local net.Addr) (string, error) {
+	return s.appLogin(device, app, "/", local)
+}
+
+// appLogin is AppLogin landing on the page next.
+func (s *Server) appLogin(device, app, next string, local net.Addr) (string, error) {
 	if !s.Devices.Paired(device) {
 		return "", errors.New("this device isn't paired")
 	}
@@ -309,7 +322,7 @@ func (s *Server) AppLogin(device, app string, local net.Addr) (string, error) {
 	if host == "" {
 		return "", errors.New("devices can't open this app now: turn on “Also on paired devices” for it on the computer running Studio")
 	}
-	token, err := s.door.issue(device, app, s.Devices.clock())
+	token, err := s.door.issue(device, app, next, s.Devices.clock())
 	if err != nil {
 		return "", err
 	}
@@ -326,6 +339,7 @@ type appDoor struct {
 
 type appTicket struct {
 	device, app string
+	next        string // the page to land on
 	expires     time.Time
 }
 
@@ -335,7 +349,7 @@ type appSession struct {
 	jar         *guestJar
 }
 
-func (d *appDoor) issue(device, app string, now time.Time) (string, error) {
+func (d *appDoor) issue(device, app, next string, now time.Time) (string, error) {
 	token, err := randomToken(32, base64.RawURLEncoding)
 	if err != nil {
 		return "", err
@@ -353,24 +367,25 @@ func (d *appDoor) issue(device, app string, now time.Time) (string, error) {
 	if len(d.tickets) >= maxAppTickets {
 		return "", errors.New("too many apps are being opened at once: try again in a minute")
 	}
-	d.tickets[sha256.Sum256([]byte(token))] = appTicket{device, app, now.Add(appTicketFor)}
+	d.tickets[sha256.Sum256([]byte(token))] = appTicket{device, app, next, now.Add(appTicketFor)}
 	return token, nil
 }
 
 // redeem turns a ticket for app into a session, which replaces the one the device had there and
-// takes over the app's cookies.
-func (d *appDoor) redeem(token, app string, now time.Time) (string, bool) {
+// takes over the app's cookies. first reports that the device had none there: it is new to the
+// app, as far as this run of Studio knows.
+func (d *appDoor) redeem(token, app string, now time.Time) (value, next string, first, ok bool) {
 	key := sha256.Sum256([]byte(token))
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	t, ok := d.tickets[key]
 	delete(d.tickets, key)
 	if !ok || t.app != app || !now.Before(t.expires) {
-		return "", false
+		return "", "", false, false
 	}
 	value, err := randomToken(32, base64.RawURLEncoding)
 	if err != nil {
-		return "", false
+		return "", "", false, false
 	}
 	n := &appSession{device: t.device, app: app, expires: now.Add(appSessionFor)}
 	for k, old := range d.sessions {
@@ -381,14 +396,14 @@ func (d *appDoor) redeem(token, app string, now time.Time) (string, bool) {
 			delete(d.sessions, k)
 		}
 	}
-	if n.jar == nil {
+	if first = n.jar == nil; first {
 		n.jar = newGuestJar()
 	}
 	if d.sessions == nil {
 		d.sessions = map[[32]byte]*appSession{}
 	}
 	d.sessions[sha256.Sum256([]byte(value))] = n
-	return value, true
+	return value, t.next, first, true
 }
 
 func (d *appDoor) session(value, app string, now time.Time) (*appSession, bool) {
@@ -459,17 +474,17 @@ func (s *Server) appGate(p *appPort) http.Handler {
 		case Upgrade(r) && (from != origin || site != "" && site != "same-origin"),
 			!Upgrade(r) && site != "same-origin" && site != "none",
 			!safeMethod(r.Method) && from != origin:
-			refuse(http.StatusForbidden, "Open this app from Studio.")
+			refuse(http.StatusForbidden, "Open this "+p.app.noun()+" from Studio.")
 			return
 		// A service worker would outlive the session, and answer in the gate's place.
 		case r.Header.Get("Service-Worker") != "":
-			refuse(http.StatusForbidden, "Apps on devices have no service workers.")
+			refuse(http.StatusForbidden, "Apps and previews on devices have no service workers.")
 			return
 		}
 		value, _ := singleCookie(r, appCookie+strconv.Itoa(p.app.Port))
 		sess, ok := s.door.session(value, p.app.ID, s.Devices.clock())
 		if !ok {
-			refuse(http.StatusUnauthorized, "Open this app from Studio.")
+			refuse(http.StatusUnauthorized, "Open this "+p.app.noun()+" from Studio.")
 			return
 		}
 		ctx, done, err := s.Devices.enter(r, sess.device, sess.expires)
@@ -483,11 +498,14 @@ func (s *Server) appGate(p *appPort) http.Handler {
 		}
 		defer done()
 		r = r.WithContext(ctx)
-		id, port, left, ok := s.Apps.EnterApp(w, r, p.app.ID, page)
-		if !ok {
-			return
+		id, port := p.app.SandboxID, p.app.SandboxPort
+		if !p.app.preview() {
+			var left func()
+			if id, port, left, ok = s.Apps.EnterApp(w, r, p.app.ID, page); !ok {
+				return
+			}
+			defer left()
 		}
-		defer left()
 		clear(w.Header()) // the proxy sets them on the app's answer: twice, a browser ignores some
 		proxy.ServeHTTP(finalOnly{w}, r.WithContext(context.WithValue(ctx, appPlaceKey{}, appPlace{id, port, sess.jar})))
 	})
@@ -521,9 +539,9 @@ func (ds *Devices) enter(r *http.Request, id string, expires time.Time) (context
 // serveAppLogin trades a ticket for a session. The cookie is Strict, which a browser doesn't send
 // on a redirect of a visit that began on another site, Studio's, so the page goes on by itself.
 func (s *Server) serveAppLogin(w http.ResponseWriter, r *http.Request, p *appPort) {
-	value, ok := s.door.redeem(r.URL.Query().Get("token"), p.app.ID, s.Devices.clock())
+	value, next, first, ok := s.door.redeem(r.URL.Query().Get("token"), p.app.ID, s.Devices.clock())
 	if !ok {
-		writeAppRefusal(w, http.StatusUnauthorized, "This link was used already or is too old. Open the app from Studio again.")
+		writeAppRefusal(w, http.StatusUnauthorized, "This link was used already or is too old. Open the "+p.app.noun()+" from Studio again.")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: appCookie + strconv.Itoa(p.app.Port), Value: value, Path: "/",
@@ -532,7 +550,12 @@ func (s *Server) serveAppLogin(w http.ResponseWriter, r *http.Request, p *appPor
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 	h.Set("Referrer-Policy", "no-referrer")
-	_ = appHopPage.Execute(w, p.app)
+	if p.app.Reused && first {
+		// What the port's last preview kept in this browser. Never "cookies": those of an address
+		// are its other ports' too.
+		h.Set("Clear-Site-Data", `"storage"`)
+	}
+	_ = appHopPage.Execute(w, struct{ Title, Next string }{p.app.Title, next})
 }
 
 // --- the proxy ------------------------------------------------------------------------------
@@ -604,6 +627,7 @@ func (s *Server) appProxy(p *appPort, origin string) http.Handler {
 			if resp.Request.Header.Get("Sec-Fetch-Mode") == "navigate" {
 				preview.InsertInPage(resp, appScriptTag)
 			}
+			s.countPreview(p.app, resp.StatusCode)
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -612,9 +636,25 @@ func (s *Server) appProxy(p *appPort, origin string) http.Handler {
 			}
 			s.logger().Debug("remote access: an app didn't answer", "app", p.app.ID, "err", err)
 			setAppPolicy(w.Header())
+			if p.app.preview() {
+				s.countPreview(p.app, http.StatusBadGateway)
+				writeAppRefusal(w, http.StatusBadGateway, fmt.Sprintf("Nothing answered on port %d. Start a server on the computer that listens there, then reload.", p.app.SandboxPort))
+				return
+			}
 			writeAppRefusal(w, http.StatusBadGateway, "The app didn't answer. Try again, or look at its logs in Studio.")
 		},
 	}
+}
+
+// countPreview counts an answer of a preview, as one on the computer running Studio is.
+func (s *Server) countPreview(a DeviceApp, status int) {
+	if !a.preview() || s.CountPreview == nil {
+		return
+	}
+	if status == http.StatusSwitchingProtocols {
+		status = 0
+	}
+	s.CountPreview(a.SandboxID, a.SandboxPort, status)
 }
 
 // appLocation is a redirect of an app as the device can follow it: the app knows itself as
@@ -720,12 +760,12 @@ const appPageHead = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;margin:15vh auto 0;max-width:30rem;padding:0 1.5rem}</style>`
 
 var appHopPage = template.Must(template.New("hop").Parse(appPageHead +
-	`<meta http-equiv="refresh" content="0;url=/"><title>{{.Title}}</title></head><body><p>Opening {{.Title}}… <a href="/">Go on</a></p></body></html>`))
+	`<meta http-equiv="refresh" content="0;url={{.Next}}"><title>{{.Title}}</title></head><body><p>Opening {{.Title}}… <a href="{{.Next}}">Go on</a></p></body></html>`))
 
 var appRefusalPage = template.Must(template.New("refusal").Parse(appPageHead + `<title>Sandbox Studio</title></head><body><p>{{.}}</p></body></html>`))
 
 var nameOnlyPage = template.Must(template.New("name").Parse(appPageHead +
-	`<title>Sandbox Studio</title></head><body><p>Studio answers at <a href="{{.}}">{{.}}</a>. This address is for the apps open to devices.</p></body></html>`))
+	`<title>Sandbox Studio</title></head><body><p>Studio answers at <a href="{{.}}">{{.}}</a>. This address is for apps and previews.</p></body></html>`))
 
 func writeAppRefusal(w http.ResponseWriter, status int, why string) {
 	h := w.Header()

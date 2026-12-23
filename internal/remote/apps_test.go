@@ -131,7 +131,7 @@ func newAppWorld(t *testing.T) *appWorld {
 		t.Fatal(list, err)
 	}
 	w.device = list[0].ID
-	w.set(DeviceApp{"desk", "Desk", 17900}, DeviceApp{"other", "Other", 17901})
+	w.set(DeviceApp{ID: "desk", Title: "Desk", Port: 17900}, DeviceApp{ID: "other", Title: "Other", Port: 17901})
 	roots := x509.NewCertPool()
 	roots.AddCert(ts.ca.Cert)
 	w.c = &http.Client{

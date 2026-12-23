@@ -135,6 +135,12 @@ type Server struct {
 	Apps Apps
 	// FirstAppPort is the first of the AppPortCount ports apps get; 0 is DefaultPort + 19, 7900.
 	FirstAppPort int
+	// DialPreview connects to a port of a computer for a preview on a device (previews.go), and
+	// CountPreview counts its answers. FirstPreviewPort is the first of the PreviewPortCount ports
+	// previews get; 0 is DefaultPort + 10019, 17900.
+	DialPreview      func(ctx context.Context, sandboxID string, port int) (net.Conn, error)
+	CountPreview     func(sandboxID string, port, status int)
+	FirstPreviewPort int
 
 	// Devices are the paired devices; New gives them the store, bus and log.
 	Devices  Devices
@@ -180,8 +186,10 @@ type Server struct {
 	problems       map[string]string           // by address:port: why it doesn't listen
 	srv            *http.Server
 	pairs          *limiter
-	appPorts       map[string]*appPort // by address:port
-	appProblems    map[string]string   // by app: why devices don't reach it
+	appPorts       map[string]*appPort    // by address:port
+	appProblems    map[string]string      // by app: why devices don't reach it
+	previewsOn     bool                   // devices may open previews (previews.go)
+	previews       map[string]openPreview // by app: the previews devices have open
 	// byName: devices reach Studio by its names only, as its addresses are the apps' (apps.go).
 	byName bool
 	kick   chan struct{} // AppsChanged: apply again now
@@ -300,6 +308,9 @@ func (s *Server) load(ctx context.Context) error {
 	s.settings, s.ca, s.knownNames = set, ca, known
 	s.mu.Unlock()
 	if err := s.loadOffline(ctx); err != nil {
+		return err
+	}
+	if err := s.loadPreviews(ctx); err != nil {
 		return err
 	}
 	return s.loadOwnCert(ctx)

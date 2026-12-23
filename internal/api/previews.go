@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/remote"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
@@ -27,6 +30,10 @@ type previewOpenPath struct {
 	// Path is for a link the agent wrote, such as localhost:5173/login.
 	Path    string `query:"path" maxLength:"2000" doc:"The page to land on after the login, a path on the preview's host such as /login; the root when empty"`
 	ShownAt string `header:"Studio-Shown-At" maxLength:"100" hidden:"true" doc:"Set by another Studio that shows this one, to its address there: addresses in the answer have its port"`
+}
+
+type devicePreviewOut struct {
+	URL string `json:"url" doc:"Opens the preview in a tab of its own; works once, within a minute"`
 }
 
 type previewOpenBody struct {
@@ -101,6 +108,42 @@ func (s *Server) registerPreviews(api huma.API) {
 		}
 		u.RawQuery = query.Encode()
 		return &struct{ Body previewOpenBody }{Body: previewOpenBody{URL: u.String()}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "openPreviewOnDevice", Method: http.MethodPost,
+		Path:    "/api/environments/{env}/sandboxes/{id}/previews/{port}/device-login",
+		Tags:    []string{"previews"},
+		Summary: "Get the address at which this paired device opens a preview",
+		Description: "The preview has an origin of its own there, with a sign-in of its own for 8 hours. 409 when devices may not open previews " +
+			"(setRemotePreviews), and for a request from the computer running Studio, which uses openPreview.",
+	}, func(ctx context.Context, in *struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"Sandbox ID"`
+		Port int    `path:"port" doc:"Preview port" minimum:"1" maximum:"65535"`
+		Path string `query:"path" maxLength:"2000" doc:"The page to land on, a path such as /login; the root when empty"`
+	}) (*struct{ Body devicePreviewOut }, error) {
+		if _, err := s.publicSandbox(ctx, in.Env, in.ID); err != nil {
+			return nil, apiError(err)
+		}
+		d, ok := remote.DeviceFrom(ctx)
+		if !ok || s.Remote == nil {
+			return nil, huma.Error409Conflict("this is for paired devices: open the preview here with openPreview")
+		}
+		if st, err := s.previewSetting(ctx); err != nil {
+			return nil, apiError(err)
+		} else if !st.Enabled {
+			return nil, huma.Error409Conflict("previews are off in Settings › General")
+		}
+		local, _ := ctx.Value(http.LocalAddrContextKey).(net.Addr)
+		u, err := s.Remote.PreviewLogin(ctx, d.ID, in.ID, in.Port, in.Path, local)
+		if errors.Is(err, remote.ErrInvalid) {
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
+		if err != nil {
+			return nil, huma.Error409Conflict(err.Error())
+		}
+		return &struct{ Body devicePreviewOut }{devicePreviewOut{u}}, nil
 	})
 
 	huma.Register(api, huma.Operation{

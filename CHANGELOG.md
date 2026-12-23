@@ -14,6 +14,10 @@
   and how many teammates work, and the menu shows the count too. In **Other Studios** you can have
   this browser tell you when something new waits there. Its previews, apps and DevTools open here as
   well.
+- **Previews on your phone.** With **Open previews on your devices** in Settings → Remote access, a
+  paired phone or tablet opens what runs on a computer's port, such as the website a teammate works
+  on, in a tab of its own. It is off until you turn it on, and each preview is kept apart from Studio
+  and from the others.
 
 ## v0.53.0 — 2026-12-23
 
