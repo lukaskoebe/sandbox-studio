@@ -185,6 +185,38 @@
         ],
         "type": "object"
       },
+      "AddInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "The name you use with ssh, such as nas or me@nas.lan",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "description": "What to call it; its host's name if empty",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "port": {
+            "description": "The port that Studio listens on, on its own computer; 7878 if 0",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "program": {
+            "description": "The studio command there, if it isn't found by itself",
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
+      },
       "AgentInfo": {
         "additionalProperties": false,
         "properties": {
@@ -14039,6 +14071,34 @@
         },
         "type": "object"
       },
+      "OpenInBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "browser": {
+            "description": "It opens in another browser than the one that asks, as from the Studio app: that one gets a login of this Studio first",
+            "type": "boolean"
+          },
+          "next": {
+            "description": "The page to open there, such as /e/main",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "OpenOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "description": "Opens it once, in the browser that asked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "OrderInput": {
         "additionalProperties": false,
         "properties": {
@@ -17385,6 +17445,20 @@
         "properties": {
           "name": {
             "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "RenameInBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 200,
             "minLength": 1,
             "type": "string"
           }
@@ -21461,6 +21535,56 @@
         },
         "required": [
           "storage"
+        ],
+        "type": "object"
+      },
+      "Studio": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "What ssh is given: a name of your SSH config, or user@host",
+            "type": "string"
+          },
+          "id": {
+            "description": "Its name in its address here, studio-\u003cid\u003e.localhost",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "description": "The port that Studio listens on, on its own computer",
+            "format": "int64",
+            "type": "integer"
+          },
+          "problem": {
+            "description": "Why it isn't connected",
+            "type": "string"
+          },
+          "program": {
+            "description": "The studio command there, when it isn't found by itself",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "connecting",
+              "connected",
+              "down"
+            ],
+            "type": "string"
+          },
+          "waits": {
+            "description": "Studio doesn't try again by itself",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "host",
+          "port",
+          "state",
+          "waits"
         ],
         "type": "object"
       },
@@ -47403,6 +47527,273 @@
           "setup"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/studios": {
+      "get": {
+        "operationId": "listStudios",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Studio"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The Studios on other computers that this one connects to, and whether each is connected",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "local"
+      },
+      "post": {
+        "description": "Uses this computer's ssh with its config, keys and known hosts, and never asks anything. It is kept only once it connected; what went wrong is in the answer. Only on this computer.",
+        "operationId": "addStudio",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Studio"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Connect to the Studio on another computer",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/studios/{id}": {
+      "delete": {
+        "operationId": "removeStudio",
+        "parameters": [
+          {
+            "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Disconnect from another computer's Studio and forget it; nothing changes there",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "local"
+      },
+      "patch": {
+        "operationId": "renameStudio",
+        "parameters": [
+          {
+            "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Studio"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename another computer's Studio here; its address stays",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/studios/{id}/connect": {
+      "post": {
+        "operationId": "connectStudio",
+        "parameters": [
+          {
+            "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Studio"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Try to connect now, and answer with how it went",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/studios/{id}/open": {
+      "post": {
+        "description": "Connects first if it isn't connected. The address works once, within a minute, and its login ends with the one that asked.",
+        "operationId": "openStudio",
+        "parameters": [
+          {
+            "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The address that opens another computer's Studio in this browser",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "local"
       }
     },
     "/api/system/autostart": {

@@ -1,5 +1,6 @@
 import { toast } from "sonner"
 import { errorMessage, fetchClient } from "@/lib/api/client"
+import { connected, notHereYet } from "@/lib/connected"
 import { inApp, openExternal } from "@/lib/desktop"
 
 /** Preview URLs live on *.localhost, which only resolves on the machine running Studio. */
@@ -31,6 +32,7 @@ export async function previewLoginURL(
   port: number,
   { embed = false, fresh = false, path, renew = false }: PreviewOpen = {}
 ): Promise<string> {
+  if (connected()) throw new Error(notHereYet("Previews"))
   const keyed = embed && inApp
   const { data, error, response } = await fetchClient.POST(
     "/api/environments/{env}/sandboxes/{id}/previews/{port}/open",

@@ -72,6 +72,11 @@ export const settingsGroups = [
         keywords: "phone mobile pair devices wifi wireguard vpn certificate",
       },
       {
+        id: "studios",
+        label: "Other Studios",
+        keywords: "connect ssh computers machines nas server switch",
+      },
+      {
         id: "diagnostics",
         label: "Diagnostics",
         keywords: "doctor checks report log support bug issue",
@@ -153,6 +158,7 @@ export const settingsPaths = {
   runtime: "/e/$env/settings/runtime",
   ports: "/e/$env/settings/ports",
   remote: "/e/$env/settings/remote",
+  studios: "/e/$env/settings/studios",
   diagnostics: "/e/$env/settings/diagnostics",
   updates: "/e/$env/settings/updates",
 } as const satisfies Record<SettingsSection, string>

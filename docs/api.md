@@ -184,6 +184,13 @@ adds a second listener with a chain of its own ([below](#remote-access)).
   goes through the same login exchange; it gets no key or bypass. `dev:lan` is plain HTTP on all
   interfaces, so it is for a LAN you trust only ([frontend](frontend.md#development)).
 
+### Connected Studios
+
+`/api/studios` lists, adds, renames and removes the Studios on other computers, over SSH; all of it is
+the host's only. `POST /api/studios/{id}/open` answers with an address that opens one, once. Requests to
+`studio-<id>.localhost` never reach this Studio's API: `internal/connected` sends them to that Studio
+with its login there. See [the design](design/connected-studios.md#as-built-stage-1).
+
 ### Remote access
 
 Off by default. The host's own browser or app turns it on in Settings → Remote access, and

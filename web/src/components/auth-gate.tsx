@@ -28,6 +28,7 @@ import {
   type KeychainWait,
   type LoginEnded,
 } from "@/lib/auth"
+import { openAgain, useConnected } from "@/lib/connected"
 import { inApp, loginAgain } from "@/lib/desktop"
 import { authGateHeld, remoteOrigin, useRemote } from "@/lib/remote"
 
@@ -59,6 +60,8 @@ export function AuthGate({
   const [keychain, setKeychain] = useState<KeychainWait | null>(null)
   // On the remote listener a phone pairs instead (docs/design/remote-access.md).
   const remote = useRemote().remote
+  // Another computer's Studio, whose login here is given by this computer's.
+  const there = useConnected()
 
   // Why this browser's login ended, for one that had logged in: the page then says so rather
   // than greet it as new. Null for a browser that never logged in.
@@ -246,6 +249,38 @@ export function AuthGate({
   }
 
   if (authenticated) return children
+
+  if (there && !loading && !keychain)
+    return (
+      <main className="flex min-h-svh items-center justify-center bg-background p-6 text-foreground">
+        <section className="w-full max-w-sm space-y-5 rounded-lg border bg-card p-6 shadow-sm">
+          <div className="space-y-2">
+            <h1 className="font-heading text-lg font-semibold wrap-anywhere">
+              {unreachable
+                ? `${there.name} can't be reached`
+                : `Open ${there.name} again`}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {unreachable
+                ? "The connection to it is gone for now. This page goes on by itself once it is back."
+                : "The login of this computer's Studio ended, and this one's with it."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button nativeButton={false} render={<a href={openAgain(there)} />}>
+              Connect again
+            </Button>
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<a href={there.home} />}
+            >
+              Back to this computer&apos;s Studio
+            </Button>
+          </div>
+        </section>
+      </main>
+    )
 
   if (unreachable && !loading && !keychain) {
     if (remoteOrigin())

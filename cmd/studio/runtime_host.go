@@ -511,3 +511,6 @@ func backupMSBDB(ctx context.Context, log *slog.Logger) *msbBackuper {
 	}()
 	return b
 }
+
+// connectedSSH is the ssh program that reaches the Studios on other computers.
+func connectedSSH() (string, []string) { return "ssh", nil }

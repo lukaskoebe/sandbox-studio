@@ -1,3 +1,4 @@
+import { takeConnected } from "./connected"
 import { takeStatus } from "./offline/copies"
 import { remoteStateOf, setRemoteState } from "./remote"
 
@@ -233,6 +234,7 @@ export async function readLoginState(
   // A paired phone on the remote listener, or the host itself (lib/remote.ts).
   const remote = remoteStateOf(result)
   setRemoteState(remote)
+  takeConnected(result)
   // What a device keeps to read offline lasts as long as this answer says.
   takeStatus(result, remote)
   const { authenticated, ended, signIn } = result as {

@@ -20,6 +20,8 @@ const stale: Record<string, string[]> = {
     "/api/remote/log",
     "/api/remote/pairings/{id}",
   ],
+  // Another computer's Studio was added or removed, or its connection changed.
+  studios: ["/api/studios"],
   sessions: ["/api/environments/{env}/sessions"],
   approvals: [
     "/api/approvals",

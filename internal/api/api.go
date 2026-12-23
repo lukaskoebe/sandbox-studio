@@ -25,6 +25,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/caddyrule"
 	"github.com/lukaskoebe/sandbox-studio/internal/chat"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/connected"
 	"github.com/lukaskoebe/sandbox-studio/internal/decisions"
 	"github.com/lukaskoebe/sandbox-studio/internal/envrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
@@ -147,6 +148,9 @@ type Server struct {
 	// Remote is remote access: its settings, pairings and devices; its
 	// endpoints answer 503 without it. See docs/design/remote-access.md.
 	Remote *remote.Server
+	// Studios are the ones on other computers that this one connects to (internal/connected); its
+	// endpoints answer 503 without it.
+	Studios *connected.Service
 	// Notify tells the user elsewhere that something needs them (internal/notify); its
 	// endpoints answer 503 without it.
 	Notify *notify.Service
@@ -241,6 +245,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerSetup(api)
 	s.registerOnboarding(api)
 	s.registerRemote(api)
+	s.registerStudios(api)
 	mux.HandleFunc("GET /api/events", s.streamEvents)
 	mux.HandleFunc("GET /api/live", s.live)
 	mux.HandleFunc("GET "+mcp.CallbackPath, s.mcpCallback)

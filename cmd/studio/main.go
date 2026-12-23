@@ -54,6 +54,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/claudesub"
 	"github.com/lukaskoebe/sandbox-studio/internal/cli"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
+	"github.com/lukaskoebe/sandbox-studio/internal/connected"
 	"github.com/lukaskoebe/sandbox-studio/internal/credentials"
 	"github.com/lukaskoebe/sandbox-studio/internal/decisions"
 	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
@@ -1072,13 +1073,24 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		return hello.Hostname
 	}}
 	handler := api.Guard(auth.Middleware(browser.DevToolsRoute(brw, appSvc.Route(preview.Route(mgr.DialPreviewTCP, mgr.CountPreview, previewLogins, redirects, mux)))))
+	known := func(ctx context.Context, computer string) bool {
+		_, err := st.LookupSandbox(ctx, computer)
+		return !errors.Is(err, store.ErrNotFound)
+	}
+	// The Studios on other computers, each at an address of its own (docs/design/connected-studios.md).
+	studios := &connected.Service{Store: st, Auth: auth, Bus: bus, Log: log.With("component", "connected"), Addr: addr, Known: known}
+	studios.SSH, studios.SSHArgs = connectedSSH()
+	connections, disconnect := context.WithCancel(ctx)
+	defer func() { disconnect(); studios.Wait() }() // also when this Studio can't listen
+	if err := studios.Start(connections); err != nil {
+		return fmt.Errorf("the other Studios: %w", err)
+	}
+	apiServer.Studios = studios
+	handler = studios.Handler(handler)
 	if inner.Detect() {
 		// This Studio runs in a computer of another one, whose preview shows it.
 		log.Info("running in a computer of another Studio: its preview of this port shows this one")
-		handler = inner.Handler(addr, func(ctx context.Context, computer string) bool {
-			_, err := st.LookupSandbox(ctx, computer)
-			return !errors.Is(err, store.ErrNotFound)
-		}, handler)
+		handler = inner.Handler(addr, known, handler)
 	}
 
 	// Long-lived reads (event streams, terminals) end with the server instead of holding up

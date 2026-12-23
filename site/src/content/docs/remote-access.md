@@ -3,9 +3,10 @@ title: Remote access
 description: Use Studio from your phone on your home Wi-Fi or over your router's VPN, from a laptop through an SSH tunnel, or from another computer's terminal.
 ---
 
-Studio answers only on the computer it runs on. There are three ways to use it from elsewhere:
+Studio answers only on the computer it runs on. There are four ways to use it from elsewhere:
 
 - **From a laptop:** an SSH tunnel gives you all of Studio, previews and DevTools included. Nothing to turn on.
+- **From another computer that runs Studio too:** [connect the two](#another-computers-studio-in-this-browser) over SSH, and switch between them in the sidebar.
 - **From a phone or tablet:** turn on remote access, and pair the device. It follows your teammates, chats and approves, in its own browser, on your home Wi-Fi or over your router's VPN.
 - **From another computer's terminal:** with remote access on, [pair the terminal](#from-another-computers-terminal) once, then run `studio tui` and the CLI's commands against that Studio.
 
@@ -123,6 +124,27 @@ The notes Studio shows on top of the page, such as **Copied** or how an allowed 
 The log below shows pairings, denials, revokes, devices coming from a new address, passkeys added, removed and checked, sign-ins, and failed attempts.
 
 To keep remote access off for one run, start Studio with `-remote=off`.
+
+## Another computer's Studio in this browser
+
+If you have Studio on more than one computer and reach the other one with `ssh`, open it from the Studio in front of you. Remote access can stay off there, and there is nothing to set up.
+
+1. Check that `ssh nas` works without asking for a password, with the name you use for that computer, and that Studio runs there.
+2. Open **Settings → Other Studios** and choose **Connect a Studio…**.
+3. Type the name you use with ssh, and choose **Connect**.
+
+The menu at the top of the sidebar now lists it under **Other Studios**, with a dot for whether it is connected. Choose it and it opens in the same window, at an address such as `http://studio-nas.localhost:7878`, which you can also bookmark. It is that Studio's own page: its teammates, computers, approvals and secrets stay there, and you can do what you could at that computer. **This computer** in the same menu leads back; if the other Studio is older than this one, use your browser's Back.
+
+When the connection is gone, **Other Studios** says why, and Studio connects again by itself. When only you can help, such as with a key that isn't accepted, it waits for **Try again**.
+
+- **It asks for the command's path.** Studio looks for `studio` there, then for `~/.local/bin/studio`. Give another place under **It uses another port or place**.
+- **It says the key isn't accepted, but ssh works in your terminal.** Studio has no access to your SSH agent. Start Studio from a terminal where ssh works, or on Linux run `systemctl --user import-environment SSH_AUTH_SOCK` and restart Studio.
+- **Previews, apps with a program and DevTools** of the other Studio open on its own computer only, for now. So does signing in to an MCP server that opens your browser.
+- **Safari** needs macOS 26 to open these addresses. Other browsers have no such limit.
+- **The Studio app** opens the other Studio in your browser.
+- Phones paired with this Studio don't see the others. Pair them with each.
+
+Anyone who can use the Studio on this computer can use the connected ones too. **Disconnect** forgets one; nothing changes there.
 
 ## From another computer's terminal
 

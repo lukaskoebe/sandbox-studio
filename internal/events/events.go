@@ -46,6 +46,8 @@ const (
 	TopicNotify = "notify"
 	// TopicApps: an environment's apps changed, or one started, stopped or failed.
 	TopicApps = "apps"
+	// TopicStudios: another computer's Studio was added or removed, or its connection changed.
+	TopicStudios = "studios"
 )
 
 // StudioQuit is the ID of the TopicStudio event sent as Studio quits.

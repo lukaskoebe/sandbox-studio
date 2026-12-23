@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The Studios on your other computers, in this browser.** Settings → **Other Studios** connects to a
+  Studio on another computer by the name you use with `ssh`. The menu at the top of the sidebar then
+  opens it, in the same window, and leads back. Nothing is set up on the other computer, and each
+  page is that Studio's own, so the versions may differ. When a connection is gone, Studio says why
+  and connects again by itself. Previews, apps with a program and DevTools of the other Studio still
+  open on its own computer only.
+
 ## v0.53.0 — 2026-12-23
 
 - **Old approval cards no longer keep a schedule from running.** A run or a check-in waits only while

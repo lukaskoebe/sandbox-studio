@@ -47,6 +47,12 @@ func Origin(r *http.Request) string {
 	return o
 }
 
+// Through reports whether a request came through the outer Studio's preview.
+func Through(ctx context.Context) bool {
+	o, _ := ctx.Value(originKey{}).(string)
+	return o != ""
+}
+
 // Handler goes before Studio's own chain. addr is Studio's address, and own reports whether a
 // computer is one of its own: a preview of that one stays a preview.
 func Handler(addr string, own func(ctx context.Context, computer string) bool, next http.Handler) http.Handler {
