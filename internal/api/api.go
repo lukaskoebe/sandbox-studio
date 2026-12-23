@@ -667,9 +667,7 @@ func (s *Server) registerSandboxes(api huma.API) {
 	})
 }
 
-func (s *Server) previewURL(id string, port int) string { return s.previewURLAt(id, port, "") }
-
-// previewURLAt is previewURL in a browser that is shown this Studio at another one's address.
+// previewURLAt is a preview's address; at is where another Studio shows this one, if it does.
 func (s *Server) previewURLAt(id string, port int, at string) string {
 	return fmt.Sprintf("http://%d-%s.localhost:%s/", port, id, s.portAt(at))
 }
