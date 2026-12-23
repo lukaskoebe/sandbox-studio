@@ -83,6 +83,15 @@ func newRuntime(opts runtime.Options, log *slog.Logger) studioRuntime {
 	return fakeRuntime
 }
 
+// connectedSSH is the tests' stand-in for ssh, which goes nowhere but to this computer. Without
+// one there is no ssh.
+func connectedSSH() (string, []string) {
+	if program := os.Getenv("STUDIO_E2E_SSH"); program != "" {
+		return "node", []string{program}
+	}
+	return "studio-e2e-has-no-ssh", nil
+}
+
 // hostProbes leaves out msb, and reports the base image as present: the real checks would
 // run msb or reach a registry.
 // hostDiskDirs is the data directory alone: the e2e build has no microsandbox home.

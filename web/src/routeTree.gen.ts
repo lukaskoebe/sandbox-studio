@@ -14,6 +14,7 @@ import { Route as CaRouteImport } from './routes/ca'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as EEnvRouteImport } from './routes/e.$env'
+import { Route as StudiosIdRouteImport } from './routes/studios.$id'
 import { Route as EEnvIndexRouteImport } from './routes/e.$env.index'
 import { Route as EEnvActivityRouteImport } from './routes/e.$env.activity'
 import { Route as EEnvBrowserRouteImport } from './routes/e.$env.browser'
@@ -58,6 +59,7 @@ import { Route as EEnvSettingsProvidersRouteImport } from './routes/e.$env.setti
 import { Route as EEnvSettingsRemoteRouteImport } from './routes/e.$env.settings.remote'
 import { Route as EEnvSettingsRuntimeRouteImport } from './routes/e.$env.settings.runtime'
 import { Route as EEnvSettingsSecretsRouteImport } from './routes/e.$env.settings.secrets'
+import { Route as EEnvSettingsStudiosRouteImport } from './routes/e.$env.settings.studios'
 import { Route as EEnvSettingsTemplatesRouteImport } from './routes/e.$env.settings.templates'
 import { Route as EEnvSettingsUpdatesRouteImport } from './routes/e.$env.settings.updates'
 import { Route as EEnvTeammatesIndexRouteImport } from './routes/e.$env.teammates.index'
@@ -94,6 +96,11 @@ const SetupRoute = SetupRouteImport.update({
 const EEnvRoute = EEnvRouteImport.update({
   id: '/e/$env',
   path: '/e/$env',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudiosIdRoute = StudiosIdRouteImport.update({
+  id: '/studios/$id',
+  path: '/studios/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EEnvIndexRoute = EEnvIndexRouteImport.update({
@@ -317,6 +324,11 @@ const EEnvSettingsSecretsRoute = EEnvSettingsSecretsRouteImport.update({
   path: '/secrets',
   getParentRoute: () => EEnvSettingsRoute,
 } as any)
+const EEnvSettingsStudiosRoute = EEnvSettingsStudiosRouteImport.update({
+  id: '/studios',
+  path: '/studios',
+  getParentRoute: () => EEnvSettingsRoute,
+} as any)
 const EEnvSettingsTemplatesRoute = EEnvSettingsTemplatesRouteImport.update({
   id: '/templates',
   path: '/templates',
@@ -384,6 +396,7 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/setup': typeof SetupRoute
   '/e/$env': typeof EEnvRouteWithChildren
+  '/studios/$id': typeof StudiosIdRoute
   '/e/$env/activity': typeof EEnvActivityRoute
   '/e/$env/browser': typeof EEnvBrowserRoute
   '/e/$env/computers': typeof EEnvComputersRoute
@@ -420,6 +433,7 @@ export interface FileRoutesByFullPath {
   '/e/$env/settings/remote': typeof EEnvSettingsRemoteRoute
   '/e/$env/settings/runtime': typeof EEnvSettingsRuntimeRoute
   '/e/$env/settings/secrets': typeof EEnvSettingsSecretsRoute
+  '/e/$env/settings/studios': typeof EEnvSettingsStudiosRoute
   '/e/$env/settings/templates': typeof EEnvSettingsTemplatesRoute
   '/e/$env/settings/updates': typeof EEnvSettingsUpdatesRoute
   '/e/$env/teammates/$id': typeof EEnvTeammatesIdRouteWithChildren
@@ -446,6 +460,7 @@ export interface FileRoutesByTo {
   '/ca': typeof CaRoute
   '/pair': typeof PairRoute
   '/setup': typeof SetupRoute
+  '/studios/$id': typeof StudiosIdRoute
   '/e/$env/activity': typeof EEnvActivityRoute
   '/e/$env/browser': typeof EEnvBrowserRoute
   '/e/$env/computers': typeof EEnvComputersRoute
@@ -481,6 +496,7 @@ export interface FileRoutesByTo {
   '/e/$env/settings/remote': typeof EEnvSettingsRemoteRoute
   '/e/$env/settings/runtime': typeof EEnvSettingsRuntimeRoute
   '/e/$env/settings/secrets': typeof EEnvSettingsSecretsRoute
+  '/e/$env/settings/studios': typeof EEnvSettingsStudiosRoute
   '/e/$env/settings/templates': typeof EEnvSettingsTemplatesRoute
   '/e/$env/settings/updates': typeof EEnvSettingsUpdatesRoute
   '/e/$env/teammates/$id': typeof EEnvTeammatesIdRouteWithChildren
@@ -509,6 +525,7 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/setup': typeof SetupRoute
   '/e/$env': typeof EEnvRouteWithChildren
+  '/studios/$id': typeof StudiosIdRoute
   '/e/$env/activity': typeof EEnvActivityRoute
   '/e/$env/browser': typeof EEnvBrowserRoute
   '/e/$env/computers': typeof EEnvComputersRoute
@@ -545,6 +562,7 @@ export interface FileRoutesById {
   '/e/$env/settings/remote': typeof EEnvSettingsRemoteRoute
   '/e/$env/settings/runtime': typeof EEnvSettingsRuntimeRoute
   '/e/$env/settings/secrets': typeof EEnvSettingsSecretsRoute
+  '/e/$env/settings/studios': typeof EEnvSettingsStudiosRoute
   '/e/$env/settings/templates': typeof EEnvSettingsTemplatesRoute
   '/e/$env/settings/updates': typeof EEnvSettingsUpdatesRoute
   '/e/$env/teammates/$id': typeof EEnvTeammatesIdRouteWithChildren
@@ -574,6 +592,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/setup'
     | '/e/$env'
+    | '/studios/$id'
     | '/e/$env/activity'
     | '/e/$env/browser'
     | '/e/$env/computers'
@@ -610,6 +629,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/remote'
     | '/e/$env/settings/runtime'
     | '/e/$env/settings/secrets'
+    | '/e/$env/settings/studios'
     | '/e/$env/settings/templates'
     | '/e/$env/settings/updates'
     | '/e/$env/teammates/$id'
@@ -636,6 +656,7 @@ export interface FileRouteTypes {
     | '/ca'
     | '/pair'
     | '/setup'
+    | '/studios/$id'
     | '/e/$env/activity'
     | '/e/$env/browser'
     | '/e/$env/computers'
@@ -671,6 +692,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/remote'
     | '/e/$env/settings/runtime'
     | '/e/$env/settings/secrets'
+    | '/e/$env/settings/studios'
     | '/e/$env/settings/templates'
     | '/e/$env/settings/updates'
     | '/e/$env/teammates/$id'
@@ -698,6 +720,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/setup'
     | '/e/$env'
+    | '/studios/$id'
     | '/e/$env/activity'
     | '/e/$env/browser'
     | '/e/$env/computers'
@@ -734,6 +757,7 @@ export interface FileRouteTypes {
     | '/e/$env/settings/remote'
     | '/e/$env/settings/runtime'
     | '/e/$env/settings/secrets'
+    | '/e/$env/settings/studios'
     | '/e/$env/settings/templates'
     | '/e/$env/settings/updates'
     | '/e/$env/teammates/$id'
@@ -762,6 +786,7 @@ export interface RootRouteChildren {
   PairRoute: typeof PairRoute
   SetupRoute: typeof SetupRoute
   EEnvRoute: typeof EEnvRouteWithChildren
+  StudiosIdRoute: typeof StudiosIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -799,6 +824,13 @@ declare module '@tanstack/react-router' {
       path: '/e/$env'
       fullPath: '/e/$env'
       preLoaderRoute: typeof EEnvRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studios/$id': {
+      id: '/studios/$id'
+      path: '/studios/$id'
+      fullPath: '/studios/$id'
+      preLoaderRoute: typeof StudiosIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/e/$env/': {
@@ -1109,6 +1141,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EEnvSettingsSecretsRouteImport
       parentRoute: typeof EEnvSettingsRoute
     }
+    '/e/$env/settings/studios': {
+      id: '/e/$env/settings/studios'
+      path: '/studios'
+      fullPath: '/e/$env/settings/studios'
+      preLoaderRoute: typeof EEnvSettingsStudiosRouteImport
+      parentRoute: typeof EEnvSettingsRoute
+    }
     '/e/$env/settings/templates': {
       id: '/e/$env/settings/templates'
       path: '/templates'
@@ -1213,6 +1252,7 @@ interface EEnvSettingsRouteChildren {
   EEnvSettingsRemoteRoute: typeof EEnvSettingsRemoteRoute
   EEnvSettingsRuntimeRoute: typeof EEnvSettingsRuntimeRoute
   EEnvSettingsSecretsRoute: typeof EEnvSettingsSecretsRoute
+  EEnvSettingsStudiosRoute: typeof EEnvSettingsStudiosRoute
   EEnvSettingsTemplatesRoute: typeof EEnvSettingsTemplatesRoute
   EEnvSettingsUpdatesRoute: typeof EEnvSettingsUpdatesRoute
   EEnvSettingsIndexRoute: typeof EEnvSettingsIndexRoute
@@ -1237,6 +1277,7 @@ const EEnvSettingsRouteChildren: EEnvSettingsRouteChildren = {
   EEnvSettingsRemoteRoute: EEnvSettingsRemoteRoute,
   EEnvSettingsRuntimeRoute: EEnvSettingsRuntimeRoute,
   EEnvSettingsSecretsRoute: EEnvSettingsSecretsRoute,
+  EEnvSettingsStudiosRoute: EEnvSettingsStudiosRoute,
   EEnvSettingsTemplatesRoute: EEnvSettingsTemplatesRoute,
   EEnvSettingsUpdatesRoute: EEnvSettingsUpdatesRoute,
   EEnvSettingsIndexRoute: EEnvSettingsIndexRoute,
@@ -1352,6 +1393,7 @@ const rootRouteChildren: RootRouteChildren = {
   PairRoute: PairRoute,
   SetupRoute: SetupRoute,
   EEnvRoute: EEnvRouteWithChildren,
+  StudiosIdRoute: StudiosIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

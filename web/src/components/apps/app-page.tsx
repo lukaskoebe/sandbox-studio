@@ -57,6 +57,7 @@ import { $api, errorMessage, errorStatus } from "@/lib/api/client"
 import { runsWhen, useApp, type App } from "@/lib/apps"
 import { frameSrc } from "@/lib/artifacts"
 import { usePreviewSetting } from "@/lib/preview-setting"
+import { notHereYet, useConnected } from "@/lib/connected"
 import { onStudioMachine, openPreviewTab } from "@/lib/previews"
 import { useOnDevice, useStepUpBlock } from "@/lib/remote"
 import { useResolvedTheme, useStyleName } from "@/lib/theme"
@@ -358,6 +359,7 @@ function ServedApp({ env, app: a }: { env: string; app: App }) {
         }),
     }
   )
+  const there = useConnected()
   const usable = onStudioMachine && previews.enabled
   const start = () => open.mutate({ params }, { onError })
 
@@ -400,7 +402,13 @@ function ServedApp({ env, app: a }: { env: string; app: App }) {
     </Button>
   )
   let body: ReactNode
-  if (!onStudioMachine && !(onDevice && a.devices))
+  if (there)
+    body = (
+      <Says icon={BroadcastIcon} title={`Open it on ${there.name}`}>
+        {notHereYet("Apps")}
+      </Says>
+    )
+  else if (!onStudioMachine && !(onDevice && a.devices))
     body = (
       <Says icon={BroadcastIcon} title="Open it on the computer running Studio">
         This app runs in {a.teammateName}&apos;s computer. To open it here too,

@@ -5700,6 +5700,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/studios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Studios on other computers that this one connects to, and whether each is connected */
+        get: operations["listStudios"];
+        put?: never;
+        /**
+         * Connect to the Studio on another computer
+         * @description Uses this computer's ssh with its config, keys and known hosts, and never asks anything. It is kept only once it connected; what went wrong is in the answer. Only on this computer.
+         */
+        post: operations["addStudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/studios/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect from another computer's Studio and forget it; nothing changes there */
+        delete: operations["removeStudio"];
+        options?: never;
+        head?: never;
+        /** Rename another computer's Studio here; its address stays */
+        patch: operations["renameStudio"];
+        trace?: never;
+    };
+    "/api/studios/{id}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try to connect now, and answer with how it went */
+        post: operations["connectStudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/studios/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The address that opens another computer's Studio in this browser
+         * @description Connects first if it isn't connected. The address works once, within a minute, and its login ends with the one that asked.
+         */
+        post: operations["openStudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/autostart": {
         parameters: {
             query?: never;
@@ -6290,6 +6366,19 @@ export interface components {
             /** @description What the agent wants to type, select or press */
             text?: string;
             url: string;
+        };
+        AddInBody: {
+            /** @description The name you use with ssh, such as nas or me@nas.lan */
+            host: string;
+            /** @description What to call it; its host's name if empty */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The port that Studio listens on, on its own computer; 7878 if 0
+             */
+            port?: number;
+            /** @description The studio command there, if it isn't found by itself */
+            program?: string;
         };
         AgentInfo: {
             arch: string;
@@ -11406,6 +11495,14 @@ export interface components {
             /** @description The pull request's title; empty keeps the proposed one */
             title?: string;
         };
+        OpenInBody1: {
+            /** @description The page to open there, such as /e/main */
+            next?: string;
+        };
+        OpenOutBody: {
+            /** @description Opens it once, in the browser that asked */
+            url: string;
+        };
         OrderInput: {
             /**
              * Format: int64
@@ -12575,6 +12672,9 @@ export interface components {
             name: string;
         };
         RenameInBody: {
+            name: string;
+        };
+        RenameInBody1: {
             name: string;
         };
         RenameTerminalInBody: {
@@ -14115,6 +14215,26 @@ export interface components {
              * @enum {string}
              */
             storage: "database" | "repository";
+        };
+        Studio: {
+            /** @description What ssh is given: a name of your SSH config, or user@host */
+            host: string;
+            /** @description Its name in its address here, studio-<id>.localhost */
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description The port that Studio listens on, on its own computer
+             */
+            port: number;
+            /** @description Why it isn't connected */
+            problem?: string;
+            /** @description The studio command there, when it isn't found by itself */
+            program?: string;
+            /** @enum {string} */
+            state: "connecting" | "connected" | "down";
+            /** @description Studio doesn't try again by itself */
+            waits: boolean;
         };
         StudioModel: {
             /** @description auto takes the provider of the oldest teammate whose provider has a small model; off turns Studio's own work that needs a model off; else a provider's ID */
@@ -29200,6 +29320,196 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Setup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listStudios: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Studio"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    addStudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddInBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Studio"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeStudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Studio's name in its address, studio-<id>.localhost */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    renameStudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Studio"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    connectStudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Studio's name in its address, studio-<id>.localhost */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Studio"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    openStudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenOutBody"];
                 };
             };
             /** @description Error */

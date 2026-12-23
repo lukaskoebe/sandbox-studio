@@ -63,6 +63,7 @@ type ticketKind uint8
 const (
 	loginTicket ticketKind = iota + 1
 	previewTicket
+	studioTicket // connected.go
 )
 
 type ticket struct {
@@ -72,6 +73,8 @@ type ticket struct {
 	// redirect marks a preview ticket a redirect asked for, of group's computer.
 	redirect bool
 	group    string
+	// session is the login that a studio ticket was given to.
+	session string
 }
 
 // Auth owns an install key and a bounded, in-memory registry of one-time
@@ -221,8 +224,14 @@ func (a *Auth) removeLocked(el *list.Element) {
 }
 
 func (a *Auth) consume(token string, kind ticketKind, host string) bool {
+	_, ok := a.take(token, kind, host)
+	return ok
+}
+
+// take redeems a ticket and returns it.
+func (a *Auth) take(token string, kind ticketKind, host string) (ticket, bool) {
 	if token == "" {
-		return false
+		return ticket{}, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -230,14 +239,14 @@ func (a *Auth) consume(token string, kind ticketKind, host string) bool {
 	a.pruneLocked(now)
 	el := a.tickets[token]
 	if el == nil {
-		return false
+		return ticket{}, false
 	}
 	entry := el.Value.(*ticketEntry)
-	if entry.ticket.kind != kind || !now.Before(entry.ticket.expires) || (kind == previewTicket && entry.ticket.host != host) {
-		return false
+	if entry.ticket.kind != kind || !now.Before(entry.ticket.expires) || (kind != loginTicket && entry.ticket.host != host) {
+		return ticket{}, false
 	}
 	a.removeLocked(el)
-	return true
+	return entry.ticket, true
 }
 
 // ControlToken returns the install-key credential accepted only by POST /api/auth/launch

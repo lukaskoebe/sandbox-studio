@@ -20,7 +20,7 @@ changes nothing; one Studio doesn't know stays plain text.
   studio:teammate/<name>             a teammate
   studio:teammate/<name>/<view>      its tasks, memory, repository or settings
   studio:review/<id>                 a code review
-  studio:settings/<section>          general, updates, templates, runtime, ports, remote,
+  studio:settings/<section>          general, updates, templates, runtime, ports, remote, studios,
                                      environment, providers, forges, mcp, appearance or
                                      notifications
   studio:activity                    what happened in the environment`

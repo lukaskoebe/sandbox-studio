@@ -247,6 +247,12 @@ func (a *Auth) track(r *http.Request, host string) (*http.Request, func(), bool)
 		a.smu.Unlock()
 		return r, nil, false
 	}
+	r, done := a.trackLocked(r, s)
+	return r, done, true
+}
+
+// trackLocked is track once the session is found; it unlocks smu.
+func (a *Auth) trackLocked(r *http.Request, s *session) (*http.Request, func()) {
 	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), sessionKey{}, s.ID))
 	key := &cancel
 	s.live[key] = struct{}{}
@@ -266,7 +272,7 @@ func (a *Auth) track(r *http.Request, host string) (*http.Request, func(), bool)
 		delete(s.live, key)
 		a.smu.Unlock()
 		cancel()
-	}, true
+	}
 }
 
 // logout ends r's session for host, if it has one.

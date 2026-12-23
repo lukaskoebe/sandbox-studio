@@ -151,6 +151,8 @@ var tierLists = map[remote.Tier][]string{
 		"setHostPorts", "setPrivateHosts", "setGitSigning", "setSSHAccess",
 		// where a copy of the settings, the memory and the work of every teammate goes
 		"setRepositoryCopy", "stopRepositoryCopy",
+		// the Studios on other computers, reached with this one's SSH keys
+		"listStudios", "addStudio", "renameStudio", "removeStudio", "connectStudio", "openStudio",
 		// what opens a computer's app to devices
 		"setAppDevices",
 		// the environment's settings repository: moving them, and the clone's password

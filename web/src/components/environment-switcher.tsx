@@ -2,7 +2,14 @@ import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { CaretUpDownIcon, CheckIcon, PlusIcon } from "@phosphor-icons/react"
+import {
+  ArrowLeftIcon,
+  CaretUpDownIcon,
+  CheckIcon,
+  DesktopTowerIcon,
+  PlusIcon,
+} from "@phosphor-icons/react"
+import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,11 +36,14 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { $api, errorMessage } from "@/lib/api/client"
+import { useConnected } from "@/lib/connected"
+import { useOnDevice } from "@/lib/remote"
+import { studioDot } from "@/lib/studios"
 import { cn } from "@/lib/utils"
 
 /**
- * The environment on show, whose menu opens another or makes one: the sidebar's first row, and
- * the title of a phone's More page.
+ * The environment on show, whose menu opens another or makes one, and the Studios on other
+ * computers: the sidebar's first row, and the title of a phone's More page.
  */
 export function EnvironmentSwitcher({
   env,
@@ -48,6 +58,8 @@ export function EnvironmentSwitcher({
   const [name, setName] = useState("")
   const envs = $api.useQuery("get", "/api/environments")
   const current = envs.data?.find((e) => e.id === env)
+  const device = useOnDevice()
+  const there = useConnected()
   const create = $api.useMutation("post", "/api/environments", {
     onSuccess: (e) => {
       // The environment's page checks the cached list, so it has to be in it before going there.
@@ -92,8 +104,15 @@ export function EnvironmentSwitcher({
             <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary font-mono text-meta font-bold text-primary-foreground">
               {initials}
             </span>
-            <span className="min-w-0 flex-1 truncate font-medium">
-              {current?.name ?? "…"}
+            <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+              <span className="min-w-0 truncate font-medium">
+                {current?.name ?? "…"}
+              </span>
+              {there && (
+                <span className="max-w-1/2 shrink-0 truncate text-caption text-muted-foreground">
+                  on {there.name}
+                </span>
+              )}
             </span>
             <CaretUpDownIcon className="size-3.5 text-muted-foreground" />
           </DropdownMenuTrigger>
@@ -117,6 +136,12 @@ export function EnvironmentSwitcher({
               <PlusIcon />
               New environment
             </DropdownMenuItem>
+            {!device && (
+              <>
+                <DropdownMenuSeparator />
+                <OtherStudios env={env} />
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
@@ -156,5 +181,56 @@ export function EnvironmentSwitcher({
         </DialogContent>
       </Dialog>
     </SidebarMenu>
+  )
+}
+
+/** The Studios on other computers, or on one of theirs, the way back to this computer's. */
+function OtherStudios({ env }: { env: string }) {
+  const navigate = useNavigate()
+  const there = useConnected()
+  const studios = $api.useQuery("get", "/api/studios", {}, { enabled: !there })
+  if (there)
+    return (
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Studios</DropdownMenuLabel>
+        <DropdownMenuItem render={<a href={there.home} />}>
+          <ArrowLeftIcon />
+          This computer
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled>
+          <DesktopTowerIcon />
+          <span className="min-w-0 truncate">{there.name}</span>
+          <CheckIcon className="ml-auto" />
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+    )
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>Other Studios</DropdownMenuLabel>
+      {studios.data?.map((s) => (
+        <DropdownMenuItem
+          key={s.id}
+          onClick={() =>
+            void navigate({ to: "/studios/$id", params: { id: s.id } })
+          }
+        >
+          <DesktopTowerIcon />
+          <span className="min-w-0 truncate">{s.name}</span>
+          <StatusDot
+            {...studioDot(s.state)}
+            compact={s.state !== "down"}
+            className="ml-auto shrink-0 text-caption text-muted-foreground"
+          />
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuItem
+        onClick={() =>
+          void navigate({ to: "/e/$env/settings/studios", params: { env } })
+        }
+      >
+        <PlusIcon />
+        {studios.data?.length ? "Manage…" : "Connect a Studio…"}
+      </DropdownMenuItem>
+    </DropdownMenuGroup>
   )
 }

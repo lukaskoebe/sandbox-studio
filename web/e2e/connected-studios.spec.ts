@@ -1,0 +1,174 @@
+import { rm, writeFile } from "node:fs/promises"
+import path from "node:path"
+import type { Page } from "@playwright/test"
+import { expect, test } from "./fixtures"
+import { logInTo, startStudio, studioPort, type Studio } from "./studio"
+
+// Another computer's Studio, connected over SSH (docs/design/connected-studios.md). Both run
+// here, and fake-ssh.mjs stands in for ssh.
+
+let near: Studio
+let far: Studio
+let running: Studio[] = []
+let nearEnv: string
+
+test.beforeEach(async ({ context }, info) => {
+  const port = studioPort(info.parallelIndex * 2 + 1)
+  far = await startStudio(port + 5)
+  running.push(far)
+  near = await startStudio(port, { ssh: far })
+  running.push(near)
+  nearEnv = await logInTo(near, context)
+})
+
+test.afterEach(async () => {
+  await Promise.all(running.map((s) => s.stop()))
+  running = []
+})
+
+const sshFails = (why: string) =>
+  writeFile(path.join(far.home, "e2e-ssh-fails"), why)
+const sshWorks = () => rm(path.join(far.home, "e2e-ssh-fails"), { force: true })
+
+const settings = () => `${near.url}/e/${nearEnv}/settings/studios`
+/** The other Studio's address in this browser. */
+const there = () => `http://studio-nas.localhost:${new URL(near.url).port}`
+
+async function connect(page: Page, host = "nas") {
+  await page.goto(settings())
+  await page.getByRole("button", { name: "Connect a Studio…" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("SSH name").fill(host)
+  await dialog.getByRole("button", { name: /uses another port/ }).click()
+  await dialog.getByLabel("Port there").fill(new URL(far.url).port)
+  await dialog.getByRole("button", { name: "Connect", exact: true }).click()
+  return dialog
+}
+
+/** What a page's own requests get, as a fetch in it sees them. */
+const asked = (page: Page, url: string) =>
+  page.evaluate(
+    (u) =>
+      fetch(u).then(
+        (r) => r.status,
+        () => 0
+      ),
+    url
+  )
+
+for (const scheme of ["light", "dark"] as const)
+  test(`another computer's Studio opens in this browser (${scheme})`, async ({
+    page,
+    request,
+  }, info) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    const farEnv = await logInTo(far, request)
+    await request.patch(`${far.url}/api/environments/${farEnv}`, {
+      data: { name: "Home lab" },
+    })
+
+    // What ssh says comes back to the form, and nothing is kept.
+    await sshFails("me@nas: Permission denied (publickey).")
+    const dialog = await connect(page)
+    await expect(dialog).toContainText("didn't take this computer's SSH key")
+    await page.screenshot({ path: info.outputPath("refused.png") })
+    await sshWorks()
+    await dialog.getByRole("button", { name: "Connect", exact: true }).click()
+    await expect(dialog).toBeHidden()
+    const row = page.getByRole("group", { name: "nas" })
+    await expect(row).toContainText("Connected")
+    await page.screenshot({ path: info.outputPath("settings.png") })
+
+    // Through the switcher, in the same window.
+    const switcher = page.locator('[data-slot="sidebar-header"]')
+    await switcher.getByRole("button").click()
+    await page.screenshot({ path: info.outputPath("switcher.png") })
+    const live = page.waitForEvent("websocket", (s) =>
+      s.url().startsWith(there().replace("http", "ws"))
+    )
+    await page.getByRole("menuitem", { name: /^nas/ }).click()
+    await expect(page).toHaveURL(new RegExp(`^${there()}/e/${farEnv}`))
+    await (await live).waitForEvent("framereceived")
+    await expect(switcher).toContainText("Home lab")
+    await expect(switcher).toContainText("on nas")
+    await expect(page).toHaveTitle(/nas · Sandbox Studio/)
+
+    // It is that Studio's own page: what it writes lands there, and a reload stays.
+    await switcher.getByRole("button").click()
+    await page.screenshot({ path: info.outputPath("there.png") })
+    await page.getByRole("menuitem", { name: "New environment" }).click()
+    await page.getByLabel("Name").fill("Garden")
+    await page.getByRole("button", { name: "Create" }).click()
+    await expect(switcher).toContainText("Garden")
+    const names = async (url: string, req = request) =>
+      (
+        (await (await req.get(`${url}/api/environments`)).json()) as {
+          name: string
+        }[]
+      ).map((e) => e.name)
+    expect(await names(far.url)).toContain("Garden")
+    expect(await names(near.url, page.request)).not.toContain("Garden")
+    await page.reload()
+    await expect(switcher).toContainText("Garden")
+
+    // Neither Studio's page reads the other, and the login there never reaches the browser.
+    expect(await asked(page, `${near.url}/api/environments`)).toBe(0)
+    expect(await asked(page, "/api/studios")).toBe(403)
+    const cookies = await page.context().cookies(there())
+    expect(cookies.map((c) => c.name)).toEqual(["studio_connected"])
+
+    // The way back.
+    await switcher.getByRole("button").click()
+    await page.getByRole("menuitem", { name: "This computer" }).click()
+    await expect(page).toHaveURL(new RegExp(`^${near.url}/`))
+    expect(await asked(page, `${there()}/api/environments`)).toBe(0)
+  })
+
+test("a Studio that can't be reached says why, and opens once it can", async ({
+  page,
+}, info) => {
+  await connect(page)
+  const row = page.getByRole("group", { name: "nas" })
+  await expect(row).toContainText("Connected")
+
+  await sshFails("Host key verification failed.")
+  await expect(row).toContainText("Not connected")
+  await expect(row).toContainText("doesn't know nas's host key yet")
+  await page.screenshot({ path: info.outputPath("down.png") })
+
+  // A bookmark of a page there goes by way of this Studio, and on to that page.
+  await page.goto(`${there()}/ca`)
+  await expect(
+    page.getByRole("heading", { name: "nas can't be reached" })
+  ).toBeVisible()
+  await expect(page).toHaveURL(`${near.url}/studios/nas?next=%2Fca`)
+  await page.screenshot({ path: info.outputPath("unreachable.png") })
+  await sshWorks()
+  await page.getByRole("button", { name: "Try again" }).click()
+  await expect(page).toHaveURL(`${there()}/ca`)
+
+  // Disconnected, its address answers nothing.
+  await page.goto(settings())
+  await page.getByRole("button", { name: "Rename nas" }).click()
+  await page.getByLabel("Name").fill("Cellar")
+  await page.getByRole("button", { name: "Rename", exact: true }).click()
+  await page.getByRole("button", { name: "Disconnect Cellar" }).click()
+  await page.getByRole("button", { name: "Disconnect", exact: true }).click()
+  await expect(page.getByText("None yet.")).toBeVisible()
+  expect((await page.goto(there()))?.status()).toBe(404)
+})
+
+test.describe("on a phone's width", () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  test("the page of other Studios fits", async ({ page }, info) => {
+    await connect(page, "someone@a-long-name-for-a-computer.example.internal")
+    const row = page.getByRole("group", { name: "a-long-name-for-a-computer" })
+    await expect(row).toContainText("Connected")
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0)
+    await page.screenshot({ path: info.outputPath("phone.png") })
+  })
+})
