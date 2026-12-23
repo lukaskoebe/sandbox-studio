@@ -11,7 +11,7 @@ They may be out of date: for how Studio works now, read the
 | [agent-work-and-review.md](agent-work-and-review.md) | Agents' own schedules and reminders, background jobs in view, readable MCP calls, suggested changes, the teammate desk |
 | [apps.md](apps.md) | Small tools a teammate writes, runs in its computer and keeps up to date, opened from Studio |
 | [chat-mode.md](chat-mode.md) | Chats with an agent over ACP: turns, permissions, undo, the side panel, the terminal handover |
-| [connected-studios.md](connected-studios.md) | Concept: using the Studios on your other computers from the one in front of you |
+| [connected-studios.md](connected-studios.md) | Using the Studios on your other computers from the one in front of you: stage 1, over SSH, is built |
 | [credentials.md](credentials.md) | Short-lived credentials issued through the tools' own credential helpers (AWS first) |
 | [forge-reviews.md](forge-reviews.md) | A teammate drafting pull request reviews that post only after approval |
 | [fork-merge.md](fork-merge.md) | Merging what changed in a fork back into the sandbox it came from |

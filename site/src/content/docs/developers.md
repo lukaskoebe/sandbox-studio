@@ -53,6 +53,7 @@ For an isolated second instance, set a separate `SANDBOX_STUDIO_HOME` and `MSB_H
 | MCP servers | `internal/mcp` |
 | Lead | `internal/lead` |
 | Remote access | `internal/remote`, `internal/remoteclient` |
+| Studios on other computers | `internal/connected` |
 | Web UI | `web/` |
 | Tests | `internal/e2e`, `web/e2e`, `web/e2e-live` |
 | These docs and their screenshots | `site/`, `site/scripts/screenshots.mjs` |

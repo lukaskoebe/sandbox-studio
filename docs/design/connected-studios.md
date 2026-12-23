@@ -1,8 +1,9 @@
-# Connected Studios (concept)
+# Connected Studios
 
-Status: a concept, 2026-12-22. Nothing here is built. The way over SSH was tried the same day
-([S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22)) and works, also to a Studio inside a
-Studio computer. It asks for a decision on the questions at the end. It builds on [remote access](remote-access.md), which is.
+Status: stage 1, over SSH, is built (2026-12-23, [as built](#as-built-stage-1)). The rest is a
+concept from 2026-12-22, when the way over SSH was tried
+([S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22)), also to a Studio inside a Studio
+computer. It builds on [remote access](remote-access.md).
 
 ## Goal
 
@@ -126,6 +127,42 @@ address and the last counts.
 5. Perhaps later: copying a teammate or a computer from one Studio to another in one step. Today it
    is an export there and an import here.
 
+## As built: stage 1
+
+`internal/connected` keeps the connections and serves the addresses; `internal/webauth/connected.go`
+has the login at such an address; the table is `studios`.
+
+- **Adding** (`POST /api/studios`) connects first and keeps the Studio only when that worked. The name
+  makes its ID, which its address has: `studio-<id>.localhost`, on Studio's own port. Renaming leaves
+  the address alone.
+- **ssh** runs twice. One, for as long as the connection is up, forwards a socket in a folder that
+  only the user reads (on Windows a free loopback port) to `127.0.0.1:7878` there. The other runs
+  `studio login-url`: `studio`, then `~/.local/bin/studio`, or the command given. Both run with
+  `BatchMode`, no shared connection (`ControlMaster`), no agent or X11 forwarding, and `--` before
+  the name. The user's own forwards for that host stay as they are, also when one is taken.
+- **The login there** is kept in memory only. When it ends, a read is sent again with a new one. A
+  write isn't sent twice: it fails, and the next one works. Studio logs out there when it stops.
+- **Staying connected:** Studio looks every 20 seconds whether the Studio there answers, as ssh stays
+  up while it is stopped. It tries again after 5 seconds, then less often, up to every 5 minutes.
+  After a refused key, an unknown host key or a missing `studio` it waits for the user, as each try
+  may have the SSH agent ask something. Opening the Studio, or **Try again**, tries at once.
+- **The login here** (`studio_connected`) is signed for the address and a login of the near Studio, and
+  ends with it, streams and terminals included. It comes with a one-time ticket
+  (`POST /api/studios/{id}/open`). A page opened without it goes by way of the near Studio's
+  `/studios/<id>`, which connects if needed, and lands on the page that was asked for.
+- **What a far page can't do:** log in or out there, or list the near Studio's connections. The near
+  Studio answers `/api/auth/*` and `/api/studios` at the far address itself. `/api/auth/status` adds
+  `connected: {name, home}`, from which the far page, if it is as new as this, shows whose it is and
+  the way back. An older one works too, and the browser's Back leads back.
+- **The far Studio's service worker** isn't served, or its pages would open without either Studio.
+- **The app** opens a far Studio in the system browser: its window draws its own buttons, which only
+  its own Studio's pages may press.
+- **Routes** are local tier: a paired device sees no other Studios.
+
+Not there yet, besides the later stages: `studio -connect` for a Studio added here. An MCP server's
+sign-in needs a cookie of the far Studio's in the browser, which the near one drops, so it has to be
+done on the far computer.
+
 ## Checked
 
 [S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22) has the numbers.
@@ -138,7 +175,9 @@ address and the last counts.
 - **The SSH agent.** The service had it on the desktop tried. An agent that a shell starts is still
   missing there: the message and fix that commit signing has apply.
 
-Still to try: two real computers, and Windows as the far one.
+- **OpenSSH.** `TestOpenSSH` runs the connection through the system's own `ssh` and `sshd`.
+
+Still to try: two real computers, and Windows on either side.
 
 ## Questions
 

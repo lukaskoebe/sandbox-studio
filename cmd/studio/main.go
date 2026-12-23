@@ -1085,10 +1085,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// The Studios on other computers, each at an address of its own (docs/design/connected-studios.md).
 	studios := &connected.Service{Store: st, Auth: auth, Bus: bus, Log: log.With("component", "connected"), Addr: addr, Known: known}
 	studios.SSH, studios.SSHArgs = connectedSSH()
-	if err := studios.Start(ctx); err != nil {
+	connections, disconnect := context.WithCancel(ctx)
+	defer func() { disconnect(); studios.Wait() }() // also when this Studio can't listen
+	if err := studios.Start(connections); err != nil {
 		return fmt.Errorf("the other Studios: %w", err)
 	}
-	defer studios.Wait()
 	apiServer.Studios = studios
 	handler = studios.Handler(handler)
 
