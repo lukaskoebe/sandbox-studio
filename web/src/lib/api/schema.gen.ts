@@ -29429,7 +29429,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description The Studio's name in its address, studio-<id>.localhost */
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -29494,7 +29497,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description The Studio's name in its address, studio-<id>.localhost */
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {

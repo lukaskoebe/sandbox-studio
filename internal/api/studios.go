@@ -58,7 +58,7 @@ func (s *Server) registerStudios(api huma.API) {
 	})
 
 	type renameIn struct {
-		studioIn
+		ID   string `path:"id" doc:"The Studio's name in its address, studio-<id>.localhost"`
 		Body struct {
 			Name string `json:"name" minLength:"1" maxLength:"200"`
 		}
@@ -102,7 +102,7 @@ func (s *Server) registerStudios(api huma.API) {
 	})
 
 	type openIn struct {
-		studioIn
+		ID   string `path:"id" doc:"The Studio's name in its address, studio-<id>.localhost"`
 		Body struct {
 			Next string `json:"next,omitempty" maxLength:"4000" doc:"The page to open there, such as /e/main"`
 		}

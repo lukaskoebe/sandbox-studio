@@ -47642,6 +47642,18 @@
       },
       "patch": {
         "operationId": "renameStudio",
+        "parameters": [
+          {
+            "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -47729,6 +47741,18 @@
       "post": {
         "description": "Connects first if it isn't connected. The address works once, within a minute, and its login ends with the one that asked.",
         "operationId": "openStudio",
+        "parameters": [
+          {
+            "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
