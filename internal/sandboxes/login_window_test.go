@@ -24,7 +24,7 @@ func TestLoginBrowserThatDoesNotStartIsRemoved(t *testing.T) {
 	if _, err := f.manager.CreateLoginBrowser(ctx, f.env.ID, "sandbox-studio-browser:dev"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("CreateLoginBrowser = %v, want the guest's wait to run out", err)
 	}
-	if spec := rt.specs[created]; spec.BaseImage != "sandbox-studio-browser:dev" || spec.WorkspaceMiB != uint32(browserResources.WorkspaceMiB) {
+	if spec := rt.specs[created]; spec.BaseImage != "sandbox-studio-browser:dev" || spec.WorkspaceMiB != uint32(browserResources().WorkspaceMiB) {
 		t.Fatalf("login VM spec %+v", spec)
 	}
 	if f.runtime.countCall("remove:"+created) != 1 {
@@ -42,7 +42,7 @@ func TestRemoveLoginBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.manager.provision(f.ctx, rec, browserResources, "x"); err != nil {
+	if err := f.manager.provision(f.ctx, rec, browserResources(), "x"); err != nil {
 		t.Fatal(err)
 	}
 	if Public(rec) {
