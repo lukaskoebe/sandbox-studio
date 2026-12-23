@@ -30,6 +30,8 @@ const (
 	// checkEvery is how often a connection is checked: ssh stays up while the Studio behind it is
 	// stopped.
 	checkEvery = 20 * time.Second
+	// steady is how long a connection has to last for its end to count as the first failure.
+	steady = 30 * time.Second
 )
 
 // ErrInvalid wraps what is wrong with an address or a name the user gave.
@@ -111,6 +113,7 @@ func (s *Service) Start(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ctx, s.conns = ctx, map[string]*conn{}
+	go sweep()
 	for _, c := range list {
 		s.keepLocked(c, nil)
 	}
@@ -141,12 +144,16 @@ func backoff(n int) time.Duration {
 
 // look keeps k connected until ctx ends.
 func (s *Service) look(ctx context.Context, k *conn, l *link) {
-	failures := 0
+	failures, old := 0, ""
 	for {
 		if l == nil {
+			select {
+			case <-k.wake: // what it asked for happens now
+			default:
+			}
 			s.set(k, nil, true, nil)
 			var err error
-			l, err = s.dial(ctx, k.studio())
+			l, err = s.dial(ctx, k.studio(), old)
 			if ctx.Err() != nil {
 				if l != nil {
 					l.logout()
@@ -156,39 +163,54 @@ func (s *Service) look(ctx context.Context, k *conn, l *link) {
 			}
 			if err != nil {
 				failures++
-				p := asProblem(err)
-				s.set(k, nil, false, p)
-				s.log().Info("not connected to another Studio", "studio", k.studio().ID, "why", p.Text, "tries", failures)
-				again := time.NewTimer(backoff(failures))
-				var tick <-chan time.Time
-				if !p.Wait {
-					tick = again.C
-				}
-				select {
-				case <-ctx.Done():
-				case <-tick:
-				case <-k.wake:
-				}
-				again.Stop()
-				if ctx.Err() != nil {
+				if !s.rest(ctx, k, asProblem(err), failures) {
 					return
 				}
 				continue
 			}
 		}
-		failures = 0
+		since := time.Now()
 		s.set(k, l, false, nil)
 		s.log().Info("connected to another Studio", "studio", k.studio().ID)
 		p := s.watch(ctx, k, l)
-		s.set(k, nil, false, p)
 		if ctx.Err() != nil {
+			s.set(k, nil, false, nil)
 			l.logout()
 			l.close()
 			return
 		}
+		s.set(k, nil, true, p)
+		old = l.login()
 		l.close()
 		l = nil
+		if time.Since(since) >= steady {
+			failures = 0
+			continue
+		}
+		// It came up only to end again: not at once another time.
+		failures++
+		if !s.rest(ctx, k, p, failures) {
+			return
+		}
 	}
+}
+
+// rest waits until it is time to try again after p, and reports false once ctx ended.
+func (s *Service) rest(ctx context.Context, k *conn, p *Problem, failures int) bool {
+	s.set(k, nil, false, p)
+	s.log().Info("not connected to another Studio", "studio", k.studio().ID, "why", p.Text, "tries", failures)
+	again := time.NewTimer(backoff(failures))
+	defer again.Stop()
+	tick := again.C
+	if p.Wait {
+		tick = nil
+	}
+	select {
+	case <-ctx.Done():
+	case <-tick:
+	case <-k.wake:
+	}
+	return ctx.Err() == nil
 }
 
 // watch returns once the connection is no longer good, and why.
@@ -342,7 +364,7 @@ func (s *Service) Add(ctx context.Context, n New) (Studio, error) {
 		ids = append(ids, c.ID)
 	}
 	c := store.ConnectedStudio{ID: newID(n.Name, ids), Name: n.Name, Host: n.Host, Port: n.Port, Program: n.Program, CreatedAt: time.Now()}
-	l, err := s.dial(ctx, c)
+	l, err := s.dial(ctx, c, "")
 	if err != nil {
 		return Studio{}, err
 	}

@@ -1077,11 +1077,6 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		_, err := st.LookupSandbox(ctx, computer)
 		return !errors.Is(err, store.ErrNotFound)
 	}
-	if inner.Detect() {
-		// This Studio runs in a computer of another one, whose preview shows it.
-		log.Info("running in a computer of another Studio: its preview of this port shows this one")
-		handler = inner.Handler(addr, known, handler)
-	}
 	// The Studios on other computers, each at an address of its own (docs/design/connected-studios.md).
 	studios := &connected.Service{Store: st, Auth: auth, Bus: bus, Log: log.With("component", "connected"), Addr: addr, Known: known}
 	studios.SSH, studios.SSHArgs = connectedSSH()
@@ -1092,6 +1087,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	apiServer.Studios = studios
 	handler = studios.Handler(handler)
+	if inner.Detect() {
+		// This Studio runs in a computer of another one, whose preview shows it.
+		log.Info("running in a computer of another Studio: its preview of this port shows this one")
+		handler = inner.Handler(addr, known, handler)
+	}
 
 	// Long-lived reads (event streams, terminals) end with the server instead of holding up
 	// the shutdown, while a write runs to its end: run returns, and closes the databases, only

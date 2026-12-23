@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/childproc"
@@ -71,9 +72,10 @@ type link struct {
 	done chan struct{} // closed once ssh ended
 	why  func() error  // why ssh ended, after done
 
-	mu     sync.Mutex
-	cookie string
-	logins func(ctx context.Context) (string, error)
+	mu       sync.Mutex
+	cookie   string
+	renewing chan struct{} // held while a new login is on its way
+	logins   func(ctx context.Context, old string) (string, error)
 }
 
 // sshArgs come before the host in every call.
@@ -96,9 +98,13 @@ func (s *Service) ssh(ctx context.Context, args ...string) *exec.Cmd {
 		program = "ssh"
 	}
 	cmd := exec.CommandContext(ctx, program, args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C") // the messages read below
-	hideWindow(cmd)
+	// The messages are read below. A jump host's ssh doesn't get the options here, BatchMode among
+	// them: without a terminal and an askpass it has nowhere to ask.
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "SSH_ASKPASS_REQUIRE=never")
+	alone(cmd)
 	childproc.Tie(cmd)
+	// What ssh started, such as a jump host's ssh, holds its stderr and may outlive it.
+	cmd.WaitDelay = 2 * time.Second
 	return cmd
 }
 
@@ -118,14 +124,21 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (t *tail) reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b = nil
+}
+
 func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.b)
 }
 
-// dial connects to c's Studio.
-func (s *Service) dial(ctx context.Context, c store.ConnectedStudio) (_ *link, err error) {
+// dial connects to c's Studio. old is the login of the connection before, which the new one
+// replaces there.
+func (s *Service) dial(ctx context.Context, c store.ConnectedStudio, old string) (_ *link, err error) {
 	far := net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port))
 	network, local, spec, clean, err := forwardAt()
 	if err != nil {
@@ -134,7 +147,12 @@ func (s *Service) dial(ctx context.Context, c store.ConnectedStudio) (_ *link, e
 	run, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	// The user's own forwards for this host may be taken by an ssh of theirs: that is no reason to
 	// give up, so the socket says whether this one is up, not ExitOnForwardFailure.
-	args := append(s.sshArgs("ExitOnForwardFailure=no", "StreamLocalBindUnlink=yes"), "-N", "-L", spec+":"+far, "--", c.Host)
+	// Not on Windows, where another program could have taken the port in between.
+	exit := "ExitOnForwardFailure=no"
+	if network != "unix" {
+		exit = "ExitOnForwardFailure=yes"
+	}
+	args := append(s.sshArgs(exit, "StreamLocalBindUnlink=yes"), "-N", "-L", spec+":"+far, "--", c.Host)
 	cmd := s.ssh(run, args...)
 	var out tail
 	cmd.Stderr = &out
@@ -151,7 +169,7 @@ func (s *Service) dial(ctx context.Context, c store.ConnectedStudio) (_ *link, e
 		closeJob = func() {}
 		s.log().Warn("ssh may outlive a Studio that crashes", "err", jerr)
 	}
-	l := &link{far: far, done: make(chan struct{}), stop: cancel}
+	l := &link{far: far, done: make(chan struct{}), stop: cancel, renewing: make(chan struct{}, 1)}
 	var waitErr error
 	go func() {
 		waitErr = cmd.Wait()
@@ -187,10 +205,11 @@ func (s *Service) dial(ctx context.Context, c store.ConnectedStudio) (_ *link, e
 			return dialer.DialContext(ctx, network, local)
 		},
 	}
-	l.logins = func(ctx context.Context) (string, error) { return s.login(ctx, c, l) }
-	if l.cookie, err = l.logins(ctx); err != nil {
+	l.logins = func(ctx context.Context, old string) (string, error) { return s.login(ctx, c, l, old) }
+	if l.cookie, err = l.logins(ctx, old); err != nil {
 		return nil, err
 	}
+	out.reset() // what it said so far isn't why it ends later
 	return l, nil
 }
 
@@ -213,6 +232,18 @@ func forwardAt() (network, addr, spec string, clean func(), err error) {
 	}
 	sock := filepath.Join(dir, "s")
 	return "unix", sock, sock, func() { _ = os.RemoveAll(dir) }, nil
+}
+
+// sweep removes the folders of a Studio that crashed: nothing answers at their sockets.
+func sweep() {
+	socks, _ := filepath.Glob(filepath.Join(os.TempDir(), "studio-ssh-*", "s"))
+	for _, sock := range socks {
+		if c, err := net.DialTimeout("unix", sock, time.Second); err == nil {
+			c.Close()
+		} else if errors.Is(err, syscall.ECONNREFUSED) {
+			_ = os.RemoveAll(filepath.Dir(sock))
+		}
+	}
 }
 
 func (s *Service) waitUp(ctx context.Context, l *link, c store.ConnectedStudio, up func() bool) error {
@@ -243,11 +274,17 @@ func (l *link) close() {
 	}
 }
 
-// login asks for a login link on the other computer, as its owner would, and redeems it.
-func (s *Service) login(ctx context.Context, c store.ConnectedStudio, l *link) (string, error) {
+// login asks for a login link on the other computer, as its owner would, and redeems it in place
+// of the login old.
+func (s *Service) login(ctx context.Context, c store.ConnectedStudio, l *link, old string) (string, error) {
 	link, err := s.loginURL(ctx, c, l.far)
 	if err != nil {
 		return "", err
+	}
+	select {
+	case <-l.done:
+		return "", l.why() // on Windows, another program may listen in its place
+	default:
 	}
 	u, err := url.Parse(link)
 	if err != nil {
@@ -262,6 +299,9 @@ func (s *Service) login(ctx context.Context, c store.ConnectedStudio, l *link) (
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent()) // what its list of logins shows
+	if old != "" {
+		req.AddCookie(&http.Cookie{Name: webauth.SessionCookie, Value: old})
+	}
 	resp, err := l.tr.RoundTrip(req)
 	if err != nil {
 		return "", s.noAnswer(c)
@@ -301,8 +341,6 @@ func (s *Service) loginURL(ctx context.Context, c store.ConnectedStudio, far str
 		cmd := s.ssh(ctx, append(s.sshArgs("ClearAllForwardings=yes"), "--", c.Host, program, "-addr", far, "login-url")...)
 		var stdout, stderr tail
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		// A program the login shell started in the background may hold the pipes.
-		cmd.WaitDelay = 2 * time.Second
 		err := cmd.Run()
 		if link := findLogin(stdout.String()); link != "" {
 			return link, nil
@@ -362,6 +400,11 @@ func lastLine(out string) string {
 
 // sshProblem says why ssh gave up.
 func (s *Service) sshProblem(c store.ConnectedStudio, out string, err error) error {
+	// A forward of the user's own that is taken, or a connection through this one that was refused.
+	lines := slices.DeleteFunc(strings.Split(out, "\n"), func(l string) bool {
+		return strings.HasPrefix(l, "bind ") || strings.HasPrefix(l, "channel ")
+	})
+	out = strings.Join(lines, "\n")
 	has := func(parts ...string) bool {
 		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(out, p) })
 	}
@@ -401,14 +444,20 @@ func (l *link) login() string {
 // again gets a new login in place of old, which the other Studio no longer takes. Requests that
 // find out together ask once.
 func (l *link) again(ctx context.Context, old string) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.cookie != old {
+	select {
+	case l.renewing <- struct{}{}:
+		defer func() { <-l.renewing }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if l.login() != old {
 		return nil
 	}
-	c, err := l.logins(ctx)
+	c, err := l.logins(ctx, old)
 	if err == nil {
+		l.mu.Lock()
 		l.cookie = c
+		l.mu.Unlock()
 	}
 	return err
 }

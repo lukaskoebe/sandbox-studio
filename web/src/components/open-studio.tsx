@@ -29,7 +29,7 @@ export function OpenStudio({ id, next }: { id: string; next?: string }) {
     try {
       const { data, error } = await fetchClient.POST("/api/studios/{id}/open", {
         params: { path: { id } },
-        body: { next },
+        body: { next, browser: inApp || undefined },
       })
       if (error) throw new Error(errorMessage(error))
       // The app's window has its own buttons, which only this Studio's pages can use.

@@ -14074,6 +14074,10 @@
       "OpenInBody1": {
         "additionalProperties": false,
         "properties": {
+          "browser": {
+            "description": "It opens in another browser than the one that asks, as from the Studio app: that one gets a login of this Studio first",
+            "type": "boolean"
+          },
           "next": {
             "description": "The page to open there, such as /e/main",
             "maxLength": 4000,

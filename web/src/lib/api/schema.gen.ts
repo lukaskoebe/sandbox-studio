@@ -11496,6 +11496,8 @@ export interface components {
             title?: string;
         };
         OpenInBody1: {
+            /** @description It opens in another browser than the one that asks, as from the Studio app: that one gets a login of this Studio first */
+            browser?: boolean;
             /** @description The page to open there, such as /e/main */
             next?: string;
         };

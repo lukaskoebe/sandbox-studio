@@ -96,6 +96,9 @@ func TestOpenSSH(t *testing.T) {
 	file("authorized", "", 0o600)
 	k, _ := n.conn("nas")
 	k.up().stop()
-	until(t, func() bool { v := k.view(); return v.Waits && strings.Contains(v.Problem, "SSH key") })
+	until(t, func() bool { return k.view().State == StateDown })
+	if v, _ := n.Connect(t.Context(), "nas"); !v.Waits || !strings.Contains(v.Problem, "SSH key") {
+		t.Errorf("with the key taken back: %+v", v)
+	}
 
 }

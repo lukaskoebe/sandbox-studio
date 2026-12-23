@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/connected"
+	"github.com/lukaskoebe/sandbox-studio/internal/inner"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
 
@@ -104,7 +106,8 @@ func (s *Server) registerStudios(api huma.API) {
 	type openIn struct {
 		ID   string `path:"id" doc:"The Studio's name in its address, studio-<id>.localhost"`
 		Body struct {
-			Next string `json:"next,omitempty" maxLength:"4000" doc:"The page to open there, such as /e/main"`
+			Next    string `json:"next,omitempty" maxLength:"4000" doc:"The page to open there, such as /e/main"`
+			Browser bool   `json:"browser,omitempty" doc:"It opens in another browser than the one that asks, as from the Studio app: that one gets a login of this Studio first"`
 		}
 	}
 	type openOut struct {
@@ -120,13 +123,24 @@ func (s *Server) registerStudios(api huma.API) {
 		if s.Studios == nil {
 			return nil, noStudios()
 		}
+		if inner.Through(ctx) {
+			// Its address would lead the browser to the outer Studio.
+			return nil, huma.Error409Conflict("this Studio runs in a computer of another one. Connect to the Studio from that one, or open this one in a browser on its own computer")
+		}
 		session, _ := webauth.SessionFrom(ctx)
-		url, err := s.Studios.Open(ctx, in.ID, session, in.Body.Next)
+		link, err := s.Studios.Open(ctx, in.ID, session, in.Body.Next)
 		if err != nil {
 			return nil, studiosError(err)
 		}
+		if in.Body.Browser {
+			u := url.URL{Scheme: "http", Host: s.Addr, Path: "/studios/" + in.ID, Fragment: "studio-login=" + s.Auth.IssueLogin()}
+			if in.Body.Next != "" {
+				u.RawQuery = url.Values{"next": {in.Body.Next}}.Encode()
+			}
+			link = u.String()
+		}
 		out := &openOut{}
-		out.Body.URL = url
+		out.Body.URL = link
 		return out, nil
 	})
 }

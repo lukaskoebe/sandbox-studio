@@ -12,7 +12,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/inner"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
@@ -41,6 +44,12 @@ func fakeSSH(args []string) {
 	}
 	end := slices.Index(args, "--")
 	if i := slices.Index(args, "-L"); i >= 0 {
+		if _, err := os.Stat(filepath.Join(dir, "jump")); err == nil {
+			// A jump host's ssh, which holds stderr and hears no signal but the last.
+			c := exec.Command("sh", "-c", "trap '' TERM; sleep 20")
+			c.Stderr = os.Stderr
+			_ = c.Start()
+		}
 		spec := args[i+1]
 		at := strings.LastIndex(spec[:strings.LastIndex(spec, ":127.0.0.1:")+1], ":")
 		local, far := spec[:at], spec[at+1:]
@@ -118,6 +127,9 @@ func newFar(t *testing.T) *farStudio {
 		f.sessions++
 		v := "far-" + strconv.Itoa(f.sessions)
 		f.live[v] = true
+		if c, err := r.Cookie(webauth.SessionCookie); err == nil {
+			delete(f.live, c.Value) // as Studio's own exchange does
+		}
 		f.mu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: webauth.SessionCookie, Value: v})
 	})
@@ -527,7 +539,10 @@ func TestGoesDownAndComesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.up().stop()
-	until(t, func() bool { v := k.view(); return v.State == StateDown && v.Waits })
+	until(t, func() bool { return k.view().State == StateDown })
+	if v, _ := n.Connect(t.Context(), id); v.State != StateDown || !v.Waits {
+		t.Errorf("refused: %+v", v)
+	}
 
 	resp, body := n.do("GET", id, "/api/things", map[string]string{"Cookie": cookie})
 	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "SSH key") {
@@ -546,6 +561,9 @@ func TestGoesDownAndComesBack(t *testing.T) {
 	}
 	if resp, _ := n.do("GET", id, "/api/things", map[string]string{"Cookie": cookie}); resp.StatusCode != 200 {
 		t.Errorf("the login here ended with the connection: %d", resp.StatusCode)
+	}
+	if len(f.live) != 1 {
+		t.Errorf("%d logins there, want the new one alone", len(f.live))
 	}
 
 	if v, err := n.Rename(t.Context(), id, "  Den \n"); err != nil || v.Name != "Den" || v.ID != id {
@@ -582,6 +600,37 @@ func TestPreviewsOfOthers(t *testing.T) {
 	}
 	if got := get("3000-mine.localhost:" + p); strings.Contains(got, "on its own computer only") {
 		t.Errorf("a preview of a computer here: %s", got)
+	}
+}
+
+// A jump host's ssh may stay until its own connection times out: that holds up nothing here.
+func TestEndsWithoutTheJumpHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell command")
+	}
+	f, n := newFar(t), newNear(t)
+	_ = os.WriteFile(filepath.Join(n.dir, "jump"), nil, 0o600)
+	n.add(f)
+	start := time.Now()
+	n.stop()
+	if d := time.Since(start); d > 8*time.Second {
+		t.Errorf("stopping took %s", d)
+	}
+}
+
+// A Studio in a computer of another one is seen through that one's preview, whose computer it
+// doesn't know. Connecting to others must not take that for a preview of theirs.
+func TestThroughTheOuterStudio(t *testing.T) {
+	f, n := newFar(t), newNear(t)
+	n.add(f)
+	_, p, _ := net.SplitHostPort(n.Addr)
+	h := inner.Handler(n.Addr, n.Known, n.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "here ", inner.Through(r.Context())) })))
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Host = p + "-outer.localhost:" + p
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if got := w.Body.String(); got != "here true" {
+		t.Errorf("through the outer Studio: %d %s", w.Code, got)
 	}
 }
 

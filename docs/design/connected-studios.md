@@ -144,6 +144,7 @@ has the login at such an address; the table is `studios`.
   write isn't sent twice: it fails, and the next one works. Studio logs out there when it stops.
 - **Staying connected:** Studio looks every 20 seconds whether the Studio there answers, as ssh stays
   up while it is stopped. It tries again after 5 seconds, then less often, up to every 5 minutes.
+  The new login replaces the one of the connection before, so the list there doesn't fill up.
   After a refused key, an unknown host key or a missing `studio` it waits for the user, as each try
   may have the SSH agent ask something. Opening the Studio, or **Try again**, tries at once.
 - **The login here** (`studio_connected`) is signed for the address and a login of the near Studio, and
@@ -156,7 +157,10 @@ has the login at such an address; the table is `studios`.
   the way back. An older one works too, and the browser's Back leads back.
 - **The far Studio's service worker** isn't served, or its pages would open without either Studio.
 - **The app** opens a far Studio in the system browser: its window draws its own buttons, which only
-  its own Studio's pages may press.
+  its own Studio's pages may press. That browser gets a login of the near Studio on the way, so the
+  way back works there.
+- **A Studio inside a Studio computer** can connect to others, but opens them only in a browser on that
+  computer: through the outer Studio's preview, the address would lead to the outer one.
 - **Routes** are local tier: a paired device sees no other Studios.
 
 Not there yet, besides the later stages: `studio -connect` for a Studio added here. An MCP server's
