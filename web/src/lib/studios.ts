@@ -4,6 +4,7 @@ import type { components } from "@/lib/api/schema.gen"
 
 export type Studio = components["schemas"]["Studio"]
 type State = Studio["state"]
+type EnvironmentSummary = components["schemas"]["EnvironmentSummary"]
 
 /** How the connection to another computer's Studio shows as a dot. */
 export function studioDot(state: State): ComponentProps<typeof StatusDot> {
@@ -22,7 +23,7 @@ export function asSentence(problem: string) {
 export function studioCounts(s: Studio) {
   const envs = s.summary?.environments
   if (!envs) return null
-  const sum = (of: (e: (typeof envs)[number]) => number) =>
+  const sum = (of: (e: EnvironmentSummary) => number) =>
     envs.reduce((n, e) => n + of(e), 0)
   const waits = envs.filter((e) => e.waiting > 0)
   return {
