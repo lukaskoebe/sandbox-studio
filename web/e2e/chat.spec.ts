@@ -421,8 +421,11 @@ test("Up and Down at the composer's ends recall the messages sent before", async
   // The oldest stays; Down goes forward and at last empties the box.
   await box.press("ArrowUp")
   await expect(box).toHaveValue("First question")
+  // The caret follows the text to its end, from where Down goes on.
+  await expect.poll(() => caretOf(box)).toBe("First question".length)
   await box.press("ArrowDown")
   await expect(box).toHaveValue("Second question")
+  await expect.poll(() => caretOf(box)).toBe("Second question".length)
   await box.press("ArrowDown")
   await expect(box).toHaveValue("")
 

@@ -385,6 +385,8 @@ test("a computer that hangs while it starts can be stopped from its thread", asy
         )?.status
     )
     .toBe("stopped")
+  // The page still asks as the test ends, which would take the answer away.
+  await page.unrouteAll({ behavior: "ignoreErrors" })
 })
 
 test("turned to its side on the list of settings, a phone shows the first of them", async ({
