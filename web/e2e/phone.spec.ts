@@ -292,8 +292,8 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
   await inside()
   await fits(page)
   await picture(page, info, "push-open")
-  // With a computer's width the lines are one, under the opened ones.
-  await page.setViewportSize({ width: 1280, height: 800 })
+  // With the room for it the lines are one, under the opened ones.
+  await page.setViewportSize({ width: 1600, height: 900 })
   await expect(decision).toBeVisible()
   await picture(page, info, "push-open-wide")
   await decision.getByRole("button", { name: "Hide the note" }).click()
@@ -301,6 +301,8 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
   const wide = (await decision.boundingBox())!
   expect(wide.height).toBeLessThan(110)
   await picture(page, info, "push-wide")
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await picture(page, info, "push-1280")
   await page.setViewportSize({ width: 390, height: 844 })
 
   // Chat shows the chat, and Changes the push again.
