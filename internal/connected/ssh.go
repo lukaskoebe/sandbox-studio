@@ -160,7 +160,7 @@ func (s *Service) dial(ctx context.Context, c store.ConnectedStudio, old string)
 		cancel()
 		clean()
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, waitProblem("this computer has no ssh command")
+			return nil, waitProblem("This computer has no ssh command")
 		}
 		return nil, problem("ssh didn't start: %v", err)
 	}
@@ -288,7 +288,7 @@ func (s *Service) login(ctx context.Context, c store.ConnectedStudio, l *link, o
 	}
 	u, err := url.Parse(link)
 	if err != nil {
-		return "", problem("the studio command on %s gave no login link", c.Host)
+		return "", problem("The studio command on %s gave no login link", c.Host)
 	}
 	body, _ := json.Marshal(map[string]string{"token": strings.TrimPrefix(u.Fragment, "studio-login=")})
 	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
@@ -312,7 +312,7 @@ func (s *Service) login(ctx context.Context, c store.ConnectedStudio, l *link, o
 			return k.Value, nil
 		}
 	}
-	return "", problem("the Studio on %s didn't take the login (HTTP %d)", c.Host, resp.StatusCode)
+	return "", problem("The Studio on %s didn't take the login (HTTP %d)", c.Host, resp.StatusCode)
 }
 
 func userAgent() string {
@@ -346,7 +346,7 @@ func (s *Service) loginURL(ctx context.Context, c store.ConnectedStudio, far str
 			return link, nil
 		}
 		if ctx.Err() != nil {
-			return "", problem("the studio command on %s didn't answer", c.Host)
+			return "", problem("The studio command on %s didn't answer", c.Host)
 		}
 		said := lastLine(stderr.String())
 		var exit *exec.ExitError
@@ -355,14 +355,14 @@ func (s *Service) loginURL(ctx context.Context, c store.ConnectedStudio, far str
 			return "", s.sshProblem(c, stderr.String(), err)
 		case notFound(exit, stderr.String()):
 			if failed == nil {
-				failed = waitProblem("the studio command wasn't found on %s: install Studio there, or give the command's path", c.Host)
+				failed = waitProblem("The studio command wasn't found on %s: install Studio there, or give the command's path", c.Host)
 			}
 		case strings.Contains(stderr.String(), "is it running?"):
 			return "", s.noAnswer(c)
 		case said != "":
-			failed = problem("the studio command on %s says: %s", c.Host, said)
+			failed = problem("The studio command on %s says: %s", c.Host, said)
 			if c.Program == "" {
-				failed = problem("the studio command on %s says: %s. If that isn't Studio's own command, give its path", c.Host, said)
+				failed = problem("The studio command on %s says: %s. If that isn't Studio's own command, give its path", c.Host, said)
 			}
 		default:
 			// A computer's own studio command, the agents', has no login-url.
@@ -412,7 +412,7 @@ func (s *Service) sshProblem(c store.ConnectedStudio, out string, err error) err
 	case has("REMOTE HOST IDENTIFICATION HAS CHANGED"):
 		return waitProblem("%s shows another host key than before. If you know why, take the old one out of ~/.ssh/known_hosts, then run “ssh %s” once", c.Host, c.Host)
 	case has("Host key verification failed"):
-		return waitProblem("this computer doesn't know %s's host key yet. Run “ssh %s” once in a terminal and confirm it", c.Host, c.Host)
+		return waitProblem("This computer doesn't know %s's host key yet. Run “ssh %s” once in a terminal and confirm it", c.Host, c.Host)
 	case has("Permission denied", "Too many authentication failures"):
 		help := ""
 		if os.Getenv("SSH_AUTH_SOCK") == "" && runtime.GOOS != "windows" {

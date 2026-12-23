@@ -7,6 +7,7 @@ import {
   CaretUpDownIcon,
   CheckIcon,
   DesktopTowerIcon,
+  GearIcon,
   PlusIcon,
 } from "@phosphor-icons/react"
 import { StatusDot } from "@/components/status-dot"
@@ -228,7 +229,7 @@ function OtherStudios({ env }: { env: string }) {
           void navigate({ to: "/e/$env/settings/studios", params: { env } })
         }
       >
-        <PlusIcon />
+        {studios.data?.length ? <GearIcon /> : <PlusIcon />}
         {studios.data?.length ? "Manage…" : "Connect a Studio…"}
       </DropdownMenuItem>
     </DropdownMenuGroup>

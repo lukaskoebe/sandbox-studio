@@ -83,21 +83,27 @@ for (const scheme of ["light", "dark"] as const)
     const switcher = page.locator('[data-slot="sidebar-header"]')
     await switcher.getByRole("button").click()
     await page.screenshot({ path: info.outputPath("switcher.png") })
-    const live = page.waitForEvent("websocket", (s) =>
-      s.url().startsWith(there().replace("http", "ws"))
-    )
     await page.getByRole("menuitem", { name: /^nas/ }).click()
     await expect(page).toHaveURL(new RegExp(`^${there()}/e/${farEnv}`))
-    await (await live).waitForEvent("framereceived")
     await expect(switcher).toContainText("Home lab")
     await expect(switcher).toContainText("on nas")
     await expect(page).toHaveTitle(/nas · Sandbox Studio/)
+
+    // Its news comes through as it happens.
+    const made = await request.post(
+      `${far.url}/api/environments/${farEnv}/sandboxes`,
+      { data: { name: "greenhouse" } }
+    )
+    expect(made.ok(), await made.text()).toBe(true)
+    await expect(
+      page.locator('[data-slot="sidebar"]').getByText("greenhouse")
+    ).toBeVisible()
 
     // It is that Studio's own page: what it writes lands there, and a reload stays.
     await switcher.getByRole("button").click()
     await page.screenshot({ path: info.outputPath("there.png") })
     await page.getByRole("menuitem", { name: "New environment" }).click()
-    await page.getByLabel("Name").fill("Garden")
+    await page.getByRole("textbox", { name: "Name" }).fill("Garden")
     await page.getByRole("button", { name: "Create" }).click()
     await expect(switcher).toContainText("Garden")
     const names = async (url: string, req = request) =>
@@ -150,7 +156,7 @@ test("a Studio that can't be reached says why, and opens once it can", async ({
   // Disconnected, its address answers nothing.
   await page.goto(settings())
   await page.getByRole("button", { name: "Rename nas" }).click()
-  await page.getByLabel("Name").fill("Cellar")
+  await page.getByRole("textbox", { name: "Name" }).fill("Cellar")
   await page.getByRole("button", { name: "Rename", exact: true }).click()
   await page.getByRole("button", { name: "Disconnect Cellar" }).click()
   await page.getByRole("button", { name: "Disconnect", exact: true }).click()

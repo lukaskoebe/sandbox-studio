@@ -74,6 +74,7 @@ test("the settings nav opens sections by URL and by click, grouped by what they 
     "Runtime",
     "Ports and LAN",
     "Remote access",
+    "Other Studios",
     "Diagnostics",
     "Name and file",
     "AI providers",
