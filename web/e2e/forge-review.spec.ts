@@ -27,6 +27,7 @@ async function forgejo(api: Api, env: string) {
 }
 
 async function draftReview(api: Api, sb: string, forge: string) {
+  await api.guestReady(sb)
   const call = (await api.json<{ result: Record<string, unknown> }>(
     "POST",
     `/api/e2e/sandboxes/${sb}/calls`,
