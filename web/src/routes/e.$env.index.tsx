@@ -22,6 +22,7 @@ import { SuggestionNotice } from "@/components/suggestion-notice"
 import { LowDiskAdvice, lowDiskText } from "@/components/low-disk"
 import { OfflineOff } from "@/components/offline"
 import { NeedsYouList } from "@/components/needs-you"
+import { OnOtherComputers } from "@/components/other-studios"
 import { RefusedAlone } from "@/components/refused-alone"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
 import { RebaseAllDialog } from "@/components/rebase-sandbox-dialog"
@@ -117,6 +118,7 @@ function Home() {
       {empty ? (
         <OfflineOff>
           <GetStarted env={env} />
+          <OnOtherComputers />
         </OfflineOff>
       ) : (
         <>
@@ -130,6 +132,7 @@ function Home() {
           <RefusedAlone env={env} />
           <Suggested approvals={suggested} />
           <OfflineOff>
+            <OnOtherComputers />
             <LeadTodayCard env={env} />
           </OfflineOff>
           <SessionLines

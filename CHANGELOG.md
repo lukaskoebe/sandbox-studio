@@ -6,7 +6,9 @@
   Studio on another computer by the name you use with `ssh`. The menu at the top of the sidebar then
   opens it, in the same window, and leads back. Nothing is set up on the other computer, and each
   page is that Studio's own, so the versions may differ. When a connection is gone, Studio says why
-  and connects again by itself. Previews, apps with a program and DevTools of the other Studio still
+  and connects again by itself. Home has a line for each, with how many requests wait for you there
+  and how many teammates work, and the menu shows the count too. In **Other Studios** you can have
+  this browser tell you when something new waits there. Previews, apps with a program and DevTools of the other Studio still
   open on its own computer only.
 
 ## v0.53.0 — 2026-12-23

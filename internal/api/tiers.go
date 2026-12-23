@@ -24,7 +24,7 @@ import (
 var tierLists = map[remote.Tier][]string{
 	remote.Read: {
 		// environments, computers and their files
-		"getHealth", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
+		"getHealth", "getSummary", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
 		"getSandboxImport", "getSandboxTools", "getClaudeSignIn", "getStudioModel", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
 		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "gitBlob", "getTurnChanges", "getPushCommit", "getPushBlob", "getPushPullRequest", "getReviewHead", "listCheckpoints",
 		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",

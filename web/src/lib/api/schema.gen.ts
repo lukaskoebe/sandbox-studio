@@ -5776,6 +5776,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What waits for you and what works in each environment, as your other Studios show it */
+        get: operations["getSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/autostart": {
         parameters: {
             query?: never;
@@ -8525,6 +8542,25 @@ export interface components {
              * @enum {integer}
              */
             version: 1;
+        };
+        EnvironmentSummary: {
+            id: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @description When the newest request that waits was made
+             */
+            newest?: string;
+            /**
+             * Format: int64
+             * @description Requests that wait for the user's answer, without changes agents only suggest
+             */
+            waiting: number;
+            /**
+             * Format: int64
+             * @description Chats whose agent works now
+             */
+            working: number;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -14235,6 +14271,8 @@ export interface components {
             program?: string;
             /** @enum {string} */
             state: "connecting" | "connected" | "down";
+            /** @description What waits and what works there, while it is connected and new enough to say */
+            summary?: components["schemas"]["Summary"];
             /** @description Studio doesn't try again by itself */
             waits: boolean;
         };
@@ -14374,6 +14412,9 @@ export interface components {
             rules?: components["schemas"]["SuggestedRule"][] | null;
             /** @description Why Apply would refuse the suggestion: what it was suggested against changed since */
             stale?: string;
+        };
+        Summary: {
+            environments: components["schemas"]["EnvironmentSummary"][] | null;
         };
         TakeoverInBody: {
             /** @description true: the user drives and agent calls to the session pause; false: hand back to the agents */
@@ -29518,6 +29559,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
                 };
             };
             /** @description Error */

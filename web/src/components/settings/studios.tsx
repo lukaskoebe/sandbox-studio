@@ -41,13 +41,15 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { $api, errorMessage } from "@/lib/api/client"
-import type { components } from "@/lib/api/schema.gen"
 import { useConnected } from "@/lib/connected"
+import {
+  useNotificationPermission,
+  useStudioNotices,
+} from "@/lib/notifications"
 import { useOnDevice } from "@/lib/remote"
-import { asSentence, studioDot } from "@/lib/studios"
-
-type Studio = components["schemas"]["Studio"]
+import { asSentence, studioDot, type Studio } from "@/lib/studios"
 
 function useRefresh() {
   const queryClient = useQueryClient()
@@ -203,6 +205,7 @@ function StudioRow({ s }: { s: Studio }) {
           </span>
         </p>
       )}
+      <StudioNotices s={s} />
       {renaming && <RenameDialog s={s} onClose={() => setRenaming(false)} />}
       <AlertDialog open={removing} onOpenChange={setRemoving}>
         <AlertDialogContent>
@@ -227,6 +230,35 @@ function StudioRow({ s }: { s: Studio }) {
         </AlertDialogContent>
       </AlertDialog>
     </SettingRow>
+  )
+}
+
+/** Whether this browser tells when something waits there; the first asks the browser to let it. */
+function StudioNotices({ s }: { s: Studio }) {
+  const { permission, request } = useNotificationPermission()
+  const notices = useStudioNotices(s.id)
+  if (permission === "unsupported") return null
+  const blocked = permission === "denied"
+  return (
+    <label className="flex items-start gap-2">
+      <Switch
+        checked={notices.on && !blocked}
+        disabled={blocked}
+        onCheckedChange={(on) => {
+          notices.set(on)
+          if (on && permission === "default") request()
+        }}
+        className="mt-0.5"
+      />
+      <span className="grid gap-0.5">
+        <span>Tell me when something there waits for me</span>
+        <span className="text-muted-foreground">
+          {blocked
+            ? "This browser blocks Studio's notifications. Allow them in its site settings, next to the address bar."
+            : "In this browser, while Studio's window is not in front."}
+        </span>
+      </span>
+    </label>
   )
 }
 

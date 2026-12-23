@@ -99,6 +99,7 @@ type farStudio struct {
 	sessions int             // logins given
 	live     map[string]bool // by cookie
 	writes   int
+	summary  string // what waits there; a Studio from before summaries has none
 }
 
 func (f *farStudio) signedIn(r *http.Request) bool {
@@ -168,6 +169,19 @@ func newFar(t *testing.T) *farStudio {
 		defer c.Close()
 		line, _ := rw.ReadString('\n')
 		fmt.Fprint(c, "echo "+line)
+	})
+	mux.HandleFunc("GET /api/summary", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		sum := f.summary
+		f.mu.Unlock()
+		switch {
+		case !f.signedIn(r):
+			w.WriteHeader(http.StatusUnauthorized)
+		case sum == "":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			fmt.Fprint(w, sum)
+		}
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") && !f.signedIn(r) {

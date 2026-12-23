@@ -1,7 +1,7 @@
 # Connected Studios
 
-Status: stage 1, over SSH, is built (2026-12-23, [as built](#as-built-stage-1)). The rest is a
-concept from 2026-12-22, when the way over SSH was tried
+Status: stage 1, over SSH, and stage 2, what waits there, are built (2026-12-23,
+[as built](#as-built-stage-1)). The rest is a concept from 2026-12-22, when the way over SSH was tried
 ([S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22)), also to a Studio inside a Studio
 computer. It builds on [remote access](remote-access.md).
 
@@ -98,7 +98,7 @@ SSH that is so already, by the owner's own choice.
 ### What the near Studio asks a far one
 
 For the switcher and Home: one small new endpoint, `GET /api/summary` (read tier), with the counts
-and the names of the environments, and the event stream to know when to ask again. An older Studio
+and the names of the environments, asked every 10 seconds. An older Studio
 without it shows only that it is reachable. Nothing of a far Studio is stored but its name, its
 address and the last counts.
 
@@ -162,6 +162,22 @@ has the login at such an address; the table is `studios`.
 - **A Studio inside a Studio computer** can connect to others, but opens them only in a browser on that
   computer: through the outer Studio's preview, the address would lead to the outer one.
 - **Routes** are local tier: a paired device sees no other Studios.
+
+## As built: stage 2
+
+- **`GET /api/summary`** has, for each environment, its name, how many requests wait, when the newest
+  of them was made, and how many chats work. Requests are counted as Home counts them: suggested
+  changes, next steps and what was refused while a teammate worked alone are left out.
+- **The near Studio asks every 10 seconds**, in the check that also notices a stopped Studio
+  (`internal/connected/summary.go`). It doesn't follow the event stream there: that counts as an open
+  page, and a Studio with one keeps asking its computers what they do. The answer is cleaned, kept in
+  memory only, and gone with the connection. It comes with `GET /api/studios` as `summary`.
+- **Home** has **On other computers** with a line per Studio, and the switcher shows the count. A line
+  opens the Home there on which most waits.
+- **Notifications** are a switch per Studio in Settings → Other Studios, kept in the browser as the
+  other notification settings are, and off at first. A new request is a higher count or a newer one;
+  what waits when a page first hears of it isn't news. It says how many wait and where, never what.
+  The messenger of [Also tell me in](../notifications.md) isn't told: each Studio has its own.
 
 Not there yet, besides the later stages: `studio -connect` for a Studio added here. An MCP server's
 sign-in needs a cookie of the far Studio's in the browser, which the near one drops, so it has to be

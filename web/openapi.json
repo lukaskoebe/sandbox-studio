@@ -5932,6 +5932,39 @@
         ],
         "type": "object"
       },
+      "EnvironmentSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "newest": {
+            "description": "When the newest request that waits was made",
+            "format": "date-time",
+            "type": "string"
+          },
+          "waiting": {
+            "description": "Requests that wait for the user's answer, without changes agents only suggest",
+            "format": "int64",
+            "type": "integer"
+          },
+          "working": {
+            "description": "Chats whose agent works now",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "waiting",
+          "working"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -21573,6 +21606,10 @@
             ],
             "type": "string"
           },
+          "summary": {
+            "$ref": "#/components/schemas/Summary",
+            "description": "What waits and what works there, while it is connected and new enough to say"
+          },
           "waits": {
             "description": "Studio doesn't try again by itself",
             "type": "boolean"
@@ -21985,6 +22022,24 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Summary": {
+        "additionalProperties": false,
+        "properties": {
+          "environments": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "environments"
+        ],
         "type": "object"
       },
       "TakeoverInBody": {
@@ -47794,6 +47849,38 @@
           "studios"
         ],
         "x-studio-tier": "local"
+      }
+    },
+    "/api/summary": {
+      "get": {
+        "operationId": "getSummary",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What waits for you and what works in each environment, as your other Studios show it",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/system/autostart": {

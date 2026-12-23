@@ -130,6 +130,113 @@ for (const scheme of ["light", "dark"] as const)
     expect(await asked(page, `${there()}/api/environments`)).toBe(0)
   })
 
+for (const scheme of ["light", "dark"] as const)
+  test(`what waits on another computer shows here (${scheme})`, async ({
+    page,
+    request,
+  }, info) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    // Notifications are recorded, as for a window behind another app.
+    await page.addInitScript(() => {
+      const shown: string[] = []
+      Object.assign(window, { shown })
+      document.hasFocus = () => false
+      class Recorded {
+        static permission = "granted"
+        static requestPermission = () => Promise.resolve("granted")
+        onclick: (() => void) | null = null
+        constructor(title: string, options?: { body?: string }) {
+          shown.push(`${title} / ${options?.body ?? ""}`)
+        }
+        close() {}
+      }
+      Object.assign(window, { Notification: Recorded })
+    })
+    const farEnv = await logInTo(far, request)
+    await request.patch(`${far.url}/api/environments/${farEnv}`, {
+      data: { name: "Home lab" },
+    })
+    await request.post(`${far.url}/api/environments`, {
+      data: { name: "Garden" },
+    })
+    const made = await request.post(
+      `${far.url}/api/environments/${farEnv}/sandboxes`,
+      { data: { name: "greenhouse" } }
+    )
+    expect(made.ok(), await made.text()).toBe(true)
+    const { id } = (await made.json()) as { id: string }
+    /** A request there that waits for an answer. */
+    const asks = async (host: string) => {
+      await expect
+        .poll(async () => {
+          const res = await request.get(`${far.url}/api/e2e/sandboxes/${id}`)
+          if (!res.ok()) return false
+          const s = (await res.json()) as { connected: boolean; ca: string }
+          return s.connected && !!s.ca
+        })
+        .toBe(true)
+      const res = await request.post(
+        `${far.url}/api/e2e/sandboxes/${id}/connect`,
+        { data: { host, port: 80 } }
+      )
+      expect(res.ok(), await res.text()).toBe(true)
+    }
+
+    await connect(page)
+    const row = page.getByRole("group", { name: "nas" })
+    await expect(row).toContainText("Connected")
+    await row
+      .getByRole("switch", { name: /Tell me when something there waits/ })
+      .click()
+    await page.screenshot({ path: info.outputPath("settings.png") })
+
+    await page.goto(`${near.url}/e/${nearEnv}`)
+    const others = page.getByRole("region", { name: "On other computers" })
+    const line = others.getByRole("link", { name: /^nas/ })
+    await expect(line).toContainText("Nothing needs you · nobody working")
+    await asks("seeds.example.org")
+    // The other Studio is asked every 10 seconds.
+    await expect(line).toContainText("1 needs you in Home lab", {
+      timeout: 25_000,
+    })
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { shown: string[] }).shown)
+      )
+      .toEqual([
+        "nas: 1 needs you / Something new waits in Home lab. Open nas to answer it.",
+      ])
+    await page.screenshot({ path: info.outputPath("home.png") })
+    const switcher = page.locator('[data-slot="sidebar-header"]')
+    await switcher.getByRole("button").click()
+    await expect(page.getByRole("menuitem", { name: /^nas/ })).toContainText(
+      "1 needs you"
+    )
+    await page.screenshot({ path: info.outputPath("switcher.png") })
+    await page.keyboard.press("Escape")
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(line).toBeVisible()
+    await line.scrollIntoViewIfNeeded()
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0)
+    await page.screenshot({ path: info.outputPath("phone.png") })
+    await page.setViewportSize({ width: 1280, height: 720 })
+
+    // It opens the Home there on which the request waits.
+    await line.click()
+    await expect(page).toHaveURL(`${there()}/e/${farEnv}`)
+    await expect(page.getByRole("region", { name: "Approvals" })).toContainText(
+      "seeds.example.org"
+    )
+    await expect(
+      page.getByRole("region", { name: "On other computers" })
+    ).toHaveCount(0)
+  })
+
 test("a Studio that can't be reached says why, and opens once it can", async ({
   page,
 }, info) => {

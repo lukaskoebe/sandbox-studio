@@ -10,6 +10,7 @@ import {
   GearIcon,
   PlusIcon,
 } from "@phosphor-icons/react"
+import { useOtherStudios } from "@/components/other-studios"
 import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,7 +40,7 @@ import {
 import { $api, errorMessage } from "@/lib/api/client"
 import { useConnected } from "@/lib/connected"
 import { useOnDevice } from "@/lib/remote"
-import { studioDot } from "@/lib/studios"
+import { needYou, studioCounts, studioDot, studioHome } from "@/lib/studios"
 import { cn } from "@/lib/utils"
 
 /**
@@ -189,7 +190,7 @@ export function EnvironmentSwitcher({
 function OtherStudios({ env }: { env: string }) {
   const navigate = useNavigate()
   const there = useConnected()
-  const studios = $api.useQuery("get", "/api/studios", {}, { enabled: !there })
+  const studios = useOtherStudios()
   if (there)
     return (
       <DropdownMenuGroup>
@@ -212,16 +213,27 @@ function OtherStudios({ env }: { env: string }) {
         <DropdownMenuItem
           key={s.id}
           onClick={() =>
-            void navigate({ to: "/studios/$id", params: { id: s.id } })
+            void navigate({
+              to: "/studios/$id",
+              params: { id: s.id },
+              search: { next: studioHome(s) },
+            })
           }
         >
           <DesktopTowerIcon />
           <span className="min-w-0 truncate">{s.name}</span>
-          <StatusDot
-            {...studioDot(s.state)}
-            compact={s.state !== "down"}
-            className="ml-auto shrink-0 text-caption text-muted-foreground"
-          />
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
+            {!!studioCounts(s)?.waiting && (
+              <span className="text-foreground">
+                {needYou(studioCounts(s)?.waiting ?? 0)}
+              </span>
+            )}
+            <StatusDot
+              {...studioDot(s.state)}
+              compact={s.state !== "down"}
+              className="text-caption text-muted-foreground"
+            />
+          </span>
         </DropdownMenuItem>
       ))}
       <DropdownMenuItem
