@@ -3,6 +3,7 @@ package sandboxes
 import (
 	"context"
 	"errors"
+	goruntime "runtime"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/resources"
@@ -16,8 +17,23 @@ import (
 // and previews.
 
 // browserResources size a browser VM: Chromium wants memory, its profile little disk, and
-// it runs no Docker.
-var browserResources = resources.Resources{CPUs: 2, MemoryMiB: 2048, MaxMemoryMiB: 2048, WorkspaceMiB: 2048, DockerMiB: 256}
+// it runs no Docker. Its CPUs are browserCPUs' to say.
+func browserResources() resources.Resources {
+	return resources.Resources{CPUs: int64(browserCPUs(hostCPUs())), MemoryMiB: 2048, MaxMemoryMiB: 2048, WorkspaceMiB: 2048, DockerMiB: 256}
+}
+
+// hostCPUs is the host's CPU count.
+var hostCPUs = goruntime.NumCPU
+
+// browserCPUs is how many CPUs a browser VM gets on a host with host of them. Chromium draws a
+// page and makes the live view's pictures on them: at 1920x1080 two make about 33 a second of a
+// scrolled page, four 57 (docs/browser.md#live-view). A small host keeps the rest for its work.
+func browserCPUs(host int) int {
+	if host >= 8 {
+		return 4
+	}
+	return 2
+}
 
 // browserReady bounds the wait for a booting browser VM's guest agent.
 const browserReady = 90 * time.Second
@@ -35,10 +51,55 @@ func (m *Manager) EnsureBrowser(ctx context.Context, envID, teammateID, image st
 	if err != nil {
 		return store.Sandbox{}, err
 	}
+	rec = m.widenBrowser(ctx, rec)
 	if m.browserOutdated(ctx, rec, image) {
 		rec = m.renewBrowser(ctx, rec, image)
 	}
 	return rec, m.ready(ctx, rec, browserReady)
+}
+
+// widenBrowser gives the stopped browser VM rec the CPUs a new one gets, when it has fewer, as one
+// made before v0.54 does. It returns the row as it is then: a VM that can't be changed browses on
+// with what it has, and isn't tried again until Studio restarts. A running one waits for its next
+// start, as Chromium settles on its number of threads when it starts.
+func (m *Manager) widenBrowser(ctx context.Context, rec store.Sandbox) store.Sandbox {
+	cpus := browserCPUs(hostCPUs())
+	if rec.CPUs >= cpus {
+		return rec
+	}
+	if _, failed := m.browserNarrow.Load(rec.ID); failed {
+		return rec
+	}
+	if status, err := m.Runtime.Status(ctx, VMName(rec)); err != nil || !runEnded(status) {
+		return rec
+	}
+	unlock, err := m.tryMutation(rec.ID)
+	if err != nil {
+		return rec // another call is at it, or tries next time
+	}
+	defer unlock()
+	now, err := m.Store.Sandbox(ctx, rec.EnvironmentID, rec.ID)
+	if err != nil || now.CPUs >= cpus {
+		return rec
+	}
+	// The VM may have started since.
+	if status, err := m.Runtime.Status(ctx, VMName(now)); err != nil || !runEnded(status) {
+		return rec
+	}
+	_, err = m.Runtime.Resize(ctx, VMName(now), runtime.Size{CPUs: uint8(cpus), MemoryMiB: uint32(now.MemoryMiB)})
+	if err == nil {
+		err = m.Store.SetSandboxResources(ctx, now.EnvironmentID, now.ID,
+			store.SandboxSize{CPUs: cpus, MemoryMiB: now.MemoryMiB, MaxMemoryMiB: now.MaxMemoryMiB})
+	}
+	if err != nil {
+		m.Log.Warn("a teammate's browser keeps its CPUs", "sandbox", now.ID, "cpus", now.CPUs, "err", err)
+		if ctx.Err() == nil {
+			m.browserNarrow.Store(now.ID, struct{}{})
+		}
+		return rec
+	}
+	now.CPUs = cpus
+	return now
 }
 
 // browserMaxAge is how old a browser VM gets before a newer browser image replaces it. Each
@@ -206,7 +267,7 @@ func runEnded(status runtime.Status) bool {
 
 func (m *Manager) createBrowser(ctx context.Context, envID, teammateID, image string) (store.Sandbox, error) {
 	m.lowDisk("creating a teammate's browser VM")
-	r := browserResources
+	r := browserResources()
 	rec, err := m.Store.CreateBrowserSandbox(ctx, store.Sandbox{
 		EnvironmentID: envID, TeammateID: teammateID, Name: BrowserName(teammateID),
 		CPUs: int(r.CPUs), MemoryMiB: int(r.MemoryMiB), MaxMemoryMiB: int(r.MaxMemoryMiB),

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -74,11 +75,12 @@ func (s *Service) RelayLogin(ctx context.Context, vmID string, client *websocket
 	client.SetReadLimit(maxClientMessage)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var input atomic.Int64
 	var wg sync.WaitGroup
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		nudge(ctx, guest)
+		nudge(ctx, guest, &input)
 	}()
 	go func() {
 		defer wg.Done()
@@ -112,6 +114,7 @@ func (s *Service) RelayLogin(ctx context.Context, vmID string, client *websocket
 				continue
 			}
 			if msg := FilterInput(data, true); msg != nil {
+				noteInput(&input, msg)
 				if guest.Write(ctx, websocket.MessageText, msg) != nil {
 					return
 				}

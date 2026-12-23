@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -37,22 +39,45 @@ const (
 // Measured in docs/browser.md#live-view.
 var streamNudge = 100 * time.Millisecond
 
+// inputNudge is how often it does so for inputNudged after the user's last input, when what the
+// page shows then is waited for.
+const (
+	inputNudge  = 20 * time.Millisecond
+	inputNudged = 500 * time.Millisecond
+)
+
 // nudgeMessage is a config without fields, which agent-browser ignores.
 var nudgeMessage = []byte(`{"type":"config"}`)
 
-// nudge writes nudgeMessage to the guest every streamNudge until ctx ends or a write fails.
-func nudge(ctx context.Context, guest *websocket.Conn) {
-	t := time.NewTicker(streamNudge)
+// nudge writes nudgeMessage to the guest every streamNudge, and more often after input, until
+// ctx ends or a write fails. input has the time of the last one in Unix nanoseconds, nil for a
+// stream without any.
+func nudge(ctx context.Context, guest *websocket.Conn, input *atomic.Int64) {
+	t := time.NewTicker(min(inputNudge, streamNudge))
 	defer t.Stop()
+	last := time.Now()
 	for {
+		var now time.Time
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case now = <-t.C:
 		}
+		busy := input != nil && now.UnixNano()-input.Load() < int64(inputNudged)
+		if !busy && now.Sub(last) < streamNudge {
+			continue
+		}
+		last = now
 		if guest.Write(ctx, websocket.MessageText, nudgeMessage) != nil {
 			return
 		}
+	}
+}
+
+// noteInput has nudge know that msg, which FilterInput built, is input rather than pacing.
+func noteInput(input *atomic.Int64, msg []byte) {
+	if bytes.Contains(msg, []byte(`"type":"input_`)) {
+		input.Store(time.Now().UnixNano())
 	}
 }
 
@@ -77,11 +102,12 @@ func (s *Service) Relay(ctx context.Context, envID, teammateID, session string, 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	files := newViewFiles()
+	var input atomic.Int64
 	var wg sync.WaitGroup
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
-		nudge(ctx, guest)
+		nudge(ctx, guest, &input)
 	}()
 	go func() {
 		defer wg.Done()
@@ -151,6 +177,7 @@ func (s *Service) Relay(ctx context.Context, envID, teammateID, session string, 
 				continue
 			}
 			if msg := FilterInput(data, driving); msg != nil {
+				noteInput(&input, msg)
 				if guest.Write(ctx, websocket.MessageText, msg) != nil {
 					return
 				}
@@ -253,7 +280,7 @@ func (s *Service) Frame(ctx context.Context, envID, teammateID, session string) 
 	}
 	defer guest.CloseNow()
 	guest.SetReadLimit(maxGuestMessage)
-	go nudge(ctx, guest)
+	go nudge(ctx, guest, nil)
 	for {
 		typ, data, err := guest.Read(ctx)
 		if err != nil {
@@ -334,6 +361,9 @@ func streamPageURL(data []byte) (string, bool) {
 // parseStream reads a message of the guest's stream: its type, and the page's URL if it tells
 // one.
 func parseStream(data []byte) (typ, url string, ok bool) {
+	if isFrame(data) {
+		return "frame", "", false
+	}
 	var message struct {
 		Type string `json:"type"`
 		URL  string `json:"url"`
@@ -363,6 +393,20 @@ func parseStream(data []byte) (typ, url string, ok bool) {
 		}
 	}
 	return message.Type, activeURL, activeCount == 1
+}
+
+// frameTyp is how a frame message names its type. In a string of another message, as in a tab's
+// title, its quotes are escaped.
+var frameTyp = []byte(`"type":"frame"`)
+
+// isFrame reports a frame message without reading its picture, which up to 60 times a second is
+// most of what a relay does: its type is at one end of it, the picture in between.
+func isFrame(data []byte) bool {
+	const end = 512
+	if len(data) <= 2*end {
+		return bytes.Contains(data, frameTyp)
+	}
+	return bytes.Contains(data[:end], frameTyp) || bytes.Contains(data[len(data)-end:], frameTyp)
 }
 
 func (s *Service) streamCurrentLocked(st *state, pg *page, envID, vmID, sessionID string) bool {

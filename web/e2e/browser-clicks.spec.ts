@@ -50,12 +50,14 @@ async function relay(page: Page, cdp: CDPSession) {
   let socket: WebSocketRoute | undefined
   let last: string | undefined
   let zoom: number | undefined // until the first frame
+  const input: { eventType: string; deltaY?: number }[] = []
   await page.routeWebSocket(/\/browser\/live/, (ws) => {
     socket = ws
     if (last) ws.send(last)
     ws.onMessage(async (raw) => {
       const msg = JSON.parse(String(raw))
       if (msg.type !== "input_mouse") return
+      input.push(msg)
       await cdp.send("Input.dispatchMouseEvent", {
         type: msg.eventType,
         x: msg.x,
@@ -63,6 +65,8 @@ async function relay(page: Page, cdp: CDPSession) {
         button: msg.button,
         clickCount: msg.clickCount,
         modifiers: msg.modifiers,
+        deltaX: msg.deltaX,
+        deltaY: msg.deltaY,
       })
     })
   })
@@ -79,7 +83,7 @@ async function relay(page: Page, cdp: CDPSession) {
     quality: 80,
     everyNthFrame: 4,
   })
-  return { zoom: () => zoom }
+  return { zoom: () => zoom, input }
 }
 
 /** A teammate with a running fake browser, on its Browser tab, driven by the user. */
@@ -191,6 +195,57 @@ for (const viewer of viewers) {
     })
   })
 }
+
+// The far page takes each wheel message as one jump, so a notch of the mouse's wheel goes out as
+// several that slow down, and a click after it finds the page where the notch leads.
+test("a notch of the wheel glides, and a click doesn't overtake it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const farBrowser = await chromium.launch({
+    executablePath: process.env.PW_CHROMIUM || undefined,
+  })
+  try {
+    const farContext = await farBrowser.newContext({ viewport: far })
+    const target = await farContext.newPage()
+    await target.setContent(farPage)
+    const cdp = await farContext.newCDPSession(target)
+    const frames = await relay(page, cdp)
+    await driving(page, api, env)
+    const canvas = page.getByLabel("Live view of the browser")
+    await expect
+      .poll(() => canvas.evaluate((c: HTMLCanvasElement) => c.width))
+      .toBe(far.width)
+    const box = (await canvas.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+
+    const wheels = () =>
+      frames.input
+        .filter((m) => m.eventType === "mouseWheel")
+        .map((m) => m.deltaY ?? 0)
+    const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
+    await page.mouse.wheel(0, 120)
+    await expect.poll(() => sum(wheels())).toBe(120)
+    expect(wheels().length).toBeGreaterThan(2)
+    expect(wheels()[0]).toBeLessThan(120)
+
+    frames.input.length = 0
+    await page.mouse.wheel(0, 120)
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect
+      .poll(() => frames.input.some((m) => m.eventType === "mouseReleased"))
+      .toBe(true)
+    const press = frames.input.findIndex((m) => m.eventType === "mousePressed")
+    expect(
+      sum(frames.input.slice(0, press).map((m) => m.deltaY ?? 0)),
+      "scrolled before the press"
+    ).toBe(120)
+  } finally {
+    await farBrowser.close()
+  }
+})
 
 declare global {
   interface Window {

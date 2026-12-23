@@ -45,8 +45,9 @@ Why per teammate:
   or denied without asking ([network](network.md#chromiums-own-requests)), so a page's
   approvals are about the page.
 - **Created lazily.** The first browser call, opening a page in the UI, or Wake up in the
-  browser window's options menu creates the VM from the browser image: 2 CPUs, 2 GiB of
-  memory and a 2 GiB disk for the profile.
+  browser window's options menu creates the VM from the browser image: 4 CPUs on a
+  host with 8 or more and 2 on a smaller one, 2 GiB of memory and a 2 GiB disk for the profile.
+  A VM made with fewer gets them when it next starts (`Manager.widenBrowser`).
 - **Stopped when idle.** A VM with no call and no live viewer for 10 minutes stops. The
   profile disk stays. The broker forgets the run only once the VM stopped: when the stop fails,
   or msb's status can't be read, the run stays and the next sweep, a minute later, tries again.
@@ -564,9 +565,32 @@ clears the local input buffer.
       came in a median of 186 ms, p95 under 300 ms, on the photo pages.
     - **The yamux window:** a 16 MiB window made it worse. Fewer window updates go back to the
       guest, so 11 to 16 of 20 scrolls timed out. The window stays at 256 KiB.
-    - **Pacing:** ack pacing gives 23–28 fps at 1920×1080, as many as Chromium in the 2-vCPU
-      VM makes, and 32–42 fps at 1280×800. Push pacing at 10 fps capped them. Ack and push had
-      the same latency on loopback.
+  - **After input it nudges every 20 ms**, for half a second, so that what the input changed isn't
+    held up (`inputNudge`).
+  - **Pacing.** The view asks for up to 60 frames a second with one on the way at a time. It acks a
+    frame when it arrives and decodes it off the page's thread (`createImageBitmap`), so the next one
+    travels meanwhile. While the one before is still being decoded it acks only once done, so a slow
+    device gets as many as it can show and none queue. Until v0.53 it asked for 30 and acked after
+    decoding.
+  - **What limits it.** Frames a second while scrolling, on a real browser VM with 2 CPUs through
+    Studio (2026-12-23), as it was and as it is:
+
+    | Page | 30, acked decoded | 60, acked on arrival |
+    | --- | --- | --- |
+    | Text, 1280×800 | 28 | 52 |
+    | Text, 1920×1080 | 28 | 44 |
+    | Photos, 1280×800 | 28 | 52 |
+    | Photos, 1920×1080 | 17 | 25 |
+
+    Beyond that it is the VM's CPUs, which draw the page and make the JPEGs: Chromium alone made 33
+    frames a second of the text at 1920×1080 on 2 CPUs and 57 on 4. A screencast of Studio's own,
+    straight from Chromium's debugging port, was slower than agent-browser's at the same quality. A
+    JPEG quality of 60 instead of 80 gave 2 to 8 frames more and blurs small text, so it stays at 80.
+  - **Input.** A move or a turn of the wheel goes out at once, and those that follow once an animation
+    frame, added up. Chromium takes each wheel message as one jump, so a notch of a mouse's wheel is
+    spread over about 150 ms (`web/src/lib/wheel.ts`), as a desktop browser does. A trackpad's
+    events are smooth already and go as they are, as does everything where the system asks for less
+    motion.
 - **Find.** Ctrl+F in the live view, or **Find in page** in its menu, opens Studio's
   [find bar](frontend.md#find): the remote browser has no interface to show one. `POST
   .../browser/find` (`Service.Find`, `find-text` in `internal/guest/browser_find.go`) runs a fixed

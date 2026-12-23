@@ -112,6 +112,8 @@ type Manager struct {
 	// browserKept has the IDs of the browser VMs that couldn't be made again since Studio
 	// started (renewBrowser).
 	browserKept sync.Map
+	// browserNarrow has those that couldn't get more CPUs (widenBrowser).
+	browserNarrow sync.Map
 
 	configuring sync.Map // sandbox ID → chan struct{}, see Configure
 	claude      claudeInstalls
