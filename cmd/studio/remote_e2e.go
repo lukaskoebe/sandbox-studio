@@ -28,6 +28,7 @@ func moveE2EWifi(away bool) { e2eOut.Store(away) }
 func remoteHooks(s *remote.Server) {
 	s.CanBind = func(a netip.Addr) bool { return a == e2eHome.Addr() || a == e2eAway.Addr() }
 	s.FirstAppPort = s.DefaultPort + 10000 // clear of the Studios of the other test workers
+	s.FirstPreviewPort = s.DefaultPort + 20000
 	s.Interfaces = func(bindable func(netip.Addr) bool) ([]remote.Interface, error) {
 		wifi := e2eHome
 		if e2eOut.Load() {

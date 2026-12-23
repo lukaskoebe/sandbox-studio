@@ -296,3 +296,33 @@ func TestEnsureBrowserKeepsTheOldVMWhenItCantRenew(t *testing.T) {
 		t.Fatal("a browser that failed to renew is tried again at once")
 	}
 }
+
+// A browser VM made with fewer CPUs than a new one gets them at its next start, not while it runs.
+func TestEnsureBrowserWidensAStoppedVM(t *testing.T) {
+	was := hostCPUs
+	defer func() { hostCPUs = was }()
+	hostCPUs = func() int { return 4 }
+	f := newCheckpointFixture(t)
+	h := newHandOverFake(f)
+	p := browserTeammate(t, f)
+	old, err := f.manager.createBrowser(f.ctx, f.env.ID, p.ID, "browser:old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.CPUs != 2 {
+		t.Fatalf("%d CPUs on a small host", old.CPUs)
+	}
+	hostCPUs = func() int { return 8 }
+	h.setStatus(VMName(old), runtime.StatusRunning)
+	if now := f.manager.widenBrowser(f.ctx, old); now.CPUs != 2 {
+		t.Fatalf("a running browser got %d CPUs", now.CPUs)
+	}
+	h.setStatus(VMName(old), runtime.StatusStopped)
+	if now := f.manager.widenBrowser(f.ctx, old); now.CPUs != 4 || now.MemoryMiB != old.MemoryMiB {
+		t.Fatalf("a stopped browser = %d CPUs, %d MiB", now.CPUs, now.MemoryMiB)
+	}
+	now, err := f.store.Sandbox(f.ctx, f.env.ID, old.ID)
+	if err != nil || now.CPUs != 4 || now.LiveCPUs != 0 {
+		t.Fatalf("recorded %+v, %v", now, err)
+	}
+}

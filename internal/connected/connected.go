@@ -27,9 +27,10 @@ const (
 	DefaultPort = 7878
 	maxStudios  = 32
 	maxName     = 60
-	// checkEvery is how often a connection is checked: ssh stays up while the Studio behind it is
-	// stopped.
-	checkEvery = 20 * time.Second
+	// checkEvery is how often the Studio there is asked what waits. It is also how a stopped one is
+	// noticed, as ssh stays up. Its event stream would say it sooner, but counts as somebody
+	// looking, for whom that Studio keeps asking its computers what they do (events.Bus.Watch).
+	checkEvery = 10 * time.Second
 	// steady is how long a connection has to last for its end to count as the first failure.
 	steady = 30 * time.Second
 )
@@ -60,6 +61,8 @@ type Studio struct {
 	Problem string `json:"problem,omitempty" doc:"Why it isn't connected"`
 	// Waits is whether only the user can go on: Studio doesn't try again by itself.
 	Waits bool `json:"waits" doc:"Studio doesn't try again by itself"`
+	// Summary is missing while it isn't connected, and for a Studio from before summaries.
+	Summary *Summary `json:"summary,omitempty" doc:"What waits and what works there, while it is connected and new enough to say"`
 }
 
 // Service keeps the connections.
@@ -75,11 +78,12 @@ type Service struct {
 	SSH     string
 	SSHArgs []string
 
-	ctx   context.Context
-	wg    sync.WaitGroup
-	mu    sync.Mutex
-	conns map[string]*conn
-	adds  sync.Mutex // one Add at a time
+	ctx    context.Context
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	conns  map[string]*conn
+	adds   sync.Mutex // one Add at a time
+	owners owners
 }
 
 // conn is one Studio's connection.
@@ -93,6 +97,7 @@ type conn struct {
 	link    *link // nil unless connected
 	trying  bool
 	problem *Problem
+	summary *Summary      // of the link
 	home    string        // the address of this Studio that the browser came from
 	changed chan struct{} // closed and replaced as the state changes
 }
@@ -218,17 +223,19 @@ func (s *Service) watch(ctx context.Context, k *conn, l *link) *Problem {
 	check := time.NewTicker(checkEvery)
 	defer check.Stop()
 	missed := 0
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-l.done:
-			return asProblem(l.why())
-		case <-k.wake: // someone wants it: look now
-		case <-check.C:
+	for first := true; ; first = false {
+		if !first {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-l.done:
+				return asProblem(l.why())
+			case <-k.wake: // someone wants it: look now
+			case <-check.C:
+			}
 		}
 		cookie := l.login()
-		in, err := l.signedIn(ctx)
+		sum, in, err := l.ask(ctx)
 		switch {
 		case ctx.Err() != nil:
 			return nil
@@ -244,6 +251,7 @@ func (s *Service) watch(ctx context.Context, k *conn, l *link) *Problem {
 			}
 		default:
 			missed = 0
+			s.setSummary(k, sum)
 		}
 	}
 }
@@ -265,6 +273,9 @@ func (k *conn) studio() store.ConnectedStudio {
 func (s *Service) set(k *conn, l *link, trying bool, p *Problem) {
 	k.mu.Lock()
 	k.link, k.trying = l, trying
+	if l == nil {
+		k.summary = nil
+	}
 	if p != nil || l != nil {
 		k.problem = p // while it tries again, the last problem stays to be seen
 	}
@@ -286,7 +297,7 @@ func (k *conn) view() Studio {
 	v := Studio{ID: k.c.ID, Name: k.c.Name, Host: k.c.Host, Port: k.c.Port, Program: k.c.Program, State: StateDown}
 	switch {
 	case k.link != nil:
-		v.State = StateConnected
+		v.State, v.Summary = StateConnected, k.summary
 	case k.trying:
 		v.State = StateConnecting
 	}

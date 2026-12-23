@@ -132,6 +132,24 @@ func (s *Server) registerRemote(api huma.API) {
 		return &struct{ Body remote.Access }{v}, remoteError(err)
 	})
 
+	type remotePreviewsIn struct {
+		Body struct {
+			On bool `json:"on" doc:"Paired devices may open previews"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "setRemotePreviews", Method: http.MethodPut, Path: "/api/remote/previews", Tags: []string{"remote"},
+		Summary: "Let paired devices open previews",
+		Description: "Each preview a device opens gets a port of its own at this computer's address, from where it reaches neither Studio nor another " +
+			"preview (docs/design/apps.md). Studio then answers devices by its names only, and needs one (422). Off ends what devices have open. Only on the host.",
+	}, func(ctx context.Context, in *remotePreviewsIn) (*struct{ Body remote.Access }, error) {
+		if err := s.remoteOn(); err != nil {
+			return nil, err
+		}
+		v, err := s.Remote.SetPreviews(ctx, in.Body.On)
+		return &struct{ Body remote.Access }{v}, remoteError(err)
+	})
+
 	type caIn struct {
 		Body struct {
 			Suffix string `json:"suffix" maxLength:"253" doc:"Your DNS suffix, such as lan; empty allows .local and home.arpa only"`

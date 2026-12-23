@@ -2,12 +2,22 @@
 
 ## Unreleased
 
+- **A teammate's browser is much smoother to watch and to use.** The live view shows up to 60 pictures
+  a second instead of 30, a mouse wheel glides instead of jumping, and moves and clicks go out without
+  waiting. On a computer with 8 or more CPU cores the browser gets 4 of them instead of 2, which helps
+  most in a large window; one that is already there gets them the next time it starts.
 - **The Studios on your other computers, in this browser.** Settings → **Other Studios** connects to a
   Studio on another computer by the name you use with `ssh`. The menu at the top of the sidebar then
   opens it, in the same window, and leads back. Nothing is set up on the other computer, and each
   page is that Studio's own, so the versions may differ. When a connection is gone, Studio says why
-  and connects again by itself. Previews, apps with a program and DevTools of the other Studio still
-  open on its own computer only.
+  and connects again by itself. Home has a line for each, with how many requests wait for you there
+  and how many teammates work, and the menu shows the count too. In **Other Studios** you can have
+  this browser tell you when something new waits there. Its previews, apps and DevTools open here as
+  well.
+- **Previews on your phone.** With **Open previews on your devices** in Settings → Remote access, a
+  paired phone or tablet opens what runs on a computer's port, such as the website a teammate works
+  on, in a tab of its own. It is off until you turn it on, and each preview is kept apart from Studio
+  and from the others.
 
 ## v0.53.0 — 2026-12-23
 

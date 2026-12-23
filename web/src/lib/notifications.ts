@@ -87,6 +87,44 @@ export function useConnectionNotices() {
   }
 }
 
+const studiosKey = "studio-notify-studios"
+
+function studioNotices(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(studiosKey) ?? "[]")
+    return Array.isArray(kept)
+      ? kept.filter((id): id is string => typeof id === "string")
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** Whether this browser tells when something waits on another computer's Studio: not until asked. */
+export function useStudioNotices(id: string) {
+  const on = useSyncExternalStore(subscribe, () => studioNotices().includes(id))
+  return {
+    on,
+    set: (next: boolean) => {
+      const others = studioNotices().filter((s) => s !== id)
+      try {
+        localStorage.setItem(
+          studiosKey,
+          JSON.stringify(next ? [...others, id] : others)
+        )
+      } catch {
+        // It stays as it was for this page.
+      }
+      changed()
+    },
+  }
+}
+
+/** Whether Studio should tell now about what waits on another computer's Studio. */
+export function shouldNotifyStudio(id: string) {
+  return shouldNotify() && studioNotices().includes(id)
+}
+
 /** Whether Studio should tell about a held connection now. */
 export function shouldNotifyConnections() {
   return shouldNotify() && connectionNoticesOn()

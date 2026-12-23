@@ -92,6 +92,21 @@ A passkey belongs to the name the phone opens Studio by, such as `my-pc.lan`. A 
 
 While a Studio page is open on the phone, it notifies you of new approvals, as on the computer: allow notifications when Studio asks, or in **Settings → Notifications**. On an iPhone, add Studio to the Home Screen first: Safari notifies only for Home Screen apps. Studio doesn't send push notifications to a closed page, since those go through Apple's or Google's push service.
 
+### Previews on the phone
+
+A phone can open what runs on a computer's port, such as the website your teammate is working on. It is off until you turn it on:
+
+1. On the computer running Studio, tick **Open previews on your devices** in **Settings → Remote access**. Studio needs a name there, such as `my-pc.lan`. [Previews](../sandboxes/#open-a-preview) have to be on too, in **Settings → General**.
+2. On the phone, open the computer's **Preview** tab, choose the port, and tap **Open in new tab**. A link to `localhost:3000` in a chat opens it too.
+
+- Each preview gets its own port, from 17900 to 18099. If the computer has a firewall, let these ports in on your home network.
+- While this is on, devices reach Studio by its name only, no longer by an address such as `192.168.178.20`. A phone paired by the address pairs again by the name.
+- The phone needs Studio's certificate, also if Studio itself uses [your own](#your-own-certificate-such-as-tailscales).
+- After eight hours, open the preview from Studio again.
+- A page whose script calls another port as `localhost` doesn't reach it from the phone. Let the development server pass those calls on, as Vite's `server.proxy` does. Scripts see no cookies there, and service workers don't run.
+
+What runs in a computer is your teammate's work, so treat it like any other website: it can't reach Studio or the other previews, but don't type a password of yours into it. If you open other services at the same address, such as a home automation server on this computer, the page may be able to read cookies they leave for scripts. Untick the switch to close all previews on all devices at once.
+
 ### Without a connection
 
 A paired phone keeps what it last showed, so Studio still opens when the phone has no network or the computer is off. A bar at the top says **Offline: as of 14:02**. You can read Home, what needs you, your teammates and their artifact lists, and the last 200 entries of the 20 most recent chats. Pictures, files, changes, terminals and settings need Studio.
@@ -135,11 +150,14 @@ If you have Studio on more than one computer and reach the other one with `ssh`,
 
 The menu at the top of the sidebar now lists it under **Other Studios**, with a dot for whether it is connected. Choose it and it opens in the same window, at an address such as `http://studio-nas.localhost:7878`, which you can also bookmark. It is that Studio's own page: its teammates, computers, approvals and secrets stay there, and you can do what you could at that computer. **This computer** in the same menu leads back; if the other Studio is older than this one, use your browser's Back.
 
+Home shows each of them under **On other computers**, such as *nas: 2 need you · 3 working*. The line opens the Home there on which the requests wait, and you answer them there. To hear of new ones while Studio's window is not in front, turn on **Tell me when something there waits for me** in **Settings → Other Studios**. The count comes from Studios of the same version or newer; an older one shows only that it is connected.
+
 When the connection is gone, **Other Studios** says why, and Studio connects again by itself. When only you can help, such as with a key that isn't accepted, it waits for **Try again**.
 
 - **It asks for the command's path.** Studio looks for `studio` there, then for `~/.local/bin/studio`. Give another place under **It uses another port or place**.
 - **It says the key isn't accepted, but ssh works in your terminal.** Studio has no access to your SSH agent. Start Studio from a terminal where ssh works, or on Linux run `systemctl --user import-environment SSH_AUTH_SOCK` and restart Studio.
-- **Previews, apps with a program and DevTools** of the other Studio open on its own computer only, for now. So does signing in to an MCP server that opens your browser.
+- **Previews, apps and DevTools** of the other Studio open here too. If a preview's page says to open it again, as after a restart of this Studio, open it from the other Studio once more. When the two Studios use different ports, the other one has to be of the same version or newer than this one. An app that writes its own full address with the other Studio's port into its pages won't find itself here.
+- **Signing in to an MCP server** that opens your browser works on the other Studio's own computer only.
 - **Safari** needs macOS 26 to open these addresses. Other browsers have no such limit.
 - **The Studio app** opens the other Studio in your browser.
 - Phones paired with this Studio don't see the others. Pair them with each.

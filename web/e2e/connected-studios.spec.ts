@@ -1,7 +1,7 @@
 import { rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { Page } from "@playwright/test"
-import { expect, test } from "./fixtures"
+import { request as requests, type Page } from "@playwright/test"
+import { addTeammate, Api, expect, test } from "./fixtures"
 import { logInTo, startStudio, studioPort, type Studio } from "./studio"
 
 // Another computer's Studio, connected over SSH (docs/design/connected-studios.md). Both run
@@ -129,6 +129,191 @@ for (const scheme of ["light", "dark"] as const)
     await expect(page).toHaveURL(new RegExp(`^${near.url}/`))
     expect(await asked(page, `${there()}/api/environments`)).toBe(0)
   })
+
+for (const scheme of ["light", "dark"] as const)
+  test(`what waits on another computer shows here (${scheme})`, async ({
+    page,
+    request,
+  }, info) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    // Notifications are recorded, as for a window behind another app.
+    await page.addInitScript(() => {
+      const shown: string[] = []
+      Object.assign(window, { shown })
+      document.hasFocus = () => false
+      class Recorded {
+        static permission = "granted"
+        static requestPermission = () => Promise.resolve("granted")
+        onclick: (() => void) | null = null
+        constructor(title: string, options?: { body?: string }) {
+          shown.push(`${title} / ${options?.body ?? ""}`)
+        }
+        close() {}
+      }
+      Object.assign(window, { Notification: Recorded })
+    })
+    const farEnv = await logInTo(far, request)
+    await request.patch(`${far.url}/api/environments/${farEnv}`, {
+      data: { name: "Home lab" },
+    })
+    await request.post(`${far.url}/api/environments`, {
+      data: { name: "Garden" },
+    })
+    const made = await request.post(
+      `${far.url}/api/environments/${farEnv}/sandboxes`,
+      { data: { name: "greenhouse" } }
+    )
+    expect(made.ok(), await made.text()).toBe(true)
+    const { id } = (await made.json()) as { id: string }
+    /** A request there that waits for an answer. */
+    const asks = async (host: string) => {
+      await expect
+        .poll(async () => {
+          const res = await request.get(`${far.url}/api/e2e/sandboxes/${id}`)
+          if (!res.ok()) return false
+          const s = (await res.json()) as { connected: boolean; ca: string }
+          return s.connected && !!s.ca
+        })
+        .toBe(true)
+      const res = await request.post(
+        `${far.url}/api/e2e/sandboxes/${id}/connect`,
+        { data: { host, port: 80 } }
+      )
+      expect(res.ok(), await res.text()).toBe(true)
+    }
+
+    await connect(page)
+    const row = page.getByRole("group", { name: "nas" })
+    await expect(row).toContainText("Connected")
+    await row
+      .getByRole("switch", { name: /Tell me when something there waits/ })
+      .click()
+    await page.screenshot({ path: info.outputPath("settings.png") })
+
+    await page.goto(`${near.url}/e/${nearEnv}`)
+    const others = page.getByRole("region", { name: "On other computers" })
+    const line = others.getByRole("link", { name: /^nas/ })
+    await expect(line).toContainText("Nothing needs you · nobody working")
+    await asks("seeds.example.org")
+    // The other Studio is asked every 10 seconds.
+    await expect(line).toContainText("1 needs you in Home lab", {
+      timeout: 25_000,
+    })
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { shown: string[] }).shown)
+      )
+      .toEqual([
+        "nas: 1 needs you / Something new waits in Home lab. Open nas to answer it.",
+      ])
+    await page.screenshot({ path: info.outputPath("home.png") })
+    const switcher = page.locator('[data-slot="sidebar-header"]')
+    await switcher.getByRole("button").click()
+    await expect(page.getByRole("menuitem", { name: /^nas/ })).toContainText(
+      "1 needs you"
+    )
+    await page.screenshot({ path: info.outputPath("switcher.png") })
+    await page.keyboard.press("Escape")
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(line).toBeVisible()
+    await line.scrollIntoViewIfNeeded()
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0)
+    await page.screenshot({ path: info.outputPath("phone.png") })
+    await page.setViewportSize({ width: 1280, height: 720 })
+
+    // It opens the Home there on which the request waits.
+    await line.click()
+    await expect(page).toHaveURL(`${there()}/e/${farEnv}`)
+    await expect(page.getByRole("region", { name: "Approvals" })).toContainText(
+      "seeds.example.org"
+    )
+    await expect(
+      page.getByRole("region", { name: "On other computers" })
+    ).toHaveCount(0)
+  })
+
+test("previews and DevTools of another computer open here", async ({
+  page,
+}, info) => {
+  const ctx = await requests.newContext({ baseURL: far.url })
+  const farEnv = await logInTo(far, ctx)
+  const api = new Api(ctx, farEnv)
+  await api.json("PUT", "/api/system/previews", { enabled: true })
+  await connect(page)
+  await expect(page.getByRole("group", { name: "nas" })).toContainText(
+    "Connected"
+  )
+  await page.goto(`${there()}/e/${farEnv}`)
+  await expect(page).toHaveURL(`${there()}/e/${farEnv}`)
+  const nearPort = new URL(near.url).port
+
+  // In the panel, whose address bar follows the page and steers it.
+  const id = await api.createSandbox("greenhouse")
+  await api.guestReady(id)
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/ports`, {
+    ports: [3000, 5173],
+  })
+  await page.goto(
+    `${there()}/e/${farEnv}/sandboxes/${id}?tab=preview&port=3000`
+  )
+  const shown = page.locator('iframe[title="Preview of port 3000"]')
+  const frame = shown.contentFrame()
+  await expect(frame.getByText(/Preview of sandbox/)).toBeVisible()
+  const bar = page.getByLabel("Preview path")
+  await bar.fill("nav/one")
+  await bar.press("Enter")
+  await expect(
+    frame.getByRole("heading", { name: "Nav page /nav/one" })
+  ).toBeVisible()
+  await frame.getByRole("link", { name: "Two" }).click()
+  await expect(bar).toHaveValue("/nav/two?x=1")
+  await page.screenshot({ path: info.outputPath("preview.png") })
+  await frame.getByRole("link", { name: "Other port" }).click()
+  await expect(
+    page
+      .locator('iframe[title="Preview of port 5173"]')
+      .contentFrame()
+      .getByText(/on port 5173, path \/from-link/)
+  ).toBeVisible()
+
+  // In a tab of its own, at this Studio's port.
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByRole("button", { name: "Open in new tab" }).click(),
+  ])
+  await expect(tab.getByText(/Preview of sandbox/)).toBeVisible()
+  expect(new URL(tab.url()).host).toBe(`5173-${id}.localhost:${nearPort}`)
+  await tab.close()
+
+  // DevTools, whose page reaches its socket.
+  const iris = await addTeammate(api, farEnv, "Iris")
+  const computer = await api.createSandbox("web", iris)
+  await api.guestReady(computer)
+  await api.startBrowser(
+    `/api/environments/${farEnv}/teammates/${iris}/browser`
+  )
+  await page.goto(`${there()}/e/${farEnv}/teammates/${iris}?tab=browser`)
+  const address = page.getByLabel("Browser address")
+  await address.fill("https://example.com/login")
+  await address.press("Enter")
+  await expect(page.getByLabel("Live view of the browser")).toBeVisible()
+  await page.getByRole("button", { name: "Browser options" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "DevTools" }).click()
+  const devtools = page
+    .getByRole("region", { name: "DevTools" })
+    .locator("iframe")
+  await expect(devtools.contentFrame().locator("#state")).toHaveText(
+    /^Inspecting .+ at https:\/\/example\.com\/login/
+  )
+  expect(new URL((await devtools.getAttribute("src"))!).port).toBe(nearPort)
+  await page.screenshot({ path: info.outputPath("devtools.png") })
+  await ctx.dispose()
+})
 
 test("a Studio that can't be reached says why, and opens once it can", async ({
   page,

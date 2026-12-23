@@ -50,8 +50,3 @@ export function openAgain(c: Connected) {
   const next = window.location.pathname + window.location.search
   return `${c.home}/studios/${id}?${new URLSearchParams({ next }).toString()}`
 }
-
-/** What a preview or DevTools of another computer's Studio says, until they come through too. */
-export function notHereYet(what: string) {
-  return `${what} of ${state?.name ?? "a connected Studio"} open on its own computer only, for now.`
-}

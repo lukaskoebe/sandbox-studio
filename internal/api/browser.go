@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -444,6 +443,7 @@ func (s *Server) registerBrowser(api huma.API) {
 		Env      string `path:"env" doc:"Environment ID"`
 		Teammate string `path:"teammate" doc:"Teammate ID"`
 		Session  string `query:"session" maxLength:"32" doc:"An ephemeral session's ID; empty for the persistent profile"`
+		ShownAt  string `header:"Studio-Shown-At" maxLength:"100" hidden:"true" doc:"Set by another Studio that shows this one, to its address there: addresses in the answer have its port"`
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "openBrowserDevTools", Method: http.MethodPost, Path: "/api/environments/{env}/teammates/{teammate}/browser/devtools", Tags: []string{"browser"},
@@ -458,9 +458,8 @@ func (s *Server) registerBrowser(api huma.API) {
 		if err != nil {
 			return nil, s.browserError(err)
 		}
-		_, port, _ := net.SplitHostPort(s.Addr)
 		return &struct{ Body browserDevTools }{browserDevTools{
-			URL: "http://" + webauth.DevToolsHost(dt.Token, port) + "/", Target: dt.Target, Title: dt.Title, PageURL: dt.URL,
+			URL: "http://" + webauth.DevToolsHost(dt.Token, s.portAt(in.ShownAt)) + "/", Target: dt.Target, Title: dt.Title, PageURL: dt.URL,
 		}}, nil
 	})
 

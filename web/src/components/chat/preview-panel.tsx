@@ -51,6 +51,7 @@ import {
   openPreviewTab,
   previewLoginURL,
 } from "@/lib/previews"
+import { useRemote } from "@/lib/remote"
 import { cn, formatAge } from "@/lib/utils"
 
 type PreviewPort = components["schemas"]["PreviewPort"]
@@ -91,6 +92,7 @@ export function PreviewPanel({
     { params: { path: { env, id: sandboxId } } },
     { refetchInterval: 5000 }
   )
+  const remote = useRemote()
   const list = ports.data ?? []
   const [own, setOwn] = useState<number>()
   const picked = onPort ? asked : (own ?? asked)
@@ -130,6 +132,7 @@ export function PreviewPanel({
     />
   )
   if (!onStudioMachine) {
+    const closed = remote.remote && !remote.previews
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2">
         <div className="@container flex min-w-0 items-center gap-1">
@@ -140,6 +143,7 @@ export function PreviewPanel({
             variant="outline"
             size="sm"
             className="ml-auto"
+            disabled={closed}
             onClick={() => void openPreviewTab(env, sandboxId, port)}
           >
             <ArrowSquareOutIcon />
@@ -148,7 +152,11 @@ export function PreviewPanel({
           <ClosePreview env={env} sandboxId={sandboxId} port={port} />
         </div>
         <p className="text-muted-foreground">
-          Previews only open on the machine running Studio.
+          {!remote.remote
+            ? "Previews only open on the machine running Studio."
+            : closed
+              ? "To open previews here, turn on “Open previews on your devices” in Settings → Remote access on the computer running Studio."
+              : "It opens in a tab of its own. It is not a page of Studio’s: don’t type a password of yours there."}
         </p>
       </div>
     )

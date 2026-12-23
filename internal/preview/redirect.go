@@ -329,7 +329,7 @@ func framePage(resp *http.Response, title, body, next string, data map[string]an
 	page := fmt.Appendf(nil, `<!doctype html><meta charset="utf-8"><title>%s</title>
 <noscript><meta http-equiv="refresh" content="0;url=%s"></noscript>
 <body style="%s"><div id="studio" hidden>%s</div>
-`+frameScript, html.EscapeString(title), html.EscapeString(next), pageStyle, body, js)
+`+webauth.FramedAt(frameScript, webauth.ShownAtFrom(resp.Request.Context())), html.EscapeString(title), html.EscapeString(next), pageStyle, body, js)
 	studioPage(resp, page)
 }
 

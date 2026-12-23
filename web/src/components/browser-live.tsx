@@ -60,6 +60,7 @@ import {
 import { useTouchMode } from "@/lib/touch-mode"
 import { openFind } from "@/lib/find"
 import { hasModKey } from "@/lib/keys"
+import { isNotch, WheelGlide, type WheelDelta } from "@/lib/wheel"
 
 // Chrome accepts CDP char text one Unicode code point at a time.
 const mobileInputSentinel = "\u200b"
@@ -101,6 +102,15 @@ function showAt(
   )
 }
 
+/** Whether a wheel event is a notch to glide over: not with Ctrl, which zooms the page. */
+function smoothWheel(e: WheelEvent) {
+  return (
+    !e.ctrlKey &&
+    isNotch(e) &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+}
+
 /** Matches a phone or a tablet, which shows the keys under the frame without the toggle. */
 export const touchDevice = "(pointer: coarse) and (hover: none)"
 
@@ -132,6 +142,34 @@ const specialMobileKeys = new Set([
   "Insert",
 ])
 const modifierKeys = new Set(["Control", "Alt", "Shift", "Meta"])
+
+/**
+ * Decodes a frame, a base64 JPEG, off the page's thread: drawing an image element decodes it on
+ * that thread, which for a large frame takes longer than the screen has for one.
+ */
+async function decodeFrame(
+  data: string
+): Promise<ImageBitmap | HTMLImageElement> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const text = atob(data)
+      const bytes = new Uint8Array(text.length)
+      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)
+      return await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }))
+    } catch {
+      // The image element below has the last word on it.
+    }
+  }
+  const img = new Image()
+  img.src = `data:image/jpeg;base64,${data}`
+  await img.decode()
+  return img
+}
+
+/** Frees a decoded frame, which the garbage collector would come to late. */
+function letGo(img: ImageBitmap | HTMLImageElement) {
+  if ("close" in img) img.close()
+}
 
 /**
  * The live view of a teammate's browser: agent-browser's screencast, relayed by Studio over
@@ -440,7 +478,9 @@ export function BrowserLive({
   // painted: the notes stay on the frame they were made on. The newest one waits here and is
   // painted when the view thaws, as a page that stopped changing sends no more frames.
   const frozenRef = useRef(frozen)
-  const heldFrame = useRef<(() => void) | undefined>(undefined)
+  const heldFrame = useRef<
+    { image: ImageBitmap | HTMLImageElement; paint: () => void } | undefined
+  >(undefined)
   // The page the held frame shows, and where it is scrolled to.
   const heldView = useRef<
     { url?: string; metadata: FrameMetadata } | undefined
@@ -469,10 +509,10 @@ export function BrowserLive({
   useLayoutEffect(() => {
     frozenRef.current = frozen
     if (frozen) return
-    const paint = heldFrame.current
+    const held = heldFrame.current
     heldFrame.current = undefined
     heldView.current = undefined
-    paint?.()
+    held?.paint()
   }, [frozen])
   const measureControls = useCallback((el: HTMLDivElement | null) => {
     if (!el) return
@@ -590,6 +630,8 @@ export function BrowserLive({
       if (stopped) return
       let frameSerial = 0
       let paintedFrameSerial = 0
+      let heldSerial = 0
+      let decoding = 0
       const ws = new WebSocket(url.replace(/^http/, "ws"))
       activeSocket = ws
       socket.current = ws
@@ -604,10 +646,10 @@ export function BrowserLive({
         !stopped && activeSocket === ws && socket.current === ws
       ws.onopen = () => {
         if (!isCurrent()) return
-        // One frame in flight: agent-browser sends the next only once this view acks the last
-        // it decoded, so frames never queue on the channel and a frame shows the page as it is
-        // now, at as many frames a second as the channel carries, up to 30.
-        ws.send(JSON.stringify({ type: "config", maxFps: 30, pacing: "ack" }))
+        // One frame on the way: agent-browser sends the next only once this view acks the last, so
+        // frames never queue on the channel and a frame shows the page as it is now, at as many
+        // frames a second as the channel carries, up to 60.
+        ws.send(JSON.stringify({ type: "config", maxFps: 60, pacing: "ack" }))
       }
       ws.onmessage = (ev) => {
         if (!isCurrent()) return
@@ -683,16 +725,18 @@ export function BrowserLive({
         const frameNumber = ++frameSerial
         const framePageURL = activePageURLRef.current
         const seq = parsed.seq
-        // Acked once decoded, not on arrival: with ack pacing that is what holds the next
-        // frame back until this one can be shown.
+        // Acked on arrival, so that the next frame is on its way while this one is decoded, unless
+        // the one before still is: a device that decodes slowly gets as many as it can show.
         const ack = () => {
           if (typeof seq === "number" && isCurrent())
             ws.send(JSON.stringify({ type: "ack", seq }))
         }
+        const early = decoding === 0
+        decoding++
+        if (early) ack()
         // The metadata is applied when this frame is painted, not when it arrives.
         const metadataValue = parsed.metadata
-        const img = new Image()
-        const paint = () => {
+        const show = (img: ImageBitmap | HTMLImageElement) => {
           if (!isCurrent() || frameNumber < paintedFrameSerial) return
           const c = canvas.current
           if (!c) return
@@ -728,18 +772,27 @@ export function BrowserLive({
           setHasRenderedFrame(true)
           setState("live")
         }
-        img.onerror = ack
-        img.onload = () => {
-          ack()
+        const decoded = (img: ImageBitmap | HTMLImageElement | undefined) => {
+          decoding--
+          if (!early) ack()
+          if (!img) return
+          const paint = () => {
+            show(img)
+            letGo(img)
+          }
           if (!frozenRef.current || !drawnFrame.current) return paint()
-          heldFrame.current = paint
+          // An older frame that is decoded later doesn't take the place of a newer one.
+          if (frameNumber < heldSerial) return letGo(img)
+          heldSerial = frameNumber
+          if (heldFrame.current) letGo(heldFrame.current.image)
+          heldFrame.current = { image: img, paint }
           heldView.current = {
             url: framePageURL,
             metadata: frameMetadata(metadataValue, img.width, img.height),
           }
           if (isCurrent()) setState("live")
         }
-        img.src = `data:image/jpeg;base64,${data}`
+        void decodeFrame(data).then(decoded, () => decoded(undefined))
       }
       ws.onclose = (ev) => {
         if (!isCurrent()) return
@@ -809,35 +862,66 @@ export function BrowserLive({
     ws.send(JSON.stringify(msg))
     return true
   }
-  // Moves and wheel turns go out at most once an animation frame: the newest move, and the
-  // wheel's deltas added up, so a fast drag or a trackpad's burst of wheel events doesn't fill
-  // the channel, and the last move is never dropped. Anything else sends them first, so the
-  // page gets the events in order.
+  // Moves and wheel turns go out at once, and those that follow at most once an animation frame:
+  // the newest move, and the wheel's deltas added up, so a fast drag or a trackpad's burst of
+  // wheel events doesn't fill the channel, and the last move is never dropped. A notch of a
+  // mouse's wheel is spread over the next frames (lib/wheel.ts). Anything else sends them first,
+  // so the page gets the events in order.
   const coalesced = useRef<{
     move?: Record<string, unknown>
     wheel?: Record<string, unknown>
+    /** The last notch's message, without its deltas, for the rest of its glide. */
+    notch?: Record<string, unknown>
     frame?: number
   }>({})
-  const flushInput = () => {
+  const [wheelGlide] = useState(() => new WheelGlide())
+  const addWheel = (msg: Record<string, unknown>, by: WheelDelta) => {
+    if (by.x === 0 && by.y === 0) return
     const p = coalesced.current
-    if (p.frame !== undefined) cancelAnimationFrame(p.frame)
+    p.wheel = {
+      ...msg,
+      deltaX: ((p.wheel?.deltaX as number | undefined) ?? 0) + by.x,
+      deltaY: ((p.wheel?.deltaY as number | undefined) ?? 0) + by.y,
+    }
+  }
+  const sendQueued = () => {
+    const p = coalesced.current
     const { move, wheel } = p
-    coalesced.current = {}
+    p.move = p.wheel = undefined
     if (move) sendNow(move)
     if (wheel) sendNow(wheel)
+    return move !== undefined || wheel !== undefined
+  }
+  const nextInput = (now: number) => {
+    const p = coalesced.current
+    p.frame = undefined
+    if (wheelGlide.going && p.notch) addWheel(p.notch, wheelGlide.step(now))
+    if (sendQueued() || wheelGlide.going)
+      p.frame = requestAnimationFrame(nextInput)
+  }
+  const sendSoon = () => {
+    const p = coalesced.current
+    if (p.frame !== undefined) return true
+    sendQueued()
+    p.frame = requestAnimationFrame(nextInput)
+    return true
+  }
+  const flushInput = () => {
+    const p = coalesced.current
+    if (wheelGlide.going && p.notch) addWheel(p.notch, wheelGlide.rest())
+    sendQueued()
   }
   const queueInput = (kind: "move" | "wheel", msg: Record<string, unknown>) => {
+    if (kind === "move") coalesced.current.move = msg
+    else addWheel(msg, { x: msg.deltaX as number, y: msg.deltaY as number })
+    return sendSoon()
+  }
+  const queueNotch = (msg: Record<string, unknown>, by: WheelDelta) => {
     const p = coalesced.current
-    const prev = p[kind]
-    if (kind === "wheel" && prev)
-      msg = {
-        ...msg,
-        deltaX: (prev.deltaX as number) + (msg.deltaX as number),
-        deltaY: (prev.deltaY as number) + (msg.deltaY as number),
-      }
-    p[kind] = msg
-    if (p.frame === undefined) p.frame = requestAnimationFrame(flushInput)
-    return true
+    p.notch = msg
+    const step = wheelGlide.add(by, performance.now())
+    addWheel(msg, step)
+    return sendSoon()
   }
   const send = (msg: object) => {
     flushInput()
@@ -891,7 +975,15 @@ export function BrowserLive({
       ...extra,
     }
     if (eventType === "mouseMoved") return queueInput("move", msg)
-    if (eventType === "mouseWheel") return queueInput("wheel", msg)
+    if (eventType === "mouseWheel") {
+      const native = e.nativeEvent as WheelEvent & {
+        wheelDeltaX?: number
+        wheelDeltaY?: number
+      }
+      if (!smoothWheel(native)) return queueInput("wheel", msg)
+      const { deltaX, deltaY } = extra as { deltaX: number; deltaY: number }
+      return queueNotch(msg, { x: deltaX, y: deltaY })
+    }
     return send(msg)
   }
   // Ends a press that was sent. Its release clamps to the frame, so the page is not left pressed
@@ -1550,8 +1642,9 @@ export function BrowserLive({
     if (canDrive && state === "live") return
     if (glide.current !== undefined) cancelAnimationFrame(glide.current)
     glide.current = undefined
+    wheelGlide.rest()
     touchHeld.current = false
-  }, [canDrive, state])
+  }, [canDrive, state, wheelGlide])
   useEffect(
     () => () => {
       if (glide.current !== undefined) cancelAnimationFrame(glide.current)

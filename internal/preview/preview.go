@@ -79,6 +79,7 @@ func Route(dial DialFunc, count CountFunc, logins *Logins, redirects *Redirects,
 				pr.Out.Header.Del("Accept-Encoding")
 			}
 			stripStudioCookies(pr.Out.Header)
+			pr.Out.Header.Del(webauth.ShownAtHeader)
 			if c, ok := logins.get(id, port); ok && pr.Out.Header.Get("Authorization") == "" {
 				pr.Out.SetBasicAuth(c.user, c.pass)
 			}
@@ -140,6 +141,9 @@ func Route(dial DialFunc, count CountFunc, logins *Logins, redirects *Redirects,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if id, port, ok := Parse(r.Host); ok {
+			if at := webauth.ShownAt(r); at != "" {
+				r = r.WithContext(webauth.WithShownAt(r.Context(), at))
+			}
 			if count == nil {
 				proxy.ServeHTTP(w, r)
 				return

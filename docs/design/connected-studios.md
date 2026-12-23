@@ -1,7 +1,7 @@
 # Connected Studios
 
-Status: stage 1, over SSH, is built (2026-12-23, [as built](#as-built-stage-1)). The rest is a
-concept from 2026-12-22, when the way over SSH was tried
+Status: stage 1, over SSH, and stage 2, what waits there, are built (2026-12-23,
+[as built](#as-built-stage-1)). The rest is a concept from 2026-12-22, when the way over SSH was tried
 ([S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22)), also to a Studio inside a Studio
 computer. It builds on [remote access](remote-access.md).
 
@@ -98,7 +98,7 @@ SSH that is so already, by the owner's own choice.
 ### What the near Studio asks a far one
 
 For the switcher and Home: one small new endpoint, `GET /api/summary` (read tier), with the counts
-and the names of the environments, and the event stream to know when to ask again. An older Studio
+and the names of the environments, asked every 10 seconds. An older Studio
 without it shows only that it is reachable. Nothing of a far Studio is stored but its name, its
 address and the last counts.
 
@@ -116,8 +116,8 @@ address and the last counts.
 ## Stages
 
 1. **Over SSH** (about as large as the terminal's `-connect`): add by SSH name, the local address with
-   the three points above, the switcher, reachable or not. Previews and DevTools say they need
-   stage 3.
+   the three points above, the switcher, reachable or not. Previews and DevTools came
+   with stage 3.
 2. **Counts, Home and notifications:** `GET /api/summary`, the Home section.
 3. **Previews and DevTools over SSH.** Both use names of the far Studio's own. A preview's address names the computer by an ID that is random and so
    unique across Studios. The near Studio can send one it doesn't know to the far Studio that does.
@@ -163,7 +163,41 @@ has the login at such an address; the table is `studios`.
   computer: through the outer Studio's preview, the address would lead to the outer one.
 - **Routes** are local tier: a paired device sees no other Studios.
 
-Not there yet, besides the later stages: `studio -connect` for a Studio added here. An MCP server's
+## As built: stage 2
+
+- **`GET /api/summary`** has, for each environment, its name, how many requests wait, when the newest
+  of them was made, and how many chats work. Requests are counted as Home counts them: suggested
+  changes, next steps and what was refused while a teammate worked alone are left out.
+- **The near Studio asks every 10 seconds**, in the check that also notices a stopped Studio
+  (`internal/connected/summary.go`). It doesn't follow the event stream there: that counts as an open
+  page, and a Studio with one keeps asking its computers what they do. The answer is cleaned, kept in
+  memory only, and gone with the connection. It comes with `GET /api/studios` as `summary`.
+- **Home** has **On other computers** with a line per Studio, and the switcher shows the count. A line
+  opens the Home there on which most waits.
+- **Notifications** are a switch per Studio in Settings → Other Studios, kept in the browser as the
+  other notification settings are, and off at first. A new request is a higher count or a newer one;
+  what waits when a page first hears of it isn't news. It says how many wait and where, never what.
+  The messenger of [Also tell me in](../notifications.md) isn't told: each Studio has its own.
+
+## As built: stage 3
+
+- **The same names, at this Studio's port.** `3000-<computer>.localhost` and
+  `devtools-<token>.localhost` of the far Studio are served by the near one
+  (`internal/connected/opened.go`). It learns whose they are from the answer as a page of that Studio
+  opens one, rather than by asking around, so an address nobody opened leads nowhere. The names are
+  kept in memory: after a restart the preview is opened again, which its panel does by itself when it
+  next renews the login. A computer of the near Studio's own stays its own, whatever a far one says.
+- **The far Studio lets the browser in**, with its ticket and its cookie for that name, as at home. The
+  near one adds no login, and passes no session cookie in either direction, no cookie for all of
+  `localhost` and nothing that clears them. The connection's end ends them.
+- **`Studio-Shown-At`** is a header the near Studio sets on what it passes: the address it shows the
+  far one at. The far one then writes that port into addresses of previews and DevTools, and lets
+  its page at that address steer the preview in its panel. It can name only a `studio-<id>.localhost`
+  address, and never reaches the app in the computer. A far Studio from before it writes its own
+  port, which works when both use the same one, but the panel's address bar doesn't follow the page.
+- **Apps** with a program are previews, so they work as well.
+
+Not there yet, besides the later stage: `studio -connect` for a Studio added here. An MCP server's
 sign-in needs a cookie of the far Studio's in the browser, which the near one drops, so it has to be
 done on the far computer.
 

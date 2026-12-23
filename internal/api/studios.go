@@ -19,6 +19,24 @@ type studioOut struct{ Body connected.Studio }
 
 func (s *Server) registerStudios(api huma.API) {
 	tags := []string{"studios"}
+	huma.Register(api, huma.Operation{
+		OperationID: "getSummary", Method: http.MethodGet, Path: "/api/summary", Tags: tags,
+		Summary: "What waits for you and what works in each environment, as your other Studios show it",
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body connected.Summary }, error) {
+		list, err := s.Store.Summary(ctx)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		out := connected.Summary{Environments: make([]connected.EnvironmentSummary, len(list))}
+		for i, e := range list {
+			out.Environments[i] = connected.EnvironmentSummary{ID: e.ID, Name: e.Name, Waiting: e.Waiting, Working: e.Working}
+			if !e.Newest.IsZero() {
+				out.Environments[i].Newest = &e.Newest
+			}
+		}
+		return &struct{ Body connected.Summary }{out}, nil
+	})
+
 	type studioIn struct {
 		ID string `path:"id" doc:"The Studio's name in its address, studio-<id>.localhost"`
 	}

@@ -99,6 +99,7 @@ type farStudio struct {
 	sessions int             // logins given
 	live     map[string]bool // by cookie
 	writes   int
+	summary  string // what waits there; a Studio from before summaries has none
 }
 
 func (f *farStudio) signedIn(r *http.Request) bool {
@@ -148,6 +149,30 @@ func newFar(t *testing.T) *farStudio {
 		w.Header().Set("Allow-CSP-From", "http://"+r.Host)
 		fmt.Fprint(w, r.Header.Get("Cookie"))
 	})
+	// A preview and DevTools, which have names of their own and see to their logins themselves.
+	open := func(name string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !f.signedIn(r) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, port, _ := net.SplitHostPort(webauth.ShownAt(r))
+			fmt.Fprintf(w, `{"url":"http://%s.localhost:%s/_login?token=x"}`, name, port)
+		}
+	}
+	mux.HandleFunc("POST /api/environments/main/sandboxes/theirs/previews/3000/open", open("3000-theirs"))
+	mux.HandleFunc("POST /api/environments/main/sandboxes/mine/previews/3000/open", open("3000-mine"))
+	mux.HandleFunc("POST /api/environments/main/teammates/iris/browser/devtools", open("devtools-"+devtoolsToken))
+	opened := func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "app", Value: "1"})
+		http.SetCookie(w, &http.Cookie{Name: webauth.PreviewCookie, Value: "2"})
+		http.SetCookie(w, &http.Cookie{Name: webauth.SessionCookie, Value: "3"})
+		http.SetCookie(w, &http.Cookie{Name: webauth.StudioCookie, Value: "4"})
+		http.SetCookie(w, &http.Cookie{Name: "wide", Value: "5", Domain: "localhost"})
+		w.Header().Set("Clear-Site-Data", `"cookies"`)
+		w.Header().Set("Content-Security-Policy", "frame-ancestors http://localhost:*")
+		fmt.Fprintf(w, "opened %s host=%s origin=%s cookie=%s at=%s", r.URL.Path, r.Host, r.Header.Get("Origin"), r.Header.Get("Cookie"), webauth.ShownAt(r))
+	}
 	mux.HandleFunc("GET /api/stream", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "data: 1\n\n")
 		w.(http.Flusher).Flush()
@@ -169,6 +194,19 @@ func newFar(t *testing.T) *farStudio {
 		line, _ := rw.ReadString('\n')
 		fmt.Fprint(c, "echo "+line)
 	})
+	mux.HandleFunc("GET /api/summary", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		sum := f.summary
+		f.mu.Unlock()
+		switch {
+		case !f.signedIn(r):
+			w.WriteHeader(http.StatusUnauthorized)
+		case sum == "":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			fmt.Fprint(w, sum)
+		}
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") && !f.signedIn(r) {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -182,10 +220,18 @@ func newFar(t *testing.T) *farStudio {
 		http.SetCookie(w, &http.Cookie{Name: "stray", Value: "1"})
 		fmt.Fprintf(w, "far %s host=%s origin=%s", r.URL.Path, r.Host, r.Header.Get("Origin"))
 	})
-	f.Server = httptest.NewServer(mux)
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.Host, "3000-") || strings.HasPrefix(r.Host, "devtools-") {
+			opened(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	t.Cleanup(func() { f.CloseClientConnections(); f.Close() })
 	return f
 }
+
+const devtoolsToken = "0123456789abcdef0123456789abcdef"
 
 type near struct {
 	*Service
@@ -580,26 +626,91 @@ func TestGoesDownAndComesBack(t *testing.T) {
 	}
 }
 
+// A preview and DevTools of the other Studio open at their own names at this Studio's port, once a
+// page of that Studio asked for them.
 func TestPreviewsOfOthers(t *testing.T) {
 	f, n := newFar(t), newNear(t)
-	n.add(f)
+	id := n.add(f).ID
+	cookie := n.open(id)
 	_, p, _ := net.SplitHostPort(n.Addr)
-	get := func(host string) string {
-		req, _ := http.NewRequest(http.MethodGet, "http://"+n.Addr+"/", nil)
-		req.Host = host
+	get := func(host string) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+n.Addr+"/page", nil)
+		req.Host = host + ".localhost:" + p
+		req.Header.Set("Origin", "http://"+req.Host)
+		req.Header.Set("Cookie", "app=1; "+webauth.PreviewCookie+"=2; "+webauth.SessionCookie+"=mine; "+webauth.StudioCookie+"=mine")
 		resp, err := http.DefaultTransport.RoundTrip(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
-		return string(b)
+		return resp, string(b)
 	}
-	if got := get("3000-theirs.localhost:" + p); !strings.Contains(got, "on its own computer only") {
-		t.Errorf("a preview of a computer there: %s", got)
+	devtools := "devtools-" + devtoolsToken
+	if resp, got := get("3000-theirs"); resp.StatusCode != http.StatusNotFound || !strings.Contains(got, "Open this preview again") {
+		t.Errorf("a preview nobody opened: %d %s", resp.StatusCode, got)
 	}
-	if got := get("3000-mine.localhost:" + p); strings.Contains(got, "on its own computer only") {
+	if _, got := get(devtools); strings.Contains(got, "opened") {
+		t.Errorf("DevTools nobody opened: %s", got)
+	}
+	head := map[string]string{"Cookie": cookie, "Origin": "http://" + n.host(id), "Accept-Encoding": "gzip"}
+	for path, name := range map[string]string{
+		"sandboxes/theirs/previews/3000/open": "3000-theirs", "sandboxes/mine/previews/3000/open": "3000-mine", "teammates/iris/browser/devtools": devtools,
+	} {
+		resp, got := n.do("POST", id, "/api/environments/main/"+path, head)
+		if want := `{"url":"http://` + name + ".localhost:" + p + `/_login?token=x"}`; resp.StatusCode != 200 || got != want {
+			t.Errorf("%s: %d %s", path, resp.StatusCode, got)
+		}
+	}
+	for _, name := range []string{"3000-theirs", "8080-theirs", devtools} {
+		resp, got := get(name)
+		if name == "8080-theirs" {
+			// Another port of the same computer; the stand-in there has no page for it.
+			if strings.Contains(got, "Open this preview again") {
+				t.Errorf("%s: %s", name, got)
+			}
+			continue
+		}
+		at := name + ".localhost:" + p
+		if want := "opened /page host=" + at + " origin=http://" + at + " cookie=app=1; " + webauth.PreviewCookie + "=2 at=" + n.host(id); got != want {
+			t.Errorf("%s:\n%s\nwant\n%s", name, got, want)
+		}
+		var names []string
+		for _, c := range resp.Cookies() {
+			names = append(names, c.Name)
+		}
+		if strings.Join(names, " ") != "app "+webauth.PreviewCookie || resp.Header.Get("Clear-Site-Data") != "" {
+			t.Errorf("%s sets %v, clears %q", name, names, resp.Header.Get("Clear-Site-Data"))
+		}
+		framed := strings.Contains(resp.Header.Get("Content-Security-Policy"), "http://"+n.host(id))
+		if framed != (name == devtools) {
+			t.Errorf("%s: %s", name, resp.Header.Get("Content-Security-Policy"))
+		}
+	}
+	// What the other Studio says about a computer of this one counts for nothing.
+	if _, got := get("3000-mine"); strings.Contains(got, "opened") || strings.Contains(got, "Open this preview again") {
 		t.Errorf("a preview of a computer here: %s", got)
+	}
+	// Nor does what a third Studio says about one of the second's.
+	f2 := newFar(t)
+	other, err := n.Add(t.Context(), New{Host: "office", Port: portOf(f2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head2 := map[string]string{"Cookie": n.open(other.ID), "Origin": "http://" + n.host(other.ID)}
+	if resp, _ := n.do("POST", other.ID, "/api/environments/main/sandboxes/theirs/previews/3000/open", head2); resp.StatusCode != 200 {
+		t.Fatalf("open at the third: %d", resp.StatusCode)
+	}
+	if _, got := get("3000-theirs"); !strings.Contains(got, "at="+n.host(id)) {
+		t.Errorf("the third Studio took the preview: %s", got)
+	}
+	// They go with the connection.
+	if err := n.Remove(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := get("3000-theirs"); strings.Contains(got, "opened") {
+		t.Errorf("after disconnecting: %s", got)
 	}
 }
 

@@ -112,7 +112,6 @@ import {
   errorStatus,
   type Approval,
 } from "@/lib/api/client"
-import { connected, notHereYet } from "@/lib/connected"
 import type { components } from "@/lib/api/schema.gen"
 import { ruleClass, tileClass } from "@/lib/accents"
 import { useClaimApprovals } from "@/lib/approval-claims"
@@ -681,10 +680,6 @@ export function BrowserWindow({
   )
   const devtoolsWindow = `studio-devtools-${teammate}-${sessionID}`
   const showDevTools = (popOut: boolean) => {
-    if (connected())
-      return void toast.error("Could not open DevTools", {
-        description: notHereYet("DevTools"),
-      })
     openDevTools.mutate(
       { params: { path, query: { session: sessionID || undefined } } },
       {

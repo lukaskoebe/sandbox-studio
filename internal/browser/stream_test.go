@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,5 +245,70 @@ func TestFrame(t *testing.T) {
 	f.svc.mu.Unlock()
 	if _, err := f.svc.Frame(f.ctx, f.env, f.ada.ID, ""); !errors.Is(err, ErrHidden) {
 		t.Errorf("a frame showed while a credential does: %v", err)
+	}
+}
+
+// A frame is told without reading its picture; a message whose strings name one isn't a frame.
+func TestIsFrame(t *testing.T) {
+	picture := strings.Repeat("A", 4096)
+	for in, want := range map[string]bool{
+		`{"data":"` + picture + `","metadata":{},"seq":1,"type":"frame"}`: true,
+		`{"type":"frame","seq":1,"data":"` + picture + `"}`:               true,
+		`{"type":"frame","data":"AAAA"}`:                                  true,
+		`{"type":"tabs","tabs":[{"title":"\"type\":\"frame\""}]}`:         false,
+		`{"type":"url","url":"https://a.example/"}`:                       false,
+	} {
+		if got := isFrame([]byte(in)); got != want {
+			t.Errorf("%.40s: %v", in, got)
+		}
+		if typ, _, _ := parseStream([]byte(in)); (typ == "frame") != want {
+			t.Errorf("%.40s: type %s", in, typ)
+		}
+	}
+}
+
+// After input the stream is nudged often, so that what it changed isn't held up.
+func TestNudgesMoreAfterInput(t *testing.T) {
+	was := streamNudge
+	streamNudge = time.Hour
+	defer func() { streamNudge = was }()
+	var n atomic.Int64
+	guest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		for {
+			if _, _, err := c.Read(r.Context()); err != nil {
+				return
+			}
+			n.Add(1)
+		}
+	}))
+	defer guest.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, strings.Replace(guest.URL, "http", "ws", 1), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	var input atomic.Int64
+	go nudge(ctx, c, &input)
+	time.Sleep(100 * time.Millisecond)
+	if got := n.Load(); got != 0 {
+		t.Fatalf("%d nudges without input", got)
+	}
+	noteInput(&input, []byte(`{"seq":1,"type":"ack"}`))
+	time.Sleep(60 * time.Millisecond)
+	if got := n.Load(); got != 0 {
+		t.Fatalf("%d nudges after an ack", got)
+	}
+	noteInput(&input, FilterInput([]byte(`{"type":"input_mouse","eventType":"mouseMoved","x":1,"y":2}`), true))
+	for deadline := time.Now().Add(5 * time.Second); n.Load() < 3; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d nudges after input", n.Load())
+		}
 	}
 }

@@ -162,6 +162,27 @@ worker don't work on devices; local storage does.
 The apps' own certificate is the listener's, for the address, signed by Studio's CA. A device that
 opens Studio by a name of the owner's own certificate still needs the CA for apps.
 
+### Previews
+
+A paired device opens any port of a computer the same way (`internal/remote/previews.go`): on a TLS
+port of its own, past the same gate, with a ticket, a session and a cookie jar. What differs:
+
+- **One switch for all of them**, **Open previews on your devices** in Settings → Remote access
+  (`setRemotePreviews`, `local`), off until the user turns it on. Studio answers by its names only for
+  as long as it is on, also while no preview is open, so that the address doesn't change hands with
+  each. Off closes what devices have open.
+- **Its port** opens when a device asks for the preview (`openPreviewOnDevice`, `steer`) and closes
+  once the last sign-in there is over, after 8 hours. After a restart of Studio, the device opens it
+  from Studio again.
+- **200 ports**, from 17900 on (`-addr`'s port + 10022). A computer's port keeps its own (table
+  `device_previews`, migration 137), so the page keeps its storage. A preview that wasn't opened for
+  30 days can lose its port to another, whose first visit on a device then sends `Clear-Site-Data:
+  "storage"`. It never sends `"cookies"`, which would clear those of every port.
+- **It opens in a tab**, never in Studio's page: its cookie is Strict and it can't be framed.
+- **Not as on the computer:** a script that calls another port of the computer by `localhost` reaches
+  the phone itself, a redirect to another port isn't followed to that one's preview, and scripts see
+  no cookies and get no service worker.
+
 There is no name per app (`prices.apps.example.home`): each would need a DNS server of the user's
 with a wildcard, and flat names in one domain are one site again.
 
@@ -172,6 +193,7 @@ with a wildcard, and flat names in one domain are one site again.
 | `listApps`, `getApp` | read | with the state, the reason and the last job |
 | `openApp`, `stopApp`, `restartApp` | steer | open answers at once; an `apps` event says what became of it |
 | `openAppOnDevice` | steer | a paired device's ticket into an app it may open |
+| `openPreviewOnDevice` | steer | a paired device's ticket into the [preview](#previews) of a computer's port |
 | `setAppDevices` | local | [on paired devices](#on-paired-devices) |
 | `removeApp` | step-up | a commit of the user's where the files are in the repository |
 

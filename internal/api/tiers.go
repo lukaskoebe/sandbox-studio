@@ -24,7 +24,7 @@ import (
 var tierLists = map[remote.Tier][]string{
 	remote.Read: {
 		// environments, computers and their files
-		"getHealth", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
+		"getHealth", "getSummary", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
 		"getSandboxImport", "getSandboxTools", "getClaudeSignIn", "getStudioModel", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
 		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "gitBlob", "getTurnChanges", "getPushCommit", "getPushBlob", "getPushPullRequest", "getReviewHead", "listCheckpoints",
 		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
@@ -72,7 +72,7 @@ var tierLists = map[remote.Tier][]string{
 		// jobs and a chat's background work
 		"stopJob", "restartJob", "endChatBackground",
 		// the apps teammates keep: opening one may start its computer
-		"openApp", "stopApp", "restartApp", "openAppOnDevice",
+		"openApp", "stopApp", "restartApp", "openAppOnDevice", "openPreviewOnDevice",
 		// Lead
 		"askLead", "leadSeen", "summarizeLeadDay", "createLeadOrder", "setLeadOrder", "deleteLeadOrder", "runLeadOrder", "createLeadPlan",
 		"messageLeadPlan", "cancelLeadPlan",
@@ -164,7 +164,7 @@ var tierLists = map[remote.Tier][]string{
 		"openBrowserDevTools", "openPreview",
 		// remote access itself
 		"updateRemoteAccess", "createRemoteCA", "openRemotePairing", "getRemotePairing", "allowRemotePairing", "denyRemotePairing",
-		"cancelRemotePairing", "renameRemoteDevice", "allowRemotePasskey", "setRemoteCertificate", "removeRemoteCertificate", "setRemoteOffline",
+		"cancelRemotePairing", "renameRemoteDevice", "allowRemotePasskey", "setRemoteCertificate", "removeRemoteCertificate", "setRemoteOffline", "setRemotePreviews",
 	},
 }
 

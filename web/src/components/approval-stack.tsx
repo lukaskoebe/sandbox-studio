@@ -41,6 +41,7 @@ import {
 import { type Approval } from "@/lib/api/client"
 import { useClaimedApprovals } from "@/lib/approval-claims"
 import { approvalKind, approvalSource } from "@/lib/approval-kinds"
+import { useStudioNotify } from "@/components/other-studios"
 import { cn } from "@/lib/utils"
 import {
   waitingConnections,
@@ -69,6 +70,7 @@ function usePendingItems() {
 export function ApprovalNotices() {
   const pending = usePendingApprovals()
   useNotifications(pending.data)
+  useStudioNotify()
   useRecordArrivals(pending.data)
   useTitleCount(pending.data?.length ?? 0)
   return null
