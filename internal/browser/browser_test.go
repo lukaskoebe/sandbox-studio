@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -704,6 +705,38 @@ func TestActionApprovalAndRemember(t *testing.T) {
 	// Unknown refs are refused before anything runs.
 	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e99"}`); err == nil || !strings.Contains(err.Error(), "snapshot") {
 		t.Errorf("unknown ref: %v", err)
+	}
+}
+
+// An action allowed once goes through once, however quickly the waiting call goes on: its grant
+// is there before the call hears of the answer.
+func TestAllowedOnceIsUsedUp(t *testing.T) {
+	f := newFixture(t)
+	f.mustCall(f.sbAda, agentproto.MethodBrowserSnapshot, `{}`)
+	tell := f.svc.Notify
+	var deciding atomic.Bool
+	f.svc.Notify = func(env string) {
+		tell(env)
+		if deciding.Load() {
+			time.Sleep(100 * time.Millisecond) // the waiting call goes on meanwhile
+		}
+	}
+	decided := make(chan error, 1)
+	go func() {
+		a := f.pending(KindAction)
+		for !f.svc.waits().Watching(a.ID) {
+			time.Sleep(time.Millisecond)
+		}
+		deciding.Store(true)
+		decided <- f.svc.decideAction(f.ctx, a, integrations.Decision{Action: integrations.Allow})
+	}()
+	f.mustCall(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`)
+	if err := <-decided; err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Hold = 100 * time.Millisecond
+	if _, err := f.call(f.sbAda, agentproto.MethodBrowserClick, `{"ref":"e4"}`); err == nil || !strings.HasPrefix(err.Error(), "waiting for approval:") {
+		t.Fatalf("a click allowed once went through again: %v", err)
 	}
 }
 

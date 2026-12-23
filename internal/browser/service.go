@@ -58,8 +58,12 @@ func (s *Service) decideAction(ctx context.Context, a store.Approval, d integrat
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, status, ""); err != nil {
 		return err
 	}
-	s.waits().Changed(a.ID)
-	s.notify(a.EnvironmentID)
+	// The waiting call goes on once what it uses is there: one that came before its grant would
+	// leave the grant behind, for the same action to go through again unasked.
+	defer func() {
+		s.waits().Changed(a.ID)
+		s.notify(a.EnvironmentID)
+	}()
 	r := Request{Action: p.Action, Origin: p.Origin, Role: p.Role, Label: p.Label, Digest: p.Digest}
 	// For good or for a time: a pattern, which a time expires.
 	if (d.Always() || d.Lifetime.For > 0) && status != store.StatusDismissed && !slices.Contains(alwaysAsked, p.Action) {

@@ -61,11 +61,10 @@ type upstream struct {
 	used   atomic.Int64
 	// calls counts the calls under way on it, guarded by Service.mu: a session with one isn't
 	// idle however long the call takes, and its idle time starts when the last one ends.
-	calls  int
-	told   bool // a page may have looked during a call, when the VM has no stop time (done)
-	status *statusLog
-	idle   time.Duration // closes it after this long unused; zero is idleClose
-	proc   *brokerProc   // a local server's process; nil for a remote server
+	calls int
+	told  bool          // a page may have looked during a call, when the VM has no stop time (done)
+	idle  time.Duration // closes it after this long unused; zero is idleClose
+	proc  *brokerProc   // a local server's process; nil for a remote server
 }
 
 type sessionKey struct{ mcpID, sandboxID string }
@@ -136,9 +135,9 @@ func (s *Service) endpoint(ctx context.Context, m store.MCPServer) (endpoint, er
 	return e, nil
 }
 
-// statusLog remembers the last HTTP status a session's server answered with, to tell a 401
-// from other failures and an old SSE server from a missing one, and what a 401 or 403 said
-// about signing in.
+// statusLog remembers the last HTTP status a server answered with while Studio connected, to
+// tell a 401 from other failures and an old SSE server from a missing one, and what a 401 or
+// 403 said about signing in.
 type statusLog struct {
 	last   atomic.Int32
 	header atomic.Pointer[[]string] // WWW-Authenticate
@@ -159,6 +158,36 @@ func (st *statusLog) refused() error {
 		e.header = *h
 	}
 	return e
+}
+
+// callRefusal is the 401 or 403 one call was answered with. The session's requests share a
+// statusLog, where another's answer, such as a notification's, may replace it before the call
+// reads it.
+type callRefusal struct{ st atomic.Pointer[statusLog] }
+
+type callRefusalKey struct{}
+
+// withRefusal has the requests made with the returned context note their refusal.
+func withRefusal(ctx context.Context) (context.Context, *callRefusal) {
+	r := &callRefusal{}
+	return context.WithValue(ctx, callRefusalKey{}, r), r
+}
+
+func (r *callRefusal) record(resp *http.Response) {
+	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
+		return
+	}
+	st := &statusLog{}
+	st.record(resp)
+	r.st.Store(st)
+}
+
+// err is the refusal's error, or nil when the server refused nothing.
+func (r *callRefusal) err() error {
+	if st := r.st.Load(); st != nil {
+		return st.refused()
+	}
+	return nil
 }
 
 // headerTransport sends a server's headers with every request, and nothing of the agent's:
@@ -186,14 +215,17 @@ func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.finish(resp), nil
+	return t.finish(req, resp), nil
 }
 
-// finish records an answer's status and bounds its body. The old HTTP+SSE transport's GET
+// finish records an answer's status, for the call that asked too, and bounds its body. The old HTTP+SSE transport's GET
 // stream carries the whole session, so it isn't bounded as one answer: its transport bounds
 // each event to maxBody instead (dial).
-func (t *headerTransport) finish(resp *http.Response) *http.Response {
+func (t *headerTransport) finish(req *http.Request, resp *http.Response) *http.Response {
 	t.status.record(resp)
+	if r, ok := req.Context().Value(callRefusalKey{}).(*callRefusal); ok {
+		r.record(resp)
+	}
 	if resp.Request != nil && resp.Request.Method == http.MethodGet && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		return resp
 	}
@@ -338,7 +370,7 @@ func (s *Service) dial(ctx context.Context, e endpoint, computer string, onTools
 		}
 		return nil, maskErr(err, e.Secrets)
 	}
-	u := &upstream{cs: cs, config: e.hash(), status: st}
+	u := &upstream{cs: cs, config: e.hash()}
 	u.used.Store(time.Now().Unix())
 	return u, nil
 }
@@ -586,10 +618,11 @@ func (s *Service) callServer(ctx context.Context, m store.MCPServer, sandboxID, 
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}
+	ctx, refusal := withRefusal(ctx)
 	res, err := u.cs.CallTool(ctx, &sdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		if code := u.status.last.Load(); code == http.StatusUnauthorized || code == http.StatusForbidden {
-			err = u.status.refused()
+		if rerr := refusal.err(); rerr != nil {
+			err = rerr
 			s.failed(ctx, m, err)
 		}
 		// A session that broke is dialed again next time; a call that may have run isn't

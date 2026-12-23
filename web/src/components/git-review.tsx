@@ -134,7 +134,11 @@ function CommitPicker({
   if (commits.length === 1 && !more)
     return (
       <span className="flex min-w-0 items-baseline gap-1.5">
-        <Ident copy value={commits[0].sha} className="text-muted-foreground">
+        <Ident
+          copy
+          value={commits[0].sha}
+          className="shrink-0 text-muted-foreground"
+        >
           {short(commits[0].sha)}
         </Ident>
         <span className="truncate">{commits[0].subject}</span>

@@ -242,7 +242,8 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
     from: "main",
     file: "hello.txt",
     content: "hello\n",
-    message: "Say hello",
+    message:
+      "Say hello to everyone who opens the page, with a title longer than its line",
   })
   expect(pushed.error, pushed.output).toBeUndefined()
   const review = /approval (\S+)\)/.exec(pushed.output)![1]
@@ -282,6 +283,9 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
     decision.getByRole("button", { name: "Push and open PR" })
   ).toBeVisible()
   expect(await inside()).toBeLessThan(170)
+  // The one commit's id stays on one line beside its long title, which gives way.
+  const sha = pane.getByText(/^[0-9a-f]{10}$/).first()
+  expect((await sha.boundingBox())!.height).toBeLessThan(24)
   await fits(page)
   await picture(page, info, "push")
   await decision.getByRole("button", { name: "Edit the pull request" }).tap()
@@ -385,6 +389,8 @@ test("a computer that hangs while it starts can be stopped from its thread", asy
         )?.status
     )
     .toBe("stopped")
+  // The page still asks as the test ends, which would take the answer away.
+  await page.unrouteAll({ behavior: "ignoreErrors" })
 })
 
 test("turned to its side on the list of settings, a phone shows the first of them", async ({

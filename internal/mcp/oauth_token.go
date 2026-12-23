@@ -363,7 +363,7 @@ func (t *headerTransport) roundTripLogin(req *http.Request) (*http.Response, err
 			retry := req.Clone(ctx)
 			if req.GetBody != nil {
 				if retry.Body, err = req.GetBody(); err != nil {
-					return t.finish(resp), nil
+					return t.finish(req, resp), nil
 				}
 			}
 			retry.Header.Set("Authorization", "Bearer "+next)
@@ -376,7 +376,7 @@ func (t *headerTransport) roundTripLogin(req *http.Request) (*http.Response, err
 			t.login.s.log().Info("refreshing an MCP server's sign-in", "mcp", t.login.m.Slug, "err", err)
 		}
 	}
-	return t.finish(resp), nil
+	return t.finish(req, resp), nil
 }
 
 // noLogin answers a request Studio has no usable token for: a 401 of its own for a sign-in
@@ -387,7 +387,7 @@ func (t *headerTransport) noLogin(req *http.Request, err error) (*http.Response,
 	}
 	resp := &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 		Header: http.Header{"Content-Type": {"text/plain"}}, Body: io.NopCloser(strings.NewReader("Studio needs a sign-in")), Request: req}
-	return t.finish(resp), nil
+	return t.finish(req, resp), nil
 }
 
 // loginRefused handles an OAuth server's refusal: the sign-in ran out or was revoked, or the

@@ -38,6 +38,7 @@ async function forgeWithRepo(api: Api, env: string, token = "e2e-forge-token") {
   )
   return {
     id: forge!.id,
+    name,
     repo: `${host}/team/app`,
     url: `https://git.studio.internal/${name}/team/app.git`,
     initial: initial.find((b) => b.name === "main")!,
@@ -95,7 +96,7 @@ test("a push to the virtual remote waits for review, and approving it pushes ups
   // Settings → Activity lists the push with its outcome and links to its page, which shows
   // the decided review without the buttons.
   await page.goto(`/e/${env}/activity?kind=git`)
-  const row = page.getByRole("row").filter({ hasText: "team/app" })
+  const row = page.getByRole("row").filter({ hasText: forge.name })
   await expect(row).toContainText("pushed")
   await row.getByRole("link").click()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/git/reviews/`))
