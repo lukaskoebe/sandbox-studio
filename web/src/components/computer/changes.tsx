@@ -357,7 +357,7 @@ export function ChangesView({
     <Button
       variant="ghost"
       size="sm"
-      className="m-2 mb-0 justify-self-start text-muted-foreground @2xl:hidden"
+      className="m-2 mb-0 self-start text-muted-foreground @2xl:hidden"
       onClick={() => onPick({})}
     >
       <ArrowLeftIcon />

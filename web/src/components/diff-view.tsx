@@ -1295,9 +1295,15 @@ export default function DiffView({
                 )}
                 options={options}
                 renderCodeViewHeader={
-                  fill
+                  fill && (header || overview)
                     ? () => (
-                        <div className="grid min-w-0 gap-3 p-3 font-sans text-xs whitespace-normal">
+                        <div
+                          className={cn(
+                            "grid min-w-0 gap-3 p-3 font-sans text-xs whitespace-normal",
+                            // The files are beside the diff then.
+                            !header && "@3xl:hidden"
+                          )}
+                        >
                           {header}
                           {overview && (
                             <FileOverview

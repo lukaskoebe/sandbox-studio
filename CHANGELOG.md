@@ -6,6 +6,10 @@
   a request is held for your answer. When one is skipped for that, it says which request it was.
 - **Fixed: a page could stay on an old state**, such as an MCP server on "Installing…" or a plan on
   "Drafting", when something changed while the page was opening.
+- **A calmer push review**, above all on a phone, where the button to approve could stick out of the
+  screen. The heading is short, with the rest under **Details**, so the diff gets the room. Below it is
+  one line per choice: whether to open a pull request, and who hears about your decision. Each opens
+  for more. **Send without deciding** is now **Send now, decide later**, under the note.
 - **Fixed: Back did nothing on a phone** in a chat you had switched to from a push, a file or an
   artifact. It leaves the chat now, and the tab still opens where you were.
 - **Markdown as on GitHub**, in chats and in the files a teammate writes: task lists with checkboxes,

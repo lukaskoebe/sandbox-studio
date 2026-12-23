@@ -23,14 +23,14 @@ export function DiffStyleSwitch({ className }: { className?: string }) {
     >
       <ToggleGroupItem value="unified" title="Old and new lines in one column">
         <RowsIcon />
-        Stacked
+        <span className="@max-xl:sr-only">Stacked</span>
       </ToggleGroupItem>
       <ToggleGroupItem
         value="split"
         title="Old lines on the left, new on the right"
       >
         <ColumnsIcon />
-        Split
+        <span className="@max-xl:sr-only">Split</span>
       </ToggleGroupItem>
     </ToggleGroup>
   )

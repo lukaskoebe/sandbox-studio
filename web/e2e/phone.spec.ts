@@ -220,7 +220,7 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
   page,
   api,
   env,
-}) => {
+}, info) => {
   await api.dismissApprovals()
   const { tm, sb } = await worker(api, env, "Pushes")
   const chat = (await api.json<{ id: string }>(
@@ -232,12 +232,14 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
   await api.createUpstream(`${host}/team/app`)
   await api.json("POST", `/api/environments/${env}/forges`, {
     name,
-    kind: "https",
+    kind: "forgejo",
     baseUrl: `https://${host}`,
     token: "e2e-forge-token",
   })
   const pushed = await api.push(sb, {
     url: `https://git.studio.internal/${name}/team/app.git`,
+    branch: "feature/a-fairly-long-branch-name",
+    from: "main",
     file: "hello.txt",
     content: "hello\n",
     message: "Say hello",
@@ -261,6 +263,47 @@ test("Back leaves a thread and a home that a push was reviewed over", async ({
     .tap()
   await expect(pane).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`review=${review}`))
+
+  // The decision takes a line per choice and a row of buttons, all within the phone, and leaves
+  // the diff most of the height; opened, it scrolls rather than push the diff away.
+  const decision = pane.getByRole("group", { name: "Decision" })
+  const inside = async () => {
+    const box = (await decision.boundingBox())!
+    for (const b of await decision.getByRole("button").all()) {
+      const r = (await b.boundingBox())!
+      expect(r.x).toBeGreaterThanOrEqual(box.x)
+      expect(r.x + r.width).toBeLessThanOrEqual(box.x + box.width)
+    }
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
+    expect(box.y + box.height).toBeLessThanOrEqual(844)
+    return box.height
+  }
+  await expect(
+    decision.getByRole("button", { name: "Push and open PR" })
+  ).toBeVisible()
+  expect(await inside()).toBeLessThan(170)
+  await fits(page)
+  await picture(page, info, "push")
+  await decision.getByRole("button", { name: "Edit the pull request" }).tap()
+  await expect(
+    decision.getByRole("textbox", { name: "Pull request title" })
+  ).toBeVisible()
+  await decision.getByRole("button", { name: "Add a note" }).tap()
+  await inside()
+  await fits(page)
+  await picture(page, info, "push-open")
+  // With the room for it the lines are one, under the opened ones.
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await expect(decision).toBeVisible()
+  await picture(page, info, "push-open-wide")
+  await decision.getByRole("button", { name: "Hide the note" }).click()
+  await decision.getByRole("button", { name: "Edit the pull request" }).click()
+  const wide = (await decision.boundingBox())!
+  expect(wide.height).toBeLessThan(110)
+  await picture(page, info, "push-wide")
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await picture(page, info, "push-1280")
+  await page.setViewportSize({ width: 390, height: 844 })
 
   // Chat shows the chat, and Changes the push again.
   const chatTab = dock(page).getByRole("button", { name: "Chat" })

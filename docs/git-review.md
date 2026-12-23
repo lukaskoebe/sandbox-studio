@@ -516,9 +516,14 @@ push that still waits.
   diff from its first parent (`GET …/approvals/{id}/commits/{sha}`, read from the staging
   repository, for the commits the review lists; 404 once Studio no longer keeps it);
   and while it waits **Comments**, the note and the line comments, each of which jumps to its
-  line. A footer that stays in view holds Send to, the pull request choice, Reject and
-  Approve, with Send without deciding (Leave without deciding when Send to names no chat or
-  terminal) and Ignore in its More menu. A `git.pr` approval has no diff and no tabs.
+  line. While it waits, its heading over the diff is short (`PushHead`): what it pushes, who and
+  where to, with the rest behind Details and a rewrite's dropped commits behind Show. A decided
+  one has all of it above its first file. The decision stays in view under the diff with a line per
+  choice: the pull request's switch, whose Edit opens its title and signature, and who hears about
+  it, which opens the note, Send to and Send now, decide later (Leave now, decide later when Send
+  to names no chat or terminal). Under them are Reject, the approval and Ignore in the ⋯ menu.
+  Where the pane is wide (`@3xl`) the lines are one. On a phone the opened lines scroll, so the diff
+  keeps some of the height. A `git.pr` approval has no diff and no tabs.
 - **Stacked or split.** A full-length diff (the review's Changes tab, a commit's diff, the
   Changes tab of the screen and the thread's changes) shows its lines stacked, old above new,
   or split, old beside new. The switch above the diff is remembered per browser
@@ -553,7 +558,7 @@ push that still waits.
   foreground). A chat continued in the terminal is reached through that terminal. Plain
   shells are not offered, since text typed into one runs as commands.
 - **Leaving comments.** With no chat or terminal chosen ("Its next fetch or prompt"), Leave
-  without deciding keeps the note and line comments on the push (`git_pushes.note`,
+  now, decide later keeps the note and line comments on the push (`git_pushes.note`,
   `gitreview.Service.LeaveNote`), which keeps waiting. Any agent in the sandbox reads them,
   whatever started it: `git_push_status` (`studio git pushes`) lists each push's note,
   `approval_status` gives a waiting push's `result` with `status` and `note`, `studio wait`
@@ -574,7 +579,7 @@ push that still waits.
   user's own message to the agent, not quoted data like the prompt note above. In the chat it is
   marked as Studio's (`chat.FromReview`, set by `reviewOf` in `internal/api/reviewfeedback.go`):
   "Studio · You rejected the push to <branch>", which links to the review. The web sends
-  it right after the decision, or alone with **Send without deciding**, which keeps the push
+  it right after the decision, or alone with **Send now, decide later**, which keeps the push
   waiting; a later push to the branch supersedes it.
 - **Edit the message first.** With a chat chosen, a checkbox under Send to (remembered in
   `studio.review.edit-first`) has the web ask for the message with `preview: true` once the
@@ -584,7 +589,7 @@ push that still waits.
   opens. The prompt the user then sends carries `feedbackFor` (`PromptRequest`, on
   `…/prompt` and `…/queue`; 422 for an approval of another sandbox than the chat's), which
   marks the push delivered and notified, or the review notified, once it went
-  (`gitreview.Service.FeedbackTold`). Send without deciding reads Write without deciding
+  (`gitreview.Service.FeedbackTold`). Send now reads Write now
   then and does the same with the push still waiting. Emptying the box, or sending a recalled message
   instead, drops it. Terminals and a new chat keep the direct send.
 - **To a chat** it is a prompt (`chat.Service.Queue`): sent now if the chat is idle, or kept
