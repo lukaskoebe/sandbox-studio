@@ -737,6 +737,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// computer. It starts none before it runs, with the jobs.
 	appSvc := &apps.Service{Store: st, Bus: bus, Log: log, Repos: gitRemote, Proposer: gitRemote, Programs: jobSvc}
 	appSvc.Devices, remoteAccess.Apps = remoteAccess, appSvc
+	remoteAccess.DialPreview, remoteAccess.CountPreview = mgr.DialPreviewTCP, mgr.CountPreview
 	integs = append(integs, appSvc) // serves the app tools and settles app.publish approvals
 	gitRemote.Studio = hub
 	// A guest that goes without a stop from Studio is looked into: a computer that stopped

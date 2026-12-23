@@ -72,7 +72,7 @@ var tierLists = map[remote.Tier][]string{
 		// jobs and a chat's background work
 		"stopJob", "restartJob", "endChatBackground",
 		// the apps teammates keep: opening one may start its computer
-		"openApp", "stopApp", "restartApp", "openAppOnDevice",
+		"openApp", "stopApp", "restartApp", "openAppOnDevice", "openPreviewOnDevice",
 		// Lead
 		"askLead", "leadSeen", "summarizeLeadDay", "createLeadOrder", "setLeadOrder", "deleteLeadOrder", "runLeadOrder", "createLeadPlan",
 		"messageLeadPlan", "cancelLeadPlan",
@@ -164,7 +164,7 @@ var tierLists = map[remote.Tier][]string{
 		"openBrowserDevTools", "openPreview",
 		// remote access itself
 		"updateRemoteAccess", "createRemoteCA", "openRemotePairing", "getRemotePairing", "allowRemotePairing", "denyRemotePairing",
-		"cancelRemotePairing", "renameRemoteDevice", "allowRemotePasskey", "setRemoteCertificate", "removeRemoteCertificate", "setRemoteOffline",
+		"cancelRemotePairing", "renameRemoteDevice", "allowRemotePasskey", "setRemoteCertificate", "removeRemoteCertificate", "setRemoteOffline", "setRemotePreviews",
 	},
 }
 
