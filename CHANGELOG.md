@@ -8,8 +8,8 @@
   page is that Studio's own, so the versions may differ. When a connection is gone, Studio says why
   and connects again by itself. Home has a line for each, with how many requests wait for you there
   and how many teammates work, and the menu shows the count too. In **Other Studios** you can have
-  this browser tell you when something new waits there. Previews, apps with a program and DevTools of the other Studio still
-  open on its own computer only.
+  this browser tell you when something new waits there. Its previews, apps and DevTools open here as
+  well.
 
 ## v0.53.0 — 2026-12-23
 

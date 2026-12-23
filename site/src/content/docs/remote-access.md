@@ -141,7 +141,8 @@ When the connection is gone, **Other Studios** says why, and Studio connects aga
 
 - **It asks for the command's path.** Studio looks for `studio` there, then for `~/.local/bin/studio`. Give another place under **It uses another port or place**.
 - **It says the key isn't accepted, but ssh works in your terminal.** Studio has no access to your SSH agent. Start Studio from a terminal where ssh works, or on Linux run `systemctl --user import-environment SSH_AUTH_SOCK` and restart Studio.
-- **Previews, apps with a program and DevTools** of the other Studio open on its own computer only, for now. So does signing in to an MCP server that opens your browser.
+- **Previews, apps and DevTools** of the other Studio open here too. If a preview's page says to open it again, as after a restart of this Studio, open it from the other Studio once more. When the two Studios use different ports, the other one has to be of the same version or newer than this one. An app that writes its own full address with the other Studio's port into its pages won't find itself here.
+- **Signing in to an MCP server** that opens your browser works on the other Studio's own computer only.
 - **Safari** needs macOS 26 to open these addresses. Other browsers have no such limit.
 - **The Studio app** opens the other Studio in your browser.
 - Phones paired with this Studio don't see the others. Pair them with each.

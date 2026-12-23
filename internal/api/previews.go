@@ -25,7 +25,8 @@ type previewOpenPath struct {
 	// Keyed is for the desktop app's preview panel, whose webview keeps no cookie in a frame.
 	Keyed bool `query:"keyed" doc:"For a webview that keeps no cookie for a framed preview: the URL's host carries the preview's key, which lets it in without one, and stays the same for the preview"`
 	// Path is for a link the agent wrote, such as localhost:5173/login.
-	Path string `query:"path" maxLength:"2000" doc:"The page to land on after the login, a path on the preview's host such as /login; the root when empty"`
+	Path    string `query:"path" maxLength:"2000" doc:"The page to land on after the login, a path on the preview's host such as /login; the root when empty"`
+	ShownAt string `header:"Studio-Shown-At" maxLength:"100" hidden:"true" doc:"Set by another Studio that shows this one, to its address there: addresses in the answer have its port"`
 }
 
 type previewOpenBody struct {
@@ -65,7 +66,7 @@ func (s *Server) registerPreviews(api huma.API) {
 			return nil, huma.Error503ServiceUnavailable("preview authentication is unavailable")
 		}
 
-		u, err := url.Parse(s.previewURL(in.ID, in.Port))
+		u, err := url.Parse(s.previewURLAt(in.ID, in.Port, in.ShownAt))
 		if err != nil {
 			return nil, apiError(err)
 		}

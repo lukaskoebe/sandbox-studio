@@ -23,9 +23,13 @@ func (s *Service) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := webauth.StudioID(r.Host)
 		if !ok {
+			if k := s.ownerOf(r.Host); k != nil {
+				s.passOpened(proxy, w, r, k)
+				return
+			}
 			if computer, _, ok := preview.Parse(r.Host); ok && s.Known != nil && s.any() && !s.Known(r.Context(), computer) {
 				w.Header().Set("Cache-Control", "no-store")
-				page(w, http.StatusNotFound, "This preview isn't here", "No computer of this Studio has this address. The previews of a connected Studio open on its own computer only, for now.", "http://"+s.Addr, "Open Studio")
+				page(w, http.StatusNotFound, "Open this preview again", "No computer of this Studio has this address. If it is one of a connected Studio, open the preview there again.", "http://"+s.Addr, "Open Studio")
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -213,6 +217,12 @@ func (k *conn) up() *link {
 // why and connects again.
 func (s *Service) down(w http.ResponseWriter, r *http.Request, k *conn) {
 	w.Header().Set("Cache-Control", "no-store")
+	if _, ok := webauth.StudioID(r.Host); !ok {
+		// A preview or DevTools there, perhaps in a frame of its page.
+		c := k.studio()
+		page(w, http.StatusBadGateway, c.Name+" isn't connected", "Reload once it is connected again.", s.homeOf(k)+"/studios/"+c.ID, "Open "+c.Name)
+		return
+	}
 	if navigation(r) {
 		http.Redirect(w, r, s.opener(k, r), http.StatusSeeOther)
 		return
@@ -233,16 +243,23 @@ type passing struct {
 	l     *link
 	own   string // the address here, http://studio-nas.localhost:7878
 	login bool   // the request came with a login, so it gets the one there
+	// opened is a request to a preview or DevTools there, which have an address of their own.
+	opened bool
 }
 
 func (s *Service) pass(proxy http.Handler, w http.ResponseWriter, r *http.Request, k *conn, login bool) {
-	l := k.up()
+	s.send(proxy, w, r, &passing{s: s, k: k, own: "http://" + strings.ToLower(r.Host), login: login})
+}
+
+func (s *Service) send(proxy http.Handler, w http.ResponseWriter, r *http.Request, p *passing) {
+	l := p.k.up()
 	if l == nil {
-		s.down(w, r, k)
+		s.down(w, r, p.k)
 		return
 	}
+	p.l = l
 	// A connection that ends takes its requests along, event streams and terminals too.
-	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), passKey{}, &passing{s: s, k: k, l: l, own: "http://" + strings.ToLower(r.Host), login: login}))
+	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), passKey{}, p))
 	defer cancel()
 	go func() {
 		select {
@@ -263,6 +280,15 @@ func (s *Service) proxy() http.Handler {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			p := of(pr.In)
 			pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", p.l.far, p.l.far
+			pr.Out.Header.Set(webauth.ShownAtHeader, p.s.host(p.k.studio().ID))
+			if p.opened {
+				pr.Out.Host = pr.In.Host
+				openedRequest(pr.Out)
+				return
+			}
+			if opens(pr.In) {
+				pr.Out.Header.Del("Accept-Encoding") // its answer is read (learn)
+			}
 			if strings.EqualFold(pr.In.Header.Get("Origin"), p.own) {
 				pr.Out.Header.Set("Origin", "http://"+p.l.far)
 			}
@@ -273,6 +299,13 @@ func (s *Service) proxy() http.Handler {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			p := of(resp.Request)
+			if p.opened {
+				openedResponse(resp, p.s.host(p.k.studio().ID))
+				return nil
+			}
+			if opens(resp.Request) {
+				p.s.learn(resp, p.k)
+			}
 			// The browser never gets the login there, nor a word on what it keeps for localhost.
 			resp.Header.Del("Set-Cookie")
 			resp.Header.Del("Clear-Site-Data")

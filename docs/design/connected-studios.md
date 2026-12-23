@@ -116,8 +116,8 @@ address and the last counts.
 ## Stages
 
 1. **Over SSH** (about as large as the terminal's `-connect`): add by SSH name, the local address with
-   the three points above, the switcher, reachable or not. Previews and DevTools say they need
-   stage 3.
+   the three points above, the switcher, reachable or not. Previews and DevTools came
+   with stage 3.
 2. **Counts, Home and notifications:** `GET /api/summary`, the Home section.
 3. **Previews and DevTools over SSH.** Both use names of the far Studio's own. A preview's address names the computer by an ID that is random and so
    unique across Studios. The near Studio can send one it doesn't know to the far Studio that does.
@@ -179,7 +179,25 @@ has the login at such an address; the table is `studios`.
   what waits when a page first hears of it isn't news. It says how many wait and where, never what.
   The messenger of [Also tell me in](../notifications.md) isn't told: each Studio has its own.
 
-Not there yet, besides the later stages: `studio -connect` for a Studio added here. An MCP server's
+## As built: stage 3
+
+- **The same names, at this Studio's port.** `3000-<computer>.localhost` and
+  `devtools-<token>.localhost` of the far Studio are served by the near one
+  (`internal/connected/opened.go`). It learns whose they are from the answer as a page of that Studio
+  opens one, rather than by asking around, so an address nobody opened leads nowhere. The names are
+  kept in memory: after a restart the preview is opened again, which its panel does by itself when it
+  next renews the login. A computer of the near Studio's own stays its own, whatever a far one says.
+- **The far Studio lets the browser in**, with its ticket and its cookie for that name, as at home. The
+  near one adds no login, and passes no session cookie in either direction, no cookie for all of
+  `localhost` and nothing that clears them. The connection's end ends them.
+- **`Studio-Shown-At`** is a header the near Studio sets on what it passes: the address it shows the
+  far one at. The far one then writes that port into addresses of previews and DevTools, and lets
+  its page at that address steer the preview in its panel. It can name only a `studio-<id>.localhost`
+  address, and never reaches the app in the computer. A far Studio from before it writes its own
+  port, which works when both use the same one, but the panel's address bar doesn't follow the page.
+- **Apps** with a program are previews, so they work as well.
+
+Not there yet, besides the later stage: `studio -connect` for a Studio added here. An MCP server's
 sign-in needs a cookie of the far Studio's in the browser, which the near one drops, so it has to be
 done on the far computer.
 

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -607,13 +608,18 @@ func (s *Server) registerSandboxes(api huma.API) {
 		return nil, apiError(s.Sandboxes.CloseTerminal(ctx, in.Env, in.ID, in.Name))
 	})
 
+	type portsIn struct {
+		Env     string `path:"env" doc:"Environment ID"`
+		ID      string `path:"id" doc:"Sandbox ID"`
+		ShownAt string `header:"Studio-Shown-At" maxLength:"100" hidden:"true" doc:"Set by another Studio that shows this one, to its address there: addresses in the answer have its port"`
+	}
 	huma.Register(api, huma.Operation{
 		OperationID: "listPorts", Method: http.MethodGet, Path: "/api/environments/{env}/sandboxes/{id}/ports", Tags: []string{"previews"},
-	}, func(ctx context.Context, in *sandboxPath) (*struct{ Body []PreviewPort }, error) {
+	}, func(ctx context.Context, in *portsIn) (*struct{ Body []PreviewPort }, error) {
 		ports, err := s.Sandboxes.Ports(ctx, in.Env, in.ID)
 		out := make([]PreviewPort, 0, len(ports))
 		for _, p := range ports {
-			out = append(out, PreviewPort{Port: p.Port, URL: s.previewURL(in.ID, p.Port)})
+			out = append(out, PreviewPort{Port: p.Port, URL: s.previewURLAt(in.ID, p.Port, in.ShownAt)})
 		}
 		return &struct{ Body []PreviewPort }{out}, apiError(err)
 	})
@@ -661,9 +667,17 @@ func (s *Server) registerSandboxes(api huma.API) {
 	})
 }
 
-func (s *Server) previewURL(id string, port int) string {
-	_, studioPort, _ := net.SplitHostPort(s.Addr)
-	return fmt.Sprintf("http://%d-%s.localhost:%s/", port, id, studioPort)
+func (s *Server) previewURL(id string, port int) string { return s.previewURLAt(id, port, "") }
+
+// previewURLAt is previewURL in a browser that is shown this Studio at another one's address.
+func (s *Server) previewURLAt(id string, port int, at string) string {
+	return fmt.Sprintf("http://%d-%s.localhost:%s/", port, id, s.portAt(at))
+}
+
+// portAt is Studio's port in the browser: that of the Studio that shows this one, if any.
+func (s *Server) portAt(at string) string {
+	_, port, _ := net.SplitHostPort(cmp.Or(webauth.CleanShownAt(at), s.Addr))
+	return port
 }
 
 // apiError maps domain errors to HTTP problems; unknown errors keep their message, since

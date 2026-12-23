@@ -131,12 +131,12 @@ if(m.cmd==="back")history.back();else if(m.cmd==="forward")history.forward();els
 else if(m.cmd==="go"&&typeof m.path==="string"&&m.path.charAt(0)==="/"&&m.path.charAt(1)!=="/"&&m.path.charAt(1)!=="\\"){var u=new URL(m.path,location.origin);if(u.origin===location.origin)location.assign(u.href)}})})();
 `
 
-func (a *Auth) serveWorkerPatch(w http.ResponseWriter, host string) {
+func (a *Auth) serveWorkerPatch(w http.ResponseWriter, r *http.Request, host string) {
 	param, _ := json.Marshal(WorkerParam)
 	token, _ := json.Marshal(a.workerToken(host))
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = fmt.Fprintf(w, workerPatch, param, token)
-	_, _ = io.WriteString(w, previewBridge)
+	_, _ = io.WriteString(w, FramedAt(previewBridge, ShownAt(r)))
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
@@ -71,6 +73,27 @@ func TestOpenPreviewTicket(t *testing.T) {
 	}
 	if u, err := url.Parse(body.URL); err != nil || u.Query().Get("embed") != "1" || u.Query().Get("token") == "" {
 		t.Fatalf("embedded preview URL %q", body.URL)
+	}
+}
+
+// Another Studio that shows this one is told in its own port; nothing else can be named.
+func TestOpenPreviewShownAtAnotherStudio(t *testing.T) {
+	h, s, env, sb := previewFixture(t)
+	s.Auth = previewTestAuth(t, func(string) bool { return true })
+	for at, port := range map[string]string{
+		"studio-nas.localhost:9000":  "9000",
+		"evil.example:9000":          "7878",
+		"studio-nas.localhost:9000/": "7878",
+		"studio-nas.localhost":       "7878",
+		"":                           "7878",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:7878/api/environments/"+env.ID+"/sandboxes/"+sb.ID+"/previews/3000/open", nil)
+		req.Header.Set(webauth.ShownAtHeader, at)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if want := `"url":"http://3000-` + sb.ID + ".localhost:" + port + "/"; rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("shown at %q: %d %s", at, rec.Code, rec.Body)
+		}
 	}
 }
 

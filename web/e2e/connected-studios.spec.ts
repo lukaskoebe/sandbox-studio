@@ -1,7 +1,7 @@
 import { rm, writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { Page } from "@playwright/test"
-import { expect, test } from "./fixtures"
+import { request as requests, type Page } from "@playwright/test"
+import { addTeammate, Api, expect, test } from "./fixtures"
 import { logInTo, startStudio, studioPort, type Studio } from "./studio"
 
 // Another computer's Studio, connected over SSH (docs/design/connected-studios.md). Both run
@@ -236,6 +236,84 @@ for (const scheme of ["light", "dark"] as const)
       page.getByRole("region", { name: "On other computers" })
     ).toHaveCount(0)
   })
+
+test("previews and DevTools of another computer open here", async ({
+  page,
+}, info) => {
+  const ctx = await requests.newContext({ baseURL: far.url })
+  const farEnv = await logInTo(far, ctx)
+  const api = new Api(ctx, farEnv)
+  await api.json("PUT", "/api/system/previews", { enabled: true })
+  await connect(page)
+  await expect(page.getByRole("group", { name: "nas" })).toContainText(
+    "Connected"
+  )
+  await page.goto(`${there()}/e/${farEnv}`)
+  await expect(page).toHaveURL(`${there()}/e/${farEnv}`)
+  const nearPort = new URL(near.url).port
+
+  // In the panel, whose address bar follows the page and steers it.
+  const id = await api.createSandbox("greenhouse")
+  await api.guestReady(id)
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/ports`, {
+    ports: [3000, 5173],
+  })
+  await page.goto(
+    `${there()}/e/${farEnv}/sandboxes/${id}?tab=preview&port=3000`
+  )
+  const shown = page.locator('iframe[title="Preview of port 3000"]')
+  const frame = shown.contentFrame()
+  await expect(frame.getByText(/Preview of sandbox/)).toBeVisible()
+  const bar = page.getByLabel("Preview path")
+  await bar.fill("nav/one")
+  await bar.press("Enter")
+  await expect(
+    frame.getByRole("heading", { name: "Nav page /nav/one" })
+  ).toBeVisible()
+  await frame.getByRole("link", { name: "Two" }).click()
+  await expect(bar).toHaveValue("/nav/two?x=1")
+  await page.screenshot({ path: info.outputPath("preview.png") })
+  await frame.getByRole("link", { name: "Other port" }).click()
+  await expect(
+    page
+      .locator('iframe[title="Preview of port 5173"]')
+      .contentFrame()
+      .getByText(/on port 5173, path \/from-link/)
+  ).toBeVisible()
+
+  // In a tab of its own, at this Studio's port.
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByRole("button", { name: "Open in new tab" }).click(),
+  ])
+  await expect(tab.getByText(/Preview of sandbox/)).toBeVisible()
+  expect(new URL(tab.url()).host).toBe(`5173-${id}.localhost:${nearPort}`)
+  await tab.close()
+
+  // DevTools, whose page reaches its socket.
+  const iris = await addTeammate(api, farEnv, "Iris")
+  const computer = await api.createSandbox("web", iris)
+  await api.guestReady(computer)
+  await api.startBrowser(
+    `/api/environments/${farEnv}/teammates/${iris}/browser`
+  )
+  await page.goto(`${there()}/e/${farEnv}/teammates/${iris}?tab=browser`)
+  const address = page.getByLabel("Browser address")
+  await address.fill("https://example.com/login")
+  await address.press("Enter")
+  await expect(page.getByLabel("Live view of the browser")).toBeVisible()
+  await page.getByRole("button", { name: "Browser options" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "DevTools" }).click()
+  const devtools = page
+    .getByRole("region", { name: "DevTools" })
+    .locator("iframe")
+  await expect(devtools.contentFrame().locator("#state")).toHaveText(
+    /^Inspecting .+ at https:\/\/example\.com\/login/
+  )
+  expect(new URL((await devtools.getAttribute("src"))!).port).toBe(nearPort)
+  await page.screenshot({ path: info.outputPath("devtools.png") })
+  await ctx.dispose()
+})
 
 test("a Studio that can't be reached says why, and opens once it can", async ({
   page,

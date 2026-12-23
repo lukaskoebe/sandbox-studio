@@ -78,11 +78,12 @@ type Service struct {
 	SSH     string
 	SSHArgs []string
 
-	ctx   context.Context
-	wg    sync.WaitGroup
-	mu    sync.Mutex
-	conns map[string]*conn
-	adds  sync.Mutex // one Add at a time
+	ctx    context.Context
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	conns  map[string]*conn
+	adds   sync.Mutex // one Add at a time
+	owners owners
 }
 
 // conn is one Studio's connection.

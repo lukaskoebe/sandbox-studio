@@ -322,7 +322,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 					return
 				}
 				if path == WorkerPatchPath {
-					a.serveWorkerPatch(w, host)
+					a.serveWorkerPatch(w, r, host)
 					return
 				}
 				next.ServeHTTP(w, r)
@@ -333,7 +333,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			if path == WorkerPatchPath {
-				a.serveWorkerPatch(w, host)
+				a.serveWorkerPatch(w, r, host)
 				return
 			}
 			next.ServeHTTP(w, r)
