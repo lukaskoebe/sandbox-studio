@@ -572,15 +572,15 @@ clears the local input buffer.
     travels meanwhile. While the one before is still being decoded it acks only once done, so a slow
     device gets as many as it can show and none queue. Until v0.53 it asked for 30 and acked after
     decoding.
-  - **What limits it.** Frames a second while scrolling, on a real browser VM with 2 CPUs through
-    Studio (2026-12-23), as it was and as it is:
+  - **What limits it.** Frames a second while scrolling, on a real browser VM through Studio
+    (2026-12-23), as it was with 2 CPUs and as it is:
 
-    | Page | 30, acked decoded | 60, acked on arrival |
-    | --- | --- | --- |
-    | Text, 1280×800 | 28 | 52 |
-    | Text, 1920×1080 | 28 | 44 |
-    | Photos, 1280×800 | 28 | 52 |
-    | Photos, 1920×1080 | 17 | 25 |
+    | Page | 30, acked decoded | 60, acked on arrival | the same with 4 CPUs |
+    | --- | --- | --- | --- |
+    | Text, 1280×800 | 28 | 52 | 54 |
+    | Text, 1920×1080 | 28 | 44 | 51 |
+    | Photos, 1280×800 | 28 | 52 | 53 |
+    | Photos, 1920×1080 | 17 | 25 | 28 |
 
     Beyond that it is the VM's CPUs, which draw the page and make the JPEGs: Chromium alone made 33
     frames a second of the text at 1920×1080 on 2 CPUs and 57 on 4. A screencast of Studio's own,
