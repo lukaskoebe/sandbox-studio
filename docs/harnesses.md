@@ -312,6 +312,30 @@ Because the install is in the home, it survives rebases and disk resizes, and a 
 A teammate on an API key runs the pinned version (`DISABLE_AUTOUPDATER`); a terminal-only
 teammate's Claude Code updates itself, and **Details** shows the version it runs.
 
+### Names and pictures of terminals
+
+A terminal with Claude Code in it is named by the title Claude Code sets for the terminal, which tmux
+keeps as the pane's title: "✳ Fix voucher total" at its prompt and "◐ Fix voucher total" at work,
+after the first prompt; "Claude Code" before (recorded from 2.1.357). `claudeTopic`
+(`internal/sandboxes/terminals.go`) takes off the mark, and takes no title without one: that is the
+shell's, or tmux's default, the computer's name. A name the user gave wins.
+
+The pictures of a conversation in a terminal are listed beside it
+(`GET …/terminals/{name}/pictures`, table `terminal_pictures`). Studio keeps their paths; the files
+stay on the computer. They come from three places:
+
+- Pasting a file into a terminal in Studio, which names the terminal (`POST …/pastes?terminal=`).
+- The `user-prompt` hook, whose prompt holds "[Image #1]" for each picture. The numbers go to the
+  latest pictures pasted there. For one Studio didn't paste, the hook's `attachments` name the
+  file (Claude Code 2.1.348 and later).
+- The `tool-end` hook: the picture a `Read` read, and for a command or an MCP tool the picture files
+  its input and output name that were written while it ran, such as a screenshot. A listing of a
+  folder adds none.
+
+The guest agent checks that each is a file, and asks tmux for the session the harness runs in; in a
+chat there is none, and the chat shows its pictures itself. A terminal opened again under an old
+one's name starts with none.
+
 ### Terminal only
 
 A Claude subscription (`claude_terminal`, "Claude subscription" in the UI) signs in inside each
@@ -320,7 +344,7 @@ in `~/.claude/.credentials.json`. Its teammates are terminal only:
 
 - Studio starts no chats, check-ins, scheduled runs or reminders for them (409 with
   `location: terminalOnly`; routines show the fix `terminal-only`). The teammate's page is its
-  computer's terminal, which starts Claude Code, with a rail beside it. Its instructions say what
+  computer's terminal, which starts Claude Code, with a panel to open beside it. Its instructions say what
   it goes without (`terminalOnlyInstructions`), a schedule it proposes is refused, and `studio job
   start` says that nothing reports the job's end.
 - Sessions get no credential variable and `.claude.json` has no `hasCompletedOnboarding`, so

@@ -107,6 +107,9 @@ export class Api {
       command: string
       foreground?: string[]
       path?: string
+      harness?: string
+      /** The title the program set for its terminal. */
+      paneTitle?: string
       idle?: number
     }
   ) {

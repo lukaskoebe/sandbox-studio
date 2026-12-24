@@ -99,14 +99,15 @@ export function uploadWorkspaceFile(
 /**
  * Uploads a file pasted or dropped into a sandbox's terminal, outside its workspace, and
  * returns its path in the sandbox, which the terminal pastes for the program to read: an image
- * reaches Claude Code or Codex that way.
+ * reaches Claude Code or Codex that way, and is among the terminal's pictures.
  */
 export async function pasteFile(
   env: string,
   sandboxId: string,
-  file: File
+  file: File,
+  terminal: string
 ): Promise<string> {
-  const query = new URLSearchParams({ name: pasteName(file) })
+  const query = new URLSearchParams({ name: pasteName(file), terminal })
   const res = await fetch(
     `/api/environments/${encodeURIComponent(env)}/sandboxes/${encodeURIComponent(sandboxId)}/pastes?${query}`,
     {

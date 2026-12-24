@@ -364,11 +364,12 @@ scrolling when even the icons don't fit. Under the bezel the display:
 
 - Terminal: the computer's tmux sessions as a strip of tabs (`components/computer/terminals.tsx`),
   with + for a new shell and the Terminal tab counting them when there is more than one. A tab
-  is named by the name it was given (double-click), the harness or program in the foreground,
-  or its directory, and has a robot for a harness, a green dot while one works and a ring
+  is named by the name it was given (double-click), Claude Code's title of its conversation, the
+  harness or program in the foreground, or its directory, and has a robot for a harness, a green dot while one works and a ring
   while another program runs. Alt+Shift+T, Alt+Shift+W and Alt+Shift+[ and ] open, close and
   switch sessions from the terminal; closing one a program runs in asks first. The URL names
-  the one in view (`term`). The teammate's harness opens in one from a thread's Continue in
+  the one in view (`term`). A picture's file name in it, or `[Image #1]`, is a link to the picture
+  (`lib/terminal-pictures.ts`). The teammate's harness opens in one from a thread's Continue in
   the terminal.
 - Browser: the teammate's browser window (tabs, toolbar, live view; [browser](browser.md))
   with its Steps and Sites beside it, or over it on a narrow screen, from the toolbar's
@@ -519,6 +520,12 @@ is in the header's count. Its counts and dots are the tabs' (`useScreenTabs` in
 `components/computer/use-screen-tabs.ts`). A tab opened over the chat is a step in the history, so
 the phone's Back shows the chat again. **Chat** folds the computer (`fold` in the address) and keeps
 its tab and place, so a push in review is there again when the tab opens.
+
+A terminal-only teammate's page is the computer without a bezel (`flat` of `ComputerScreen`): its tabs
+are in the top bar (the `tabs` place of `components/top-bar-slot.tsx`), the terminals' tabs are the one
+row under it, and a panel beside the terminal, closed at first and kept as it was left in the
+browser, has what needs the user, the conversation's pictures and the sign-in. A smaller window
+shows the panel as a sheet, and a phone has the thread's bar with **Pictures** in place of **Chat**.
 
 The page reaches under a phone's rounded corners (`viewport-fit=cover`): the body pads its sides,
 and a strip under the bars keeps them off the home indicator. `e2e/phone.spec.ts` walks through

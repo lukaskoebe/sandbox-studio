@@ -43,6 +43,7 @@ import {
   statusLabels,
   type AgentTerminal,
 } from "@/lib/threads"
+import { conversationName } from "@/lib/terminals"
 import { cn, formatAge } from "@/lib/utils"
 
 type Filter = "all" | "running" | "yours" | "bases"
@@ -398,7 +399,8 @@ function ComputerRow({
           <span className="flex min-w-0 items-center gap-2">
             <ThreadDot status="terminal" />
             <span className="truncate">
-              {terminal.title || `${owner?.name ?? "The agent"} in a terminal`}
+              {conversationName(terminal) ??
+                `${owner?.name ?? "The agent"} in a terminal`}
             </span>
             <span className="shrink-0 text-muted-foreground">
               · {terminal.state === "working" ? "working" : "in the terminal"}

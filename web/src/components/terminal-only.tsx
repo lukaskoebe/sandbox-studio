@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
+  CaretRightIcon,
   ChatsIcon,
   GitBranchIcon,
   GlobeIcon,
@@ -12,8 +13,18 @@ import {
   TerminalWindowIcon,
 } from "@phosphor-icons/react"
 import { Notice } from "@/components/notice"
+import {
+  PictureDetail,
+  PictureDialog,
+  PictureList,
+} from "@/components/terminal-pictures"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { Spinner } from "@/components/ui/spinner"
 import {
   $api,
@@ -23,6 +34,7 @@ import {
   type Sandbox,
   type Teammate,
 } from "@/lib/api/client"
+import type { OpenPicture, TerminalPicture } from "@/lib/terminal-pictures"
 import { isTerminalOnly } from "@/lib/teammates"
 import { cn } from "@/lib/utils"
 
@@ -30,7 +42,8 @@ import { cn } from "@/lib/utils"
  * Terminal only (docs/harnesses.md, terminal only): a teammate on a Claude subscription runs
  * Claude Code in its computer's terminal and signs in there, in Claude Code itself. Studio
  * holds no sign-in, so it starts no chats, check-ins or scheduled runs for it; the teammate's
- * page is its terminal, with a thin rail of what Studio still does beside it.
+ * page is its terminal, with a panel beside it, closed at first, of the pictures in its
+ * conversation, the sign-in and what Studio still does.
  */
 
 /** The teammate's provider, and whether it makes the teammate terminal only. */
@@ -271,15 +284,20 @@ export function signInEnds(endsBy?: string | null, ends?: string) {
 }
 
 /**
- * The rail beside a terminal-only teammate's terminal: what needs you, the sign-in on this
- * computer, and what Studio still does for the teammate.
+ * What is beside a terminal-only teammate's terminal, in a panel or on a small screen in a
+ * sheet: what needs you, the pictures of the terminal's conversation, the sign-in on this
+ * computer, and what Studio still does for the teammate. An open picture takes its place.
  */
-export function TerminalRail({
+export function TerminalPanel({
   env,
   teammate,
   computer,
   needsYou,
   learning,
+  pictures,
+  picture,
+  onPicture,
+  onFiles,
   onSettings,
 }: {
   env: string
@@ -289,8 +307,107 @@ export function TerminalRail({
   learning?: boolean
   /** The teammate's Needs you rows, drawn by the caller. */
   needsYou?: ReactNode
+  pictures: TerminalPicture[]
+  picture?: OpenPicture
+  onPicture: (picture: OpenPicture | undefined) => void
+  onFiles: (file: string) => void
   onSettings: (section?: string) => void
 }) {
+  const [large, setLarge] = useState(false)
+  if (computer && picture)
+    return (
+      <>
+        <PictureDetail
+          env={env}
+          sandboxId={computer.id}
+          picture={picture}
+          onList={() => onPicture(undefined)}
+          onLarge={() => setLarge(true)}
+          onFiles={onFiles}
+        />
+        <PictureDialog
+          env={env}
+          sandboxId={computer.id}
+          picture={large ? picture : undefined}
+          onClose={() => setLarge(false)}
+        />
+      </>
+    )
+  return (
+    <div className="grid content-start gap-5">
+      {needsYou}
+      {computer?.status === "running" && (
+        <section aria-label="Pictures in this session" className="grid gap-1.5">
+          <h2 className="section-label text-muted-foreground">
+            Pictures in this session
+          </h2>
+          <PictureList
+            env={env}
+            sandboxId={computer.id}
+            pictures={pictures}
+            onOpen={onPicture}
+          />
+        </section>
+      )}
+      <SignInSection env={env} computer={computer} />
+      <Collapsible className="grid gap-2">
+        <CollapsibleTrigger className="group/works flex items-center gap-1.5 justify-self-start rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-md:h-11">
+          <CaretRightIcon className="size-3 transition-transform group-data-panel-open/works:rotate-90" />
+          What works with a Claude subscription
+        </CollapsibleTrigger>
+        <CollapsibleContent className="grid gap-1.5">
+          <ul className="grid gap-1.5">
+            <OnOff icon={<GlobeIcon />} state="on">
+              Network rules and approvals
+            </OnOff>
+            <OnOff icon={<GitBranchIcon />} state="on">
+              Git review
+            </OnOff>
+            <OnOff icon={<PlugsIcon />} state="on">
+              Browser, MCP servers, secrets
+            </OnOff>
+            <OnOff icon={<BrainIcon />} state={learning ? "on" : "part"}>
+              Memory
+              <span className="text-muted-foreground">
+                {learning ? (
+                  " · recall and learning"
+                ) : (
+                  <>
+                    {" · recall; learning needs a "}
+                    <Link
+                      to="/e/$env/settings/providers"
+                      params={{ env }}
+                      hash="studio-model"
+                      className="underline underline-offset-2"
+                    >
+                      model for Studio
+                    </Link>
+                  </>
+                )}
+              </span>
+            </OnOff>
+            <OnOff icon={<ChatsIcon />} state="off">
+              Chats, check-ins, schedules
+            </OnOff>
+          </ul>
+          <p className="text-muted-foreground">
+            Want chats too?{" "}
+            <button
+              type="button"
+              className="text-foreground underline underline-offset-2"
+              onClick={() => onSettings("agent")}
+            >
+              Use an API key for {teammate.name}
+            </button>
+          </p>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
+/** Claude Code's sign-in on the computer, with the way out. */
+function SignInSection({ env, computer }: { env: string; computer?: Sandbox }) {
   const signIn = useClaudeSignIn(env, computer)
   const queryClient = useQueryClient()
   const [signingOut, setSigningOut] = useState(false)
@@ -312,109 +429,55 @@ export function TerminalRail({
     })
   }
   const s = signIn.data
+  const ends = signInEnds(s?.endsBy, s?.ends)
   return (
-    <aside
-      aria-label={`${teammate.name}'s rail`}
-      className="grid content-start gap-4 overflow-y-auto border-l bg-background px-3 py-3 text-xs md:w-80 md:shrink-0"
-    >
-      {needsYou}
-      <section aria-label="Sign-in" className="grid gap-1.5">
-        <h2 className="section-label text-muted-foreground">Sign-in</h2>
-        {!computer ? (
-          <p className="text-muted-foreground">No computer yet.</p>
-        ) : computer.status !== "running" ? (
-          <p className="text-muted-foreground">
-            {computer.name} isn&apos;t running. Its sign-in, if it has one,
-            stays on it.
-          </p>
-        ) : signIn.isError ? (
-          <p className="text-muted-foreground">{errorMessage(signIn.error)}</p>
-        ) : !s ? (
-          <p className="flex items-center gap-2 text-muted-foreground">
-            <Spinner /> Asking Claude Code…
-          </p>
-        ) : (
-          <>
-            <p className="flex items-center gap-2">
-              <span
-                aria-hidden
-                className={cn(
-                  "size-2 shrink-0",
-                  s.signedIn ? "bg-(--st-running)" : "bg-(--st-waiting)"
-                )}
-              />
-              <span>
-                {s.signedIn ? "Signed in" : "Not signed in"} on {computer.name}
-              </span>
-              {s.signedIn && (
-                <button
-                  type="button"
-                  className="ml-auto underline underline-offset-2 disabled:opacity-50"
-                  disabled={signingOut}
-                  onClick={signOut}
-                >
-                  Sign out
-                </button>
-              )}
-            </p>
-            <p className="text-muted-foreground">
-              {s.signedIn
-                ? `${signInEnds(s.endsBy, s.ends) ? signInEnds(s.endsBy, s.ends).replace(/^e/, "E") + ". " : ""}Kept by Claude Code on this computer; Studio doesn't hold it. Limits: /usage`
-                : "It stays on this computer. Studio doesn't see or keep it."}
-            </p>
-          </>
-        )}
-      </section>
-      <section aria-label="Studio on this teammate" className="grid gap-1.5">
-        <h2 className="section-label text-muted-foreground">
-          Studio on this teammate
-        </h2>
-        <ul className="grid gap-1.5">
-          <OnOff icon={<GlobeIcon />} state="on">
-            Network rules and approvals
-          </OnOff>
-          <OnOff icon={<GitBranchIcon />} state="on">
-            Git review
-          </OnOff>
-          <OnOff icon={<PlugsIcon />} state="on">
-            Browser, MCP servers, secrets
-          </OnOff>
-          <OnOff icon={<BrainIcon />} state={learning ? "on" : "part"}>
-            Memory
-            <span className="text-muted-foreground">
-              {learning ? (
-                " · recall and learning"
-              ) : (
-                <>
-                  {" · recall; learning needs a "}
-                  <Link
-                    to="/e/$env/settings/providers"
-                    params={{ env }}
-                    hash="studio-model"
-                    className="underline underline-offset-2"
-                  >
-                    model for Studio
-                  </Link>
-                </>
-              )}
-            </span>
-          </OnOff>
-          <OnOff icon={<ChatsIcon />} state="off">
-            Chats, check-ins, schedules
-          </OnOff>
-        </ul>
+    <section aria-label="Claude sign-in" className="grid gap-1.5">
+      <h2 className="section-label text-muted-foreground">Claude sign-in</h2>
+      {!computer ? (
+        <p className="text-muted-foreground">No computer yet.</p>
+      ) : computer.status !== "running" ? (
         <p className="text-muted-foreground">
-          Want chats too?{" "}
-          <button
-            type="button"
-            className="text-foreground underline underline-offset-2"
-            onClick={() => onSettings("agent")}
-          >
-            Use an API key for {teammate.name}
-          </button>
+          {computer.name} isn&apos;t running. Its sign-in, if it has one, stays
+          on it.
         </p>
-      </section>
-    </aside>
+      ) : signIn.isError ? (
+        <p className="text-muted-foreground">{errorMessage(signIn.error)}</p>
+      ) : !s ? (
+        <p className="flex items-center gap-2 text-muted-foreground">
+          <Spinner /> Asking Claude Code…
+        </p>
+      ) : (
+        <>
+          <p className="flex items-center gap-2">
+            <span
+              aria-hidden
+              className={cn(
+                "size-2 shrink-0",
+                s.signedIn ? "bg-(--st-running)" : "bg-(--st-waiting)"
+              )}
+            />
+            <span>
+              {s.signedIn ? "Signed in" : "Not signed in"} on {computer.name}
+            </span>
+            {s.signedIn && (
+              <button
+                type="button"
+                className="ml-auto underline underline-offset-2 disabled:opacity-50"
+                disabled={signingOut}
+                onClick={signOut}
+              >
+                Sign out
+              </button>
+            )}
+          </p>
+          <p className="text-muted-foreground">
+            {s.signedIn
+              ? `${ends && `${ends.replace(/^e/, "E")}. `}Kept on this computer, not by Studio. Limits: /usage`
+              : "It stays on this computer. Studio doesn't see or keep it."}
+          </p>
+        </>
+      )}
+    </section>
   )
 }
 

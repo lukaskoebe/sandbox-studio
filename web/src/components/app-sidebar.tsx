@@ -85,7 +85,7 @@ import { chatTitle, type Chat } from "@/lib/chats"
 import { lastComputer, screenComputer } from "@/lib/computer"
 import { newThreadWith } from "@/lib/new-thread"
 import { isTerminalOnly } from "@/lib/teammates"
-import { programName } from "@/lib/terminals"
+import { conversationName, programName } from "@/lib/terminals"
 import {
   agentTerminals,
   chatApprovals,
@@ -646,7 +646,7 @@ function TeammateRow({
               <ThreadRow
                 key={`${t.sandboxId}-${t.name}`}
                 status="terminal"
-                title={t.title || `${teammate.name} in a terminal`}
+                title={conversationName(t) ?? `${teammate.name} in a terminal`}
                 meta={[
                   t.state === "working" ? "working" : "in the terminal",
                   computers.length > 1 && nameOf(t.sandboxId),

@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ApprovalsButton } from "@/components/approval-stack"
 import { PhoneHeader } from "@/components/phone-header"
+import { useTerminalOnly } from "@/components/terminal-only"
 import { TopBarSlot } from "@/components/top-bar-slot"
 import { LeadGlyph } from "@/components/lead/glyph"
 import { dayName, leadToday } from "@/lib/lead"
@@ -173,6 +174,11 @@ export function Breadcrumbs({ env }: { env: string }) {
     { enabled: routeId === "/e/$env/apps/$id" }
   )
   const allTeammates = teammates.data ?? []
+  // A terminal-only teammate's page is its computer's terminal, with nothing under it.
+  const { terminalOnly } = useTerminalOnly(
+    env,
+    allTeammates.find((t) => t.id === params.id)
+  )
   const allSandboxes = sandboxes.data ?? []
   const allChats = chats.data ?? []
 
@@ -485,7 +491,7 @@ export function Breadcrumbs({ env }: { env: string }) {
         lastComputer(env, t.id)
       )
       // The home (no thread, the screen folded) lists its computers itself.
-      if (sb && (search.thread || (search.tab && !search.fold)))
+      if (sb && (search.thread || terminalOnly || (search.tab && !search.fold)))
         chip = {
           sandbox: sb,
           menu: [
@@ -683,6 +689,10 @@ export function Breadcrumbs({ env }: { env: string }) {
       if (search.thread) return back.fromThread()
       if (search.profile === "settings" && search.open)
         return goTeammate(params.id, { profile: "settings" }, true)
+      if (terminalOnly && !search.profile)
+        return !search.tab || search.tab === "terminal"
+          ? back.toRoot()
+          : goTeammate(params.id)
       if (search.profile || chip) return goTeammate(params.id)
       return back.toRoot()
     }
@@ -914,6 +924,7 @@ export function Breadcrumbs({ env }: { env: string }) {
             </DropdownMenu>
           </li>
         )}
+        <TopBarSlot name="tabs" />
       </ol>
       {/* The approvals wait up here, where they cover nothing; then the page's own controls,
           such as a teammate's layout switch. */}

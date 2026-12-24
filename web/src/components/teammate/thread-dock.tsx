@@ -1,4 +1,9 @@
-import { ChatCircleIcon, DotsThreeIcon, type Icon } from "@phosphor-icons/react"
+import {
+  ChatCircleIcon,
+  DotsThreeIcon,
+  ImageIcon,
+  type Icon,
+} from "@phosphor-icons/react"
 import { tabMeta } from "@/components/computer/tab-meta"
 import { useScreenTabs } from "@/components/computer/use-screen-tabs"
 import { thumbButton } from "@/components/phone-bar"
@@ -15,11 +20,14 @@ import { cn } from "@/lib/utils"
 
 /** The tabs with a button of their own, in order; the others are under More. */
 const main: ScreenTab[] = ["changes", "browser", "terminal", "files"]
+/** Where the terminal is the page, it comes first. */
+const terminalFirst: ScreenTab[] = ["terminal", "browser", "files", "changes"]
 
 /**
  * A thread's bar on a narrow screen (docs/frontend.md#on-a-phone): the chat and the computer's
  * tabs at the thumb, in place of the rail beside the chat and the bezel's tabs. It makes way
- * for the keyboard.
+ * for the keyboard. A terminal-only teammate's page has the same bar, with the pictures of its
+ * terminal in place of the chat.
  */
 export function ThreadDock({
   env,
@@ -28,6 +36,7 @@ export function ThreadDock({
   tab: asked,
   open,
   onChat,
+  pictures,
   onTab,
 }: {
   env: string
@@ -36,7 +45,9 @@ export function ThreadDock({
   tab?: ScreenTab
   /** Whether the computer covers the chat. */
   open: boolean
-  onChat: () => void
+  onChat?: () => void
+  /** The terminal's pictures: how many, and whether something else there needs the user. */
+  pictures?: { count: number; dot: boolean; open: boolean; onOpen: () => void }
   onTab: (tab: ScreenTab) => void
 }) {
   const { shown, tab, counts, dots } = useScreenTabs(
@@ -47,25 +58,28 @@ export function ThreadDock({
     false
   )
   if (useKeyboardOpen()) return null
-  const items = main.filter((t) => shown.includes(t))
-  const rest = shown.filter((t) => !main.includes(t))
+  const own = onChat ? main : terminalFirst
+  const items = own.filter((t) => shown.includes(t))
+  const rest = shown.filter((t) => !own.includes(t))
   const restOpen = open && rest.includes(tab)
   const button = (on: boolean) =>
     cn(thumbButton, on && "bg-accent text-foreground")
   return (
     <nav
-      aria-label="This thread"
+      aria-label={onChat ? "This thread" : "What to show"}
       className="flex shrink-0 items-stretch border-t bg-sidebar *:flex-1"
     >
-      <button
-        type="button"
-        aria-pressed={!open}
-        className={button(!open)}
-        onClick={() => open && onChat()}
-      >
-        <ChatCircleIcon />
-        Chat
-      </button>
+      {onChat && (
+        <button
+          type="button"
+          aria-pressed={!open}
+          className={button(!open)}
+          onClick={() => open && onChat()}
+        >
+          <ChatCircleIcon />
+          Chat
+        </button>
+      )}
       {items.map((t) => {
         const M = tabMeta[t]
         const changed = t === "changes" ? (counts.changes ?? 0) : 0
@@ -84,6 +98,21 @@ export function ThreadDock({
           </button>
         )
       })}
+      {pictures && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={pictures.open}
+          aria-label={
+            pictures.count ? `Pictures, ${pictures.count}` : "Pictures"
+          }
+          className={button(pictures.open)}
+          onClick={pictures.onOpen}
+        >
+          <Marked icon={ImageIcon} count={pictures.count} dot={pictures.dot} />
+          Pictures
+        </button>
+      )}
       {rest.length > 0 && (
         <DropdownMenu>
           <DropdownMenuTrigger

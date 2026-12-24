@@ -47,7 +47,15 @@ async function terminalTeammate(api: Api, env: string) {
   return { name, id, sb, computer, provider: provider.id }
 }
 
-test("a terminal-only teammate's page is its terminal, with the sign-in beside it", async ({
+const newSession = async (page: Page) => {
+  await page.getByRole("button", { name: "New session", exact: true }).click()
+  await page.getByRole("menuitem", { name: "Claude Code" }).click()
+}
+
+const beside = (page: Page) =>
+  page.getByRole("complementary", { name: "Beside the terminal" })
+
+test("a terminal-only teammate's page is its terminal, with the sign-in beside it on request", async ({
   page,
   api,
   env,
@@ -62,9 +70,8 @@ test("a terminal-only teammate's page is its terminal, with the sign-in beside i
   expect(await chat.text()).toContain("is terminal only")
 
   await page.goto(`/e/${env}/teammates/${id}`)
-  await expect(page.getByText("Terminal only").first()).toBeVisible()
-  const screen = page.getByRole("region", { name: `${computer}'s screen` })
-  await expect(screen.getByRole("tab", { name: /Terminal/ })).toHaveAttribute(
+  const tabs = page.getByRole("tablist", { name: `${computer}'s screen` })
+  await expect(tabs.getByRole("tab", { name: "Terminal" })).toHaveAttribute(
     "aria-selected",
     "true"
   )
@@ -77,8 +84,14 @@ test("a terminal-only teammate's page is its terminal, with the sign-in beside i
     strip.getByRole("link", { name: "Open sign-in page" })
   ).toHaveAttribute("href", /^https:\/\/claude\.com\/cai\/oauth\/authorize/)
   await expect(strip).toContainText("Studio doesn't see or keep the sign-in.")
-  const rail = page.getByRole("complementary", { name: `${name}'s rail` })
+  // The panel is closed until it is asked for, and stays as it was left.
+  const rail = beside(page)
+  await expect(rail).toBeHidden()
+  await page.getByRole("button", { name: "Show pictures and sign-in" }).click()
   await expect(rail).toContainText(`Not signed in on ${computer}`)
+  await rail
+    .getByRole("button", { name: "What works with a Claude subscription" })
+    .click()
   await expect(
     rail
       .getByRole("listitem")
@@ -87,9 +100,15 @@ test("a terminal-only teammate's page is its terminal, with the sign-in beside i
   await expect(
     rail.getByRole("button", { name: `Use an API key for ${name}` })
   ).toBeVisible()
-  await shootStyles(page, "terminal-only-signed-out", async () => {
-    await expect(strip).toBeVisible()
-  })
+  await shootStyles(
+    page,
+    "terminal-only-signed-out",
+    async () => {
+      await expect(strip).toBeVisible()
+    },
+    test.info().outputDir
+  )
+  await page.setViewportSize({ width: 1280, height: 900 })
 
   // The sidebar marks it, and its + starts a session in the terminal instead of a thread.
   const row = page
@@ -113,9 +132,8 @@ test("a terminal-only teammate's page is its terminal, with the sign-in beside i
   await expect(strip).toBeHidden({ timeout: 15_000 })
   await expect(rail).toContainText(`Signed in on ${computer}`)
   await expect(rail).toContainText(/Ends .*Feb/)
-  await shootStyles(page, "terminal-only-signed-in", async () => {
-    await expect(rail).toContainText(`Signed in on ${computer}`)
-  })
+  await page.reload()
+  await expect(rail).toContainText(`Signed in on ${computer}`)
   await rail.getByRole("button", { name: "Sign out" }).click()
   await expect
     .poll(
@@ -149,7 +167,7 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   // The page starts the first one itself, once.
   await page.goto(`/e/${env}/teammates/${id}`)
   await expect.poll(sessions).toEqual(["claude"])
-  await page.getByRole("button", { name: "New session" }).click()
+  await newSession(page)
   await expect(page).toHaveURL(/term=claude-2/)
   expect(await sessions()).toEqual(["claude", "claude-2"])
   await expect(
@@ -191,9 +209,10 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   await row.hover()
   await row.getByRole("link", { name: `New session with ${name}` }).click()
   await expect(page).toHaveURL(/term=claude(&|$)/)
-  await expect
-    .poll(() => page.getByRole("button", { name: "New session" }).isEnabled())
-    .toBe(true)
+  // Its tab is there once the session is.
+  await expect(
+    page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")
+  ).not.toHaveCount(0)
   expect(await sessions()).toEqual(["claude"])
 
   // Ended on this page, the button starts the next one.
@@ -209,7 +228,7 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
     },
     test.info().outputDir
   )
-  await page.getByRole("button", { name: "New session" }).click()
+  await newSession(page)
   await expect.poll(sessions).toHaveLength(1)
 
   // One that is up only after the user went elsewhere leaves them there.
@@ -221,7 +240,7 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
     await wait
     await route.fulfill({ response })
   })
-  await page.getByRole("button", { name: "New session" }).click()
+  await newSession(page)
   await expect.poll(sessions).toHaveLength(2)
   await home.click()
   await expect(page).toHaveURL(new RegExp(`/e/${env}/?$`))
@@ -232,6 +251,215 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   await answered
   await page.waitForTimeout(300)
   await expect(page).toHaveURL(new RegExp(`/e/${env}/?$`))
+})
+
+const checkout = "/home/agent/shots/checkout.png"
+
+/** A hook of Claude Code in the terminal claude, as the computer's agent sends it. */
+const hook = (api: Api, sb: string, event: string, pictures: unknown[]) =>
+  api.json("POST", `/api/e2e/sandboxes/${sb}/calls`, {
+    method: "hook",
+    params: {
+      harness: "claude",
+      event,
+      sessionId: "s",
+      terminal: "claude",
+      pictures,
+    },
+    wait: true,
+  })
+
+const work = (api: Api, sb: string, paneTitle: string) =>
+  api.setTerminal(sb, "claude", {
+    command: "claude",
+    foreground: ["claude"],
+    path: "/home/agent",
+    harness: "claude",
+    paneTitle,
+  })
+
+test("sessions are named by what Claude Code works on, and their pictures open beside them", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { name, id, sb } = await terminalTeammate(api, env)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/claude-auth`, {
+    signedIn: true,
+    ends: "2027-02-12",
+  })
+  await page.goto(`/e/${env}/teammates/${id}`)
+  const sessions = page.getByRole("tablist", { name: "Terminal sessions" })
+  await expect(
+    sessions.getByRole("tab", { name: "claude", exact: true })
+  ).toBeVisible()
+
+  // Claude Code names its conversation after the first prompt: the tab and the sidebar follow.
+  await work(api, sb, "◐ Fix voucher total")
+  const tab = sessions.getByRole("tab", { name: /Fix voucher total/ })
+  await expect(tab).toBeVisible({ timeout: 15_000 })
+  await expect(
+    page
+      .getByRole("list", { name: `${name}'s threads` })
+      .getByText("Fix voucher total")
+  ).toBeVisible({ timeout: 15_000 })
+
+  // A picture the user pastes, numbered by the prompt it goes into, and one the agent looks at.
+  await tab.click()
+  const root = page.locator(".xterm").filter({ visible: true })
+  await expect(root.locator(".xterm-rows")).toContainText("$")
+  await root.locator("textarea").evaluate((el) => {
+    const files = new DataTransfer()
+    files.items.add(new File(["x"], "image.png", { type: "image/png" }))
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: files, bubbles: true })
+    )
+  })
+  await expect(root.locator(".xterm-rows")).toContainText(
+    "studio-pastes/paste-"
+  )
+  await page.keyboard.press("Enter")
+  await hook(api, sb, "user-prompt", [{ how: "pasted", n: 1 }])
+  await hook(api, sb, "tool-end", [{ path: checkout, how: "read" }])
+
+  const toggle = page.getByRole("button", { name: /pictures and sign-in, 2$/ })
+  await expect(toggle).toBeVisible()
+  await toggle.click()
+  const list = beside(page).getByRole("region", {
+    name: "Pictures in this session",
+  })
+  await expect(list.getByRole("listitem")).toHaveCount(2)
+  await expect(list.getByRole("listitem").first()).toContainText("checkout.png")
+  await expect(list.getByRole("listitem").first()).toContainText(
+    "The agent looked at it"
+  )
+  await expect(list.getByRole("listitem").last()).toContainText("You pasted it")
+  await shoot(
+    page,
+    "terminal-only-pictures",
+    async () => {
+      await expect(root).toBeVisible()
+    },
+    test.info().outputDir
+  )
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await toggle.click()
+  await expect(beside(page)).toBeHidden()
+
+  // Its name in the terminal is a link: a click shows it beside the terminal.
+  const click = async (text: string) => {
+    const line = root
+      .locator(".xterm-rows > div")
+      .filter({ hasText: new RegExp(`^\\s*${text}\\s*$`) })
+      .last()
+    const box = (await line.boundingBox())!
+    await page.mouse.move(box.x + 60, box.y + box.height / 2 + 1)
+    await page.mouse.move(box.x + 40, box.y + box.height / 2)
+    await page.mouse.click(box.x + 40, box.y + box.height / 2)
+  }
+  await root.click()
+  await page.keyboard.type("echo shots/checkout.png")
+  await page.keyboard.press("Enter")
+  await click("shots/checkout\\.png")
+  const shown = beside(page).getByRole("region", { name: "checkout.png" })
+  await expect
+    .poll(() =>
+      shown
+        .getByRole("img", { name: "checkout.png" })
+        .evaluate((e: HTMLImageElement) => e.naturalWidth)
+    )
+    .toBeGreaterThan(0)
+  await shoot(
+    page,
+    "terminal-only-picture",
+    async () => {
+      await expect(root).toBeVisible()
+    },
+    test.info().outputDir
+  )
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await shown.getByRole("button", { name: "Open large" }).click()
+  const large = page.getByRole("dialog", { name: checkout })
+  await expect(large.getByRole("img")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(large).toBeHidden()
+
+  // The number Claude Code gives a pasted one leads to it too, here to one that is gone.
+  await root.click()
+  await page.keyboard.type("echo [Image #1]")
+  await page.keyboard.press("Enter")
+  await click("\\[Image #1\\]")
+  const pasted = beside(page).getByRole("region", { name: /^paste-.*\.png$/ })
+  await expect(pasted).toContainText("isn't on the computer any more")
+  await pasted.getByRole("button", { name: "All pictures" }).click()
+  await list.getByRole("button", { name: /checkout\.png/ }).click()
+  await shown.getByRole("button", { name: "Show in Files" }).click()
+  await expect(page).toHaveURL(/tab=files/)
+  await expect(page).toHaveURL(/checkout\.png/)
+})
+
+test.describe("on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
+
+  test("a terminal-only teammate's page is the terminal, with its tabs and pictures at the thumb", async ({
+    page,
+    api,
+    env,
+  }) => {
+    const { id, sb } = await terminalTeammate(api, env)
+    await api.json("PUT", `/api/e2e/sandboxes/${sb}/claude-auth`, {
+      signedIn: true,
+      ends: "2027-02-12",
+    })
+    await page.goto(`/e/${env}/teammates/${id}`)
+    const sessions = page.getByRole("tablist", { name: "Terminal sessions" })
+    await expect(sessions.getByRole("tab", { name: "claude" })).toBeVisible()
+    await work(api, sb, "✳ Fix voucher total")
+    await expect(
+      sessions.getByRole("tab", { name: /Fix voucher total/ })
+    ).toBeVisible({ timeout: 15_000 })
+    await hook(api, sb, "tool-end", [{ path: checkout, how: "made" }])
+
+    const dock = page.getByRole("navigation", { name: "What to show" })
+    await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0)
+    const shot = (what: string) =>
+      page.screenshot({
+        path: test.info().outputPath(`terminal-only-phone-${what}.png`),
+        animations: "disabled",
+      })
+    await expect(
+      dock.getByRole("button", { name: "Pictures, 1" })
+    ).toBeVisible()
+    await shot("terminal")
+    await dock.getByRole("button", { name: "Pictures, 1" }).click()
+    const sheet = page.getByRole("dialog", { name: "Beside the terminal" })
+    await expect(sheet).toContainText("Signed in on")
+    await shot("pictures")
+    await sheet.getByRole("button", { name: /checkout\.png/ }).click()
+    await expect(sheet.getByRole("img", { name: "checkout.png" })).toBeVisible()
+    await shot("picture")
+    await sheet.getByRole("button", { name: "Close" }).click()
+    await expect(sheet).toBeHidden()
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0)
+
+    // Another tab, and Back to the terminal; from there Back leaves the page.
+    await dock.getByRole("button", { name: "Files" }).click()
+    await expect(page).toHaveURL(/tab=files/)
+    await page.getByRole("button", { name: "Back", exact: true }).click()
+    await expect(
+      dock.getByRole("button", { name: "Terminal" })
+    ).toHaveAttribute("aria-pressed", "true")
+    await page.getByRole("button", { name: "Back", exact: true }).click()
+    await expect(page).not.toHaveURL(new RegExp(`/teammates/${id}`))
+  })
 })
 
 test("a terminal-only teammate's settings sign out its computers and have no check-ins", async ({
@@ -339,9 +567,14 @@ test("Studio's own model is chosen in AI providers, never the Claude subscriptio
     await expect(section).toBeVisible()
   })
 
-  // The terminal-only teammate's rail says its memory doesn't learn, and links here.
+  // The panel beside the terminal-only teammate's terminal says its memory doesn't learn, and
+  // links here.
   await page.goto(`/e/${env}/teammates/${id}`)
-  const rail = page.getByRole("complementary", { name: `${name}'s rail` })
+  await page.getByRole("button", { name: "Show pictures and sign-in" }).click()
+  const rail = beside(page)
+  await rail
+    .getByRole("button", { name: "What works with a Claude subscription" })
+    .click()
   await expect(rail).toContainText("learning needs a")
   await rail.getByRole("link", { name: "model for Studio" }).click()
   await expect(page).toHaveURL(/\/settings\/providers#studio-model$/)

@@ -33,6 +33,7 @@ import {
   type DeskGroup,
   type ThreadStatus,
 } from "@/lib/threads"
+import { conversationName } from "@/lib/terminals"
 import { clock } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -263,7 +264,7 @@ export function ThreadInbox({
         <li key={`${t.sandboxId}-${t.name}`} className="grid">
           <InboxRow
             status="terminal"
-            title={t.title || `${teammate.name} in a terminal`}
+            title={conversationName(t) ?? `${teammate.name} in a terminal`}
             line={
               <span className={cn(t.state === "working" && "shimmer")}>
                 {t.state === "working"

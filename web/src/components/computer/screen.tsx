@@ -40,7 +40,8 @@ import { McpRestartChip } from "@/components/mcp/restart-chip"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { $api, type Sandbox, type Teammate } from "@/lib/api/client"
 import type { Chat, ChatTurn, ChatItem } from "@/lib/chats"
-import type { ScreenSearch } from "@/lib/computer"
+import type { ScreenSearch, ScreenTab } from "@/lib/computer"
+import type { OpenPicture } from "@/lib/terminal-pictures"
 import { useTerminalTheme } from "@/lib/theme"
 import { findText, useFindView } from "@/lib/find"
 import { cn, formatAge } from "@/lib/utils"
@@ -79,6 +80,7 @@ export function ComputerScreen({
   thread,
   chatComputer,
   terminalTop,
+  flat,
 }: {
   env: string
   sandbox: Sandbox
@@ -108,6 +110,16 @@ export function ComputerScreen({
   chatComputer?: Sandbox
   /** Shown above the terminals while the Terminal tab is open, such as the sign-in strip. */
   terminalTop?: ReactNode
+  /**
+   * The computer is the page, without a frame around it: its tabs are in the top bar, or on a
+   * phone in a bar the page has, and the terminals' own tabs are the one row over the display.
+   */
+  flat?: {
+    /** Ends the top bar's controls. */
+    controls?: ReactNode
+    newSession: { start: () => void; disabled: boolean }
+    onPicture: (picture: OpenPicture) => void
+  }
 }) {
   const p = phase(sb)
   const previewTabRef = useRef<HTMLButtonElement>(null)
@@ -119,7 +131,7 @@ export function ComputerScreen({
   // On a phone a docked tab has the whole window: no bezel around it, and its menu up in the
   // header, whose count has what waits here.
   const phone = useIsMobile()
-  const bare = docked && phone
+  const bare = !!flat || (docked && phone)
   // Offline, only the artifacts' list has a copy here. What was open already stays.
   const needsStudio = useOpenedOffline() && tab !== "artifacts"
   // A browser replay and its activity stay while the tab is switched away and back.
@@ -184,10 +196,34 @@ export function ComputerScreen({
             "rounded-3xl border bg-sidebar px-1.5 pb-1.5 dark:bg-[#0b0f11]"
         )}
       >
+        {flat && !phone && shown.length > 0 && (
+          <InTopBar slot="tabs">
+            <ScreenTabs
+              name={sb.name}
+              shown={shown}
+              tab={tab}
+              counts={counts}
+              dots={dots}
+              previewRef={previewTabRef}
+              onTab={(t) => onChange({ tab: t })}
+              inBar
+            />
+            {on && previews && (
+              <PreviewTip
+                env={env}
+                sandbox={sb}
+                anchor={previewTabRef}
+                open={tab === "preview"}
+                onOpen={() => onChange({ tab: "preview" })}
+              />
+            )}
+          </InTopBar>
+        )}
         {bare && (
           <>
             <h2 className="sr-only">{tabMeta[tab].label}</h2>
             <InTopBar>
+              {flat && !phone && <WaitingChip env={env} sandbox={sb} />}
               <OfflineOff>
                 <ComputerMenu
                   env={env}
@@ -197,6 +233,7 @@ export function ComputerScreen({
                   onDetails={() => onChange({ tab: "details" })}
                 />
               </OfflineOff>
+              {flat?.controls}
             </InTopBar>
             <div className="flex shrink-0 px-2 py-1 empty:hidden">
               <McpRestartChip env={env} sandbox={sb} />
@@ -218,57 +255,15 @@ export function ComputerScreen({
                 <span className="truncate">{tabMeta[tab].label}</span>
               </h2>
             ) : shown.length ? (
-              <div
-                role="tablist"
-                aria-label={`${sb.name}'s screen`}
-                // Left-aligned, so switching tabs never moves them; a row too narrow for
-                // the icons scrolls.
-                className="mr-auto flex min-w-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto rounded-xl bg-foreground/5 p-[3px]"
-              >
-                {shown.map((t) => {
-                  const M = tabMeta[t]
-                  const active = t === tab
-                  const count = counts[t] ?? 0
-                  const counted = count > (t === "terminal" ? 1 : 0)
-                  return (
-                    <button
-                      key={t}
-                      ref={t === "preview" ? previewTabRef : undefined}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      // The tab keeps its name where a narrow screen shows only its icon.
-                      aria-label={
-                        counted
-                          ? `${M.label}, ${count} ${t === "terminal" ? "sessions" : "changed"}`
-                          : M.label
-                      }
-                      onClick={() => onChange({ tab: t })}
-                      title={M.label}
-                      className={cn(
-                        "flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground @max-[40rem]:px-2",
-                        active &&
-                          "bg-background font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/8%),0_0_0_1px_color-mix(in_oklab,var(--border)_70%,transparent)] dark:bg-accent"
-                      )}
-                    >
-                      <M.icon className="size-3.5" />
-                      {/* A narrow screen drops every name at once, never one at a time. */}
-                      <span className="@max-[40rem]:hidden">{M.label}</span>
-                      {counted && (
-                        <span className="rounded-sm border px-1 font-mono text-meta leading-3.5 font-normal text-muted-foreground">
-                          {count}
-                        </span>
-                      )}
-                      {dots[t] && (
-                        <span
-                          aria-label="needs you"
-                          className="size-1.5 rounded-full bg-(--st-waiting)"
-                        />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
+              <ScreenTabs
+                name={sb.name}
+                shown={shown}
+                tab={tab}
+                counts={counts}
+                dots={dots}
+                previewRef={previewTabRef}
+                onTab={(t) => onChange({ tab: t })}
+              />
             ) : (
               <span className="mr-auto" />
             )}
@@ -386,6 +381,9 @@ export function ComputerScreen({
                     term={search.term}
                     visible={tab === "terminal"}
                     suspended={false}
+                    roomy={!!flat}
+                    newSession={flat?.newSession}
+                    onPicture={flat?.onPicture}
                     onTerm={(term) => onChange({ tab: "terminal", term })}
                   />
                 </ErrorBoundary>
@@ -479,6 +477,103 @@ export function ComputerScreen({
         </Display>
       </div>
     </section>
+  )
+}
+
+/** The screen's tabs: a group on the bezel, or with inBar, tabs along the top bar. */
+function ScreenTabs({
+  name,
+  shown,
+  tab,
+  counts,
+  dots,
+  previewRef,
+  onTab,
+  inBar,
+}: {
+  name: string
+  shown: ScreenTab[]
+  tab: ScreenTab
+  counts: Partial<Record<ScreenTab, number>>
+  dots: Partial<Record<ScreenTab, boolean>>
+  previewRef: RefObject<HTMLButtonElement | null>
+  onTab: (tab: ScreenTab) => void
+  inBar?: boolean
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={`${name}'s screen`}
+      // Left-aligned, so switching tabs never moves them; a row too narrow for the icons
+      // scrolls.
+      className={cn(
+        "flex min-w-0 [scrollbar-width:none] items-center overflow-x-auto",
+        inBar
+          ? "h-full border-l pl-1.5"
+          : "mr-auto gap-0.5 rounded-xl bg-foreground/5 p-[3px]"
+      )}
+    >
+      {shown.map((t) => {
+        const M = tabMeta[t]
+        const active = t === tab
+        const count = counts[t] ?? 0
+        // In the bar the terminals' own tabs are right below, and count themselves.
+        const counted =
+          count > (t === "terminal" ? 1 : 0) && !(inBar && t === "terminal")
+        return (
+          <button
+            key={t}
+            ref={t === "preview" ? previewRef : undefined}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            // The tab keeps its name where a narrow screen shows only its icon.
+            aria-label={
+              counted
+                ? `${M.label}, ${count} ${t === "terminal" ? "sessions" : "changed"}`
+                : M.label
+            }
+            onClick={() => onTab(t)}
+            title={M.label}
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
+              inBar
+                ? "h-full px-2.5 font-control outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                : "h-[26px] rounded-md px-2.5 @max-[40rem]:px-2",
+              active &&
+                (inBar
+                  ? "text-foreground shadow-[inset_0_-2px_0_var(--primary)]"
+                  : "bg-background font-medium text-foreground shadow-[0_1px_2px_rgb(0_0_0/8%),0_0_0_1px_color-mix(in_oklab,var(--border)_70%,transparent)] dark:bg-accent")
+            )}
+          >
+            <M.icon className="size-3.5" />
+            {/* A narrow screen drops every name at once, never one at a time. */}
+            <span
+              className={
+                inBar
+                  ? shown.length > 5
+                    ? "@max-[43rem]/tabs:hidden"
+                    : "@max-[32rem]/tabs:hidden"
+                  : "@max-[40rem]:hidden"
+              }
+            >
+              {M.label}
+            </span>
+            {counted && (
+              <span className="rounded-sm border px-1 font-mono text-meta leading-3.5 font-normal text-muted-foreground">
+                {count}
+              </span>
+            )}
+            {dots[t] && (
+              <span
+                aria-label="needs you"
+                className="size-1.5 rounded-full bg-(--st-waiting)"
+              />
+            )}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

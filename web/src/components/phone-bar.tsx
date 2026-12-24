@@ -7,8 +7,10 @@ import {
   PlusIcon,
   TrayIcon,
 } from "@phosphor-icons/react"
+import { useTerminalOnly } from "@/components/terminal-only"
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open"
 import { usePendingApprovals } from "@/hooks/use-pending-approvals"
+import { $api } from "@/lib/api/client"
 import { useStartNewChat } from "@/lib/new-chat"
 import { offlineShort, useOffline } from "@/lib/offline/state"
 import { cn } from "@/lib/utils"
@@ -33,9 +35,22 @@ export function PhoneBar({ env }: { env: string }) {
   const waiting = (usePendingApprovals().data ?? []).filter(
     (a) => a.environmentId === env
   ).length
+  // A terminal-only teammate's page is its computer, whose tabs are its own bar.
+  const route = useMatchRoute()({
+    to: "/e/$env/teammates/$id",
+    params: { env },
+  })
+  const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
+    params: { path: { env } },
+  })
+  const { terminalOnly } = useTerminalOnly(
+    env,
+    (route && teammates.data?.find((t) => t.id === route.id)) || undefined
+  )
   if (typing) return null
   const atWork =
     !!search.thread ||
+    (terminalOnly && !search.profile) ||
     (!!search.tab &&
       !search.fold &&
       !!matchRoute({ to: "/e/$env/teammates/$id", params: { env } })) ||

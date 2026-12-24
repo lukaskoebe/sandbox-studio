@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from "react"
 import type { KeyboardEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { PlusIcon, RobotIcon, TerminalIcon, XIcon } from "@phosphor-icons/react"
+import {
+  CaretDownIcon,
+  PlusIcon,
+  RobotIcon,
+  TerminalIcon,
+  XIcon,
+} from "@phosphor-icons/react"
 import { Terminal } from "@/components/terminal"
+import { PictureDialog } from "@/components/terminal-pictures"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +22,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import {
   Tooltip,
@@ -29,6 +43,11 @@ import {
   terminalCommand,
   terminalURL,
 } from "@/lib/terminals"
+import {
+  pictureOf,
+  useTerminalPictures,
+  type OpenPicture,
+} from "@/lib/terminal-pictures"
 import { useTerminalTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 import { pasteFile } from "@/lib/workspace-upload"
@@ -48,6 +67,9 @@ export function Terminals({
   term,
   visible,
   suspended,
+  roomy,
+  newSession,
+  onPicture,
   onTerm,
 }: {
   env: string
@@ -57,6 +79,12 @@ export function Terminals({
   /** Whether the Terminal tab is the one in view. */
   visible: boolean
   suspended: boolean
+  /** The terminals are the page: their tabs are a row of it, tall enough to read and to tap. */
+  roomy?: boolean
+  /** Starts the agent in a terminal of its own, offered beside a new shell. */
+  newSession?: { start: () => void; disabled: boolean }
+  /** Shows a picture the terminal names; without it, it opens over the page. */
+  onPicture?: (picture: OpenPicture) => void
   onTerm: (name: string | undefined) => void
 }) {
   const queryClient = useQueryClient()
@@ -119,6 +147,8 @@ export function Terminals({
       return still.size === prev.size ? prev : still
     })
   }, [sessions.data])
+  const pictures = useTerminalPictures(env, sb.id, current, visible)
+  const [picture, setPicture] = useState<OpenPicture>()
   // A session that closes while asking first, after the user said yes.
   const [confirm, setConfirm] = useState<Session>()
 
@@ -205,7 +235,8 @@ export function Terminals({
         role="tablist"
         aria-label="Terminal sessions"
         className={cn(
-          "flex h-6 shrink-0 [scrollbar-width:none] items-stretch overflow-x-auto border-b",
+          "flex shrink-0 [scrollbar-width:none] items-stretch overflow-x-auto border-b",
+          roomy ? "h-8 max-md:h-11" : "h-6",
           dark
             ? "border-white/8 bg-black/25 text-(--wb-term-fg)/65"
             : "bg-foreground/[0.035] text-muted-foreground"
@@ -218,6 +249,7 @@ export function Terminals({
             session={byName.get(name)}
             active={name === current}
             dark={dark}
+            roomy={roomy}
             last={i === all.length - 1}
             onOpen={() => open(name)}
             onClose={() => ask(name)}
@@ -229,27 +261,58 @@ export function Terminals({
             }
           />
         ))}
-        <Tooltip>
-          <TooltipTrigger
-            delay={400}
-            render={
-              <button
-                type="button"
-                aria-label="New shell"
-                onClick={openFresh}
-                className={cn(
-                  "flex shrink-0 items-center px-2 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
-                  dark ? "hover:text-(--wb-term-fg)" : "hover:text-foreground"
-                )}
-              />
-            }
-          >
-            <PlusIcon className="size-3" />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            New shell · {sessionKeys.open}
-          </TooltipContent>
-        </Tooltip>
+        {newSession ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="New session"
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 px-3 font-mono text-xs whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+                dark ? "hover:text-(--wb-term-fg)" : "hover:text-foreground"
+              )}
+            >
+              <PlusIcon className="size-3" />
+              <span className="max-md:hidden">New session</span>
+              <CaretDownIcon className="size-2.5 opacity-70 max-md:hidden" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem
+                disabled={newSession.disabled}
+                title="Start Claude Code again beside the sessions that run, with a fresh context"
+                onClick={newSession.start}
+              >
+                <RobotIcon />
+                Claude Code
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={openFresh}>
+                <TerminalIcon />
+                Shell
+                <DropdownMenuShortcut>{sessionKeys.open}</DropdownMenuShortcut>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger
+              delay={400}
+              render={
+                <button
+                  type="button"
+                  aria-label="New shell"
+                  onClick={openFresh}
+                  className={cn(
+                    "flex shrink-0 items-center px-2 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+                    dark ? "hover:text-(--wb-term-fg)" : "hover:text-foreground"
+                  )}
+                />
+              }
+            >
+              <PlusIcon className="size-3" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              New shell · {sessionKeys.open}
+            </TooltipContent>
+          </Tooltip>
+        )}
       </div>
       <div className="relative flex min-h-0 flex-1">
         {mounted.map((name) => (
@@ -259,11 +322,22 @@ export function Terminals({
             active={visible && name === current}
             suspended={suspended}
             onExit={() => drop(name)}
-            onPasteFile={(file) => pasteFile(env, sb.id, file)}
+            onPasteFile={(file) => pasteFile(env, sb.id, file, name)}
             onLink={openLocalLink}
+            // Only the one in view takes clicks, and pictures are its.
+            pictureOf={(ref) =>
+              pictureOf(ref, pictures, byName.get(name)?.path)
+            }
+            onPicture={onPicture ?? setPicture}
           />
         ))}
       </div>
+      <PictureDialog
+        env={env}
+        sandboxId={sb.id}
+        picture={picture}
+        onClose={() => setPicture(undefined)}
+      />
       <AlertDialog
         open={!!confirm}
         onOpenChange={(o) => !o && setConfirm(undefined)}
@@ -302,6 +376,7 @@ function SessionTab({
   session: s,
   active,
   dark,
+  roomy,
   last,
   onOpen,
   onClose,
@@ -312,6 +387,7 @@ function SessionTab({
   session?: Session
   active: boolean
   dark: boolean
+  roomy?: boolean
   last: boolean
   onOpen: () => void
   onClose: () => void
@@ -357,7 +433,8 @@ function SessionTab({
               onClick={onOpen}
               onDoubleClick={() => setEditing(true)}
               className={cn(
-                "flex max-w-56 items-center gap-1.5 pr-1 pl-2 font-mono text-caption whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+                "flex max-w-56 items-center gap-1.5 font-mono whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+                roomy ? "pr-1.5 pl-3 text-xs" : "pr-1 pl-2 text-caption",
                 !active &&
                   (dark ? "hover:text-(--wb-term-fg)" : "hover:text-foreground")
               )}
