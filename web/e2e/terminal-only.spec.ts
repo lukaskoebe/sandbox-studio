@@ -552,7 +552,7 @@ test("Studio's own model is chosen in AI providers, never the Claude subscriptio
   api,
   env,
 }) => {
-  const { name, id } = await terminalTeammate(api, env)
+  const { id } = await terminalTeammate(api, env)
   await page.goto(`/e/${env}/settings/providers`)
   const section = page.getByRole("region", { name: "Studio's own model" })
   const select = section.getByRole("combobox", { name: "Studio's own model" })
