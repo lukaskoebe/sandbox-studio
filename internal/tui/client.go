@@ -71,6 +71,10 @@ type Client struct {
 	userAgent string
 	rotated   func(cookie string)
 
+	// near is the session with this computer's Studio that this one goes through and ends with
+	// (through.go).
+	near *Client
+
 	mu      sync.Mutex
 	session string // the value of the session cookie; a remote Studio may replace it
 }
@@ -211,6 +215,10 @@ func (c *Client) Close(ctx context.Context) error {
 	if c.remote {
 		c.http.CloseIdleConnections()
 		return nil
+	}
+	if c.near != nil {
+		c.http.CloseIdleConnections()
+		return c.near.Close(ctx)
 	}
 	_, err := c.send(ctx, http.MethodPost, "/api/auth/logout", nil, nil, nil)
 	c.mu.Lock()

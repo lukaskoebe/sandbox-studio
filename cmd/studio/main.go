@@ -154,7 +154,7 @@ func main() {
 	image := flag.String("image", defaultImage(), "base image for new computers")
 	noBrowser := flag.Bool("no-browser", false, "don't open the login link in the browser on start")
 	remoteMode := flag.String("remote", "on", "remote access: on follows Settings → Remote access; off keeps it closed for this run")
-	connectTo := flag.String("connect", "", "for tui and the computer commands: another computer's Studio this one paired with (studio pair), by address or name (default $STUDIO_CONNECT)")
+	connectTo := flag.String("connect", "", "for tui and the computer commands: another computer's Studio, by the name it has in Settings → Other Studios, or one this computer paired with (studio pair), by address or name (default $STUDIO_CONNECT)")
 	flag.Usage = func() { cli.Help(flag.CommandLine.Output(), "", serverCommands, flag.CommandLine) }
 	if len(os.Args) > 1 && cli.IsHelp(os.Args[1]) {
 		cli.Help(os.Stdout, "", serverCommands, flag.CommandLine)

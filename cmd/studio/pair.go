@@ -52,6 +52,30 @@ func connectTarget(flagValue string, explicit bool, command string, getenv func(
 	return strings.TrimSpace(flagValue), nil
 }
 
+// connectOther opens a session with the Studio on another computer that target names: one this
+// computer paired with, else one its own Studio, at addr, connects to over SSH (Settings → Other
+// Studios).
+func connectOther(ctx context.Context, addr, target string) (*tui.Client, error) {
+	if s, err := pairings(); err == nil {
+		origin, err := s.Resolve(target)
+		list, listErr := s.List()
+		paired := err == nil && slices.ContainsFunc(list, func(e remoteclient.Entry) bool { return e.Origin == origin })
+		// A name of two pairings, and an index that can't be read, are for the user to know.
+		if paired || listErr != nil || err != nil && len(list) > 0 || strings.Contains(target, "://") {
+			return connectRemote(ctx, target)
+		}
+	}
+	control, err := controlCredential(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := tui.ConnectThrough(ctx, addr, control, target)
+	if errors.Is(err, tui.ErrNotRunning) || errors.Is(err, tui.ErrNoStudio) {
+		return nil, fmt.Errorf("%q is neither paired with this computer (studio pair <address>) nor connected to its Studio: %w", target, err)
+	}
+	return c, err
+}
+
 // connectRemote opens a session with another computer's Studio this one paired with, as its
 // paired device: over TLS that trusts the CA pinned at pairing alone, with the device cookie
 // from the keychain. A cookie Studio replaces is kept; one it clears drops the pairing's cookie.
