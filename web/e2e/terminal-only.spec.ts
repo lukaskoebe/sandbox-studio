@@ -380,7 +380,7 @@ test("sessions are named by what Claude Code works on, and their pictures open b
   await page.setViewportSize({ width: 1280, height: 900 })
   await shown.getByRole("button", { name: "Open large" }).click()
   const large = page.getByRole("dialog", { name: checkout })
-  await expect(large.getByRole("img")).toBeVisible()
+  await expect(large.getByRole("img", { name: "checkout.png" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(large).toBeHidden()
 
@@ -608,7 +608,12 @@ test("a request carrying the sign-in to another host waits for Allow once", asyn
   ).toBe("")
 
   await page.goto(`/e/${env}/teammates/${id}`)
-  const card = page
+  // The panel is closed: the top bar says that something waits, and the panel has it.
+  await expect(
+    page.getByRole("button", { name: /^\d+ needs? you/ })
+  ).toBeVisible()
+  await page.getByRole("button", { name: "Show pictures and sign-in" }).click()
+  const card = beside(page)
     .getByRole("listitem")
     .filter({
       hasText: `${computer} sent what looks like Claude Code's sign-in to paste.example.com`,
