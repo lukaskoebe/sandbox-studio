@@ -23,7 +23,7 @@ type TerminalPicture struct {
 var terminalName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // CallHandler answers a guest's call, as agentchan.Hub.OnCall routes it.
-type CallHandler func(ctx context.Context, sandbox, method string, params json.RawMessage) (any, error)
+type CallHandler = func(ctx context.Context, sandbox, method string, params json.RawMessage) (any, error)
 
 // RoutePictures wraps next, the hooks' handler, and records the pictures a hook of a harness
 // in a terminal names.
