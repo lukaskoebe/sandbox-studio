@@ -654,7 +654,7 @@ export function CommandPalette({
             id: `st:${s.id}`,
             group: "Computers",
             title: s.name,
-            place: `another computer's Studio · ${studioDot(s.state).label.toLowerCase()}`,
+            place: `another computer's Studio · ${studioDot(s.state).label?.toLowerCase()}`,
             keys: `studio ${s.host}`,
             lead: <DesktopTowerIcon />,
             run: go(studioHome(s)),
