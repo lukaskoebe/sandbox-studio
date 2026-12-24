@@ -75,7 +75,7 @@ for (const scheme of ["light", "dark"] as const)
     await sshWorks()
     await dialog.getByRole("button", { name: "Connect", exact: true }).click()
     await expect(dialog).toBeHidden()
-    const row = page.getByRole("group", { name: "nas" })
+    const row = page.getByRole("group", { name: "nas", exact: true })
     await expect(row).toContainText("Connected")
     await page.screenshot({ path: info.outputPath("settings.png") })
 
@@ -183,7 +183,7 @@ for (const scheme of ["light", "dark"] as const)
     }
 
     await connect(page)
-    const row = page.getByRole("group", { name: "nas" })
+    const row = page.getByRole("group", { name: "nas", exact: true })
     await expect(row).toContainText("Connected")
     await row
       .getByRole("switch", { name: /Tell me when something there waits/ })
@@ -248,13 +248,15 @@ test("the teammates and requests of another computer are part of this Studio", a
   await api.guestReady(id)
   const chat = await api.json<{ id: string }>(
     "POST",
-    `/api/environments/${farEnv}/chats`,
-    { sandboxId: id, title: "Water the tomatoes" }
+    `/api/environments/${farEnv}/sandboxes/${id}/chats`
   )
+  await api.json("PUT", `/api/environments/${farEnv}/chats/${chat!.id}/title`, {
+    title: "Water the tomatoes",
+  })
   await connect(page)
-  await expect(page.getByRole("group", { name: "nas" })).toContainText(
-    "Connected"
-  )
+  await expect(
+    page.getByRole("group", { name: "nas", exact: true })
+  ).toContainText("Connected")
   await page.goto(`${near.url}/e/${nearEnv}`)
   const sidebar = page.getByRole("group", { name: "On nas" })
   // The other Studio is asked every 10 seconds.
@@ -334,9 +336,9 @@ test("previews and DevTools of another computer open here", async ({
   const api = new Api(ctx, farEnv)
   await api.json("PUT", "/api/system/previews", { enabled: true })
   await connect(page)
-  await expect(page.getByRole("group", { name: "nas" })).toContainText(
-    "Connected"
-  )
+  await expect(
+    page.getByRole("group", { name: "nas", exact: true })
+  ).toContainText("Connected")
   await page.goto(`${there()}/e/${farEnv}`)
   await expect(page).toHaveURL(`${there()}/e/${farEnv}`)
   const nearPort = new URL(near.url).port
@@ -408,7 +410,7 @@ test("a Studio that can't be reached says why, and opens once it can", async ({
   page,
 }, info) => {
   await connect(page)
-  const row = page.getByRole("group", { name: "nas" })
+  const row = page.getByRole("group", { name: "nas", exact: true })
   await expect(row).toContainText("Connected")
 
   await sshFails("Host key verification failed.")
@@ -442,7 +444,10 @@ test.describe("on a phone's width", () => {
   test.use({ viewport: { width: 390, height: 844 } })
   test("the page of other Studios fits", async ({ page }, info) => {
     await connect(page, "someone@a-long-name-for-a-computer.example.internal")
-    const row = page.getByRole("group", { name: "a-long-name-for-a-computer" })
+    const row = page.getByRole("group", {
+      name: "a-long-name-for-a-computer",
+      exact: true,
+    })
     await expect(row).toContainText("Connected")
     expect(
       await page.evaluate(
