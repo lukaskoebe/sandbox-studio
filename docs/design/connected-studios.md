@@ -1,7 +1,8 @@
 # Connected Studios
 
-Status: stage 1, over SSH, and stage 2, what waits there, are built (2026-12-23,
-[as built](#as-built-stage-1)). The rest is a concept from 2026-12-22, when the way over SSH was tried
+Status: stages 1 to 3 are built (2026-12-23, [as built](#as-built-stage-1)), and the other Studios
+are [part of this one's lists](#as-built-part-of-this-studios-lists) (2026-12-24). The paired
+connections of stage 4 are a concept from 2026-12-22, when the way over SSH was tried
 ([S17](../spikes.md#s17--another-studio-over-ssh-2026-12-22)), also to a Studio inside a Studio
 computer. It builds on [remote access](remote-access.md).
 
@@ -176,7 +177,8 @@ has the login at such an address; the table is `studios`.
   opens the Home there on which most waits.
 - **Notifications** are a switch per Studio in Settings → Other Studios, kept in the browser as the
   other notification settings are, and off at first. A new request is a higher count or a newer one;
-  what waits when a page first hears of it isn't news. It says how many wait and where, never what.
+  what waits when a page first hears of it isn't news. It says how many wait and, from a Studio new
+  enough, the newest in its line.
   The messenger of [Also tell me in](../notifications.md) isn't told: each Studio has its own.
 
 ## As built: stage 3
@@ -197,7 +199,28 @@ has the login at such an address; the table is `studios`.
   port, which works when both use the same one, but the panel's address bar doesn't follow the page.
 - **Apps** with a program are previews, so they work as well.
 
-Not there yet, besides the later stage: `studio -connect` for a Studio added here. An MCP server's
+## As built: part of this Studio's lists
+
+- **`GET /api/summary` also has names:** each environment's teammates with what each does, its newest
+  20 requests, each in the line a [notification elsewhere](../notifications.md) has and with the page
+  that answers it, and the 30 threads that changed last, without check-ins and scheduled runs. The
+  near Studio cleans them (`Summary.clean`): IDs and pages go into addresses, so others are dropped,
+  and texts are one line without characters that aren't seen. They are in memory only.
+- **The sidebar** has a group for each Studio, `On nas`: up to six teammates, those who need you or work
+  first. **Search** (⌘K) finds the Studios, their teammates and their threads. All open there, in the
+  same window.
+- **Home** lists up to three requests under each Studio's line. One is answered from here only when its
+  line says all there is to know and an action waits now, which the far Studio marks with `once`: a
+  held connection to a host and port. **Allow once** and **Deny** decide it there with the lifetime
+  `once` (`POST /api/studios/{id}/environments/{env}/approvals/{approval}/answer`), so no rule is ever
+  made from here. The others open there, where the whole card shows. This is Q3, taken up again.
+- **In the terminal** `studio -connect nas` takes a Studio added here, by its name, its address's or its
+  SSH name (`internal/tui/through.go`). It signs in at this computer's Studio and goes on as a browser
+  does, with a one-time ticket, so this Studio has to run, and the session may do everything. A
+  pairing of the same name comes first.
+- **A far Studio from before it** has the counts alone, and shows as before.
+
+Not there yet, besides the later stage: an MCP server's
 sign-in needs a cookie of the far Studio's in the browser, which the near one drops, so it has to be
 done on the far computer.
 
@@ -223,5 +246,5 @@ Still to try: two real computers, and Windows on either side.
 |---|---|---|
 | Q1 | What are the other computers: servers you reach by SSH, or desktops without it? | Answered 2026-12-22: SSH. Paired devices come after it, if at all |
 | Q2 | Should a far Studio open in the same window, or as a frame inside the near one? | The same window: the back button, notifications and full height work as usual |
-| Q3 | Answer simple approvals on the near Home, without opening the far Studio? | Not at first: only the count and the way there |
+| Q3 | Answer simple approvals on the near Home, without opening the far Studio? | Answered 2026-12-24: only a held connection, for one time. The rest opens there |
 | Q4 | Should Lead's day cover the other Studios too? | Later, once the summaries exist |

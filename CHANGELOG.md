@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Your other computers' Studios are part of this one.** The sidebar lists their teammates under
+  yours, with who needs you and who works. Home shows the requests that wait there, and a connection
+  can be allowed once or denied right away; everything else opens there. Search (⌘K) finds their
+  teammates and threads. A notification says what is asked. The other Studio has to be on this
+  version too; an older one shows its counts as before.
+- **`studio -connect nas` works for a Studio you added in Settings → Other Studios**, for the terminal
+  UI and the computer commands.
 - **A calmer page for teammates that work in the terminal** (a Claude subscription). The terminal fills
   the page: the computer's tabs moved up beside its name, and the sessions are one row below. The
   panel beside the terminal is closed until you open it, and stays as you leave it. On a phone the

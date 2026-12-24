@@ -777,7 +777,9 @@ revocable session table would be a change to the web sessions too; it is not par
 
 ### A remote Studio
 
-With `-connect`, the TUI and the sandbox commands sign in as a paired device of another
+A Studio of Settings → Other Studios is reached through this computer's own
+([connected Studios](design/connected-studios.md#as-built-part-of-this-studios-lists)). Any other
+is paired: with `-connect`, the TUI and the sandbox commands sign in as a paired device of another
 computer's Studio, over its remote listener ([remote access](design/remote-access.md#as-built-stage-3-clients)):
 
 1. `studio pair <address>` fetches that Studio's CA and prints its six words. Compare them with

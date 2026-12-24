@@ -45,6 +45,7 @@ import {
   environmentPages,
   settingsPaths,
 } from "@/components/settings/link"
+import { StudioSidebarGroups } from "@/components/other-studios"
 import { ResizeHandle } from "@/components/resize-handle"
 import { isNetworkApproval } from "@/lib/approval-kinds"
 import { openPalette } from "@/lib/palette"
@@ -352,6 +353,7 @@ export function AppSidebar({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          <StudioSidebarGroups label={groupLabel} />
           <SidebarGroup className="py-1">
             <SidebarGroupLabel className={groupLabel}>
               Environment

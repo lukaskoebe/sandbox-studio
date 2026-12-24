@@ -5816,6 +5816,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/studios/{id}/environments/{env}/approvals/{approval}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow or deny a request that waits on another computer's Studio, this one time
+         * @description Decides it there with the lifetime once, so no rule is kept. Meant for the requests whose summary says once; the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.
+         */
+        post: operations["answerStudioRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/studios/{id}/open": {
         parameters: {
             query?: never;
@@ -6496,6 +6516,10 @@ export interface components {
             action: "restore" | "keep";
             /** @description The removals this answers, as listed */
             ids: number[] | null;
+        };
+        AnswerInBody1: {
+            /** @enum {string} */
+            action: "allow" | "deny";
         };
         App: {
             chatId?: string;
@@ -8617,6 +8641,12 @@ export interface components {
              * @description When the newest request that waits was made
              */
             newest?: string;
+            /** @description The newest requests that wait, at most 20 */
+            requests?: components["schemas"]["RequestSummary"][] | null;
+            /** @description The environment's teammates; absent from a Studio from before v0.55 */
+            teammates?: components["schemas"]["TeammateSummary"][] | null;
+            /** @description The threads that changed last, at most 30, without check-ins and scheduled runs */
+            threads?: components["schemas"]["ThreadSummary"][] | null;
             /**
              * Format: int64
              * @description Requests that wait for the user's answer, without changes agents only suggest
@@ -12906,6 +12936,17 @@ export interface components {
             /** @description The repository's path there, such as owner/repo. It must exist and be private */
             repository: string;
         };
+        RequestSummary: {
+            /** Format: date-time */
+            at: string;
+            id: string;
+            /** @description Whether it can be answered from the other Studio, for this one time: a connection held now */
+            once?: boolean;
+            /** @description The page there that answers it */
+            path: string;
+            /** @description What it asks, in a sentence, such as: Iris (web-app) wants to reach example.com:443. */
+            text: string;
+        };
         ResizeApplied: {
             /** @enum {string} */
             cpus: "unchanged" | "live" | "nextStart";
@@ -14784,6 +14825,21 @@ export interface components {
             /** @description The computers that didn't run, or had no Claude Code to sign out; a stopped computer keeps its sign-in until it is signed out there */
             skipped: string[] | null;
         };
+        TeammateSummary: {
+            avatar?: string;
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Requests from its computers that wait for you
+             */
+            waiting?: number;
+            /**
+             * Format: int64
+             * @description Its chats whose agent works now
+             */
+            working?: number;
+        };
         TeammateTaskEvent: {
             createdBy: string;
             /** @enum {string} */
@@ -14935,6 +14991,15 @@ export interface components {
         TextBody: {
             text: string;
             truncated?: boolean;
+        };
+        ThreadSummary: {
+            /** Format: date-time */
+            at: string;
+            id: string;
+            /** @description The ID of its teammate */
+            teammate?: string;
+            title: string;
+            working?: boolean;
         };
         TimelineEntry: {
             /** Format: date-time */
@@ -29723,6 +29788,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Studio"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    answerStudioRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Studio's name in its address, studio-<id>.localhost */
+                id: string;
+                /** @description The environment there */
+                env: string;
+                /** @description The request there */
+                approval: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerInBody1"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

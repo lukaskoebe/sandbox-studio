@@ -359,6 +359,22 @@
         ],
         "type": "object"
       },
+      "AnswerInBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "allow",
+              "deny"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
       "App": {
         "additionalProperties": false,
         "properties": {
@@ -5963,6 +5979,36 @@
             "description": "When the newest request that waits was made",
             "format": "date-time",
             "type": "string"
+          },
+          "requests": {
+            "description": "The newest requests that wait, at most 20",
+            "items": {
+              "$ref": "#/components/schemas/RequestSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "teammates": {
+            "description": "The environment's teammates; absent from a Studio from before v0.55",
+            "items": {
+              "$ref": "#/components/schemas/TeammateSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "threads": {
+            "description": "The threads that changed last, at most 30, without check-ins and scheduled runs",
+            "items": {
+              "$ref": "#/components/schemas/ThreadSummary"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "waiting": {
             "description": "Requests that wait for the user's answer, without changes agents only suggest",
@@ -17920,6 +17966,37 @@
         ],
         "type": "object"
       },
+      "RequestSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "once": {
+            "description": "Whether it can be answered from the other Studio, for this one time: a connection held now",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The page there that answers it",
+            "type": "string"
+          },
+          "text": {
+            "description": "What it asks, in a sentence, such as: Iris (web-app) wants to reach example.com:443.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "path",
+          "at"
+        ],
+        "type": "object"
+      },
       "ResizeApplied": {
         "additionalProperties": false,
         "properties": {
@@ -22859,6 +22936,35 @@
         ],
         "type": "object"
       },
+      "TeammateSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "waiting": {
+            "description": "Requests from its computers that wait for you",
+            "format": "int64",
+            "type": "integer"
+          },
+          "working": {
+            "description": "Its chats whose agent works now",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "TeammateTaskEvent": {
         "additionalProperties": false,
         "properties": {
@@ -23260,6 +23366,34 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "ThreadSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The ID of its teammate",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "working": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "at"
         ],
         "type": "object"
       },
@@ -48062,6 +48196,74 @@
           }
         },
         "summary": "Try to connect now, and answer with how it went",
+        "tags": [
+          "studios"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/studios/{id}/environments/{env}/approvals/{approval}/answer": {
+      "post": {
+        "description": "Decides it there with the lifetime once, so no rule is kept. Meant for the requests whose summary says once; the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.",
+        "operationId": "answerStudioRequest",
+        "parameters": [
+          {
+            "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The Studio's name in its address, studio-\u003cid\u003e.localhost",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment there",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "The environment there",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The request there",
+            "in": "path",
+            "name": "approval",
+            "required": true,
+            "schema": {
+              "description": "The request there",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Allow or deny a request that waits on another computer's Studio, this one time",
         "tags": [
           "studios"
         ],

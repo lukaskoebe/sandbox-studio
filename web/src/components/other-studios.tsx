@@ -1,8 +1,21 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 import { CaretRightIcon, DesktopTowerIcon } from "@phosphor-icons/react"
 import { StatusDot } from "@/components/status-dot"
-import { $api } from "@/lib/api/client"
+import { TeammateAvatar } from "@/components/teammate-avatar"
+import { Button } from "@/components/ui/button"
+import {
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@/components/ui/sidebar"
+import { WaitingCount } from "@/components/waiting-count"
+import { $api, errorMessage } from "@/lib/api/client"
 import { useConnected } from "@/lib/connected"
 import { appNotifies, notifyApp } from "@/lib/desktop"
 import { shouldNotifyStudio, showNotification } from "@/lib/notifications"
@@ -12,9 +25,13 @@ import {
   studioCounts,
   studioDot,
   studioHome,
+  studioPlace,
+  studioRequests,
+  studioTeammates,
   type Studio,
+  type StudioRequest,
 } from "@/lib/studios"
-import { cn } from "@/lib/utils"
+import { cn, formatAge } from "@/lib/utils"
 
 /** The Studios on other computers, which only the one on this computer knows. */
 export function useOtherStudios() {
@@ -29,8 +46,9 @@ export function useOtherStudios() {
 }
 
 /**
- * Home's line for each Studio on another computer (docs/design/connected-studios.md): what waits
- * and who works there. It opens that Studio's Home, where the requests are answered.
+ * Home's part for each Studio on another computer (docs/design/connected-studios.md): what waits
+ * and who works there, and the requests themselves. The line opens that Studio's Home, and a
+ * request the page there that answers it; one whose sentence says it all is answered from here.
  */
 export function OnOtherComputers() {
   const studios = useOtherStudios().data ?? []
@@ -47,11 +65,209 @@ export function OnOtherComputers() {
         {studios.map((s) => (
           <li key={s.id}>
             <StudioLine s={s} />
+            <StudioRequests s={s} />
           </li>
         ))}
       </ul>
     </section>
   )
+}
+
+/** How many of a Studio's requests Home lists; its line has the count of all. */
+const shownRequests = 3
+
+function StudioRequests({ s }: { s: Studio }) {
+  // Answered from here, and still in what that Studio last said.
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set())
+  const all = studioRequests(s).filter((r) => !answered.has(r.id))
+  if (all.length === 0) return null
+  return (
+    <ul
+      aria-label={`What needs you on ${s.name}`}
+      className="divide-y border-t bg-muted/30"
+    >
+      {all.slice(0, shownRequests).map((r) => (
+        <StudioRequestLine
+          key={r.id}
+          s={s}
+          r={r}
+          onAnswered={() => setAnswered((prev) => new Set([...prev, r.id]))}
+        />
+      ))}
+      {all.length > shownRequests && (
+        <li>
+          <Link
+            to="/studios/$id"
+            params={{ id: s.id }}
+            search={{ next: studioHome(s) }}
+            className="block py-2 pr-3 pl-9.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:bg-accent"
+          >
+            {all.length - shownRequests} more on {s.name}
+          </Link>
+        </li>
+      )}
+    </ul>
+  )
+}
+
+function StudioRequestLine({
+  s,
+  r,
+  onAnswered,
+}: {
+  s: Studio
+  r: StudioRequest & { env: string; envName: string }
+  onAnswered: () => void
+}) {
+  const queryClient = useQueryClient()
+  const answer = $api.useMutation(
+    "post",
+    "/api/studios/{id}/environments/{env}/approvals/{approval}/answer",
+    {
+      onSuccess: onAnswered,
+      onError: (e) => toast.error(errorMessage(e)),
+      onSettled: () =>
+        void queryClient.invalidateQueries({
+          queryKey: ["get", "/api/studios"],
+        }),
+    }
+  )
+  const decide = (action: "allow" | "deny") =>
+    answer.mutate({
+      params: { path: { id: s.id, env: r.env, approval: r.id } },
+      body: { action },
+    })
+  return (
+    <li className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 pr-3 pl-9.5 text-xs max-sm:grid-cols-1">
+      <Link
+        to="/studios/$id"
+        params={{ id: s.id }}
+        search={{ next: r.path }}
+        title={`Open it on ${s.name}`}
+        className="min-w-0 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="line-clamp-2 [overflow-wrap:anywhere]">{r.text}</span>
+      </Link>
+      <span className="flex shrink-0 items-center gap-1.5 max-sm:justify-self-end">
+        <span className="mr-1 text-caption text-muted-foreground tabular-nums">
+          {formatAge(r.at)}
+        </span>
+        {r.once ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={answer.isPending}
+              onClick={() => decide("deny")}
+            >
+              Deny
+            </Button>
+            <Button
+              size="sm"
+              disabled={answer.isPending}
+              title="For this one connection. Open it for a lasting answer"
+              onClick={() => decide("allow")}
+            >
+              Allow once
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={
+              <Link
+                to="/studios/$id"
+                params={{ id: s.id }}
+                search={{ next: r.path }}
+              />
+            }
+          >
+            Open
+          </Button>
+        )}
+      </span>
+    </li>
+  )
+}
+
+/** How many teammates of another Studio the sidebar lists. */
+const shownTeammates = 6
+
+/**
+ * The sidebar's group for each Studio on another computer: its teammates, those who need you or
+ * work first, with what they do. A row opens the teammate's page there, in this window.
+ */
+export function StudioSidebarGroups({ label }: { label: string }) {
+  const studios = useOtherStudios().data ?? []
+  return studios.map((s) => {
+    const teammates = studioTeammates(s)
+    const more = teammates.length - shownTeammates
+    const open = (next?: string) => (
+      <Link to="/studios/$id" params={{ id: s.id }} search={{ next }} />
+    )
+    return (
+      <SidebarGroup
+        key={s.id}
+        role="group"
+        aria-label={`On ${s.name}`}
+        className="py-1"
+      >
+        <SidebarGroupLabel className={label}>
+          <span className="truncate">On {s.name}</span>
+        </SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            {teammates.slice(0, shownTeammates).map((t) => (
+              <SidebarMenuItem key={`${t.env}/${t.id}`}>
+                <SidebarMenuButton
+                  tooltip={`${t.name}, ${studioPlace(s, t.envName)}`}
+                  title={studioPlace(s, t.envName)}
+                  className="group-data-[collapsible=icon]:p-1.5!"
+                  render={open(`/e/${t.env}/teammates/${t.id}`)}
+                >
+                  <TeammateAvatar
+                    name={t.name}
+                    avatar={t.avatar}
+                    className="size-5 text-[0.5625rem]"
+                  />
+                  <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                  {t.waiting ? (
+                    <WaitingCount count={t.waiting} />
+                  ) : (
+                    !!t.working && (
+                      <span className="flex items-center gap-1.5 text-caption text-muted-foreground">
+                        <span className="size-1.5 animate-pulse rounded-full bg-(--st-running)" />
+                        working
+                      </span>
+                    )
+                  )}
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip={`Open ${s.name}`}
+                className="text-muted-foreground"
+                render={open(studioHome(s))}
+              >
+                <DesktopTowerIcon />
+                <span className="min-w-0 flex-1 truncate">
+                  {s.state === "connected"
+                    ? more > 0
+                      ? `${more} more on ${s.name}`
+                      : `Open ${s.name}`
+                    : studioDot(s.state).label}
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    )
+  })
 }
 
 function StudioLine({ s }: { s: Studio }) {
@@ -120,7 +336,11 @@ export function useStudioNotify() {
         if (e.waiting <= before.waiting && newest <= before.newest) continue
         if (!shouldNotifyStudio(s.id)) continue
         const title = `${s.name}: ${needYou(e.waiting)}`
-        const body = `Something new waits in ${e.name}. Open ${s.name} to answer it.`
+        // An older Studio says only how many wait.
+        const request = e.requests?.[0]
+        const body =
+          request?.text ??
+          `Something new waits in ${e.name}. Open ${s.name} to answer it.`
         const id = `studio-${key}`
         try {
           if (appNotifies) {
@@ -134,7 +354,7 @@ export function useStudioNotify() {
               void navigate({
                 to: "/studios/$id",
                 params: { id: s.id },
-                search: { next: `/e/${e.id}` },
+                search: { next: request?.path ?? `/e/${e.id}` },
               }),
           })
         } catch {

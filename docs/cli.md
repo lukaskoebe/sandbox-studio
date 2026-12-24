@@ -35,7 +35,9 @@ first word that isn't a flag. A command that gets one after its name says so. `-
 (or `$STUDIO_CONNECT`) sends the commands and `studio tui` to another computer's Studio, which
 `studio pair <address>` paired this computer with. They sign in there as a paired device, at the
 steer tier, so `rm` and `restore` fail with a message that says where to do them
-([remote access, stage 3](design/remote-access.md#as-built-stage-3-clients)).
+([remote access, stage 3](design/remote-access.md#as-built-stage-3-clients)). A name that isn't
+paired is looked up in this computer's Studio, which goes on over SSH with every right
+([connected Studios](design/connected-studios.md#as-built-part-of-this-studios-lists)).
 
 ## Design
 

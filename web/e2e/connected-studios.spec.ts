@@ -204,7 +204,7 @@ for (const scheme of ["light", "dark"] as const)
         page.evaluate(() => (window as unknown as { shown: string[] }).shown)
       )
       .toEqual([
-        "nas: 1 needs you / Something new waits in Home lab. Open nas to answer it.",
+        "nas: 1 needs you / greenhouse wants to reach seeds.example.org:80.",
       ])
     await page.screenshot({ path: info.outputPath("home.png") })
     const switcher = page.locator('[data-slot="sidebar-header"]')
@@ -236,6 +236,95 @@ for (const scheme of ["light", "dark"] as const)
       page.getByRole("region", { name: "On other computers" })
     ).toHaveCount(0)
   })
+
+test("the teammates and requests of another computer are part of this Studio", async ({
+  page,
+}, info) => {
+  const ctx = await requests.newContext({ baseURL: far.url })
+  const farEnv = await logInTo(far, ctx)
+  const api = new Api(ctx, farEnv)
+  const iris = await addTeammate(api, farEnv, "Iris")
+  const id = await api.createSandbox("greenhouse", iris)
+  await api.guestReady(id)
+  const chat = await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${farEnv}/chats`,
+    { sandboxId: id, title: "Water the tomatoes" }
+  )
+  await connect(page)
+  await expect(page.getByRole("group", { name: "nas" })).toContainText(
+    "Connected"
+  )
+  await page.goto(`${near.url}/e/${nearEnv}`)
+  const sidebar = page.getByRole("group", { name: "On nas" })
+  // The other Studio is asked every 10 seconds.
+  await expect(sidebar.getByRole("link", { name: /^Iris/ })).toBeVisible({
+    timeout: 25_000,
+  })
+
+  // A held connection is answered from here, for this one time.
+  const connects = (host: string) =>
+    api.json("POST", `/api/e2e/sandboxes/${id}/connect`, { host, port: 443 })
+  await connects("seeds.example.org")
+  const others = page.getByRole("region", { name: "On other computers" })
+  const request = others
+    .getByRole("listitem")
+    .filter({ hasText: "wants to reach seeds.example.org:443" })
+    .last()
+  await expect(request).toContainText("Iris (greenhouse)", { timeout: 25_000 })
+  await expect(
+    sidebar.getByRole("link", { name: /^Iris/ }).getByTitle("Needs you: 1")
+  ).toBeVisible()
+  const shots = async (name: string) => {
+    for (const scheme of ["light", "dark"] as const)
+      for (const width of [1280, 390]) {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: 844 })
+        await request.scrollIntoViewIfNeeded()
+        await page.screenshot({
+          path: info.outputPath(`${name}-${width}-${scheme}.png`),
+          animations: "disabled",
+        })
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth
+          )
+        ).toBeLessThanOrEqual(0)
+      }
+    await page.setViewportSize({ width: 1280, height: 844 })
+  }
+  await shots("requests")
+  await request.getByRole("button", { name: "Allow once" }).click()
+  await expect(request).toHaveCount(0)
+  const status = async (host: string) =>
+    (await api.json<{ subject: string; status: string; ruleId?: string }[]>(
+      "GET",
+      `/api/environments/${farEnv}/approvals`
+    ))!.find((a) => a.subject.startsWith(host))
+  await expect
+    .poll(async () => (await status("seeds.example.org"))?.status)
+    .toBe("approved")
+  expect((await status("seeds.example.org"))?.ruleId).toBeFalsy()
+
+  // The search finds what is there, and opens it there.
+  await page.keyboard.press("ControlOrMeta+k")
+  await page.keyboard.type("tomatoes")
+  const found = page.getByRole("option", { name: /Water the tomatoes/ })
+  await expect(found).toContainText("on nas")
+  await page.screenshot({ path: info.outputPath("search.png") })
+  await found.click()
+  await expect(page).toHaveURL(
+    new RegExp(`^${there()}/e/${farEnv}/.*${chat!.id}`)
+  )
+
+  // So does the sidebar.
+  await page.goto(`${near.url}/e/${nearEnv}`)
+  await sidebar.getByRole("link", { name: /^Iris/ }).click()
+  await expect(page).toHaveURL(
+    new RegExp(`^${there()}/e/${farEnv}/teammates/${iris}`)
+  )
+  await ctx.dispose()
+})
 
 test("previews and DevTools of another computer open here", async ({
   page,
