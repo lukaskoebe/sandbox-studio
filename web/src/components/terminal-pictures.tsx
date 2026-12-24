@@ -162,7 +162,12 @@ export function PictureDetail({
       </span>
       <span className="flex flex-wrap gap-2">
         {onLarge && (
-          <Button variant="outline" size="sm" onClick={onLarge}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-md:h-11 max-md:flex-1"
+            onClick={onLarge}
+          >
             <ArrowsOutIcon />
             Open large
           </Button>
