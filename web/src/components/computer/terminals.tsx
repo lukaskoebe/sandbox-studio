@@ -197,10 +197,22 @@ export function Terminals({
         )}
       >
         No terminal open
-        <Button size="sm" variant="secondary" onClick={openFresh}>
-          <PlusIcon />
-          New shell
-        </Button>
+        <span className="flex gap-2">
+          {newSession && (
+            <Button
+              size="sm"
+              disabled={newSession.disabled}
+              onClick={newSession.start}
+            >
+              <RobotIcon />
+              New session
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" onClick={openFresh}>
+            <PlusIcon />
+            New shell
+          </Button>
+        </span>
       </div>
     )
   }
