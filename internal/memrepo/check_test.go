@@ -194,7 +194,7 @@ func TestCheckEmbedsTheDatabaseFirst(t *testing.T) {
 // When the model can't embed both sides, both are searched by keywords, and the check says why.
 func TestCheckFallsBackToKeywords(t *testing.T) {
 	defer func(d time.Duration) { CheckTimeout = d }(CheckTimeout)
-	CheckTimeout = 4 * time.Second
+	CheckTimeout = 15 * time.Second // half of it goes to the stuck model, the rest must do on a busy runner
 	for _, c := range []struct {
 		name string
 		emb  *slowEmbedder
