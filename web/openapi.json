@@ -20149,6 +20149,10 @@
           "name": {
             "type": "string"
           },
+          "paneTitle": {
+            "description": "The title the program in the session set for its terminal",
+            "type": "string"
+          },
           "path": {
             "description": "The pane's working directory",
             "type": "string"
@@ -23104,10 +23108,14 @@
             "type": "string"
           },
           "label": {
-            "description": "The session's name in the UI: the name the user gave it, the harness that runs, the program in the foreground or the base name of its directory, made unique with \" 2\"",
+            "description": "The session's name in the UI: the name the user gave it, the title Claude Code gave its conversation, the harness that runs, the program in the foreground or the base name of its directory, made unique with \" 2\"",
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "paneTitle": {
+            "description": "The title the program in the session set for its terminal",
             "type": "string"
           },
           "path": {
@@ -23148,6 +23156,39 @@
           "attached",
           "windows",
           "created"
+        ],
+        "type": "object"
+      },
+      "TerminalPicture": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "how": {
+            "description": "pasted: the user put it in a prompt; read: the agent looked at it; made: a tool call wrote it, such as a screenshot",
+            "enum": [
+              "pasted",
+              "read",
+              "made"
+            ],
+            "type": "string"
+          },
+          "n": {
+            "description": "Its number in the prompt: 1 for [Image #1]",
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "Where the file is on the computer. It stays there: GET …/files/raw serves it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "how",
+          "at"
         ],
         "type": "object"
       },
@@ -38302,6 +38343,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The terminal it is pasted into, whose pictures then list it",
+            "in": "query",
+            "name": "terminal",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -39816,6 +39865,76 @@
           "terminals"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/terminals/{name}/pictures": {
+      "get": {
+        "description": "What the user pasted for the agent, what the agent looked at and what its tool calls wrote, as the hooks of Claude Code and Codex say, the latest first. The files stay on the computer, and one can be gone since. The terminals topic of /api/events announces a new one.",
+        "operationId": "listTerminalPictures",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TerminalPicture"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The pictures of the conversation in a terminal",
+        "tags": [
+          "terminals"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/sandboxes/{id}/terminals/{name}/title": {
