@@ -3,13 +3,21 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/connected"
 	"github.com/lukaskoebe/sandbox-studio/internal/inner"
+	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
+	"github.com/lukaskoebe/sandbox-studio/internal/policy"
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
 )
 
@@ -27,11 +35,18 @@ func (s *Server) registerStudios(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
+		waiting, err := s.approvalViews(ctx, "", store.StatusPending)
+		if err != nil {
+			return nil, apiError(err)
+		}
 		out := connected.Summary{Environments: make([]connected.EnvironmentSummary, len(list))}
 		for i, e := range list {
 			out.Environments[i] = connected.EnvironmentSummary{ID: e.ID, Name: e.Name, Waiting: e.Waiting, Working: e.Working}
 			if !e.Newest.IsZero() {
 				out.Environments[i].Newest = &e.Newest
+			}
+			if err := s.fillSummary(ctx, &out.Environments[i], waiting); err != nil {
+				return nil, apiError(err)
 			}
 		}
 		return &struct{ Body connected.Summary }{out}, nil
@@ -121,6 +136,26 @@ func (s *Server) registerStudios(api huma.API) {
 		return &studioOut{v}, nil
 	})
 
+	type answerIn struct {
+		ID       string `path:"id" doc:"The Studio's name in its address, studio-<id>.localhost"`
+		Env      string `path:"env" doc:"The environment there"`
+		Approval string `path:"approval" doc:"The request there"`
+		Body     struct {
+			Action string `json:"action" enum:"allow,deny"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "answerStudioRequest", Method: http.MethodPost, Path: "/api/studios/{id}/environments/{env}/approvals/{approval}/answer", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Summary: "Allow or deny a request that waits on another computer's Studio, this one time",
+		Description: "Decides it there with the lifetime once, so no rule is kept. Meant for the requests whose summary says once; " +
+			"the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.",
+	}, func(ctx context.Context, in *answerIn) (*struct{}, error) {
+		if s.Studios == nil {
+			return nil, noStudios()
+		}
+		return nil, studiosError(s.Studios.Answer(ctx, in.ID, in.Env, in.Approval, in.Body.Action == "allow"))
+	})
+
 	type openIn struct {
 		ID   string `path:"id" doc:"The Studio's name in its address, studio-<id>.localhost"`
 		Body struct {
@@ -163,13 +198,85 @@ func (s *Server) registerStudios(api huma.API) {
 	})
 }
 
+// fillSummary adds an environment's teammates, its requests that wait and its last threads.
+func (s *Server) fillSummary(ctx context.Context, out *connected.EnvironmentSummary, waiting []ApprovalView) error {
+	teammates, err := s.Store.Teammates(ctx, out.ID)
+	if err != nil {
+		return err
+	}
+	boxes, err := s.Store.Sandboxes(ctx, out.ID)
+	if err != nil {
+		return err
+	}
+	chats, err := s.Store.Chats(ctx, out.ID, "")
+	if err != nil {
+		return err
+	}
+	at := map[string]int{}
+	for i, t := range teammates {
+		at[t.ID] = i
+		out.Teammates = append(out.Teammates, connected.TeammateSummary{ID: t.ID, Name: t.Name, Avatar: t.Avatar})
+	}
+	owner := map[string]string{}
+	for _, sb := range boxes {
+		owner[sb.ID] = sb.TeammateID
+	}
+	for _, a := range waiting {
+		if a.EnvironmentID != out.ID || !countsAsWaiting(a.Approval) {
+			continue
+		}
+		who := owner[a.SandboxID]
+		if a.Teammate != nil {
+			who = a.Teammate.ID
+		}
+		if i, ok := at[who]; ok {
+			out.Teammates[i].Waiting++
+		}
+		if len(out.Requests) < connected.MaxRequests {
+			out.Requests = append(out.Requests, s.requestSummary(ctx, a))
+		}
+	}
+	for _, c := range chats {
+		working := c.State == store.ChatRunning
+		if i, ok := at[c.TeammateID]; ok && working {
+			out.Teammates[i].Working++
+		}
+		if len(out.Threads) < connected.MaxThreads && !c.Heartbeat && c.TaskID == "" {
+			out.Threads = append(out.Threads, connected.ThreadSummary{ID: c.ID, Title: c.Title, Teammate: c.TeammateID, Working: working, At: c.UpdatedAt})
+		}
+	}
+	return nil
+}
+
+// countsAsWaiting is store.Summary's count: what Home lists as needing the user.
+func countsAsWaiting(a store.Approval) bool {
+	return !a.Alone && a.Kind != nextstep.Kind && !strings.HasPrefix(a.Kind, "suggest.")
+}
+
+// requestSummary says a request in a line, as a notification elsewhere does. A held connection's
+// line names all there is to it, the host and the port, so it can be answered from the other
+// Studio; the rest show more on their cards.
+func (s *Server) requestSummary(ctx context.Context, a ApprovalView) connected.RequestSummary {
+	line, path, _ := s.NotifyApproval(ctx, a.Approval)
+	out := connected.RequestSummary{ID: a.ID, Text: line, Path: path, At: a.CreatedAt}
+	if a.Kind == policy.KindNetwork && a.Network != nil && a.Scan == nil {
+		who := firstOf(s.NotifyWho(ctx, a.EnvironmentID, a.SandboxID), a.Network.SandboxName, "A computer")
+		out.Text = fmt.Sprintf("%s wants to reach %s.", who, net.JoinHostPort(a.Network.Host, strconv.Itoa(a.Network.Port)))
+		out.Once = a.Held && slices.Contains(a.Lifetimes, "once")
+	}
+	return out
+}
+
 func noStudios() error {
 	return huma.Error503ServiceUnavailable("this Studio connects to no others")
 }
 
 func studiosError(err error) error {
 	var p *connected.Problem
+	var r *connected.Refused
 	switch {
+	case errors.As(err, &r):
+		return huma.NewError(r.Status, r.Text)
 	case errors.As(err, &p):
 		return huma.NewError(http.StatusBadGateway, p.Text)
 	case errors.Is(err, connected.ErrInvalid):

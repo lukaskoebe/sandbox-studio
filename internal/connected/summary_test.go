@@ -1,9 +1,14 @@
 package connected
 
 import (
+	"errors"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
 func (f *farStudio) waits(summary string) {
@@ -62,4 +67,66 @@ func TestSummaryOfAnotherStudio(t *testing.T) {
 	f.CloseClientConnections()
 	f.Close()
 	until("gone", func(v Studio) bool { return v.State != StateConnected && v.Summary == nil })
+}
+
+// What another Studio says about its teammates, requests and threads is only shown once it is
+// cleaned: IDs and pages go into addresses, and the rest is text of any length.
+func TestSummaryListsAreCleaned(t *testing.T) {
+	many := make([]ThreadSummary, MaxThreads+5)
+	for i := range many {
+		many[i] = ThreadSummary{ID: "t", Title: "a", Teammate: "../x"}
+	}
+	in := Summary{Environments: []EnvironmentSummary{{
+		ID: "main", Name: "Home lab",
+		Teammates: []TeammateSummary{{ID: "iris", Name: "Iris\u202e", Avatar: "👩‍🌾", Waiting: -2, Working: 1}, {ID: "a/b", Name: "Bad"}, {ID: "none"}},
+		Requests: []RequestSummary{
+			{ID: "r1", Text: "Iris wants\n to\u0007 reach " + strings.Repeat("x", 400), Path: "/e/main/git/reviews/r1", Once: true},
+			{ID: "r2", Text: "elsewhere", Path: "//evil.example/x"},
+			{ID: "r3", Text: "up", Path: "/e/main/../../api"},
+			{ID: "r4", Text: " \u0007 ", Path: "/e/main"},
+		},
+		Threads: many,
+	}}}
+	e := in.clean().Environments[0]
+	if len(e.Teammates) != 1 || e.Teammates[0] != (TeammateSummary{ID: "iris", Name: "Iris", Avatar: "👩‍🌾", Working: 1}) {
+		t.Errorf("teammates = %+v", e.Teammates)
+	}
+	if len(e.Requests) != 3 || e.Requests[0].Path != "/e/main/git/reviews/r1" || e.Requests[1].Path != "/e/main" || e.Requests[2].Path != "/e/main" {
+		t.Errorf("requests = %+v", e.Requests)
+	}
+	if text := e.Requests[0].Text; !strings.HasPrefix(text, "Iris wants to reach xxx") || len([]rune(text)) != maxText {
+		t.Errorf("text = %q", text)
+	}
+	if len(e.Threads) != MaxThreads || e.Threads[0].Teammate != "" {
+		t.Errorf("%d threads, %+v", len(e.Threads), e.Threads[0])
+	}
+}
+
+// An answer from here is for this one time, goes out with the login there, also when that one
+// has ended, and what the other Studio refuses comes back in its words.
+func TestAnswerAnotherStudiosRequest(t *testing.T) {
+	f, n := newFar(t), newNear(t)
+	id := n.add(f).ID
+	f.endLogins()
+	if err := n.Answer(t.Context(), id, "main", "r1", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.Answer(t.Context(), id, "main", "r2", false); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	decided := slices.Clone(f.decided)
+	f.mu.Unlock()
+	if want := []string{`main/r1 {"action":"allow","lifetime":"once"}`, `main/r2 {"action":"deny","lifetime":"once"}`}; !slices.Equal(decided, want) {
+		t.Errorf("decided = %q", decided)
+	}
+	var r *Refused
+	if err := n.Answer(t.Context(), id, "main", "gone", true); !errors.As(err, &r) || r.Status != http.StatusConflict || r.Text != "nothing waits for this any more" {
+		t.Errorf("refused = %v", err)
+	}
+	for _, bad := range [][3]string{{id, "main", "../x"}, {id, "a/b", "r1"}, {"nobody", "main", "r1"}} {
+		if err := n.Answer(t.Context(), bad[0], bad[1], bad[2], true); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%q = %v", bad, err)
+		}
+	}
 }
