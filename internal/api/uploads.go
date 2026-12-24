@@ -89,6 +89,7 @@ func (s *Server) registerUploads(api huma.API, mux *http.ServeMux) {
 			param("env", "path", "Environment ID", true),
 			param("id", "path", "Sandbox ID", true),
 			param("name", "query", "The file's name", true),
+			param("terminal", "query", "The terminal it is pasted into, whose pictures then list it", false),
 		},
 		RequestBody: &huma.RequestBody{Required: true, Content: binary},
 		Responses: map[string]*huma.Response{
@@ -133,7 +134,11 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pasteFile(w http.ResponseWriter, r *http.Request) {
 	req := agentproto.UploadRequest{Name: r.URL.Query().Get("name"), Conflict: agentproto.ConflictKeep, Paste: true}
 	if reply, ok := s.upload(w, r, req); ok {
-		writeCreated(w, PastedFile{Path: path.Join(agentproto.PasteDir, reply.Name), Size: reply.Size})
+		file := path.Join(agentproto.PasteDir, reply.Name)
+		if name := r.URL.Query().Get("terminal"); name != "" && s.Sandboxes != nil {
+			s.Sandboxes.NotePastedPicture(r.Context(), r.PathValue("id"), name, file)
+		}
+		writeCreated(w, PastedFile{Path: file, Size: reply.Size})
 	}
 }
 

@@ -814,7 +814,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	hostSleeps := &hostsleep.Watcher{Log: log}
 	go hostSleeps.Run(ctx)
 	sleepNotes := &hostsleep.Notes{Sleeps: hostSleeps.Sleeps, Log: log}
-	route := routeCalls(st, integs, brw, tsk, mcpServers.OpenURL, log, sleepNotes.Route(agentMem.HandleCall))
+	route := routeCalls(st, integs, brw, tsk, mcpServers.OpenURL, log, mgr.RoutePictures(sleepNotes.Route(agentMem.HandleCall)))
 	hub.OnCall = func(ctx context.Context, id, method string, params json.RawMessage) (any, error) {
 		gitRemote.NoteCall(id, method, params) // a session runs: ~/forge stays current
 		return route(callerChat(ctx, st, id), id, method, params)

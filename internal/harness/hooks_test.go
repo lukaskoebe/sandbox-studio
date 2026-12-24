@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestHookFixtures(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got != want {
+				if !reflect.DeepEqual(got, want) {
 					t.Errorf("parsed %+v, want %+v", got, want)
 				}
 			})

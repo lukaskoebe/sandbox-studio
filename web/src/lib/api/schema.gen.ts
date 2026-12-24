@@ -3688,6 +3688,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/sandboxes/{id}/terminals/{name}/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The pictures of the conversation in a terminal
+         * @description What the user pasted for the agent, what the agent looked at and what its tool calls wrote, as the hooks of Claude Code and Codex say, the latest first. The files stay on the computer, and one can be gone since. The terminals topic of /api/events announces a new one.
+         */
+        get: operations["listTerminalPictures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/sandboxes/{id}/terminals/{name}/title": {
         parameters: {
             query?: never;
@@ -13774,6 +13794,8 @@ export interface components {
             /** @description The agent harness running in the session; empty for plain terminals */
             harness?: string;
             name: string;
+            /** @description The title the program in the session set for its terminal */
+            paneTitle?: string;
             /** @description The pane's working directory */
             path?: string;
             /**
@@ -14850,9 +14872,11 @@ export interface components {
             foreground?: string[] | null;
             /** @description The agent harness running in the session; empty for plain terminals */
             harness?: string;
-            /** @description The session's name in the UI: the name the user gave it, the harness that runs, the program in the foreground or the base name of its directory, made unique with " 2" */
+            /** @description The session's name in the UI: the name the user gave it, the title Claude Code gave its conversation, the harness that runs, the program in the foreground or the base name of its directory, made unique with " 2" */
             label: string;
             name: string;
+            /** @description The title the program in the session set for its terminal */
+            paneTitle?: string;
             /** @description The pane's working directory */
             path?: string;
             /** @description The harness or the foreground program, cut to 24 characters; empty at a shell prompt */
@@ -14871,6 +14895,22 @@ export interface components {
             title?: string;
             /** Format: int64 */
             windows: number;
+        };
+        TerminalPicture: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description pasted: the user put it in a prompt; read: the agent looked at it; made: a tool call wrote it, such as a screenshot
+             * @enum {string}
+             */
+            how: "pasted" | "read" | "made";
+            /**
+             * Format: int64
+             * @description Its number in the prompt: 1 for [Image #1]
+             */
+            n?: number;
+            /** @description Where the file is on the computer. It stays there: GET …/files/raw serves it */
+            path: string;
         };
         TerminalSetting: {
             /**
@@ -23684,6 +23724,8 @@ export interface operations {
             query: {
                 /** @description The file's name */
                 name: string;
+                /** @description The terminal it is pasted into, whose pictures then list it */
+                terminal?: string;
             };
             header?: never;
             path: {
@@ -24560,6 +24602,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTerminalPictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalPicture"][] | null;
+                };
             };
             /** @description Error */
             default: {

@@ -287,7 +287,7 @@ func TestTranscriptDelta(t *testing.T) {
 	// Stop's transcript is debounced: too soon and too small. Studio still hears the stop.
 	appendFile(claudeLine("user", "small"))
 	if err := run(agenthook.Stop); err != nil || len(fc.events(t)) != 3 ||
-		fc.events(t)[2] != (agenthook.Event{Harness: "claude", Event: agenthook.Stop, SessionID: "s"}) {
+		!reflect.DeepEqual(fc.events(t)[2], agenthook.Event{Harness: "claude", Event: agenthook.Stop, SessionID: "s"}) {
 		t.Fatalf("stop debounce: %v %+v", err, fc.events(t))
 	}
 	now = now.Add(10 * time.Minute)

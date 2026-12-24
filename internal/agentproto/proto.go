@@ -142,6 +142,9 @@ type Session struct {
 	Started    int64    `json:"started,omitempty" doc:"Unix seconds when the foreground program started"`
 	Path       string   `json:"path,omitempty" doc:"The pane's working directory"`
 	Title      string   `json:"title,omitempty" doc:"The name the user gave the session"`
+	// PaneTitle is what the program in the pane, or its shell, set as the terminal's title:
+	// Claude Code keeps its conversation's title there.
+	PaneTitle string `json:"paneTitle,omitempty" doc:"The title the program in the session set for its terminal"`
 	// Clock is the guest's time of the reply. Studio moves the times into its own clock
 	// (InHostClock) and clears it.
 	Clock int64 `json:"clock,omitempty" doc:"Unset in Studio's answers"`

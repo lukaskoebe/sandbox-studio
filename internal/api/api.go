@@ -608,6 +608,16 @@ func (s *Server) registerSandboxes(api huma.API) {
 		return nil, apiError(s.Sandboxes.CloseTerminal(ctx, in.Env, in.ID, in.Name))
 	})
 
+	huma.Register(api, huma.Operation{
+		OperationID: "listTerminalPictures", Method: http.MethodGet, Path: "/api/environments/{env}/sandboxes/{id}/terminals/{name}/pictures", Tags: []string{"terminals"},
+		Summary: "The pictures of the conversation in a terminal",
+		Description: "What the user pasted for the agent, what the agent looked at and what its tool calls wrote, as the hooks of Claude Code and Codex say, the latest first. " +
+			"The files stay on the computer, and one can be gone since. The terminals topic of /api/events announces a new one.",
+	}, func(ctx context.Context, in *terminalPath) (*struct{ Body []sandboxes.TerminalPicture }, error) {
+		list, err := s.Sandboxes.TerminalPictures(ctx, in.Env, in.ID, in.Name)
+		return &struct{ Body []sandboxes.TerminalPicture }{list}, apiError(err)
+	})
+
 	type portsIn struct {
 		Env     string `path:"env" doc:"Environment ID"`
 		ID      string `path:"id" doc:"Sandbox ID"`
