@@ -209,6 +209,8 @@ func cut(s string, n int) string {
 type terminalWatch struct {
 	mu   sync.Mutex
 	last map[string]watchedTerminals // sandbox ID →
+	// elsewhere is when another Studio of the owner's last asked what works here.
+	elsewhere time.Time
 }
 
 type watchedTerminals struct {
@@ -331,7 +333,7 @@ func (m *Manager) EnvironmentTerminals(ctx context.Context, envID string) ([]San
 const terminalsUnwatched = 6
 
 // WatchTerminals asks the guests of running sandboxes what their terminals run and which
-// ports listen every terminalsEvery while a UI tab is open, and every terminalsUnwatched
+// ports listen every terminalsEvery while a UI tab is open or another Studio shows this one, and every terminalsUnwatched
 // ticks otherwise. It publishes events.TopicTerminals on a change, and records the
 // sessions' spans for Home.
 func (m *Manager) WatchTerminals(ctx context.Context) {
@@ -348,7 +350,7 @@ func (m *Manager) WatchTerminals(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		if n++; m.Bus.Watched() || n%terminalsUnwatched == 0 {
+		if n++; m.Bus.Watched() || m.watchedElsewhere() || n%terminalsUnwatched == 0 {
 			m.watchTerminals(ctx)
 		}
 		if now := time.Now(); now.Sub(pruned) > time.Hour {
@@ -356,6 +358,53 @@ func (m *Manager) WatchTerminals(ctx context.Context) {
 			pruned = now
 		}
 	}
+}
+
+// WatchedElsewhere notes that another Studio of the owner's shows what works here: the watcher
+// looks as often as with a page open, until that one stops asking.
+func (m *Manager) WatchedElsewhere() {
+	m.terminals.mu.Lock()
+	m.terminals.elsewhere = time.Now()
+	m.terminals.mu.Unlock()
+}
+
+func (m *Manager) watchedElsewhere() bool {
+	m.terminals.mu.Lock()
+	defer m.terminals.mu.Unlock()
+	return time.Since(m.terminals.elsewhere) < 3*terminalsEvery
+}
+
+// WorkingTerminals counts for each teammate of an environment the terminals an agent works in, as
+// the watcher last saw them: it asks no guest.
+func (m *Manager) WorkingTerminals(ctx context.Context, envID string) (map[string]int, error) {
+	working := map[string]int{} // sandbox ID →
+	now := time.Now()
+	m.terminals.mu.Lock()
+	for id, seen := range m.terminals.last {
+		if seen.env != envID || now.Sub(seen.at) > 3*terminalsEvery {
+			continue
+		}
+		for _, t := range seen.list {
+			if t.Agent && t.State == TerminalWorking {
+				working[id]++
+			}
+		}
+	}
+	m.terminals.mu.Unlock()
+	if len(working) == 0 {
+		return nil, nil
+	}
+	recs, err := m.Store.Sandboxes(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, rec := range recs {
+		if n := working[rec.ID]; n > 0 && rec.TeammateID != "" {
+			out[rec.TeammateID] += n
+		}
+	}
+	return out, nil
 }
 
 func (m *Manager) watchTerminals(ctx context.Context) {

@@ -5827,7 +5827,7 @@ export interface paths {
         put?: never;
         /**
          * Allow or deny a request that waits on another computer's Studio, this one time
-         * @description Decides it there with the lifetime once, so no rule is kept. Meant for the requests whose summary says once; the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.
+         * @description Decides it there with the lifetime once, so no rule is kept. Only for the requests whose summary says once; the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.
          */
         post: operations["answerStudioRequest"];
         delete?: never;
@@ -8654,7 +8654,7 @@ export interface components {
             waiting: number;
             /**
              * Format: int64
-             * @description Chats whose agent works now
+             * @description Chats and terminals whose agent works now
              */
             working: number;
         };
@@ -14836,7 +14836,7 @@ export interface components {
             waiting?: number;
             /**
              * Format: int64
-             * @description Its chats whose agent works now
+             * @description Its chats and terminals whose agent works now
              */
             working?: number;
         };

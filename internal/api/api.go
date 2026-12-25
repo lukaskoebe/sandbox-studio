@@ -69,6 +69,7 @@ type Server struct {
 	Decisions *decisions.Service
 	Builds    BuildService
 	Sandboxes *sandboxes.Manager
+	lines     summaryLines // of requests that wait, for your other Studios
 	Policy    *policy.Engine
 	Vault     *secrets.Vault
 	Bus       *events.Bus

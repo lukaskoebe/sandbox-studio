@@ -35,7 +35,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { $api, type Sandbox, type Terminal as Session } from "@/lib/api/client"
+import {
+  $api,
+  errorMessage,
+  type Sandbox,
+  type Terminal as Session,
+} from "@/lib/api/client"
 import {
   runsProgram,
   sessionKeys,
@@ -265,11 +270,16 @@ export function Terminals({
             last={i === all.length - 1}
             onOpen={() => open(name)}
             onClose={() => ask(name)}
-            onRename={(title) =>
-              rename.mutate({
-                params: { path: { ...path, name } },
-                body: { title },
-              })
+            onRename={(title, failed) =>
+              rename.mutate(
+                { params: { path: { ...path, name } }, body: { title } },
+                {
+                  onError: (e) => {
+                    failed()
+                    toast.error(errorMessage(e))
+                  },
+                }
+              )
             }
           />
         ))}
@@ -403,7 +413,7 @@ function SessionTab({
   last: boolean
   onOpen: () => void
   onClose: () => void
-  onRename: (title: string) => void
+  onRename: (title: string, failed: () => void) => void
 }) {
   const [editing, setEditing] = useState(false)
   // A new name shows until the guest reports it.
@@ -414,12 +424,15 @@ function SessionTab({
   useEffect(() => {
     if (editing) input.current?.select()
   }, [editing])
+  // A title of Claude Code's may be longer than a name can be.
+  const before = s?.title ?? label.slice(0, 40).trim()
   const save = () => {
     const title = input.current?.value.trim() ?? ""
     setEditing(false)
-    if (title === (s?.title ?? "")) return
+    // Left as it was, the tab keeps following the conversation.
+    if (title === before) return
     setRenamed(title || undefined)
-    onRename(title)
+    onRename(title, () => setRenamed(undefined))
   }
   const Icon = s?.harness || s?.state === "working" ? RobotIcon : TerminalIcon
   return (
@@ -458,7 +471,7 @@ function SessionTab({
             <input
               ref={input}
               aria-label={`Name of ${label}`}
-              defaultValue={s?.title ?? label}
+              defaultValue={before}
               maxLength={40}
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => {

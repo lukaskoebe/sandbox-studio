@@ -48,6 +48,13 @@ func TestTerminalPictures(t *testing.T) {
 	// One Studio didn't paste has only Claude Code's copy, or nothing to show.
 	add("main", pasted("/home/x/3.png", 3), pasted("", 4))
 	see("main", time.Time{}, "/home/x/3.png pasted 3", "/tmp/b.png pasted 2", "/tmp/a.png pasted 1")
+	// A prompt that mentions an earlier one beside a new one numbers only the new one.
+	add("3", pasted("/tmp/c.png", 0))
+	add("3", pasted("", 1))
+	add("3", pasted("/tmp/d.png", 0))
+	add("3", pasted("/home/x/1.png", 1), pasted("/home/x/2.png", 2))
+	see("3", time.Time{}, "/tmp/d.png pasted 2", "/tmp/c.png pasted 1")
+	n = 4
 	// Read again it comes first, and stays the user's.
 	add("main", TerminalPicture{Path: "/tmp/a.png", How: "read"})
 	see("main", start.Add(5*time.Minute), "/tmp/a.png pasted 1")

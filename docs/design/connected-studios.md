@@ -201,7 +201,8 @@ has the login at such an address; the table is `studios`.
 
 ## As built: part of this Studio's lists
 
-- **`GET /api/summary` also has names:** each environment's teammates with what each does, its newest
+- **`GET /api/summary` also has names:** each environment's teammates with what each does, in a chat or
+  in a terminal (which is looked at every 10 s while another Studio asks), its newest
   20 requests, each in the line a [notification elsewhere](../notifications.md) has and with the page
   that answers it, and the 30 threads that changed last, without check-ins and scheduled runs. The
   near Studio cleans them (`Summary.clean`): IDs and pages go into addresses, so others are dropped,
@@ -213,7 +214,8 @@ has the login at such an address; the table is `studios`.
   line says all there is to know and an action waits now, which the far Studio marks with `once`: a
   held connection to a host and port. **Allow once** and **Deny** decide it there with the lifetime
   `once` (`POST /api/studios/{id}/environments/{env}/approvals/{approval}/answer`), so no rule is ever
-  made from here. The others open there, where the whole card shows. This is Q3, taken up again.
+  made from here; the near Studio refuses it for any other request. Such a line is never cut short: the
+  end of an address says whose it is. The others open there, where the whole card shows. This is Q3, taken up again.
 - **In the terminal** `studio -connect nas` takes a Studio added here, by its name, its address's or its
   SSH name (`internal/tui/through.go`). It signs in at this computer's Studio and goes on as a browser
   does, with a one-time ticket, so this Studio has to run, and the session may do everything. A

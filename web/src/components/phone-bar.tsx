@@ -43,14 +43,23 @@ export function PhoneBar({ env }: { env: string }) {
   const teammates = $api.useQuery("get", "/api/environments/{env}/teammates", {
     params: { path: { env } },
   })
+  // Without a computer there is no such bar, and this one stays.
   const { terminalOnly } = useTerminalOnly(
     env,
     (route && teammates.data?.find((t) => t.id === route.id)) || undefined
   )
+  const sandboxes = $api.useQuery(
+    "get",
+    "/api/environments/{env}/sandboxes",
+    { params: { path: { env } } },
+    { enabled: terminalOnly }
+  )
+  const hasComputer =
+    !!route && !!sandboxes.data?.some((s) => s.teammateId === route.id)
   if (typing) return null
   const atWork =
     !!search.thread ||
-    (terminalOnly && !search.profile) ||
+    (terminalOnly && hasComputer && !search.profile) ||
     (!!search.tab &&
       !search.fold &&
       !!matchRoute({ to: "/e/$env/teammates/$id", params: { env } })) ||

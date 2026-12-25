@@ -6016,7 +6016,7 @@
             "type": "integer"
           },
           "working": {
-            "description": "Chats whose agent works now",
+            "description": "Chats and terminals whose agent works now",
             "format": "int64",
             "type": "integer"
           }
@@ -22954,7 +22954,7 @@
             "type": "integer"
           },
           "working": {
-            "description": "Its chats whose agent works now",
+            "description": "Its chats and terminals whose agent works now",
             "format": "int64",
             "type": "integer"
           }
@@ -48204,7 +48204,7 @@
     },
     "/api/studios/{id}/environments/{env}/approvals/{approval}/answer": {
       "post": {
-        "description": "Decides it there with the lifetime once, so no rule is kept. Meant for the requests whose summary says once; the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.",
+        "description": "Decides it there with the lifetime once, so no rule is kept. Only for the requests whose summary says once; the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.",
         "operationId": "answerStudioRequest",
         "parameters": [
           {

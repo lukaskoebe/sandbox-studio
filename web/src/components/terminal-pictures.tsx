@@ -44,7 +44,10 @@ function PictureFile({
         )}
       >
         <ImageBrokenIcon className="size-4 shrink-0" />
-        {!thumb && "This picture isn't on the computer any more."}
+        {!thumb &&
+          (picture.at
+            ? "This picture isn't on the computer any more."
+            : "There is no picture at this path on the computer.")}
       </span>
     )
   return (

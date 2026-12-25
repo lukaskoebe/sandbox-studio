@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"time"
 )
@@ -50,6 +51,17 @@ func (s *Store) AddTerminalPictures(ctx context.Context, sandboxID, terminal str
 				numbered++
 			}
 		}
+		if len(pasted) > 0 && len(pasted) < numbered {
+			// The prompt mentions some from before again: the new ones are the rest.
+			known, err := numberedPictures(ctx, tx, sandboxID, terminal)
+			if err != nil {
+				return err
+			}
+			rest := slices.DeleteFunc(slices.Clone(list), func(p TerminalPicture) bool { return p.N > 0 && known[p.N] })
+			if n := numbered - (len(list) - len(rest)); n > 0 && n <= len(pasted) {
+				list, numbered = rest, n
+			}
+		}
 		// Pasted here, one for each number: those are the files, by the names the user knows.
 		if len(pasted) >= numbered {
 			waiting = pasted[:numbered]
@@ -77,6 +89,24 @@ func (s *Store) AddTerminalPictures(ctx context.Context, sandboxID, terminal str
 		return err
 	}
 	return tx.Commit()
+}
+
+// numberedPictures are the numbers that pictures pasted into a terminal have.
+func numberedPictures(ctx context.Context, tx *sql.Tx, sandboxID, terminal string) (map[int]bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT n FROM terminal_pictures WHERE sandbox_id = ? AND terminal = ? AND n > 0", sandboxID, terminal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
 }
 
 // TerminalPictures lists the pictures of a terminal seen since since, the latest first.

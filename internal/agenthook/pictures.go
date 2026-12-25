@@ -3,6 +3,7 @@ package agenthook
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -24,7 +25,7 @@ type Picture struct {
 }
 
 // MaxPictures is the most pictures one event carries.
-const MaxPictures = 8
+const MaxPictures = 20
 
 // maxScanned bounds the text of a tool call that is searched for picture files.
 const maxScanned = 64 << 10
@@ -70,7 +71,8 @@ func CleanPictures(list []Picture) []Picture {
 }
 
 // promptPictures are the pictures of a prompt, which Claude Code writes as "[Image #1]". The
-// files are known where there is one for each.
+// files are known where there is one for each, in the order of the numbers. Of too many, the
+// ones pasted last are kept.
 func promptPictures(prompt string, attached []attachment) []Picture {
 	var files []string
 	for _, a := range attached {
@@ -78,17 +80,23 @@ func promptPictures(prompt string, attached []attachment) []Picture {
 			files = append(files, a.FilePath)
 		}
 	}
-	refs := imageRef.FindAllStringSubmatch(prompt, MaxPictures+1)
+	var numbers []int
+	for _, m := range imageRef.FindAllStringSubmatch(prompt, -1) {
+		if n, _ := strconv.Atoi(m[1]); n > 0 {
+			numbers = append(numbers, n)
+		}
+	}
+	slices.Sort(numbers)
+	numbers = slices.Compact(numbers) // one may be mentioned twice
 	var out []Picture
-	for i, m := range refs {
-		n, _ := strconv.Atoi(m[1])
+	for i, n := range numbers {
 		p := Picture{How: PicturePasted, N: n}
-		if len(files) == len(refs) {
+		if len(files) == len(numbers) {
 			p.Path = files[i]
 		}
 		out = append(out, p)
 	}
-	return out
+	return out[max(0, len(out)-MaxPictures):]
 }
 
 // toolPictures are the files a finished tool call may have shown the agent or written: the
