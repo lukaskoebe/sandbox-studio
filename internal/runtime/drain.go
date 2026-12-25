@@ -13,9 +13,9 @@ import (
 // VM that msb 0.8.3 to 0.8.5 started, that teardown can hang and never power off ("teardown:
 // deadline reached, skipping remaining mounts" and then nothing). msb then shows the VM draining
 // for good, waits for it without end, and every later stop, start or rebase of the computer fails
-// the same way. msb 0.8.6 fixed it (#2344), but in the guest's agent, and a VM that runs on
-// through Studio's update keeps the one it started with: drop this once no VM from before can be
-// running.
+// the same way. msb 0.8.6 fixed it (#2344) in the guest's agent, which a VM that runs on through
+// Studio's update doesn't have yet. On Windows it isn't all: a VM that 0.8.7 started has hung
+// after "teardown: deadline reached, proceeding to poweroff" (2026-12-25). So this stays.
 //
 // So once a VM has drained for stuckAfter, and its disks have written nothing for stuckQuiet,
 // Studio kills it. By then its kernel has written back what it held: Linux writes a dirty page
@@ -28,6 +28,12 @@ var (
 	stuckMaxWait = 2 * time.Minute
 	stuckKill    = 10 * time.Second
 )
+
+// stopTimedOut reports whether a stop ran out of time without a kill. The SDK's own deadline has
+// another kind than msb's.
+func stopTimedOut(err error) bool {
+	return msb.IsKind(err, msb.ErrStopTimeout) || msb.IsKind(err, msb.ErrSandboxStopTimedOut)
+}
 
 // errStillDraining is a stop's error for a VM that was draining already and kept writing.
 var errStillDraining = errors.New("the VM is still shutting down (status is draining) and still writing to its disks")

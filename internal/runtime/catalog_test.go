@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	msb "github.com/superradcompany/microsandbox/sdk/go"
 )
 
 func TestCatalogErrorNamesTheFix(t *testing.T) {
@@ -61,6 +63,13 @@ func TestStillHeld(t *testing.T) {
 	} {
 		if got := stillHeld(errors.New(msg)); got != want {
 			t.Errorf("stillHeld(%q) = %v, want %v", msg, got, want)
+		}
+	}
+	// A stop that ran out of time, by the SDK's deadline or msb's: Remove kills the VM then.
+	for _, kind := range []msb.ErrorKind{msb.ErrStopTimeout, msb.ErrSandboxStopTimedOut} {
+		err := catalogError(errors.Join(nil, &msb.Error{Kind: kind, Message: "timed out after 30s waiting for shutdown completion"}))
+		if !stopTimedOut(err) || !stillHeld(err) {
+			t.Errorf("%v isn't a stop that timed out", kind)
 		}
 	}
 }

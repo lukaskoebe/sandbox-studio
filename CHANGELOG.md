@@ -22,6 +22,8 @@
   `[Image #1]`, is a link that shows it.
 - **Fixed:** the name of an environment on another computer's Studio could hold characters that aren't
   seen and turn the text around them.
+- **Fixed:** a computer whose VM hangs while it shuts down is forced off again, once its disks are quiet.
+  Stopping it failed the first time, and deleting it failed every time.
 
 ## v0.54.0 — 2026-12-24
 
