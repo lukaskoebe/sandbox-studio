@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/creack/pty"
 	"github.com/hashicorp/yamux"
@@ -416,10 +417,10 @@ func validSessionName(s string) bool {
 
 // sessionFormat separates fields with "|": session names can't contain it, and tmux 3.5
 // prints tabs in format output as "_". The pane variables are those of the active pane of
-// the session's window. The pane's directory comes last, as it may contain "|"; titles
-// can't (agentproto.CheckTitle).
+// the session's window. The pane's directory and title come last, as they may contain "|",
+// after the directory's length in bytes; the user's title can't (agentproto.CheckTitle).
 const sessionFormat = "#{session_name}|#{session_attached}|#{session_windows}|#{session_created}|#{" + agentproto.HarnessOption + "}|#{" + agentproto.ChatOption + "}|#{window_activity}" +
-	"|#{pane_current_command}|#{pane_pid}|#{" + agentproto.TitleOption + "}|#{pane_current_path}"
+	"|#{pane_current_command}|#{pane_pid}|#{" + agentproto.TitleOption + "}|#{n:pane_current_path}|#{pane_current_path}|#{pane_title}"
 
 func (a *Agent) replySessions(st net.Conn) error {
 	out, err := a.command("tmux", "list-sessions", "-F", sessionFormat).Output()
@@ -457,7 +458,8 @@ func parseSessions(out string, now time.Time, fg func(pid int) ([]string, int64)
 		if len(f) == 11 {
 			// A "|" in the program's name would shift the fields: then the pid doesn't parse.
 			if pid, err := strconv.Atoi(f[8]); err == nil && pid > 0 {
-				s.Command, s.Title, s.Path, s.Clock = f[7], f[9], f[10], now.Unix()
+				s.Command, s.Title, s.Clock = f[7], f[9], now.Unix()
+				s.Path, s.PaneTitle = pathAndTitle(f[10])
 				s.Foreground, s.Started = fg(pid)
 			}
 		}
@@ -465,6 +467,22 @@ func parseSessions(out string, now time.Time, fg func(pid int) ([]string, int64)
 	}
 	return sessions
 }
+
+// pathAndTitle reads the end of a line in sessionFormat: "<length>|<directory>|<title>".
+func pathAndTitle(s string) (dir, title string) {
+	length, rest, _ := strings.Cut(s, "|")
+	n, err := strconv.Atoi(length)
+	if err != nil || n < 0 || n >= len(rest) || rest[n] != '|' {
+		return "", ""
+	}
+	if title = rest[n+1:]; len(title) > maxPaneTitle || !utf8.ValidString(title) {
+		title = ""
+	}
+	return rest[:n], title
+}
+
+// maxPaneTitle is the longest title of a pane passed on, in bytes; programs set them freely.
+const maxPaneTitle = 1024
 
 func (a *Agent) killSession(st net.Conn, name string) error {
 	if !validSessionName(name) {

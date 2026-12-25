@@ -311,8 +311,9 @@ Usage:
 	fmt.Fprint(w, `
 The commands for computers take --env (or $STUDIO_ENV) and --json, and name computers by name
 or ID. studio's own flags go before the command: "studio -connect studio-host ls" asks another
-computer's Studio this one paired with (studio pair). Run "studio help <command>" or
-"studio <command> -h" for a command's arguments and flags.
+computer's Studio, one in Settings → Other Studios or one this computer paired with
+(studio pair). Run "studio help <command>" or "studio <command> -h" for a command's
+arguments and flags.
 Documentation: https://lukaskoebe.github.io/sandbox-studio/
 `)
 	return true

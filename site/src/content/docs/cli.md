@@ -178,8 +178,9 @@ Like `studio tui`, the commands connect to `127.0.0.1:7878`. For a Studio on ano
 the flag before the command: `studio -addr 127.0.0.1:9000 ls`. They connect to this machine
 only and sign in as you, so run them as the user Studio runs as.
 
-For another computer's Studio, pair this computer with it once, then put `-connect` before the
-command:
+For another computer's Studio, put `-connect` before the command. One you added in **Settings →
+Other Studios** goes by its name there, and may do everything: `studio -connect nas ls`. For any
+other, pair this computer with it once:
 
 ```sh
 studio pair https://my-pc.lan:7881

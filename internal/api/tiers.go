@@ -27,7 +27,7 @@ var tierLists = map[remote.Tier][]string{
 		"getHealth", "getSummary", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
 		"getSandboxImport", "getSandboxTools", "getClaudeSignIn", "getStudioModel", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
 		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "gitBlob", "getTurnChanges", "getPushCommit", "getPushBlob", "getPushPullRequest", "getReviewHead", "listCheckpoints",
-		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
+		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listTerminalPictures", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
 		// templates and builds
 		"listTemplates", "getTemplate", "getTemplateSpecVocabulary", "listBuildJobs", "getBuildJob", "getBuildJobLog", "listTemplateSources",
 		// approvals, network and recordings
@@ -153,6 +153,7 @@ var tierLists = map[remote.Tier][]string{
 		"setRepositoryCopy", "stopRepositoryCopy",
 		// the Studios on other computers, reached with this one's SSH keys
 		"listStudios", "addStudio", "renameStudio", "removeStudio", "connectStudio", "openStudio",
+		"answerStudioRequest",
 		// what opens a computer's app to devices
 		"setAppDevices",
 		// the environment's settings repository: moving them, and the clone's password

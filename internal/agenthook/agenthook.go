@@ -103,6 +103,12 @@ type Event struct {
 	// (Claude Code's duration_ms, OpenCode's plugin); 0 when it didn't say. It is a
 	// difference within the guest's clock, so it means the same on the host.
 	DurationMs int64 `json:"durationMs,omitempty"`
+	// Pictures are what a tool call showed the agent or wrote, and what the user put in a
+	// prompt. As parsed they are what the hook names; the guest agent keeps those that are
+	// files, and only in a terminal, for the user to look at beside it (Terminal).
+	Pictures []Picture `json:"pictures,omitempty"`
+	// Terminal is the tmux session the harness runs in, set with Pictures.
+	Terminal string `json:"terminal,omitempty"`
 }
 
 // InputLimit is the most stdin a hook of event reads.
@@ -133,7 +139,12 @@ type claudeStyle struct {
 	Source         string  `json:"source"`
 	Prompt         string  `json:"prompt"`
 	// DurationMs is Claude Code's tool time (recorded from 2.1.337); Codex 0.162.1 sends none.
-	DurationMs float64 `json:"duration_ms"`
+	DurationMs   float64         `json:"duration_ms"`
+	ToolName     string          `json:"tool_name"`
+	ToolInput    json.RawMessage `json:"tool_input"`
+	ToolResponse json.RawMessage `json:"tool_response"`
+	// Attachments are a prompt's pictures, from Claude Code 2.1.348 on.
+	Attachments []attachment `json:"attachments"`
 }
 
 // VendorEvents maps the neutral events to the event names of Claude Code and Codex.
@@ -169,9 +180,13 @@ func parseClaudeStyle(harness, event string, stdin []byte) (Event, error) {
 	}
 	if event == UserPrompt {
 		ev.Prompt = in.Prompt
+		ev.Pictures = promptPictures(in.Prompt, in.Attachments)
 	}
 	if IsTool(event) {
 		ev.DurationMs = millis(in.DurationMs)
+	}
+	if event == ToolEnd {
+		ev.Pictures = toolPictures(in.ToolName, in.ToolInput, in.ToolResponse)
 	}
 	return ev.clean()
 }

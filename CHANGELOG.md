@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **Your other computers' Studios are part of this one.** The sidebar lists their teammates under
+  yours, with who needs you and who works. Home shows the requests that wait there, and a connection
+  can be allowed once or denied right away; everything else opens there. Search (⌘K) finds their
+  teammates and threads. A notification says what is asked. The other Studio has to be on this
+  version too; an older one shows its counts as before.
+- **`studio -connect nas` works for a Studio you added in Settings → Other Studios**, for the terminal
+  UI and the computer commands.
+- **A calmer page for teammates that work in the terminal** (a Claude subscription). The terminal fills
+  the page: the computer's tabs moved up beside its name, and the sessions are one row below. The
+  panel beside the terminal is closed until you open it, and stays as you leave it. On a phone the
+  tabs are at the bottom, for the thumb.
+- **Terminals named after the work.** A tab with Claude Code in it shows the title Claude Code gives the
+  conversation, such as "Fix voucher total", instead of "claude 2"; so do the sidebar and the
+  computers' list. A name you gave it yourself stays. A computer that already runs shows them
+  after its next start.
+- **The pictures of a terminal's conversation.** Those you paste, and those Claude Code looks at or makes,
+  such as screenshots, are listed beside the terminal. A picture's file name in the terminal, or
+  `[Image #1]`, is a link that shows it.
+
 ## v0.54.0 — 2026-12-24
 
 - **A teammate's browser is much smoother to watch and to use.** The live view shows up to 60 pictures

@@ -804,7 +804,8 @@ type TerminalWork struct {
 	Foreground []string `json:"foreground,omitempty"` // its command line; none at a shell prompt
 	Path       string   `json:"path,omitempty"`
 	Harness    string   `json:"harness,omitempty"`
-	Idle       int64    `json:"idle"` // seconds since the session last printed
+	PaneTitle  string   `json:"paneTitle,omitempty"` // the title the program set
+	Idle       int64    `json:"idle"`                // seconds since the session last printed
 }
 
 // SetTerminal creates or changes session name to run w: started now, and last printing
@@ -818,6 +819,7 @@ func (g *Guest) SetTerminal(name string, w TerminalWork) {
 	if w.Path != "" {
 		s.Path = w.Path
 	}
+	s.PaneTitle = w.PaneTitle
 	s.Started = 0
 	if len(w.Foreground) > 0 {
 		s.Started = now

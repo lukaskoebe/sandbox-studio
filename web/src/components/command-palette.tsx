@@ -32,6 +32,7 @@ import { StatusDot } from "@/components/status-dot"
 import { EnvironmentIcon } from "@/components/environment-icon"
 import { TeammateAvatar } from "@/components/teammate-avatar"
 import { phase, phaseDot } from "@/components/status-badge"
+import { useOtherStudios } from "@/components/other-studios"
 import { resetStoredSizes } from "@/components/resize-handle"
 import { tabMeta } from "@/components/computer/tab-meta"
 import {
@@ -72,6 +73,13 @@ import { useStartNewChat } from "@/lib/new-chat"
 import { usePreviewSetting } from "@/lib/preview-setting"
 import { teammateSettings } from "@/lib/teammate-settings"
 import { setStyleName, useStyleName } from "@/lib/theme"
+import {
+  studioDot,
+  studioHome,
+  studioPlace,
+  studioTeammates,
+  studioThreads,
+} from "@/lib/studios"
 import { cn } from "@/lib/utils"
 
 type Group =
@@ -630,6 +638,56 @@ export function CommandPalette({
     terminalProviders,
   ])
 
+  // What the Studios on other computers have opens there, in this window.
+  const studios = useOtherStudios().data
+  const elsewhere = useMemo(
+    () =>
+      (studios ?? []).flatMap((s): Item[] => {
+        const go = (next?: string) => () =>
+          void navigate({
+            to: "/studios/$id",
+            params: { id: s.id },
+            search: { next },
+          })
+        return [
+          {
+            id: `st:${s.id}`,
+            group: "Computers",
+            title: s.name,
+            place: `another computer's Studio · ${studioDot(s.state).label?.toLowerCase()}`,
+            keys: `studio ${s.host}`,
+            lead: <DesktopTowerIcon />,
+            run: go(studioHome(s)),
+          },
+          ...studioTeammates(s).map((t): Item => ({
+            id: `st:${s.id}:tm:${t.id}`,
+            group: "Teammates",
+            title: t.name,
+            place: studioPlace(s, t.envName),
+            keys: "teammate agent",
+            lead: (
+              <TeammateAvatar
+                name={t.name}
+                avatar={t.avatar}
+                className="size-4 text-[0.5rem]"
+              />
+            ),
+            run: go(`/e/${t.env}/teammates/${t.id}`),
+          })),
+          ...studioThreads(s).map((t): Item => ({
+            id: `st:${s.id}:th:${t.id}`,
+            group: "Threads",
+            title: t.title || "New chat",
+            place: studioPlace(s, t.envName),
+            keys: "thread chat conversation",
+            lead: <ChatCircleIcon className="text-(--acc-chat)" />,
+            run: go(`/e/${t.env}/chats/${t.id}`),
+          })),
+        ]
+      }),
+    [studios, navigate]
+  )
+
   const waiting = useMemo(
     () =>
       pending.slice(0, 5).map((a): Item => {
@@ -746,7 +804,7 @@ export function CommandPalette({
   const groups = useMemo((): [Group, (Item & { hi?: Set<number> })[]][] => {
     if (filesMode) return [["Files", fileItems]]
     if (!q && !scope) {
-      const byId = new Map(items.map((i) => [i.id, i]))
+      const byId = new Map([...items, ...elsewhere].map((i) => [i.id, i]))
       const picked = recent
         .map((id) => byId.get(id))
         .filter((i): i is Item => !!i)
@@ -759,7 +817,7 @@ export function CommandPalette({
         ["Needs you", waiting],
       ]
     }
-    const hits = items
+    const hits = [...items, ...elsewhere]
       .filter((i) => !scope || i.group === scope)
       .map((i) => ({
         i,
@@ -774,7 +832,17 @@ export function CommandPalette({
       if (g.length < (scope ? 12 : 5)) g.push({ ...h.i, hi: h.m.hi })
     }
     return [...by.entries()]
-  }, [items, waiting, recent, places, q, scope, filesMode, fileItems])
+  }, [
+    items,
+    elsewhere,
+    waiting,
+    recent,
+    places,
+    q,
+    scope,
+    filesMode,
+    fileItems,
+  ])
   const rows = groups.flatMap(([, g]) => g)
   const at = Math.min(sel, Math.max(0, rows.length - 1))
 

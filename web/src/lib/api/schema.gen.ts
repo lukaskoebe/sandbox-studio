@@ -3688,6 +3688,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/sandboxes/{id}/terminals/{name}/pictures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The pictures of the conversation in a terminal
+         * @description What the user pasted for the agent, what the agent looked at and what its tool calls wrote, as the hooks of Claude Code and Codex say, the latest first. The files stay on the computer, and one can be gone since. The terminals topic of /api/events announces a new one.
+         */
+        get: operations["listTerminalPictures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/sandboxes/{id}/terminals/{name}/title": {
         parameters: {
             query?: never;
@@ -5796,6 +5816,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/studios/{id}/environments/{env}/approvals/{approval}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow or deny a request that waits on another computer's Studio, this one time
+         * @description Decides it there with the lifetime once, so no rule is kept. Meant for the requests whose summary says once; the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.
+         */
+        post: operations["answerStudioRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/studios/{id}/open": {
         parameters: {
             query?: never;
@@ -6476,6 +6516,10 @@ export interface components {
             action: "restore" | "keep";
             /** @description The removals this answers, as listed */
             ids: number[] | null;
+        };
+        AnswerInBody1: {
+            /** @enum {string} */
+            action: "allow" | "deny";
         };
         App: {
             chatId?: string;
@@ -8597,6 +8641,12 @@ export interface components {
              * @description When the newest request that waits was made
              */
             newest?: string;
+            /** @description The newest requests that wait, at most 20 */
+            requests?: components["schemas"]["RequestSummary"][] | null;
+            /** @description The environment's teammates; absent from a Studio from before v0.55 */
+            teammates?: components["schemas"]["TeammateSummary"][] | null;
+            /** @description The threads that changed last, at most 30, without check-ins and scheduled runs */
+            threads?: components["schemas"]["ThreadSummary"][] | null;
             /**
              * Format: int64
              * @description Requests that wait for the user's answer, without changes agents only suggest
@@ -12886,6 +12936,17 @@ export interface components {
             /** @description The repository's path there, such as owner/repo. It must exist and be private */
             repository: string;
         };
+        RequestSummary: {
+            /** Format: date-time */
+            at: string;
+            id: string;
+            /** @description Whether it can be answered from the other Studio, for this one time: a connection held now */
+            once?: boolean;
+            /** @description The page there that answers it */
+            path: string;
+            /** @description What it asks, in a sentence, such as: Iris (web-app) wants to reach example.com:443. */
+            text: string;
+        };
         ResizeApplied: {
             /** @enum {string} */
             cpus: "unchanged" | "live" | "nextStart";
@@ -13774,6 +13835,8 @@ export interface components {
             /** @description The agent harness running in the session; empty for plain terminals */
             harness?: string;
             name: string;
+            /** @description The title the program in the session set for its terminal */
+            paneTitle?: string;
             /** @description The pane's working directory */
             path?: string;
             /**
@@ -14762,6 +14825,21 @@ export interface components {
             /** @description The computers that didn't run, or had no Claude Code to sign out; a stopped computer keeps its sign-in until it is signed out there */
             skipped: string[] | null;
         };
+        TeammateSummary: {
+            avatar?: string;
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Requests from its computers that wait for you
+             */
+            waiting?: number;
+            /**
+             * Format: int64
+             * @description Its chats whose agent works now
+             */
+            working?: number;
+        };
         TeammateTaskEvent: {
             createdBy: string;
             /** @enum {string} */
@@ -14850,9 +14928,11 @@ export interface components {
             foreground?: string[] | null;
             /** @description The agent harness running in the session; empty for plain terminals */
             harness?: string;
-            /** @description The session's name in the UI: the name the user gave it, the harness that runs, the program in the foreground or the base name of its directory, made unique with " 2" */
+            /** @description The session's name in the UI: the name the user gave it, the title Claude Code gave its conversation, the harness that runs, the program in the foreground or the base name of its directory, made unique with " 2" */
             label: string;
             name: string;
+            /** @description The title the program in the session set for its terminal */
+            paneTitle?: string;
             /** @description The pane's working directory */
             path?: string;
             /** @description The harness or the foreground program, cut to 24 characters; empty at a shell prompt */
@@ -14871,6 +14951,22 @@ export interface components {
             title?: string;
             /** Format: int64 */
             windows: number;
+        };
+        TerminalPicture: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description pasted: the user put it in a prompt; read: the agent looked at it; made: a tool call wrote it, such as a screenshot
+             * @enum {string}
+             */
+            how: "pasted" | "read" | "made";
+            /**
+             * Format: int64
+             * @description Its number in the prompt: 1 for [Image #1]
+             */
+            n?: number;
+            /** @description Where the file is on the computer. It stays there: GET …/files/raw serves it */
+            path: string;
         };
         TerminalSetting: {
             /**
@@ -14895,6 +14991,15 @@ export interface components {
         TextBody: {
             text: string;
             truncated?: boolean;
+        };
+        ThreadSummary: {
+            /** Format: date-time */
+            at: string;
+            id: string;
+            /** @description The ID of its teammate */
+            teammate?: string;
+            title: string;
+            working?: boolean;
         };
         TimelineEntry: {
             /** Format: date-time */
@@ -23684,6 +23789,8 @@ export interface operations {
             query: {
                 /** @description The file's name */
                 name: string;
+                /** @description The terminal it is pasted into, whose pictures then list it */
+                terminal?: string;
             };
             header?: never;
             path: {
@@ -24560,6 +24667,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTerminalPictures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalPicture"][] | null;
+                };
             };
             /** @description Error */
             default: {
@@ -29646,6 +29788,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Studio"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    answerStudioRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Studio's name in its address, studio-<id>.localhost */
+                id: string;
+                /** @description The environment there */
+                env: string;
+                /** @description The request there */
+                approval: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerInBody1"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

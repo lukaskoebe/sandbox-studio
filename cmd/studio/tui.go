@@ -11,14 +11,14 @@ import (
 )
 
 // runTUI is `studio tui`: the terminal client of the running Studio, reached on its loopback
-// address the way `login-url` reaches it (docs/tui.md), or of another computer's Studio this
-// one paired with, when remote names it.
+// address the way `login-url` reaches it (docs/tui.md), or of the Studio on another computer that
+// remote names.
 func runTUI(ctx context.Context, addr, remote string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 		return errors.New("studio tui needs an interactive terminal")
 	}
 	if remote != "" {
-		client, err := connectRemote(ctx, remote)
+		client, err := connectOther(ctx, addr, remote)
 		if err != nil {
 			return err
 		}
@@ -32,10 +32,10 @@ func runTUI(ctx context.Context, addr, remote string) error {
 }
 
 // connectCLI signs the command line in to the Studio at addr as the local owner, as the TUI does,
-// or to another computer's Studio as its paired device, when remote names it.
+// or to the Studio on another computer that remote names.
 func connectCLI(ctx context.Context, addr, remote string) (*tui.Client, error) {
 	if remote != "" {
-		return connectRemote(ctx, remote)
+		return connectOther(ctx, addr, remote)
 	}
 	control, err := controlCredential(ctx)
 	if err != nil {

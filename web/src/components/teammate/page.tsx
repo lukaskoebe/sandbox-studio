@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "@tanstack/react-router"
-import { MonitorIcon, PlusIcon } from "@phosphor-icons/react"
+import {
+  ImageIcon,
+  MonitorIcon,
+  PlusIcon,
+  SidebarSimpleIcon,
+} from "@phosphor-icons/react"
 import { OfflineOff } from "@/components/offline"
 import { ComputerScreen, type ScreenChange } from "@/components/computer/screen"
 import { CreateSandboxDialog } from "@/components/create-sandbox-dialog"
@@ -8,6 +13,7 @@ import { opensEnlarged } from "@/components/git-review"
 import {
   ResizeHandle,
   useElementWidth,
+  useStoredFlag,
   useStoredSize,
 } from "@/components/resize-handle"
 import { useWideScreen } from "@/components/side-panel"
@@ -20,8 +26,7 @@ import {
 } from "@/components/teammate/home"
 import {
   SignInStrip,
-  TerminalOnlyBadge,
-  TerminalRail,
+  TerminalPanel,
   useClaudeSession,
   useClaudeSignIn,
   useTerminalOnly,
@@ -37,6 +42,13 @@ import {
 } from "@/components/teammate/profile"
 import { TeammateThread } from "@/components/teammate/thread"
 import { Button } from "@/components/ui/button"
+import {
+  Sheet,
+  SheetContent,
+  SheetGrip,
+  SheetTitle,
+} from "@/components/ui/sheet"
+import { useIsMobile } from "@/hooks/use-mobile"
 import {
   usePendingApprovals,
   usePendingSuggestions,
@@ -57,6 +69,7 @@ import {
   type TeammateSearch,
 } from "@/lib/computer"
 import { useNewSessionAsked } from "@/lib/new-thread"
+import { useTerminalPictures, type OpenPicture } from "@/lib/terminal-pictures"
 import { cn } from "@/lib/utils"
 
 export type SearchChange = Partial<Record<keyof TeammateSearch, unknown>>
@@ -583,10 +596,12 @@ export function TeammatePage({
 }
 
 /**
- * A terminal-only teammate's page (docs/teammates.md, terminal only): its computer's terminal
- * first, with Claude Code started in it, the sign-in strip above it while Claude Code isn't
- * signed in, and a rail of what needs you and what Studio still does. There is no thread, no
- * home and no composer: the terminal is the input.
+ * A terminal-only teammate's page (docs/teammates.md, terminal only): its computer's terminal,
+ * with Claude Code started in it and nothing framing it. The computer's tabs are in the top bar,
+ * the sessions are the row under it, and the sign-in strip is above the terminal while Claude
+ * Code isn't signed in. The panel beside it (TerminalPanel) is closed until it is asked for, by
+ * its button or by a picture clicked in the terminal; on a small screen it is a sheet. There is
+ * no thread, no home and no composer: the terminal is the input.
  */
 function TerminalOnlyPage({
   env,
@@ -609,6 +624,7 @@ function TerminalOnlyPage({
   onSettings: (section?: string) => void
   sheet: ReactNode
 }) {
+  const phone = useIsMobile()
   const signIn = useClaudeSignIn(env, computer)
   const session = useClaudeSession(env, computer)
   const studioModel = useStudioModel(env)
@@ -627,97 +643,175 @@ function TerminalOnlyPage({
       onScreen({ tab: "terminal", term, computer: computerId })
   }
   useNewSessionAsked(teammate.id, session.count, () => void newSession())
-  const signedOut =
-    computer?.status === "running" && signIn.data && !signIn.data.signedIn
-  const rail = (
-    <TerminalRail
+  const running = computer?.status === "running"
+  const signedOut = running && signIn.data && !signIn.data.signedIn
+  const term = search.term ?? session.term
+  const pictures = useTerminalPictures(env, computerId ?? "", term, running)
+  // Beside the terminal it stays as it was left in this browser; the sheet over it, which a
+  // small screen has, starts closed.
+  const [beside, setBeside] = useStoredFlag("studio.terminal-panel", false)
+  const [over, setOver] = useState(false)
+  const open = wide ? beside : over
+  const setOpen = wide ? setBeside : setOver
+  // An open picture belongs to its session: another one shows its own list.
+  const [picked, setPicked] = useState<{ of: string; picture: OpenPicture }>()
+  const at = `${computerId}/${term}`
+  const picture = picked?.of === at ? picked.picture : undefined
+  const show = (p: OpenPicture | undefined) => {
+    setPicked(p && { of: at, picture: p })
+    if (p) setOpen(true)
+  }
+  const label = `${open ? "Hide" : "Show"} pictures and sign-in`
+  const toggle = !phone && (
+    <Button
+      size="sm"
+      variant="outline"
+      className="ml-1.5 gap-1.5"
+      aria-expanded={open}
+      aria-label={pictures.length ? `${label}, ${pictures.length}` : label}
+      title={label}
+      onClick={() => {
+        setPicked(undefined)
+        setOpen(!open)
+      }}
+    >
+      <ImageIcon />
+      {pictures.length > 0 && <span>{pictures.length}</span>}
+      <SidebarSimpleIcon className="-scale-x-100" />
+      {waiting.length > 0 && !open && (
+        <span
+          aria-label="needs you"
+          className="size-1.5 rounded-full bg-(--st-waiting)"
+        />
+      )}
+    </Button>
+  )
+  const panel = (
+    <TerminalPanel
       env={env}
       teammate={teammate}
       computer={computer}
       learning={!!studioModel.data?.using}
+      pictures={pictures}
+      picture={picture}
+      onPicture={show}
+      onFiles={(file) => {
+        setOver(false)
+        onScreen({ tab: "files", file, files: undefined, push: true })
+      }}
       onSettings={onSettings}
       needsYou={
         waiting.length > 0 && (
           <Waiting
             group={{ key: "waiting", label: "Needs you", approvals: waiting }}
-            onReview={(a) =>
+            onReview={(a) => {
+              setOver(false)
               onScreen({ tab: "changes", review: a.id, computer: a.sandboxId })
-            }
+            }}
           />
         )
       }
     />
   )
   return (
-    <div
-      className={cn(
-        "relative flex min-h-0 flex-1",
-        !wide && "flex-col overflow-y-auto"
-      )}
-    >
-      <InTopBar>
-        {/* A phone's header needs the room for the name. */}
-        <TerminalOnlyBadge className="max-md:hidden" />
-        {computer && (
-          <OfflineOff>
-            <Button
-              size="sm"
-              variant="outline"
-              className="ml-1.5"
-              aria-label="New session"
-              title="Start Claude Code again beside the sessions that run, with a fresh context"
-              disabled={session.count === undefined || session.starting}
-              onClick={() => void newSession()}
-            >
-              <PlusIcon />
-              <span className="max-sm:hidden">New session</span>
-            </Button>
-          </OfflineOff>
-        )}
-      </InTopBar>
-      <div
-        className={cn(
-          "flex min-w-0 flex-col",
-          wide ? "min-h-0 flex-1" : "h-[70dvh] shrink-0"
-        )}
-      >
-        {computer ? (
-          <>
-            {session.error && (
-              <p
-                role="alert"
-                className="border-b px-3 py-2 text-xs text-destructive"
-              >
-                Claude Code didn&apos;t start: {session.error}
-              </p>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {computer ? (
+            <>
+              {session.error && (
+                <p
+                  role="alert"
+                  className="border-b px-3 py-2 text-xs text-destructive"
+                >
+                  Claude Code didn&apos;t start: {session.error}
+                </p>
+              )}
+              <ComputerScreen
+                key={computer.id}
+                env={env}
+                sandbox={computer}
+                owner={teammate}
+                search={{
+                  ...search,
+                  tab: search.tab ?? "terminal",
+                  term,
+                  fold: false,
+                  full: false,
+                }}
+                onChange={onScreen}
+                solo
+                flat={{
+                  controls: toggle,
+                  newSession: {
+                    start: () => void newSession(),
+                    disabled: session.count === undefined || session.starting,
+                  },
+                  onPicture: show,
+                }}
+                terminalTop={
+                  signedOut ? (
+                    <SignInStrip url={signIn.data.signInUrl} />
+                  ) : undefined
+                }
+              />
+            </>
+          ) : (
+            <>
+              {toggle && <InTopBar>{toggle}</InTopBar>}
+              <NoComputer env={env} teammate={teammate} hidden={false} />
+            </>
+          )}
+        </div>
+        {wide && open && (
+          <aside
+            aria-label="Beside the terminal"
+            className={cn(
+              "shrink-0 overflow-y-auto border-l bg-background p-3.5 text-xs",
+              picture ? "w-96" : "w-80"
             )}
-            <ComputerScreen
-              key={computer.id}
-              env={env}
-              sandbox={computer}
-              owner={teammate}
-              search={{
-                ...search,
-                tab: search.tab ?? "terminal",
-                term: search.term ?? session.term,
-                fold: false,
-                full: false,
-              }}
-              onChange={onScreen}
-              solo
-              terminalTop={
-                signedOut ? (
-                  <SignInStrip url={signIn.data.signInUrl} />
-                ) : undefined
-              }
-            />
-          </>
-        ) : (
-          <NoComputer env={env} teammate={teammate} hidden={false} />
+          >
+            {panel}
+          </aside>
         )}
+        {sheet}
       </div>
-      {rail}
-      {sheet}
+      {!wide && (
+        <Sheet
+          open={over}
+          onOpenChange={(o) => {
+            setOver(o)
+            if (!o) setPicked(undefined)
+          }}
+        >
+          <SheetContent
+            side={phone ? "bottom" : "right"}
+            className="max-h-[85dvh] gap-0 pb-[env(safe-area-inset-bottom)] data-[side=right]:max-h-none"
+          >
+            {phone && <SheetGrip />}
+            <SheetTitle className="sr-only">Beside the terminal</SheetTitle>
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-4 pt-10 text-sm">
+              {panel}
+            </div>
+          </SheetContent>
+        </Sheet>
+      )}
+      {phone && computer && !search.profile && (
+        <ThreadDock
+          env={env}
+          teammate={teammate}
+          computer={computer}
+          tab={search.tab}
+          open
+          pictures={{
+            count: pictures.length,
+            dot: waiting.length > 0,
+            open: over,
+            onOpen: () => setOver(true),
+          }}
+          onTab={(tab) => onScreen({ tab, push: true })}
+        />
+      )}
     </div>
   )
 }

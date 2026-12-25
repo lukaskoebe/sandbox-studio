@@ -3,6 +3,7 @@ package sandboxes
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +56,39 @@ func TestDescribeTerminals(t *testing.T) {
 
 // Someone is at a terminal while an agent runs in one, or a program in one that is open now; a
 // shell at its prompt, or a server left in a closed terminal, says nothing.
+func TestClaudeNamesItsTerminal(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	claude := func(title string) agentproto.Session {
+		return agentproto.Session{Name: "main", Created: 1, Harness: "claude", Command: "claude", Foreground: []string{"claude"}, PaneTitle: title}
+	}
+	named := claude("✳ Fix voucher total")
+	named.Title = "checkout"
+	shell := claude("✳ Fix voucher total")
+	shell.Harness, shell.Command, shell.Foreground, shell.Path = "", "bash", nil, "/workspace/webshop"
+	for _, c := range []struct {
+		s    agentproto.Session
+		want string
+	}{
+		{claude("✳ Fix voucher total"), "Fix voucher total"},
+		{claude("◐ Fix voucher total"), "Fix voucher total"},
+		{claude("⠂ Größe | Preis"), "Größe | Preis"},
+		{claude("✳ Claude Code"), "claude"},
+		{claude("Claude Code"), "claude"},
+		{claude("shop"), "claude"},                       // tmux's own: the computer's name
+		{claude("agent@shop: /workspace/app"), "claude"}, // a shell's
+		{claude("É clair"), "claude"},
+		{claude("✳ a\tb"), "claude"},
+		{claude(""), "claude"},
+		{claude("✳ " + strings.Repeat("a", 80)), strings.Repeat("a", 59) + "…"},
+		{named, "checkout"},
+		{shell, "webshop"}, // Claude Code ended and left its title
+	} {
+		if got := describeTerminal(c.s, now).Label; got != c.want {
+			t.Errorf("%q: label %q, want %q", c.s.PaneTitle, got, c.want)
+		}
+	}
+}
+
 func TestAttended(t *testing.T) {
 	agent := []string{"node", "/usr/local/bin/opencode"}
 	for _, c := range []struct {

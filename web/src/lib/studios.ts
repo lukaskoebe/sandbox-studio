@@ -47,3 +47,42 @@ export function studioHome(s: Studio): string | undefined {
 export function needYou(n: number) {
   return `${n} ${n === 1 ? "needs" : "need"} you`
 }
+
+export type StudioRequest = components["schemas"]["RequestSummary"]
+type There<T> = T & { env: string; envName: string }
+
+/** The teammates of another Studio, of all its environments, those who need you or work first. */
+export function studioTeammates(s: Studio) {
+  const all = each(s, (e) => e.teammates)
+  const rank = (t: (typeof all)[number]) => (t.waiting ? 0 : t.working ? 1 : 2)
+  return all
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i)
+    .map(({ t }) => t)
+}
+
+/** What waits there, newest first. */
+export function studioRequests(s: Studio) {
+  return each(s, (e) => e.requests).sort((a, b) => b.at.localeCompare(a.at))
+}
+
+/** The threads that changed last there, newest first. */
+export function studioThreads(s: Studio) {
+  return each(s, (e) => e.threads).sort((a, b) => b.at.localeCompare(a.at))
+}
+
+function each<T>(
+  s: Studio,
+  of: (e: EnvironmentSummary) => T[] | null | undefined
+): There<T>[] {
+  return (s.summary?.environments ?? []).flatMap((e) =>
+    (of(e) ?? []).map((v) => ({ ...v, env: e.id, envName: e.name }))
+  )
+}
+
+/** Where something of another Studio is, as a list of this one says it: "on nas". */
+export function studioPlace(s: Studio, envName: string) {
+  return (s.summary?.environments?.length ?? 0) > 1
+    ? `${envName} on ${s.name}`
+    : `on ${s.name}`
+}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { isMac } from "@/lib/keys"
 import { toast } from "sonner"
 import { ClipboardTextIcon, CopyIcon, XIcon } from "@phosphor-icons/react"
-import { Terminal as XTerm } from "@xterm/xterm"
+import { Terminal as XTerm, type ILink } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { WebLinksAddon } from "@xterm/addon-web-links"
 import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard"
@@ -28,6 +28,7 @@ import {
   useTerminalTheme,
   useTextSize,
 } from "@/lib/theme"
+import { pictureRefs, type OpenPicture } from "@/lib/terminal-pictures"
 import { cn } from "@/lib/utils"
 
 // The TUI's terminal palette, so a sandbox's terminal looks the same in the browser and in
@@ -134,6 +135,43 @@ function applyControlKey(data: string): string | null {
   // A single non-ASCII character is still one user key. It has no standard
   // terminal Ctrl representation, so pass it through and disarm Ctrl.
   return data
+}
+
+/**
+ * The links to pictures in a row of the terminal, counted from 1: the text that names one, over
+ * the cells it takes. open is what a click on such a text does, or undefined where it is no link.
+ */
+function pictureLinks(
+  term: XTerm,
+  row: number,
+  open: (ref: string) => (() => void) | undefined
+): ILink[] {
+  const line = term.buffer.active.getLine(row - 1)
+  if (!line) return []
+  let text = ""
+  const cells: number[] = [] // the cell each character of text is in
+  for (let x = 0; x < line.length; x++) {
+    const cell = line.getCell(x)
+    if (!cell || cell.getWidth() === 0) continue // the second half of a wide one
+    const chars = cell.getChars() || " "
+    cells.push(...Array.from({ length: chars.length }, () => x))
+    text += chars
+  }
+  return [...text.matchAll(pictureRefs)].flatMap((m) => {
+    const activate = open(m[0])
+    if (!activate) return []
+    return {
+      text: m[0],
+      range: {
+        start: { x: cells[m.index] + 1, y: row },
+        end: { x: cells[m.index + m[0].length - 1] + 1, y: row },
+      },
+      activate: (event) => {
+        event.preventDefault()
+        activate()
+      },
+    }
+  })
 }
 
 /** How long after the user's own input a program in the terminal may write the clipboard. */
@@ -259,6 +297,8 @@ export function Terminal({
   onExit,
   onPasteFile,
   onLink,
+  pictureOf,
+  onPicture,
   minSize,
   className,
 }: {
@@ -276,6 +316,9 @@ export function Terminal({
    * system browser. A sandbox's terminal opens its localhost links as previews.
    */
   onLink?: (uri: string) => boolean
+  /** The picture that text in the terminal means, "[Image #1]" or a file's name: a link to it. */
+  pictureOf?: (ref: string) => OpenPicture | undefined
+  onPicture?: (picture: OpenPicture) => void
   /**
    * The columns and rows that must fit, as for a QR code a program draws in block characters:
    * where the box is too small for them at the usual size, the text gets smaller.
@@ -334,6 +377,10 @@ export function Terminal({
   onPasteFileRef.current = onPasteFile
   const onLinkRef = useRef(onLink)
   onLinkRef.current = onLink
+  const pictureOfRef = useRef(pictureOf)
+  pictureOfRef.current = pictureOf
+  const onPictureRef = useRef(onPicture)
+  onPictureRef.current = onPicture
   const [pasting, setPasting] = useState(false)
   const suspendedRef = useRef(suspended)
   const parkRef = useRef<(suspended: boolean) => void>(null)
@@ -472,6 +519,18 @@ export function Terminal({
         openLink(uri)
       })
     )
+    term.registerLinkProvider({
+      provideLinks: (row, found) => {
+        const of = pictureOfRef.current
+        found(
+          of &&
+            pictureLinks(term, row, (ref) => {
+              const picture = of(ref)
+              return picture && (() => onPictureRef.current?.(picture))
+            })
+        )
+      },
+    })
     term.parser.registerOscHandler(openURLOsc, (data) => {
       const page = askedPage(data)
       if (page) setAsked((a) => ({ url: page, key: (a?.key ?? 0) + 1 }))

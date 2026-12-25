@@ -19,8 +19,8 @@ import (
 
 func TestParseSessions(t *testing.T) {
 	out := "main|1|2|1791627258|||1791627290\nclaude-2|0|1|1791627300|claude|\nchat-x|0|1|1791627301|codex|abc7\nold|0|1|1|opencode\nodd name|0|1|1||\nshort|0\n" +
-		"web|0|1|1791627302|||1791627310|npm|412|dev server|/workspace/my|app\n" +
-		"two|0|1|1791627303|||1791627311|a|b|bad|||/x\n"
+		"web|0|1|1791627302|||1791627310|npm|412|dev server|17|/workspace/my|app|✳ Fix A | B\n" +
+		"two|0|1|1791627303|||1791627311|a|b|bad||2|/x|t\n"
 	now := time.Unix(1791627400, 0)
 	fg := func(pid int) ([]string, int64) {
 		if pid != 412 {
@@ -34,7 +34,7 @@ func TestParseSessions(t *testing.T) {
 		{Name: "chat-x", Windows: 1, Created: 1791627301, Harness: "codex", Chat: "abc7"},
 		{Name: "old", Windows: 1, Created: 1, Harness: "opencode"},
 		{Name: "web", Windows: 1, Created: 1791627302, Activity: 1791627310, Command: "npm", Foreground: []string{"npm run dev"},
-			Started: 1791627350, Path: "/workspace/my|app", Title: "dev server", Clock: 1791627400},
+			Started: 1791627350, Path: "/workspace/my|app", Title: "dev server", PaneTitle: "✳ Fix A | B", Clock: 1791627400},
 		// A "|" in the program's name shifts the fields: the session keeps its basics.
 		{Name: "two", Windows: 1, Created: 1791627303, Activity: 1791627311},
 	}

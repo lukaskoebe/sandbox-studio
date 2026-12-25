@@ -45,6 +45,7 @@ import {
   environmentPages,
   settingsPaths,
 } from "@/components/settings/link"
+import { StudioSidebarGroups } from "@/components/other-studios"
 import { ResizeHandle } from "@/components/resize-handle"
 import { isNetworkApproval } from "@/lib/approval-kinds"
 import { openPalette } from "@/lib/palette"
@@ -85,7 +86,7 @@ import { chatTitle, type Chat } from "@/lib/chats"
 import { lastComputer, screenComputer } from "@/lib/computer"
 import { newThreadWith } from "@/lib/new-thread"
 import { isTerminalOnly } from "@/lib/teammates"
-import { programName } from "@/lib/terminals"
+import { conversationName, programName } from "@/lib/terminals"
 import {
   agentTerminals,
   chatApprovals,
@@ -352,6 +353,7 @@ export function AppSidebar({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+          <StudioSidebarGroups label={groupLabel} />
           <SidebarGroup className="py-1">
             <SidebarGroupLabel className={groupLabel}>
               Environment
@@ -646,7 +648,7 @@ function TeammateRow({
               <ThreadRow
                 key={`${t.sandboxId}-${t.name}`}
                 status="terminal"
-                title={t.title || `${teammate.name} in a terminal`}
+                title={conversationName(t) ?? `${teammate.name} in a terminal`}
                 meta={[
                   t.state === "working" ? "working" : "in the terminal",
                   computers.length > 1 && nameOf(t.sandboxId),

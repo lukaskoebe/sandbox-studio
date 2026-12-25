@@ -100,6 +100,7 @@ type farStudio struct {
 	live     map[string]bool // by cookie
 	writes   int
 	summary  string // what waits there; a Studio from before summaries has none
+	decided  []string
 }
 
 func (f *farStudio) signedIn(r *http.Request) bool {
@@ -193,6 +194,21 @@ func newFar(t *testing.T) *farStudio {
 		defer c.Close()
 		line, _ := rw.ReadString('\n')
 		fmt.Fprint(c, "echo "+line)
+	})
+	mux.HandleFunc("POST /api/environments/{env}/approvals/{id}/decide", func(w http.ResponseWriter, r *http.Request) {
+		if !f.signedIn(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.PathValue("id") == "gone" {
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"detail":"nothing waits\nfor this any more"}`)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.decided = append(f.decided, r.PathValue("env")+"/"+r.PathValue("id")+" "+string(body))
+		f.mu.Unlock()
 	})
 	mux.HandleFunc("GET /api/summary", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

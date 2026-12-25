@@ -40,6 +40,8 @@ type HookOptions struct {
 	Deadline  time.Duration
 	// Chat is the chat whose agent runs the hook ($STUDIO_CHAT); empty for one started by hand.
 	Chat string
+	// Terminal names the tmux session the harness runs in, or "" outside one.
+	Terminal func(ctx context.Context) string
 }
 
 func (o *HookOptions) defaults(event string) {
@@ -57,6 +59,9 @@ func (o *HookOptions) defaults(event string) {
 	}
 	if o.GitRemote == nil {
 		o.GitRemote = gitRemote
+	}
+	if o.Terminal == nil {
+		o.Terminal = tmuxSession
 	}
 	if o.Chat == "" {
 		o.Chat = os.Getenv(agentproto.ChatEnv)
@@ -124,6 +129,11 @@ func hook(ctx context.Context, h agenthook.Format, event string, stdin io.Reader
 		}
 		if event == agenthook.SessionStart {
 			ev.Chat = o.Chat // a task's thread hears where the task's notes are
+		}
+		if ev.Pictures = pictureFiles(ev, o); len(ev.Pictures) > 0 {
+			if ev.Terminal = o.Terminal(ctx); ev.Terminal == "" {
+				ev.Pictures = nil // a chat's agent: the chat shows its pictures itself
+			}
 		}
 		// ~/studio is pulled while Studio answers; what the agent should know of it is added.
 		var studio chan string

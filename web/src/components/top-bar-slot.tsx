@@ -3,14 +3,16 @@ import { createPortal } from "react-dom"
 
 /**
  * Places in the breadcrumb row for what belongs to the page below it: "status" right after the
- * crumbs, such as what a teammate is doing, and "controls" at the row's right end, such as a
+ * crumbs, such as what a teammate is doing, "tabs" after the computer, for a page that has no
+ * row of its own for them, and "controls" at the row's right end, such as a
  * teammate's layout switch. The row renders each TopBarSlot once; a page puts its parts there
  * with InTopBar, and they go when the page does.
  */
-type SlotName = "status" | "controls"
+type SlotName = "status" | "tabs" | "controls"
 
 const slots: Record<SlotName, HTMLElement | null> = {
   status: null,
+  tabs: null,
   controls: null,
 }
 const listeners = new Set<() => void>()
@@ -28,6 +30,7 @@ const setSlot = (name: SlotName) => (el: HTMLElement | null) => {
 // Stable refs, so React doesn't detach and reattach a slot on every render.
 const refs: Record<SlotName, (el: HTMLElement | null) => void> = {
   status: setSlot("status"),
+  tabs: setSlot("tabs"),
   controls: setSlot("controls"),
 }
 
@@ -42,6 +45,14 @@ export function TopBarSlot({
   name?: SlotName
   line?: boolean
 }) {
+  if (name === "tabs")
+    return (
+      // As wide as the row has room for, so its tabs know whether their names fit.
+      <li
+        ref={refs.tabs}
+        className="@container/tabs ml-1.5 flex h-full min-w-40 flex-1 empty:hidden"
+      />
+    )
   return name === "status" ? (
     line ? (
       <span

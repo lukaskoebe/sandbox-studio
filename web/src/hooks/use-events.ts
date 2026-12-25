@@ -116,6 +116,7 @@ const stale: Record<string, string[]> = {
   terminals: [
     "/api/environments/{env}/terminals",
     "/api/environments/{env}/sandboxes/{id}/terminals",
+    "/api/environments/{env}/sandboxes/{id}/terminals/{name}/pictures",
     "/api/environments/{env}/sandboxes/{id}/sessions",
     "/api/environments/{env}/sandboxes/{id}/mcp",
   ],

@@ -29,6 +29,18 @@ export function runsProgram(t: Terminal | undefined): boolean {
   return !!t?.program
 }
 
+/**
+ * What an agent's terminal works on: the name the user gave it, else the title Claude Code gave
+ * its conversation; undefined while its label only says what runs.
+ */
+export function conversationName(t: Terminal): string | undefined {
+  if (t.title) return t.title
+  const program = t.program ?? ""
+  return t.agent && t.label !== program && !t.label.startsWith(`${program} `)
+    ? t.label
+    : undefined
+}
+
 /** How long ago a Unix time was, for a tooltip: just now, 12 min ago, 3 h ago, 2 days ago. */
 export function startedAgo(unix: number, now = Date.now()): string {
   const minutes = Math.floor((now / 1000 - unix) / 60)

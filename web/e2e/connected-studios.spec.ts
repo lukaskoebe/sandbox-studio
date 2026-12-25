@@ -75,7 +75,7 @@ for (const scheme of ["light", "dark"] as const)
     await sshWorks()
     await dialog.getByRole("button", { name: "Connect", exact: true }).click()
     await expect(dialog).toBeHidden()
-    const row = page.getByRole("group", { name: "nas" })
+    const row = page.getByRole("group", { name: "nas", exact: true })
     await expect(row).toContainText("Connected")
     await page.screenshot({ path: info.outputPath("settings.png") })
 
@@ -183,7 +183,7 @@ for (const scheme of ["light", "dark"] as const)
     }
 
     await connect(page)
-    const row = page.getByRole("group", { name: "nas" })
+    const row = page.getByRole("group", { name: "nas", exact: true })
     await expect(row).toContainText("Connected")
     await row
       .getByRole("switch", { name: /Tell me when something there waits/ })
@@ -204,7 +204,7 @@ for (const scheme of ["light", "dark"] as const)
         page.evaluate(() => (window as unknown as { shown: string[] }).shown)
       )
       .toEqual([
-        "nas: 1 needs you / Something new waits in Home lab. Open nas to answer it.",
+        "nas: 1 needs you / greenhouse wants to reach seeds.example.org:80.",
       ])
     await page.screenshot({ path: info.outputPath("home.png") })
     const switcher = page.locator('[data-slot="sidebar-header"]')
@@ -237,6 +237,97 @@ for (const scheme of ["light", "dark"] as const)
     ).toHaveCount(0)
   })
 
+test("the teammates and requests of another computer are part of this Studio", async ({
+  page,
+}, info) => {
+  const ctx = await requests.newContext({ baseURL: far.url })
+  const farEnv = await logInTo(far, ctx)
+  const api = new Api(ctx, farEnv)
+  const iris = await addTeammate(api, farEnv, "Iris")
+  const id = await api.createSandbox("greenhouse", iris)
+  await api.guestReady(id)
+  const chat = await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${farEnv}/sandboxes/${id}/chats`
+  )
+  await api.json("PUT", `/api/environments/${farEnv}/chats/${chat!.id}/title`, {
+    title: "Water the tomatoes",
+  })
+  await connect(page)
+  await expect(
+    page.getByRole("group", { name: "nas", exact: true })
+  ).toContainText("Connected")
+  await page.goto(`${near.url}/e/${nearEnv}`)
+  const sidebar = page.getByRole("group", { name: "On nas" })
+  // The other Studio is asked every 10 seconds.
+  await expect(sidebar.getByRole("link", { name: /^Iris/ })).toBeVisible({
+    timeout: 25_000,
+  })
+
+  // A held connection is answered from here, for this one time.
+  const connects = (host: string) =>
+    api.json("POST", `/api/e2e/sandboxes/${id}/connect`, { host, port: 443 })
+  await connects("seeds.example.org")
+  const others = page.getByRole("region", { name: "On other computers" })
+  const request = others
+    .getByRole("listitem")
+    .filter({ hasText: "wants to reach seeds.example.org:443" })
+    .last()
+  await expect(request).toContainText("Iris (greenhouse)", { timeout: 25_000 })
+  await expect(
+    sidebar.getByRole("link", { name: /^Iris/ }).getByTitle("Needs you: 1")
+  ).toBeVisible()
+  const shots = async (name: string) => {
+    for (const scheme of ["light", "dark"] as const)
+      for (const width of [1280, 390]) {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: 844 })
+        await request.scrollIntoViewIfNeeded()
+        await page.screenshot({
+          path: info.outputPath(`${name}-${width}-${scheme}.png`),
+          animations: "disabled",
+        })
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth
+          )
+        ).toBeLessThanOrEqual(0)
+      }
+    await page.setViewportSize({ width: 1280, height: 844 })
+  }
+  await shots("requests")
+  await request.getByRole("button", { name: "Allow once" }).click()
+  await expect(request).toHaveCount(0)
+  const status = async (host: string) =>
+    (await api.json<{ subject: string; status: string; ruleId?: string }[]>(
+      "GET",
+      `/api/environments/${farEnv}/approvals`
+    ))!.find((a) => a.subject.startsWith(host))
+  await expect
+    .poll(async () => (await status("seeds.example.org"))?.status)
+    .toBe("approved")
+  expect((await status("seeds.example.org"))?.ruleId).toBeFalsy()
+
+  // The search finds what is there, and opens it there.
+  await page.keyboard.press("ControlOrMeta+k")
+  await page.keyboard.type("tomatoes")
+  const found = page.getByRole("option", { name: /Water the tomatoes/ })
+  await expect(found).toContainText("on nas")
+  await page.screenshot({ path: info.outputPath("search.png") })
+  await found.click()
+  await expect(page).toHaveURL(
+    new RegExp(`^${there()}/e/${farEnv}/.*${chat!.id}`)
+  )
+
+  // So does the sidebar.
+  await page.goto(`${near.url}/e/${nearEnv}`)
+  await sidebar.getByRole("link", { name: /^Iris/ }).click()
+  await expect(page).toHaveURL(
+    new RegExp(`^${there()}/e/${farEnv}/teammates/${iris}`)
+  )
+  await ctx.dispose()
+})
+
 test("previews and DevTools of another computer open here", async ({
   page,
 }, info) => {
@@ -245,9 +336,9 @@ test("previews and DevTools of another computer open here", async ({
   const api = new Api(ctx, farEnv)
   await api.json("PUT", "/api/system/previews", { enabled: true })
   await connect(page)
-  await expect(page.getByRole("group", { name: "nas" })).toContainText(
-    "Connected"
-  )
+  await expect(
+    page.getByRole("group", { name: "nas", exact: true })
+  ).toContainText("Connected")
   await page.goto(`${there()}/e/${farEnv}`)
   await expect(page).toHaveURL(`${there()}/e/${farEnv}`)
   const nearPort = new URL(near.url).port
@@ -319,7 +410,7 @@ test("a Studio that can't be reached says why, and opens once it can", async ({
   page,
 }, info) => {
   await connect(page)
-  const row = page.getByRole("group", { name: "nas" })
+  const row = page.getByRole("group", { name: "nas", exact: true })
   await expect(row).toContainText("Connected")
 
   await sshFails("Host key verification failed.")
@@ -353,7 +444,10 @@ test.describe("on a phone's width", () => {
   test.use({ viewport: { width: 390, height: 844 } })
   test("the page of other Studios fits", async ({ page }, info) => {
     await connect(page, "someone@a-long-name-for-a-computer.example.internal")
-    const row = page.getByRole("group", { name: "a-long-name-for-a-computer" })
+    const row = page.getByRole("group", {
+      name: "a-long-name-for-a-computer",
+      exact: true,
+    })
     await expect(row).toContainText("Connected")
     expect(
       await page.evaluate(

@@ -150,7 +150,14 @@ If you have Studio on more than one computer and reach the other one with `ssh`,
 
 The menu at the top of the sidebar now lists it under **Other Studios**, with a dot for whether it is connected. Choose it and it opens in the same window, at an address such as `http://studio-nas.localhost:7878`, which you can also bookmark. It is that Studio's own page: its teammates, computers, approvals and secrets stay there, and you can do what you could at that computer. **This computer** in the same menu leads back; if the other Studio is older than this one, use your browser's Back.
 
-Home shows each of them under **On other computers**, such as *nas: 2 need you · 3 working*. The line opens the Home there on which the requests wait, and you answer them there. To hear of new ones while Studio's window is not in front, turn on **Tell me when something there waits for me** in **Settings → Other Studios**. The count comes from Studios of the same version or newer; an older one shows only that it is connected.
+The other Studio is then part of this one:
+
+- **The sidebar** lists its teammates under *On nas*, with who needs you and who works. Choose one and its page opens there.
+- **Home** shows it under **On other computers**, such as *nas: 2 need you · 3 working*, with the newest requests. A connection that is held now can be answered right there, with **Allow once** or **Deny**, for this one time. Everything else, and a lasting answer, opens on that Studio.
+- **Search** (Ctrl+K, ⌘K on a Mac) finds its teammates and threads.
+- **The terminal** reaches it by the same name: `studio -connect nas tui`, or `studio -connect nas ls`. This Studio has to run for that.
+
+For the lists, the other Studio has to be as new as this one; from an older one you see the counts. To hear of new ones while Studio's window is not in front, turn on **Tell me when something there waits for me** in **Settings → Other Studios**. The count comes from Studios of the same version or newer; an older one shows only that it is connected.
 
 When the connection is gone, **Other Studios** says why, and Studio connects again by itself. When only you can help, such as with a key that isn't accepted, it waits for **Try again**.
 

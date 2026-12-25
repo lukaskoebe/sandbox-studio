@@ -109,7 +109,7 @@ func HostDiskFree() (uint64, bool) {
 //	                                    what it has installed (null is a few tools); old answers
 //	                                    as a guest from before the tools streams
 //	PUT  /api/e2e/sandboxes/{id}/terminals/{name} {"command": "npm", "foreground": ["npm run dev"],
-//	                                    "path", "harness", "idle": 3}: what runs in a terminal
+//	                                    "path", "harness", "paneTitle", "idle": 3}: what runs in a terminal
 //	                                    session, which it creates if needed
 //	PUT  /api/e2e/sandboxes/{id}/images   {"on": false}: the chat agents it starts from now on
 //	                                    take no images
@@ -775,7 +775,7 @@ func (r *Runtime) Control() http.Handler {
 		}
 		var body TerminalWork
 		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil || body.Command == "" {
-			http.Error(w, "want {command, foreground, path, harness, idle}", http.StatusBadRequest)
+			http.Error(w, "want {command, foreground, path, harness, paneTitle, idle}", http.StatusBadRequest)
 			return
 		}
 		g.SetTerminal(req.PathValue("name"), body)

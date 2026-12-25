@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
@@ -35,7 +37,7 @@ const (
 // and what it does.
 type Terminal struct {
 	agentproto.Session
-	Label string `json:"label" doc:"The session's name in the UI: the name the user gave it, the harness that runs, the program in the foreground or the base name of its directory, made unique with \" 2\""`
+	Label string `json:"label" doc:"The session's name in the UI: the name the user gave it, the title Claude Code gave its conversation, the harness that runs, the program in the foreground or the base name of its directory, made unique with \" 2\""`
 	// Program is what runs, for a status line such as "npm run dev running".
 	Program string `json:"program,omitempty" doc:"The harness or the foreground program, cut to 24 characters; empty at a shell prompt"`
 	// Agent is whether an agent harness runs, so review feedback can be typed into it.
@@ -130,6 +132,8 @@ func describeTerminal(s agentproto.Session, now time.Time) Terminal {
 	switch {
 	case s.Title != "":
 		t.Label = s.Title
+	case harness == "claude" && claudeTopic(s.PaneTitle) != "":
+		t.Label = claudeTopic(s.PaneTitle)
 	case t.Program != "":
 		t.Label = t.Program
 	case s.Path != "":
@@ -138,6 +142,27 @@ func describeTerminal(s agentproto.Session, now time.Time) Terminal {
 		t.Label = s.Name
 	}
 	return t
+}
+
+// topicLength is the most characters of a conversation's title a label shows.
+const topicLength = 60
+
+// claudeTopic is the title of the conversation Claude Code shows in a terminal titled title,
+// or "". Claude Code puts a mark and a space ahead of it, "✳ Fix voucher total" at its prompt
+// and "◐ Fix voucher total" at work (recorded from 2.1.357), and "Claude Code" until it has
+// one. A title without the mark is the shell's or tmux's: Claude Code sets none where the
+// user turned that off.
+func claudeTopic(title string) string {
+	mark, topic, ok := strings.Cut(title, " ")
+	r, size := utf8.DecodeRuneInString(mark)
+	if !ok || size != len(mark) || r < utf8.RuneSelf || unicode.IsLetter(r) || unicode.IsDigit(r) {
+		return ""
+	}
+	topic = strings.TrimSpace(topic)
+	if topic == "Claude Code" || strings.ContainsFunc(topic, unicode.IsControl) {
+		return ""
+	}
+	return cut(topic, topicLength)
 }
 
 // commandLine is a foreground command line as a label shows it: the program's base name
