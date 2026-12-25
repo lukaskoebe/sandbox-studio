@@ -20,6 +20,8 @@
 - **The pictures of a terminal's conversation.** Those you paste, and those Claude Code looks at or makes,
   such as screenshots, are listed beside the terminal. A picture's file name in the terminal, or
   `[Image #1]`, is a link that shows it.
+- **Fixed:** the name of an environment on another computer's Studio could hold characters that aren't
+  seen and turn the text around them.
 
 ## v0.54.0 — 2026-12-24
 
