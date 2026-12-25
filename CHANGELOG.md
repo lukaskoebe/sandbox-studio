@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.55.0 — 2026-12-25
 
 - **Your other computers' Studios are part of this one.** The sidebar lists their teammates under
   yours, with who needs you and who works. Home shows the requests that wait there, and a connection
