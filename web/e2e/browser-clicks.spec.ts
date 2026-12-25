@@ -58,7 +58,7 @@ async function relay(page: Page, cdp: CDPSession) {
       const msg = JSON.parse(String(raw))
       if (msg.type !== "input_mouse") return
       input.push(msg)
-      await cdp.send("Input.dispatchMouseEvent", {
+      const sent = cdp.send("Input.dispatchMouseEvent", {
         type: msg.eventType,
         x: msg.x,
         y: msg.y,
@@ -67,6 +67,10 @@ async function relay(page: Page, cdp: CDPSession) {
         modifiers: msg.modifiers,
         deltaX: msg.deltaX,
         deltaY: msg.deltaY,
+      })
+      // The test may end, and close the far browser, with the last one on its way.
+      await sent.catch((e) => {
+        if (!/has been closed/.test(String(e))) throw e
       })
     })
   })
