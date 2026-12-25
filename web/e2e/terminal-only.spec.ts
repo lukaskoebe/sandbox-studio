@@ -170,9 +170,13 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   await newSession(page)
   await expect(page).toHaveURL(/term=claude-2/)
   expect(await sessions()).toEqual(["claude", "claude-2"])
-  await expect(
-    page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")
-  ).toHaveText(["workspace", "claude", "claude 2"])
+  // In the order they were made, which the shell and the first one share when they are quick.
+  const tabs = page
+    .getByRole("tablist", { name: "Terminal sessions" })
+    .getByRole("tab")
+  await expect
+    .poll(async () => (await tabs.allTextContents()).sort())
+    .toEqual(["claude", "claude 2", "workspace"])
   await shootStyles(
     page,
     "terminal-only-new-session",
@@ -286,7 +290,9 @@ test("a terminal-only teammate without a computer keeps a phone's bar", async ({
   })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`/e/${env}/teammates/${id}`)
-  await expect(page.getByRole("banner").getByText("Bea").first()).toBeVisible()
+  await expect(
+    page.getByRole("navigation", { name: "Where you are" }).getByText("Bea")
+  ).toBeVisible()
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible()
 })
 
