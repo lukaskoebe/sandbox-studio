@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
+	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/connected"
 	"github.com/lukaskoebe/sandbox-studio/internal/inner"
-	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
@@ -35,9 +36,8 @@ func (s *Server) registerStudios(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
-		waiting, err := s.approvalViews(ctx, "", store.StatusPending)
-		if err != nil {
-			return nil, apiError(err)
+		if s.Sandboxes != nil {
+			s.Sandboxes.WatchedElsewhere()
 		}
 		out := connected.Summary{Environments: make([]connected.EnvironmentSummary, len(list))}
 		for i, e := range list {
@@ -45,7 +45,7 @@ func (s *Server) registerStudios(api huma.API) {
 			if !e.Newest.IsZero() {
 				out.Environments[i].Newest = &e.Newest
 			}
-			if err := s.fillSummary(ctx, &out.Environments[i], waiting); err != nil {
+			if err := s.fillSummary(ctx, &out.Environments[i]); err != nil {
 				return nil, apiError(err)
 			}
 		}
@@ -147,7 +147,7 @@ func (s *Server) registerStudios(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "answerStudioRequest", Method: http.MethodPost, Path: "/api/studios/{id}/environments/{env}/approvals/{approval}/answer", Tags: tags, DefaultStatus: http.StatusNoContent,
 		Summary: "Allow or deny a request that waits on another computer's Studio, this one time",
-		Description: "Decides it there with the lifetime once, so no rule is kept. Meant for the requests whose summary says once; " +
+		Description: "Decides it there with the lifetime once, so no rule is kept. Only for the requests whose summary says once; " +
 			"the others are decided on that Studio's own pages. What that Studio refuses comes back with its status and words.",
 	}, func(ctx context.Context, in *answerIn) (*struct{}, error) {
 		if s.Studios == nil {
@@ -198,72 +198,105 @@ func (s *Server) registerStudios(api huma.API) {
 	})
 }
 
-// fillSummary adds an environment's teammates, its requests that wait and its last threads.
-func (s *Server) fillSummary(ctx context.Context, out *connected.EnvironmentSummary, waiting []ApprovalView) error {
+// fillSummary adds an environment's teammates, its requests that wait and its last threads. The
+// owner's other Studios ask every few seconds, so it reads only what it shows.
+func (s *Server) fillSummary(ctx context.Context, out *connected.EnvironmentSummary) error {
 	teammates, err := s.Store.Teammates(ctx, out.ID)
 	if err != nil {
 		return err
 	}
-	boxes, err := s.Store.Sandboxes(ctx, out.ID)
+	counts, err := s.Store.TeammateCounts(ctx, out.ID)
 	if err != nil {
 		return err
 	}
-	chats, err := s.Store.Chats(ctx, out.ID, "")
+	if s.Sandboxes != nil {
+		// A teammate that works in a terminal has no chat that says so.
+		terminals, err := s.Sandboxes.WorkingTerminals(ctx, out.ID)
+		if err != nil {
+			return err
+		}
+		for id, n := range terminals {
+			c := counts[id]
+			c.Working += n
+			counts[id] = c
+			out.Working += n
+		}
+	}
+	for _, t := range teammates {
+		c := counts[t.ID]
+		out.Teammates = append(out.Teammates, connected.TeammateSummary{ID: t.ID, Name: t.Name, Avatar: t.Avatar, Waiting: c.Waiting, Working: c.Working})
+	}
+	waiting, err := s.Store.WaitingApprovals(ctx, out.ID, connected.MaxRequests)
 	if err != nil {
 		return err
-	}
-	at := map[string]int{}
-	for i, t := range teammates {
-		at[t.ID] = i
-		out.Teammates = append(out.Teammates, connected.TeammateSummary{ID: t.ID, Name: t.Name, Avatar: t.Avatar})
-	}
-	owner := map[string]string{}
-	for _, sb := range boxes {
-		owner[sb.ID] = sb.TeammateID
 	}
 	for _, a := range waiting {
-		if a.EnvironmentID != out.ID || !countsAsWaiting(a.Approval) {
-			continue
-		}
-		who := owner[a.SandboxID]
-		if a.Teammate != nil {
-			who = a.Teammate.ID
-		}
-		if i, ok := at[who]; ok {
-			out.Teammates[i].Waiting++
-		}
-		if len(out.Requests) < connected.MaxRequests {
-			out.Requests = append(out.Requests, s.requestSummary(ctx, a))
-		}
+		out.Requests = append(out.Requests, s.requestSummary(ctx, a))
 	}
-	for _, c := range chats {
-		working := c.State == store.ChatRunning
-		if i, ok := at[c.TeammateID]; ok && working {
-			out.Teammates[i].Working++
-		}
-		if len(out.Threads) < connected.MaxThreads && !c.Heartbeat && c.TaskID == "" {
-			out.Threads = append(out.Threads, connected.ThreadSummary{ID: c.ID, Title: c.Title, Teammate: c.TeammateID, Working: working, At: c.UpdatedAt})
-		}
+	threads, err := s.Store.RecentThreads(ctx, out.ID, connected.MaxThreads)
+	if err != nil {
+		return err
+	}
+	for _, c := range threads {
+		out.Threads = append(out.Threads, connected.ThreadSummary{ID: c.ID, Title: c.Title, Teammate: c.TeammateID, Working: c.State == store.ChatRunning, At: c.UpdatedAt})
 	}
 	return nil
 }
 
-// countsAsWaiting is store.Summary's count: what Home lists as needing the user.
-func countsAsWaiting(a store.Approval) bool {
-	return !a.Alone && a.Kind != nextstep.Kind && !strings.HasPrefix(a.Kind, "suggest.")
+// summaryLines keeps the lines of requests that wait: a proposal's takes reading its repository,
+// and every other Studio asks again and again.
+type summaryLines struct {
+	mu    sync.Mutex
+	lines map[string]summaryLine // approval ID →
+}
+
+type summaryLine struct {
+	updated, at time.Time
+	text, path  string
+}
+
+// summaryLineFor is how long a line is kept: a teammate or computer in it may be renamed.
+const summaryLineFor = time.Minute
+
+func (l *summaryLines) get(a store.Approval, now time.Time) (summaryLine, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	v, ok := l.lines[a.ID]
+	return v, ok && v.updated.Equal(a.UpdatedAt) && now.Sub(v.at) < summaryLineFor
+}
+
+func (l *summaryLines) put(id string, v summaryLine) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lines == nil {
+		l.lines = map[string]summaryLine{}
+	}
+	maps.DeleteFunc(l.lines, func(_ string, old summaryLine) bool { return v.at.Sub(old.at) >= summaryLineFor })
+	l.lines[id] = v
 }
 
 // requestSummary says a request in a line, as a notification elsewhere does. A held connection's
 // line names all there is to it, the host and the port, so it can be answered from the other
 // Studio; the rest show more on their cards.
-func (s *Server) requestSummary(ctx context.Context, a ApprovalView) connected.RequestSummary {
-	line, path, _ := s.NotifyApproval(ctx, a.Approval)
-	out := connected.RequestSummary{ID: a.ID, Text: line, Path: path, At: a.CreatedAt}
-	if a.Kind == policy.KindNetwork && a.Network != nil && a.Scan == nil {
-		who := firstOf(s.NotifyWho(ctx, a.EnvironmentID, a.SandboxID), a.Network.SandboxName, "A computer")
-		out.Text = fmt.Sprintf("%s wants to reach %s.", who, net.JoinHostPort(a.Network.Host, strconv.Itoa(a.Network.Port)))
-		out.Once = a.Held && slices.Contains(a.Lifetimes, "once")
+func (s *Server) requestSummary(ctx context.Context, a store.Approval) connected.RequestSummary {
+	out := connected.RequestSummary{ID: a.ID, At: a.CreatedAt}
+	if a.Kind == policy.KindNetwork {
+		if v := s.approvalView(ctx, a); v.Network != nil && v.Scan == nil {
+			who := firstOf(s.NotifyWho(ctx, a.EnvironmentID, a.SandboxID), v.Network.SandboxName, "A computer")
+			out.Path = "/e/" + a.EnvironmentID
+			out.Text = fmt.Sprintf("%s wants to reach %s.", who, net.JoinHostPort(v.Network.Host, strconv.Itoa(v.Network.Port)))
+			out.Once = v.Held && slices.Contains(v.Lifetimes, "once")
+			return out
+		}
 	}
+	now := time.Now()
+	line, ok := s.lines.get(a, now)
+	if !ok {
+		line = summaryLine{updated: a.UpdatedAt, at: now}
+		line.text, line.path, _ = s.NotifyApproval(ctx, a)
+		s.lines.put(a.ID, line)
+	}
+	out.Text, out.Path = line.text, line.path
 	return out
 }
 

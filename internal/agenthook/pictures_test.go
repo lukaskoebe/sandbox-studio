@@ -17,6 +17,8 @@ func TestPicturesOfHooks(t *testing.T) {
 			[]Picture{{Path: "/home/agent/.claude/projects/-workspace/s/tool-results/image-9d4c.png", How: PicturePasted, N: 1}}},
 		{"a prompt's, before attachments", UserPrompt, `{"session_id":"s","hook_event_name":"UserPromptSubmit","prompt":"compare [Image #2] with [Image #3]"}`,
 			[]Picture{{How: PicturePasted, N: 2}, {How: PicturePasted, N: 3}}},
+		{"a prompt's, out of order and twice", UserPrompt, `{"session_id":"s","hook_event_name":"UserPromptSubmit","prompt":"[Image #3] is [Image #2], not [Image #3]","attachments":[{"type":"image","file_path":"/2.png"},{"type":"image","file_path":"/3.png"}]}`,
+			[]Picture{{Path: "/2.png", How: PicturePasted, N: 2}, {Path: "/3.png", How: PicturePasted, N: 3}}},
 		{"a prompt without one", UserPrompt, `{"session_id":"s","hook_event_name":"UserPromptSubmit","prompt":"see a.png"}`, nil},
 		{"a read", ToolEnd, `{"session_id":"s","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"/workspace/looked.PNG"},"tool_response":{"type":"image","file":{"base64":"iVBO","type":"image/png"}}}`,
 			[]Picture{{Path: "/workspace/looked.PNG", How: PictureRead}}},

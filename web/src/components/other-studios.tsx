@@ -79,8 +79,13 @@ const shownRequests = 3
 function StudioRequests({ s }: { s: Studio }) {
   // Answered from here, and still in what that Studio last said.
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set())
-  const all = studioRequests(s).filter((r) => !answered.has(r.id))
+  const listed = studioRequests(s)
+  const all = listed.filter((r) => !answered.has(r.id))
   if (all.length === 0) return null
+  // The list has the newest only; the count has them all.
+  const waiting = studioCounts(s)?.waiting ?? 0
+  const more =
+    Math.max(waiting - (listed.length - all.length), all.length) - shownRequests
   return (
     <ul
       aria-label={`What needs you on ${s.name}`}
@@ -94,7 +99,7 @@ function StudioRequests({ s }: { s: Studio }) {
           onAnswered={() => setAnswered((prev) => new Set([...prev, r.id]))}
         />
       ))}
-      {all.length > shownRequests && (
+      {more > 0 && (
         <li>
           <Link
             to="/studios/$id"
@@ -102,7 +107,7 @@ function StudioRequests({ s }: { s: Studio }) {
             search={{ next: studioHome(s) }}
             className="block py-2 pr-3 pl-9.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:bg-accent"
           >
-            {all.length - shownRequests} more on {s.name}
+            {more} more on {s.name}
           </Link>
         </li>
       )}
@@ -146,7 +151,12 @@ function StudioRequestLine({
         title={`Open it on ${s.name}`}
         className="min-w-0 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="line-clamp-2 [overflow-wrap:anywhere]">{r.text}</span>
+        {/* What can be allowed here shows whole: the end of an address says whose it is. */}
+        <span
+          className={cn("[overflow-wrap:anywhere]", !r.once && "line-clamp-2")}
+        >
+          {r.text}
+        </span>
       </Link>
       <span className="flex shrink-0 items-center gap-1.5 max-sm:justify-self-end">
         <span className="mr-1 text-caption text-muted-foreground tabular-nums">
@@ -337,7 +347,9 @@ export function useStudioNotify() {
         if (!shouldNotifyStudio(s.id)) continue
         const title = `${s.name}: ${needYou(e.waiting)}`
         // An older Studio says only how many wait.
-        const request = e.requests?.[0]
+        const request = e.requests?.reduce((a, b) =>
+          Date.parse(b.at) > Date.parse(a.at) ? b : a
+        )
         const body =
           request?.text ??
           `Something new waits in ${e.name}. Open ${s.name} to answer it.`

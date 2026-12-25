@@ -59,7 +59,7 @@ import {
   type Sandbox,
   type Teammate,
 } from "@/lib/api/client"
-import { ClaimsHidden } from "@/lib/approval-claims"
+import { ClaimsHidden, useClaimApprovals } from "@/lib/approval-claims"
 import { useChat, type Chat } from "@/lib/chats"
 import {
   lastComputer,
@@ -653,6 +653,8 @@ function TerminalOnlyPage({
   const [over, setOver] = useState(false)
   const open = wide ? beside : over
   const setOpen = wide ? setBeside : setOver
+  // The panel shows them in place; closed, the top bar's button lists them.
+  useClaimApprovals(open ? waiting.map((a) => a.id) : [])
   // An open picture belongs to its session: another one shows its own list.
   const [picked, setPicked] = useState<{ of: string; picture: OpenPicture }>()
   const at = `${computerId}/${term}`

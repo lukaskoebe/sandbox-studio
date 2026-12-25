@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.55.0 — 2026-12-25
 
 - **Your other computers' Studios are part of this one.** The sidebar lists their teammates under
   yours, with who needs you and who works. Home shows the requests that wait there, and a connection
@@ -20,6 +20,10 @@
 - **The pictures of a terminal's conversation.** Those you paste, and those Claude Code looks at or makes,
   such as screenshots, are listed beside the terminal. A picture's file name in the terminal, or
   `[Image #1]`, is a link that shows it.
+- **Fixed:** the name of an environment on another computer's Studio could hold characters that aren't
+  seen and turn the text around them.
+- **Fixed:** a computer whose VM hangs while it shuts down is forced off again, once its disks are quiet.
+  Stopping it failed the first time, and deleting it failed every time.
 
 ## v0.54.0 — 2026-12-24
 

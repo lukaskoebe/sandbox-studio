@@ -453,7 +453,7 @@ func (r *Runtime) stop(ctx context.Context, name string, graceful bool) error {
 	}
 	since := r.drainStart(name)
 	stopErr := h.Stop(ctx, msb.WithStopTimeout(30*time.Second))
-	if graceful && msb.IsKind(stopErr, msb.ErrSandboxStopTimedOut) {
+	if graceful && stopTimedOut(stopErr) {
 		stopErr = r.endDrain(ctx, h, name, since, stopErr)
 	}
 	if stopErr == nil {
@@ -557,7 +557,7 @@ var removeBackoff = []time.Duration{500 * time.Millisecond, time.Second, 2 * tim
 // stillHeld reports whether msb refused to stop or remove a sandbox because something still
 // holds it: its VM process, a start or a create that hasn't let go yet, or a busy catalog.
 func stillHeld(err error) bool {
-	if msb.IsKind(err, msb.ErrSandboxStillRunning) || msb.IsKind(err, msb.ErrSandboxStopTimedOut) || catalogBusy(err) {
+	if msb.IsKind(err, msb.ErrSandboxStillRunning) || stopTimedOut(err) || catalogBusy(err) {
 		return true
 	}
 	msg := strings.ToLower(err.Error())

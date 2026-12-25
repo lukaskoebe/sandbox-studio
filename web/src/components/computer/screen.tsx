@@ -223,7 +223,6 @@ export function ComputerScreen({
           <>
             <h2 className="sr-only">{tabMeta[tab].label}</h2>
             <InTopBar>
-              {flat && !phone && <WaitingChip env={env} sandbox={sb} />}
               <OfflineOff>
                 <ComputerMenu
                   env={env}

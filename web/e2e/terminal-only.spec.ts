@@ -170,9 +170,13 @@ test("a terminal-only teammate gets a new Claude Code session beside the one tha
   await newSession(page)
   await expect(page).toHaveURL(/term=claude-2/)
   expect(await sessions()).toEqual(["claude", "claude-2"])
-  await expect(
-    page.getByRole("tablist", { name: "Terminal sessions" }).getByRole("tab")
-  ).toHaveText(["workspace", "claude", "claude 2"])
+  // In the order they were made, which the shell and the first one share when they are quick.
+  const tabs = page
+    .getByRole("tablist", { name: "Terminal sessions" })
+    .getByRole("tab")
+  await expect
+    .poll(async () => (await tabs.allTextContents()).sort())
+    .toEqual(["claude", "claude 2", "workspace"])
   await shootStyles(
     page,
     "terminal-only-new-session",
@@ -269,6 +273,29 @@ const hook = (api: Api, sb: string, event: string, pictures: unknown[]) =>
     wait: true,
   })
 
+test("a terminal-only teammate without a computer keeps a phone's bar", async ({
+  page,
+  api,
+  env,
+}) => {
+  const provider = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/providers`,
+    { name: "Claude, no computer", kind: "claude_terminal" }
+  ))!
+  const id = await addTeammate(api, env, "Bea", {
+    providerId: provider.id,
+    harness: "claude",
+    model: "",
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/e/${env}/teammates/${id}`)
+  await expect(
+    page.getByRole("navigation", { name: "Where you are" }).getByText("Bea")
+  ).toBeVisible()
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible()
+})
+
 const work = (api: Api, sb: string, paneTitle: string) =>
   api.setTerminal(sb, "claude", {
     command: "claude",
@@ -303,6 +330,17 @@ test("sessions are named by what Claude Code works on, and their pictures open b
       .getByRole("list", { name: `${name}'s threads` })
       .getByText("Fix voucher total")
   ).toBeVisible({ timeout: 15_000 })
+
+  // A look at its name, left as it is, isn't a name the user gave it: it goes on following.
+  await tab.dblclick()
+  await expect(page.getByLabel("Name of Fix voucher total")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await work(api, sb, "◐ Check the vouchers")
+  await expect(
+    sessions.getByRole("tab", { name: /Check the vouchers/ })
+  ).toBeVisible({ timeout: 15_000 })
+  await work(api, sb, "◐ Fix voucher total")
+  await expect(tab).toBeVisible({ timeout: 15_000 })
 
   // A picture the user pastes, numbered by the prompt it goes into, and one the agent looks at.
   await tab.click()
@@ -612,7 +650,12 @@ test("a request carrying the sign-in to another host waits for Allow once", asyn
   await expect(
     page.getByRole("button", { name: /^\d+ needs? you/ })
   ).toBeVisible()
+  // It says so once.
+  await expect(page.getByText(/requests? needs? you/)).toHaveCount(0)
   await page.getByRole("button", { name: "Show pictures and sign-in" }).click()
+  await expect(
+    page.getByRole("button", { name: /^\d+ needs? you/ })
+  ).toHaveCount(0)
   const card = beside(page)
     .getByRole("listitem")
     .filter({

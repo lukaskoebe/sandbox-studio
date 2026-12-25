@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/webauth"
@@ -28,7 +30,7 @@ type EnvironmentSummary struct {
 	Name    string     `json:"name"`
 	Waiting int        `json:"waiting" doc:"Requests that wait for the user's answer, without changes agents only suggest"`
 	Newest  *time.Time `json:"newest,omitempty" doc:"When the newest request that waits was made"`
-	Working int        `json:"working" doc:"Chats whose agent works now"`
+	Working int        `json:"working" doc:"Chats and terminals whose agent works now"`
 	// The lists are missing from a Studio from before them.
 	Teammates []TeammateSummary `json:"teammates,omitempty" doc:"The environment's teammates; absent from a Studio from before v0.55"`
 	Requests  []RequestSummary  `json:"requests,omitempty" doc:"The newest requests that wait, at most 20"`
@@ -41,7 +43,7 @@ type TeammateSummary struct {
 	Name    string `json:"name"`
 	Avatar  string `json:"avatar,omitempty"`
 	Waiting int    `json:"waiting,omitempty" doc:"Requests from its computers that wait for you"`
-	Working int    `json:"working,omitempty" doc:"Its chats whose agent works now"`
+	Working int    `json:"working,omitempty" doc:"Its chats and terminals whose agent works now"`
 }
 
 // RequestSummary is a request that waits, in a line, and the page that answers it.
@@ -101,6 +103,8 @@ func (v *Summary) clean() *Summary {
 			return farID.MatchString(t.ID) && t.Name != ""
 		})
 		e.Requests = cleanList(e.Requests, MaxRequests, func(r *RequestSummary) bool {
+			// A line that is cut doesn't say all there is to know.
+			r.Once = r.Once && utf8.RuneCountInString(r.Text) <= maxText
 			r.Text = cleanLine(r.Text, maxText)
 			if !farPath.MatchString(r.Path) || strings.Contains(r.Path, "//") {
 				r.Path = "/e/" + e.ID
@@ -201,6 +205,19 @@ type Refused struct {
 
 func (r *Refused) Error() string { return r.Text }
 
+// answerable reports whether the other Studio last said that the request can be answered from here:
+// for any other, once would mean more than this one time.
+func (k *conn) answerable(env, request string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.summary == nil {
+		return false
+	}
+	return slices.ContainsFunc(k.summary.Environments, func(e EnvironmentSummary) bool {
+		return e.ID == env && slices.ContainsFunc(e.Requests, func(r RequestSummary) bool { return r.ID == request && r.Once })
+	})
+}
+
 // Answer allows or denies a request that waits in another Studio, for this one time: nothing is
 // kept there. What needs a closer look, or a rule, is decided on that Studio's own pages.
 func (s *Service) Answer(ctx context.Context, id, env, request string, allow bool) error {
@@ -214,6 +231,9 @@ func (s *Service) Answer(ctx context.Context, id, env, request string, allow boo
 	l := k.up()
 	if l == nil {
 		return &Problem{Text: k.studio().Name + " isn't connected now"}
+	}
+	if !k.answerable(env, request) {
+		return &Refused{Status: http.StatusConflict, Text: "this can't be answered from here any more. Open it on " + k.studio().Name}
 	}
 	action := "deny"
 	if allow {
@@ -261,8 +281,8 @@ func (s *Service) Answer(ctx context.Context, id, env, request string, allow boo
 	if text == "" {
 		text = k.studio().Name + " didn't take the answer. Open it to see why"
 	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		status = http.StatusBadGateway // about the login there, not the one here
+	if status < 400 || status > 599 || status == http.StatusUnauthorized || status == http.StatusForbidden {
+		status = http.StatusBadGateway // about the login there, not the one here, or no answer at all
 	}
 	return &Refused{Status: status, Text: text}
 }

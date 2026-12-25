@@ -137,6 +137,9 @@ function applyControlKey(data: string): string | null {
   return data
 }
 
+/** How far a wrapped line is followed up and down from a row, to find a name that runs over. */
+const wrappedRows = 8
+
 /**
  * The links to pictures in a row of the terminal, counted from 1: the text that names one, over
  * the cells it takes. open is what a click on such a text does, or undefined where it is no link.
@@ -146,26 +149,35 @@ function pictureLinks(
   row: number,
   open: (ref: string) => (() => void) | undefined
 ): ILink[] {
-  const line = term.buffer.active.getLine(row - 1)
-  if (!line) return []
+  const buffer = term.buffer.active
+  // A path that runs over the edge goes on in the next rows: the whole of it is the name.
+  let first = row - 1
+  while (first > row - 1 - wrappedRows && buffer.getLine(first)?.isWrapped)
+    first--
   let text = ""
-  const cells: number[] = [] // the cell each character of text is in
-  for (let x = 0; x < line.length; x++) {
-    const cell = line.getCell(x)
-    if (!cell || cell.getWidth() === 0) continue // the second half of a wide one
-    const chars = cell.getChars() || " "
-    cells.push(...Array.from({ length: chars.length }, () => x))
-    text += chars
+  const cells: { x: number; y: number }[] = [] // where each character of text is
+  for (let y = first; y < first + 2 * wrappedRows; y++) {
+    const line = buffer.getLine(y)
+    if (!line || (y > first && !line.isWrapped)) break
+    for (let x = 0; x < line.length; x++) {
+      const cell = line.getCell(x)
+      if (!cell || cell.getWidth() === 0) continue // the second half of a wide one
+      const chars = cell.getChars() || " "
+      cells.push(
+        ...Array.from({ length: chars.length }, () => ({ x: x + 1, y: y + 1 }))
+      )
+      text += chars
+    }
   }
   return [...text.matchAll(pictureRefs)].flatMap((m) => {
+    const start = cells[m.index]
+    const end = cells[m.index + m[0].length - 1]
+    if (start.y > row || end.y < row) return []
     const activate = open(m[0])
     if (!activate) return []
     return {
       text: m[0],
-      range: {
-        start: { x: cells[m.index] + 1, y: row },
-        end: { x: cells[m.index + m[0].length - 1] + 1, y: row },
-      },
+      range: { start, end },
       activate: (event) => {
         event.preventDefault()
         activate()

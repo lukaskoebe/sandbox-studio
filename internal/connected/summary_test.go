@@ -107,10 +107,24 @@ func TestSummaryListsAreCleaned(t *testing.T) {
 func TestAnswerAnotherStudiosRequest(t *testing.T) {
 	f, n := newFar(t), newNear(t)
 	id := n.add(f).ID
+	k, err := n.conn(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerable := func(ids ...string) {
+		var reqs []RequestSummary
+		for _, r := range ids {
+			reqs = append(reqs, RequestSummary{ID: r, Text: "x", Once: true})
+		}
+		reqs = append(reqs, RequestSummary{ID: "push", Text: "Iris wants to push"})
+		n.setSummary(k, &Summary{Environments: []EnvironmentSummary{{ID: "main", Requests: reqs}}})
+	}
+	answerable("r1")
 	f.endLogins()
 	if err := n.Answer(t.Context(), id, "main", "r1", true); err != nil {
 		t.Fatal(err)
 	}
+	answerable("r2")
 	if err := n.Answer(t.Context(), id, "main", "r2", false); err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +135,14 @@ func TestAnswerAnotherStudiosRequest(t *testing.T) {
 		t.Errorf("decided = %q", decided)
 	}
 	var r *Refused
+	answerable("gone")
 	if err := n.Answer(t.Context(), id, "main", "gone", true); !errors.As(err, &r) || r.Status != http.StatusConflict || r.Text != "nothing waits for this any more" {
 		t.Errorf("refused = %v", err)
+	}
+	// What takes more than a line to judge is decided there.
+	answerable()
+	if err := n.Answer(t.Context(), id, "main", "push", true); !errors.As(err, &r) || r.Status != http.StatusConflict {
+		t.Errorf("a push = %v", err)
 	}
 	for _, bad := range [][3]string{{id, "main", "../x"}, {id, "a/b", "r1"}, {"nobody", "main", "r1"}} {
 		if err := n.Answer(t.Context(), bad[0], bad[1], bad[2], true); !errors.Is(err, store.ErrNotFound) {
