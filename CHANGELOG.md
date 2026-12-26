@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.56.0 — 2026-12-26
 
 - **Update an MCP server in place.** **Check for updates** on a local server's **Runtime** tab finds a
   newer version of its npm or PyPI package or its container image, and **Update** installs it. The
