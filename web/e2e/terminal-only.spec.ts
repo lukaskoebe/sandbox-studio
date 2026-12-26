@@ -627,6 +627,8 @@ test("a request carrying the sign-in to another host waits for Allow once", asyn
   api,
   env,
 }) => {
+  // The top bar counts every request that waits, those of the specs before too.
+  await api.dismissApprovals()
   const { id, sb, computer } = await terminalTeammate(api, env)
   // The shape of Claude Code's sign-in, made up: the guard knows only its shape.
   const token = `sk-ant-oat01-${"e2e".repeat(12)}`

@@ -406,7 +406,20 @@ test("a task's and the check-in thread take browser notes and mentions", async (
       >("GET", `/api/environments/${env}/sandboxes/${sb}/chats`)
     )?.find((c) => c.taskId === single.id && c.state === "idle")
   await expect.poll(async () => (await ownChat())?.title).toMatch(/ · /)
-  // A check-in: the thread it opens is "Check-ins".
+  // A check-in: the thread it opens is "Check-ins". One due while a turn runs is left out, so the
+  // runs end first.
+  await expect
+    .poll(
+      async () =>
+        (
+          await api.json<{ state: string }[]>(
+            "GET",
+            `/api/environments/${env}/sandboxes/${sb}/chats`
+          )
+        )?.some((c) => c.state === "running"),
+      { timeout: 30_000 }
+    )
+    .toBe(false)
   await api.json("PUT", `/api/environments/${env}/teammates/${tm}/heartbeat`, {
     everyHours: 1,
     fromHour: 0,
