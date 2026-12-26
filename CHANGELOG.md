@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Update an MCP server in place.** **Check for updates** on a local server's **Runtime** tab finds a
+  newer version of its npm or PyPI package or its container image, and **Update** installs it. The
+  server keeps its keys, computers, network rules and tool settings. If the new version can't be
+  installed or doesn't start, Studio goes back to the one it had. **Choose a version** installs a
+  certain one, also an older one.
+
 ## v0.55.0 — 2026-12-25
 
 - **Your other computers' Studios are part of this one.** The sidebar lists their teammates under

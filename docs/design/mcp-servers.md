@@ -579,10 +579,11 @@ open, and how it was decided:
   - **Persistence is volumes only.** `-v name:/path` and the image's `VOLUME`s are kept and shared by
     the server's processes; a host folder is refused, as no path of the user's exists in the VM.
     Nothing else is kept, and the form says so before the setup.
-  - **The same tag only.** The check for a newer image asks what the recorded tag means now. It
-    doesn't compare version tags, which follow no rule across publishers.
+  - **The same tag only,** at first. Since 2026-12-26 a check also compares version tags, but only
+    those written alike, as publishers follow no common rule ([Updates](../mcp.md#updates)).
   - **An update keeps the old image until the new one is there,** unless the disk has no room for
-    both. npm and PyPI servers have no update of this kind; theirs is a new setup.
+    both. npm and PyPI servers update too since 2026-12-26: a version that
+    fails is undone by installing the old one again.
   - **npm and PyPI stay the default** when an entry has both: their broker is half the size and their
     sign-ins reach the card.
   - **Seen in the registry** (2026-12-18, about 25 000 entries): 140 OCI packages, all with a tag in

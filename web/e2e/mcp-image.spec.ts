@@ -136,10 +136,12 @@ test("a server published as a container image is set up, keeps its digest, and i
     page.getByRole("region", { name: "Companion programs" })
   ).toHaveCount(0)
 
-  // The tag still means the same image.
-  const check = install.getByRole("button", { name: "Check for a newer image" })
+  // No later tag, and this one still means the same image.
+  const check = install.getByRole("button", { name: "Check for updates" })
   await check.click()
-  await expect(install.getByRole("status")).toContainText("No newer image")
+  await expect(install.getByRole("status")).toContainText(
+    "No newer version: the server runs 2.0.0"
+  )
   await pictures(page, info, "page", async () => {
     await install.scrollIntoViewIfNeeded()
   })
@@ -147,7 +149,8 @@ test("a server published as a container image is set up, keeps its digest, and i
   // It moves: the page shows both digests, and nothing changes before Update.
   await api.json("PUT", "/api/e2e/mcp/image", { repository, build: 2 })
   await check.click()
-  const newer = install.getByRole("group", { name: "Newer image" })
+  const newer = install.getByRole("group", { name: "Update" })
+  await expect(newer).toContainText("The tag means a newer image now.")
   await expect(newer).toContainText(first.image!.digest)
   await expect(newer).toContainText(/25 MB to download, built Nov 2, 2026/)
   await pictures(page, info, "newer", async () => {
@@ -175,18 +178,24 @@ test("a server published as a container image is set up, keeps its digest, and i
     await page.getByRole("region", { name: "Tools" }).scrollIntoViewIfNeeded()
   })
 
-  // An image that can't be pulled: the server says why, and keeps the one it has.
-  await api.json("PUT", "/api/e2e/mcp/image", { repository, build: 9 })
+  // A later tag is found. Its image can't be pulled: the server says why, and keeps the one it has.
+  await api.json("PUT", "/api/e2e/mcp/image", {
+    repository,
+    build: 9,
+    tag: "2.10.0",
+  })
   await page.getByRole("tab", { name: "Runtime" }).click()
   await check.click()
+  await expect(newer).toContainText("A newer version is available.")
+  await expect(newer).toContainText("2.10.0")
   await newer.getByRole("button", { name: "Update" }).click()
   const problem = page
     .getByText(
-      "The server still runs the image it had: docker couldn't pull the image"
+      `The update to ghcr.io/${repository}:2.10.0 failed, and the server still runs ghcr.io/${repository}:2.0.0: docker couldn't pull the image`
     )
     .first()
   await expect(problem).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText("The install failed").first()).toBeVisible()
+  await expect(page.getByText("The update failed").first()).toBeVisible()
   await pictures(page, info, "update-failed", async () => {
     await problem.scrollIntoViewIfNeeded()
   })

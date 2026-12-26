@@ -91,9 +91,15 @@ The form shows the image's digest, its size and the folders it keeps. Studio run
 - **Options:** Studio writes the `docker run` command itself. It takes the variables, the named volumes and the options that limit the container. A server that asks for more, such as `--privileged`, a folder of your computer or the Docker socket, can't be added, and the form says which option is the reason.
 - **Placeholders:** some programs trust only the certificates they bring, such as many Java ones. They can't connect when a key is a placeholder; keep the real value in the server's VM for those.
 
-To look for a newer image, open the server's **Runtime** tab and choose **Check for a newer image**. Studio asks the registry what the tag means now and shows the old and the new digest. **Update** installs the new one and lists the tools again: those whose definition changed wait for you, as always. If the new image can't be downloaded, the server usually keeps the one it has. A newer version under another tag is a new setup.
-
 Studio can't run private images, images over 2 GB to download, images with no build for this machine's kind of processor, or servers that answer over HTTP inside the container. [Companion programs](#companion-programs) and a browser sign-in don't work with an image either.
+
+### Update a local server
+
+Studio never updates a server on its own. To move one to a newer version, open its **Runtime** tab and choose **Check for updates**. Studio looks for a newer release of the npm or PyPI package, or a newer tag of the container image, and shows it beside the version you have. A tag such as `latest` has no newer one, but it can point to a newer image, and Studio finds that too.
+
+**Update** installs it. The server keeps its keys, computers, network rules and tool settings. Studio lists the tools again: those whose definition changed wait for you, as always.
+
+If the new version can't be installed or doesn't start, Studio goes back to the one you had and says why. If it needs a new setting, add that under **Extra settings** first. To go to a certain version, also an older one, use **Choose a version**.
 
 ### Sign in to a local server
 

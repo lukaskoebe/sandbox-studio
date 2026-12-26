@@ -13,6 +13,7 @@ import (
 // latest, with a program named like it, from github.com/example/<program>, except:
 //
 //   - a name ending in -missing, which neither has;
+//   - an npm package ending in -outdated, whose latest is 1.1.0;
 //   - PyPI's home-hub-mcp, whose releases need Python >=3.14,<3.15, newer than the image's;
 //   - PyPI's future-mcp, whose releases need Python >=3.99, which no Python satisfies.
 //
@@ -105,6 +106,9 @@ func (u *Upstream) serveNPM(w http.ResponseWriter, r *http.Request) {
 	}
 	if version == "latest" {
 		version = "1.0.0"
+		if strings.HasSuffix(name, "-outdated") {
+			version = "1.1.0"
+		}
 	}
 	bin := name[strings.LastIndexByte(name, '/')+1:]
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "version": version, "description": "A fake npm package.",

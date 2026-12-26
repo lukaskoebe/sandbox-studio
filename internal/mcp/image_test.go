@@ -28,6 +28,8 @@ type fakeImages struct {
 	size   int64
 	err    error
 	asked  []string
+	tags   []string
+	tagErr error
 }
 
 func (f *fakeImages) Resolve(_ context.Context, r imageref.Ref, _ bool) (imageref.Image, error) {
@@ -43,6 +45,8 @@ func (f *fakeImages) Resolve(_ context.Context, r imageref.Ref, _ bool) (imagere
 	}
 	return imageref.Image{Ref: r, Digest: d, Size: f.size, Created: time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), Volumes: []string{"/cache"}}, nil
 }
+
+func (f *fakeImages) Tags(context.Context, imageref.Ref) ([]string, error) { return f.tags, f.tagErr }
 
 func (f *fakeImages) Downloads(_ context.Context, img imageref.Image) ([]string, error) {
 	return append(img.Ref.Hosts(), "blobs.example.net"), nil
@@ -338,54 +342,72 @@ func TestImageServer(t *testing.T) {
 		t.Errorf("shown command %+v", c)
 	}
 
-	// The tag hasn't moved.
-	u, err := f.svc.CheckImage(f.ctx, m)
-	if err != nil || u.Newer || u.Tag != "2.0.0" {
+	// The tag hasn't moved, and there is no later one.
+	im.tags = []string{"1.9.0", "2.0.0", "2.0", "latest", "3.0.0-rc1"}
+	u, err := f.svc.CheckVersion(f.ctx, m, "")
+	if err != nil || u.Change != UpdateNone || u.Version != "2.0.0" || u.Note != "" {
 		t.Errorf("no newer image: %+v %v", u, err)
 	}
-	if err := f.svc.UpdateImage(f.ctx, m, digestOld); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "already") {
+	if err := f.svc.UpdateVersion(f.ctx, m, "2.0.0", digestOld); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "already") {
 		t.Errorf("the same image: %v", err)
 	}
 	// It has; an update can't be pulled, and the server keeps what it has.
 	im.set(digestNew, nil)
-	if u, err = f.svc.CheckImage(f.ctx, m); err != nil || !u.Newer || u.Current.Digest != digestOld || u.Latest.Digest != digestNew {
+	if u, err = f.svc.CheckVersion(f.ctx, m, ""); err != nil || u.Change != UpdateMoved || u.CurrentImage.Digest != digestOld || u.Image.Digest != digestNew {
 		t.Errorf("a newer image: %+v %v", u, err)
 	}
-	if err := f.svc.UpdateImage(f.ctx, m, digestOld); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "moved again") {
+	if err := f.svc.UpdateVersion(f.ctx, m, "2.0.0", digestOld); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "moved again") {
 		t.Errorf("another digest than the tag's: %v", err)
 	}
 	guest.set(func(g *fakeGuest) { g.failure, g.kept = "docker couldn't pull the image: exit status 1", true })
-	if err := f.svc.UpdateImage(f.ctx, m, digestNew); err != nil {
+	if err := f.svc.UpdateVersion(f.ctx, m, "2.0.0", digestNew); err != nil {
 		t.Fatal(err)
 	}
 	m = f.waitInstall(m.ID)
-	if m.Status != "failed" || !strings.Contains(m.StatusNote, "still runs the image it had: docker couldn't pull") || m.Install.Integrity != digestOld || m.Install.Path != in.Path {
+	if m.Status != "failed" || !strings.Contains(m.StatusNote, "the server still runs ghcr.io/acme/mcp:2.0.0: docker couldn't pull") || m.Install.Integrity != digestOld || m.Install.Path != in.Path {
 		t.Errorf("a failed update: %s %q %+v", m.Status, m.StatusNote, m.Install)
 	}
 	if got := text(call(t, f.connect("tracker", ""), "whoami", nil)); !strings.Contains(got, "args=--readonly") {
 		t.Errorf("a call after a failed update: %s", got)
 	}
-	// The next one works; the tool whose definition changed goes to the review.
+	// The next one, to a later tag, works; the tool whose definition changed goes to the review.
+	im.tags = append(im.tags, "2.10.0", "2.9.0")
+	if u, err = f.svc.CheckVersion(f.ctx, m, ""); err != nil || u.Change != UpdateNewer || u.Version != "2.10.0" {
+		t.Errorf("a later tag: %+v %v", u, err)
+	}
 	guest.set(func(g *fakeGuest) { g.failure, g.kept, g.describe = "", false, "Tells more." })
-	if err := f.svc.UpdateImage(f.ctx, m, digestNew); err != nil {
+	if err := f.svc.UpdateVersion(f.ctx, m, "2.10.0", digestNew); err != nil {
 		t.Fatal(err)
 	}
 	m = f.waitInstall(m.ID)
-	if m.Status != "ready" || m.Install.Integrity != digestNew || m.Install.Path != "ghcr.io/acme/mcp@"+digestNew {
-		t.Errorf("updated %s %q %+v", m.Status, m.StatusNote, m.Install)
+	if m.Status != "ready" || m.Install.Version != "2.10.0" || m.Install.Integrity != digestNew || m.Install.Path != "ghcr.io/acme/mcp@"+digestNew ||
+		!strings.Contains(string(m.ServerJSON), "ghcr.io/acme/mcp:2.10.0") || m.Secrets["TRACKER_TOKEN"] == "" {
+		t.Errorf("updated %s %q %+v %s", m.Status, m.StatusNote, m.Install, m.ServerJSON)
 	}
 	tools, _ := f.st.MCPTools(f.ctx, m.ID)
 	if i := slices.IndexFunc(tools, func(x store.MCPTool) bool { return x.Name == "whoami" }); i < 0 || tools[i].State != "changed" {
 		t.Errorf("tools after the update %+v", tools)
 	}
-	// An update that lost the old image too needs a reinstall, of the new one.
+	// A registry that lists no tags still says what the server's own means.
+	im.tagErr = errors.New("denied")
+	if u, err = f.svc.CheckVersion(f.ctx, m, ""); err != nil || u.Change != UpdateNone || u.Note == "" {
+		t.Errorf("without a list of tags: %+v %v", u, err)
+	}
+	// An update that lost the old image too, whose reinstall fails as well, leaves nothing running.
 	im.set(digestOld, nil)
 	guest.set(func(g *fakeGuest) { g.failure = "the image is too big for the VM's Docker disk" })
-	if err := f.svc.UpdateImage(f.ctx, m, digestOld); err != nil {
+	if u, err = f.svc.CheckVersion(f.ctx, m, "2.0.0"); err != nil || u.Change != UpdateOlder {
+		t.Errorf("an older tag: %+v %v", u, err)
+	}
+	if err := f.svc.UpdateVersion(f.ctx, m, "2.0.0", digestOld); err != nil {
 		t.Fatal(err)
 	}
-	if m = f.waitInstall(m.ID); m.Install.Path != "" || m.Install.Integrity != digestOld || !strings.HasPrefix(m.StatusNote, "The install failed: the image is too big") {
+	if m = f.waitInstall(m.ID); m.Install.Path != "" || m.Install.Version != "2.10.0" || !strings.Contains(m.StatusNote, "Installing ghcr.io/acme/mcp:2.10.0 again failed too") {
 		t.Errorf("a lost image: %q %+v", m.StatusNote, m.Install)
+	}
+	m.Install.Integrity = "" // as before a first pull
+	if err := f.st.SetMCPInstall(f.ctx, m.EnvironmentID, m.ID, m.Install, ""); err != nil {
+		t.Fatal(err)
 	}
 	// A registry that fails stops a first pull, with its reason.
 	im.set("", fmt.Errorf("%w can't be reached: timeout", imageref.ErrRegistry))

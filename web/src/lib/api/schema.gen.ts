@@ -1551,40 +1551,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/environments/{env}/mcp/{id}/image": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Installs the image the server's tag means now in place of the one it runs, as an install: what it keeps stays, and a tool whose definition changed waits for the user. A pull that fails leaves the server the image it has. 409 while an install runs, 422 when the tag moved again. */
-        post: operations["updateMCPImage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/environments/{env}/mcp/{id}/image/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Asks the registry what the tag of a server's container image means now, beside the image the server runs. Changes nothing. 422 for a server that runs no image or names it by digest, and when the registry has no image Studio can run, saying why. */
-        post: operations["checkMCPImage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/environments/{env}/mcp/{id}/install": {
         parameters: {
             query?: never;
@@ -1838,6 +1804,40 @@ export interface paths {
         post?: never;
         /** @description Drops the view the utility model wrote for a tool, or its refused answer: the tool's next call to review has it written again. 404 when it has none; a template's view can't be reset. */
         delete: operations["resetMCPToolView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Moves a package server to another version, newer or older, in the VM it has: its fields, secrets, computers, network rules, tool settings and files stay, and a tool whose definition changed waits for the user. When the version can't be installed or doesn't list its tools, Studio goes back to the one the server had. 409 while an install runs; 422 for a server that is off, for the version it runs already, and when an image's tag moved since the check. */
+        post: operations["updateMCPVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/version/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Looks up a version a package server can move to: the one given, or the newest release of its npm or PyPI package, or the highest tag of its container image written like the one it has, and what that tag means now. Changes nothing. 422 for a remote server, and when there is no such version or Studio can't run it, saying why. */
+        post: operations["checkMCPVersion"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9692,20 +9692,6 @@ export interface components {
             provider: string;
             type: string;
         };
-        ImageInBody: {
-            /** @description The image checkMCPImage found: Studio installs it only while the tag still means it */
-            digest: string;
-        };
-        ImageUpdate: {
-            current: components["schemas"]["MCPImageInfo"];
-            /** @description The image's full name */
-            image: string;
-            latest: components["schemas"]["MCPImageInfo"];
-            /** @description The tag means another image than the server runs */
-            newer: boolean;
-            /** @description The tag Studio looked up */
-            tag: string;
-        };
         ImageUsage: {
             /**
              * Format: int64
@@ -15448,6 +15434,35 @@ export interface components {
             /** @description Template specification in YAML */
             source: string;
         };
+        VersionCheck: {
+            /**
+             * @description What version is to current: none when they are the same, moved when the image's tag means another image now, other when Studio can't order the two
+             * @enum {string}
+             */
+            change: "none" | "newer" | "older" | "other" | "moved";
+            /** @description The version or tag the server runs; empty for an image named by its digest */
+            current: string;
+            /** @description The container image the server runs */
+            currentImage?: components["schemas"]["MCPImageInfo"];
+            /** @description The container image version means now */
+            image?: components["schemas"]["MCPImageInfo"];
+            /** @description What Studio couldn't look up, for the user */
+            note?: string;
+            /** @description The package's name, or the image's full one */
+            package: string;
+            /** @description The version or tag found: the one asked for, else the newest */
+            version: string;
+        };
+        VersionCheckInBody: {
+            /** @description The version or tag to look up; without it, the newest */
+            version?: string;
+        };
+        VersionInBody: {
+            /** @description For a container image, the digest checkMCPVersion found: Studio installs it only while the tag still means it */
+            digest?: string;
+            /** @description The version or tag to install */
+            version: string;
+        };
         View: {
             agent?: components["schemas"]["AgentInfo"];
             /** @description Whether the sandbox runs an older base image than new sandboxes get; a rebase onto the current base, or onto its template rebuilt on it, brings it up to date */
@@ -19360,78 +19375,6 @@ export interface operations {
             };
         };
     };
-    updateMCPImage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Environment ID */
-                env: string;
-                /** @description MCP server ID */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ImageInBody"];
-            };
-        };
-        responses: {
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MCPServerView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    checkMCPImage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Environment ID */
-                env: string;
-                /** @description MCP server ID */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ImageUpdate"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     reinstallMCPServer: {
         parameters: {
             query?: never;
@@ -20072,6 +20015,82 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateMCPVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionInBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkMCPVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionCheckInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionCheck"];
+                };
             };
             /** @description Error */
             default: {

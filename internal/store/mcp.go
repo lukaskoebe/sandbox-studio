@@ -632,6 +632,27 @@ func (s *Store) SetMCPInstall(ctx context.Context, envID, id string, in *MCPInst
 	return nil
 }
 
+// SetMCPVersion records the version a package server moved to: its server.json, its install and
+// the install's output, at once.
+func (s *Store) SetMCPVersion(ctx context.Context, envID, id string, serverJSON json.RawMessage, in *MCPInstall, log string) error {
+	install, err := installJSON(in)
+	if err != nil {
+		return err
+	}
+	if len(log) > maxInstallLog {
+		log = log[len(log)-maxInstallLog:]
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE mcp_servers SET server_json = ?, artifact = ?, install_log = ?, updated_at = ? WHERE environment_id = ? AND id = ?",
+		string(serverJSON), install, log, now(), envID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // MCPInstallLog returns the output of a package server's last install.
 func (s *Store) MCPInstallLog(ctx context.Context, envID, id string) (string, error) {
 	var log string

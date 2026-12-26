@@ -123,7 +123,7 @@ var tierLists = map[remote.Tier][]string{
 		// what Studio's own model calls cost, which its daily limits count
 		"setModelPrices",
 		// MCP servers and their sign-ins
-		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "checkMCPImage", "updateMCPImage", "setMCPToolPolicy", "resetMCPToolView",
+		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "checkMCPVersion", "updateMCPVersion", "setMCPToolPolicy", "resetMCPToolView",
 		"tryMCPTool", "setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
 		"openMCPLoginWindow", "getMCPLoginWindow", "closeMCPLoginWindow", "restartMCPCompanion", "getMCPCompanionLog",
 		"setMCPToolNote", "restartMCPServer",

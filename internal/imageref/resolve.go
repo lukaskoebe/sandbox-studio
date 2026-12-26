@@ -288,6 +288,64 @@ func (s *session) manifest(ctx context.Context, reference string) ([]byte, strin
 	return body, got, nil
 }
 
+// maxTagPages and maxTags bound a list of tags: a registry may send as few as it likes a page.
+const (
+	maxTagPages = 20
+	maxTags     = 20_000
+)
+
+// Tags are the tags of r's repository, in the registry's order, up to a bound.
+func (c *Client) Tags(ctx context.Context, r Ref) ([]string, error) {
+	s := &session{c: c, ref: r}
+	var out []string
+	query := "?n=1000"
+	for range maxTagPages {
+		resp, err := s.get(ctx, "tags/list"+query, "")
+		if err != nil {
+			return nil, err
+		}
+		body, err := s.read(resp.Body, maxManifest, "list of tags")
+		resp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		var list struct {
+			Tags []string `json:"tags"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil {
+			return nil, fmt.Errorf("%s: its list of tags doesn't parse", r.Name())
+		}
+		for _, t := range list.Tags {
+			if ValidTag(t) && len(out) < maxTags {
+				out = append(out, t)
+			}
+		}
+		// The next page is after the last tag: of its address only the query is taken.
+		next := nextQuery(resp.Header.Get("Link"))
+		if next == "" || next == query || len(out) >= maxTags {
+			break
+		}
+		query = next
+	}
+	return out, nil
+}
+
+// nextQuery is the query of a Link header's rel="next", empty without one.
+func nextQuery(link string) string {
+	for part := range strings.SplitSeq(link, ",") {
+		at, rel, ok := strings.Cut(part, ">")
+		if !ok || !strings.Contains(strings.ReplaceAll(rel, `"`, ""), "rel=next") {
+			continue
+		}
+		u, err := url.Parse(strings.TrimPrefix(strings.TrimSpace(at), "<"))
+		if err != nil || u.RawQuery == "" {
+			return ""
+		}
+		return "?" + u.Query().Encode()
+	}
+	return ""
+}
+
 func (s *session) blob(ctx context.Context, dig string, limit int64) ([]byte, error) {
 	resp, err := s.get(ctx, "blobs/"+dig, "")
 	if err != nil {

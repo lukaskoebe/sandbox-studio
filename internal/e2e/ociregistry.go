@@ -18,7 +18,8 @@ import (
 // has every repository below acme/, at every tag, for amd64 and arm64. One whose name ends in
 // -private is refused, in -s390x has no build Studio's VMs run, and in -huge is too big. PUT
 // /api/e2e/mcp/image {repository, build} moves a repository's tags to another build: 1 is the
-// first. A test names a repository of its own, so that others don't see its tags move.
+// first. With a tag, the repository lists that one too, beside 2.0.0. A test names a repository of
+// its own, so that others don't see its tags move.
 const (
 	imageHost     = "ghcr.io"
 	imageBlobHost = "pkg-containers.githubusercontent.com"
@@ -27,10 +28,11 @@ const (
 
 var images = struct {
 	mu     sync.Mutex
-	builds map[string]int    // by repository, what its tags mean; 0 is 1
-	blobs  map[string]string // by digest, every manifest and configuration answered
-	build  map[string]int    // by a manifest's digest, its build
-}{builds: map[string]int{}, blobs: map[string]string{}, build: map[string]int{}}
+	builds map[string]int      // by repository, what its tags mean; 0 is 1
+	blobs  map[string]string   // by digest, every manifest and configuration answered
+	build  map[string]int      // by a manifest's digest, its build
+	tags   map[string][]string // by repository, the tags it lists beside 2.0.0
+}{tags: map[string][]string{}, builds: map[string]int{}, blobs: map[string]string{}, build: map[string]int{}}
 
 // put keeps v as a blob and returns its descriptor.
 func putBlob(v any, mediaType string) map[string]any {
@@ -116,6 +118,10 @@ func (u *Upstream) serveImages(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	}
+	if repo, ok := strings.CutSuffix(path, "/tags/list"); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"name": repo, "tags": append([]string{"2.0.0", "latest"}, images.tags[repo]...)})
+		return true
+	}
 	if _, digest, ok := strings.Cut(path, "/blobs/"); ok {
 		if body := images.blobs[digest]; body != "" {
 			_, _ = io.WriteString(w, body)
@@ -132,6 +138,7 @@ func serveMoveImage(w http.ResponseWriter, req *http.Request) {
 	var body struct {
 		Repository string `json:"repository"`
 		Build      int    `json:"build"`
+		Tag        string `json:"tag"`
 	}
 	if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil || !strings.HasPrefix(body.Repository, "acme/") || body.Build < 1 || body.Build > 28 {
 		http.Error(w, "want {repository: acme/…, build: 1 to 28}", http.StatusBadRequest)
@@ -139,6 +146,9 @@ func serveMoveImage(w http.ResponseWriter, req *http.Request) {
 	}
 	images.mu.Lock()
 	images.builds[body.Repository] = body.Build
+	if body.Tag != "" {
+		images.tags[body.Repository] = append(images.tags[body.Repository], body.Tag)
+	}
 	images.mu.Unlock()
 	writeJSON(w, http.StatusOK, struct{}{})
 }

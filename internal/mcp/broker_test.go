@@ -114,6 +114,7 @@ type fakeGuest struct {
 	logs      map[string]string                       // computer → its stderr, for MCPLog
 	ports     map[int]func(broker string, c net.Conn) // what listens on the VM's loopback
 	onOpen    func(agentproto.StartMCP)               // runs as a process starts
+	broken    string                                  // a version whose processes don't start
 	image     string                                  // the image the last install pulled
 	slow      time.Duration                           // a process answers after this long, loading data first
 	// made is what the install makes of each companion, by name (companions_test.go).
@@ -202,6 +203,12 @@ func (g *fakeGuest) OpenMCP(_ context.Context, _ string, req agentproto.StartMCP
 	}
 	if onOpen != nil {
 		onOpen(req)
+	}
+	g.mu.Lock()
+	broken := g.broken != "" && g.installs[len(g.installs)-1].Version == g.broken
+	g.mu.Unlock()
+	if broken {
+		return nil, errors.New("the program ended: exit status 1")
 	}
 	g.mu.Lock()
 	if g.limit > 0 && g.open >= g.limit {

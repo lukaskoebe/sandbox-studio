@@ -40,6 +40,10 @@ func (f *tagged) Resolve(_ context.Context, r imageref.Ref, _ bool) (imageref.Im
 	return imageref.Image{Ref: r, Digest: f.digest.Load().(string), Size: 24 << 20, Volumes: []string{"/data"}}, nil
 }
 
+func (f *tagged) Tags(context.Context, imageref.Ref) ([]string, error) {
+	return []string{"2.0.0"}, nil
+}
+
 func (f *tagged) Downloads(context.Context, imageref.Image) ([]string, error) { return nil, nil }
 
 // A server published as a container image is set up from its server.json, its view names the
@@ -86,29 +90,30 @@ func TestMCPImage(t *testing.T) {
 	}
 
 	// The same tag, the same image: nothing newer.
-	check := func() mcp.ImageUpdate {
+	check := func() mcp.VersionCheck {
 		t.Helper()
-		rec := do(h, "POST", base+"/"+id+"/image/check", "")
+		rec := do(h, "POST", base+"/"+id+"/version/check", `{}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("check: %d %s", rec.Code, rec.Body)
 		}
-		return decode[mcp.ImageUpdate](t, rec)
+		return decode[mcp.VersionCheck](t, rec)
 	}
-	if u := check(); u.Newer || u.Tag != "2.0.0" || u.Image != "ghcr.io/acme/mcp" {
+	if u := check(); u.Change != "none" || u.Version != "2.0.0" || u.Package != "ghcr.io/acme/mcp" {
 		t.Fatalf("check: %+v", u)
 	}
 	images.digest.Store(second)
-	if u := check(); !u.Newer || u.Current.Digest != first || u.Latest.Digest != second {
+	if u := check(); u.Change != "moved" || u.CurrentImage.Digest != first || u.Image.Digest != second {
 		t.Fatalf("check after the tag moved: %+v", u)
 	}
 	// Only the image the user saw installs.
-	if rec := do(h, "POST", base+"/"+id+"/image", `{"digest":"sha256:`+strings.Repeat("c", 64)+`"}`); rec.Code != http.StatusUnprocessableEntity {
+	if rec := do(h, "POST", base+"/"+id+"/version", `{"version":"2.0.0","digest":"sha256:`+strings.Repeat("c", 64)+`"}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("another digest: %d %s", rec.Code, rec.Body)
 	}
-	if rec := do(h, "POST", base+"/"+id+"/image", `{"digest":"`+second+`"}`); rec.Code != http.StatusAccepted {
+	if rec := do(h, "POST", base+"/"+id+"/version", `{"version":"2.0.0","digest":"`+second+`"}`); rec.Code != http.StatusAccepted {
 		t.Fatalf("update: %d %s", rec.Code, rec.Body)
 	}
-	if v := settled(env.ID, id); v.Image.Digest != second {
+	// No VM starts here, so the update fails and the server's entry stays.
+	if v := settled(env.ID, id); v.Image.Digest != first || !strings.HasPrefix(v.StatusNote, "The update to the newer image of ghcr.io/acme/mcp:2.0.0 failed: ") {
 		t.Fatalf("after the update: %+v", v.Image)
 	}
 

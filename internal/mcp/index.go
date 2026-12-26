@@ -78,6 +78,13 @@ func (x *Index) now() time.Time {
 	return time.Now()
 }
 
+// forget drops the answers kept, for a look the user asked for.
+func (x *Index) forget() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.cache, x.cached = nil, 0
+}
+
 func (x *Index) client() *http.Client {
 	if x.HTTPClient != nil {
 		return x.HTTPClient

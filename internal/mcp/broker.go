@@ -148,13 +148,19 @@ func (s *Service) downloadsDone(mcpID string) {
 }
 
 // startInstall installs a package server in the background (install).
-func (s *Service) startInstall(m store.MCPServer) error {
+func (s *Service) startInstall(m store.MCPServer) error { return s.startJob(m, false) }
+
+// startUpdate installs m, a server's next version, in the background. The store has the old one
+// until the new one works; if it doesn't, the old one stays, or is installed again.
+func (s *Service) startUpdate(m store.MCPServer) error { return s.startJob(m, true) }
+
+func (s *Service) startJob(m store.MCPServer, update bool) error {
 	s.mu.Lock()
 	if s.brokers.installs[m.ID] != nil {
 		s.mu.Unlock()
 		return ErrInstalling
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), installTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
 	job := &installJob{cancel: cancel, done: make(chan struct{})}
 	if s.brokers.installs == nil {
 		s.brokers.installs = map[string]*installJob{}
@@ -171,11 +177,29 @@ func (s *Service) startInstall(m store.MCPServer) error {
 			// A page that looked as the status changed still found the install running.
 			s.publish(m.EnvironmentID, m.ID)
 		}()
-		if err := s.install(ctx, m); err != nil {
+		err := s.runInstall(ctx, m, update)
+		var failed *updateError
+		if errors.As(err, &failed) {
+			err = s.undoUpdate(ctx, m, failed)
+		}
+		if err != nil {
 			s.log().Warn("installing an MCP server", "mcp", m.Slug, "err", err)
 		}
 	}()
 	return nil
+}
+
+// runInstall is one install of a server's running job, within installTimeout.
+func (s *Service) runInstall(ctx context.Context, m store.MCPServer, update bool) error {
+	s.mu.Lock()
+	if job := s.brokers.installs[m.ID]; job != nil {
+		job.downloaded.Store(false)
+		job.hosts = nil
+	}
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, installTimeout)
+	defer cancel()
+	return s.install(ctx, m, update)
 }
 
 // stopInstall ends a server's running install, if any, and waits for it.
@@ -191,31 +215,47 @@ func (s *Service) stopInstall(mcpID string) {
 
 // install installs a package server in its broker VM and lists its tools. The first install
 // pins the package's integrity and the tools as a setup does; a reinstall must find the same
-// files, and compares the tools as a session does. The VM stops again afterwards.
-func (s *Service) install(ctx context.Context, m store.MCPServer) error {
-	if s.Brokers == nil || s.Guest == nil {
-		return s.installFailed(ctx, m, *m.Install, errNoBrokers, "")
-	}
+// files, and compares the tools as a session does. The VM stops again afterwards. With update,
+// m is another version than the store has: it is recorded once it listed its tools, and a
+// failure before that records nothing and is an updateError.
+func (s *Service) install(ctx context.Context, m store.MCPServer, update bool) error {
 	in := *m.Install
+	gone := false // the VM lost what the server had installed
+	// failed ends an install after which nothing runs; kept one that may have left what was there.
+	failed := func(err error, log string) error {
+		if update {
+			return &updateError{err: err, log: log, gone: gone}
+		}
+		return s.installFailed(ctx, m, in, err, log)
+	}
+	kept := func(err error, log string) error {
+		if update {
+			return &updateError{err: err, log: log, gone: gone}
+		}
+		return s.updateFailed(ctx, m, in, err, log)
+	}
+	if s.Brokers == nil || s.Guest == nil {
+		return failed(errNoBrokers, "")
+	}
 	image := IsImage(m)
 	if image {
 		s.setStatus(ctx, m, "installing", "Looking up the image "+in.Package)
 		if err := s.prepareImage(ctx, m, &in); err != nil {
-			return s.updateFailed(ctx, m, in, err, "")
+			return kept(err, "")
 		}
 	}
 	// A release that needs a Python Studio can't offer fails before the VM starts.
 	if err := s.installPython(ctx, m, &in); err != nil {
-		return s.installFailed(ctx, m, in, err, "")
+		return failed(err, "")
 	}
 	s.setStatus(ctx, m, "installing", "Starting the broker VM")
 	sb, err := s.broker(ctx, m)
 	if err != nil {
-		return s.updateFailed(ctx, m, in, fmt.Errorf("Studio couldn't start the broker VM: %w", err), "")
+		return kept(fmt.Errorf("Studio couldn't start the broker VM: %w", err), "")
 	}
 	req, err := installRequest(m.Slug, in, m.Companions)
 	if err != nil {
-		return s.installFailed(ctx, m, in, err, "")
+		return failed(err, "")
 	}
 	if len(req.Companions) > 0 {
 		s.setStatus(ctx, m, "installing", "Looking up the companion programs' downloads")
@@ -233,17 +273,18 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	if why := pythonNote(in); why != "" {
 		res.Log = "Sandbox Studio: " + why + ".\n" + res.Log
 	}
+	gone = !res.Kept
 	if err != nil {
-		return s.updateFailed(ctx, m, in, err, "")
+		return kept(err, "")
 	}
 	if res.Failure != "" && res.Kept {
-		return s.updateFailed(ctx, m, in, errors.New(res.Failure), res.Log)
+		return kept(errors.New(res.Failure), res.Log)
 	}
 	if res.Failure != "" {
-		return s.installFailed(ctx, m, in, errors.New(res.Failure), res.Log)
+		return failed(errors.New(res.Failure), res.Log)
 	}
 	if in.Integrity != "" && !sameIntegrity(in.Registry, in.Integrity, res.Integrity) {
-		return s.installFailed(ctx, m, in, fmt.Errorf("the package's files differ from those pinned at the first install, so Studio doesn't run them. "+
+		return failed(fmt.Errorf("the package's files differ from those pinned at the first install, so Studio doesn't run them. "+
 			"Remove the server and set it up again to trust the new files"), res.Log+"\nPinned: "+in.Integrity+"\nFound:  "+res.Integrity+"\n")
 	}
 	if in.Integrity == "" {
@@ -251,19 +292,36 @@ func (s *Service) install(ctx context.Context, m store.MCPServer) error {
 	}
 	pins, err := companionPins(m.Companions, res.Companions)
 	if err != nil {
-		return s.installFailed(ctx, m, in, err, res.Log)
+		return failed(err, res.Log)
 	}
 	in.Companions = pins
 	in.Path, in.At = res.Program, time.Now().UTC().Truncate(time.Second)
-	if err := s.Store.SetMCPInstall(ctx, m.EnvironmentID, m.ID, &in, res.Log); err != nil {
-		return err
+	if !update {
+		if err := s.Store.SetMCPInstall(ctx, m.EnvironmentID, m.ID, &in, res.Log); err != nil {
+			return err
+		}
 	}
 	s.setStatus(ctx, m, "installing", "Listing the tools")
 	fresh, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
 	if err != nil {
 		return err
 	}
+	if update {
+		// The settings are the store's: the user may have changed one meanwhile.
+		if fresh.ServerJSON, err = setVersion(fresh.ServerJSON, fresh.Target, in.Version); err != nil {
+			return failed(err, res.Log)
+		}
+		fresh.Install = &in
+	}
 	listed, err := s.listUpstream(ctx, fresh)
+	if err != nil && update && len(fresh.Companions) == 0 {
+		return failed(fmt.Errorf("it doesn't list its tools: %w", err), res.Log)
+	}
+	if update {
+		if err := s.Store.SetMCPVersion(ctx, m.EnvironmentID, m.ID, fresh.ServerJSON, &in, res.Log); err != nil {
+			return failed(err, res.Log)
+		}
+	}
 	if err != nil {
 		if len(fresh.Companions) > 0 {
 			// A companion may wait for the user, as for a sign-in on its terminal: the VM stays up
@@ -317,7 +375,7 @@ func (s *Service) installFailed(ctx context.Context, m store.MCPServer, in store
 }
 
 // updateFailed records an install that failed with what the server had installed still in its
-// VM, as when a newer container image can't be pulled: the server goes on with that. Any other
+// VM, as when a container image can't be pulled again: the server goes on with that. Any other
 // failed for good.
 func (s *Service) updateFailed(ctx context.Context, m store.MCPServer, in store.MCPInstall, err error, log string) error {
 	had, serr := s.Store.MCPServer(context.WithoutCancel(ctx), m.EnvironmentID, m.ID)
@@ -327,12 +385,18 @@ func (s *Service) updateFailed(ctx context.Context, m store.MCPServer, in store.
 	return s.installEnded(ctx, m, *had.Install, "The install failed, and the server still runs the image it had: ", err, log)
 }
 
+// endReason is an install's error in words for the user.
+func endReason(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("it took longer than %d minutes or was stopped", int(installTimeout.Minutes()))
+	}
+	return err
+}
+
 // installEnded records why an install failed, and in, what the server has now.
 func (s *Service) installEnded(ctx context.Context, m store.MCPServer, in store.MCPInstall, note string, err error, log string) error {
 	ctx = context.WithoutCancel(ctx)
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		err = fmt.Errorf("it took longer than %d minutes or was stopped", int(installTimeout.Minutes()))
-	}
+	err = endReason(err)
 	log = strings.TrimRight(log, "\n")
 	if log != "" {
 		log += "\n"

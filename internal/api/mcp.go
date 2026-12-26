@@ -425,40 +425,49 @@ func (s *Server) registerMCP(api huma.API) {
 		return &struct{ Body MCPServerView }{v}, apiError(err)
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "checkMCPImage", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/image/check", Tags: tags,
-		Description: "Asks the registry what the tag of a server's container image means now, beside the image the server runs. Changes nothing. " +
-			"422 for a server that runs no image or names it by digest, and when the registry has no image Studio can run, saying why.",
-	}, func(ctx context.Context, in *mcpPath) (*struct{ Body mcp.ImageUpdate }, error) {
-		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
-		if err != nil {
-			return nil, err
-		}
-		u, err := svc.CheckImage(ctx, m)
-		if err != nil {
-			return nil, mcpError(err)
-		}
-		return &struct{ Body mcp.ImageUpdate }{u}, nil
-	})
-
-	type imageIn struct {
+	type versionCheckIn struct {
 		Env  string `path:"env" doc:"Environment ID"`
 		ID   string `path:"id" doc:"MCP server ID"`
 		Body struct {
-			Digest string `json:"digest" minLength:"71" maxLength:"71" doc:"The image checkMCPImage found: Studio installs it only while the tag still means it"`
+			Version string `json:"version,omitempty" maxLength:"128" doc:"The version or tag to look up; without it, the newest"`
 		}
 	}
 	huma.Register(api, huma.Operation{
-		OperationID: "updateMCPImage", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/image", Tags: tags,
-		DefaultStatus: http.StatusAccepted,
-		Description: "Installs the image the server's tag means now in place of the one it runs, as an install: what it keeps stays, and a tool whose definition changed " +
-			"waits for the user. A pull that fails leaves the server the image it has. 409 while an install runs, 422 when the tag moved again.",
-	}, func(ctx context.Context, in *imageIn) (*struct{ Body MCPServerView }, error) {
+		OperationID: "checkMCPVersion", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/version/check", Tags: tags,
+		Description: "Looks up a version a package server can move to: the one given, or the newest release of its npm or PyPI package, or the highest tag of its container image " +
+			"written like the one it has, and what that tag means now. Changes nothing. 422 for a remote server, and when there is no such version or Studio can't run it, saying why.",
+	}, func(ctx context.Context, in *versionCheckIn) (*struct{ Body mcp.VersionCheck }, error) {
 		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		if err := svc.UpdateImage(ctx, m, in.Body.Digest); err != nil {
+		v, err := svc.CheckVersion(ctx, m, in.Body.Version)
+		if err != nil {
+			return nil, mcpError(err)
+		}
+		return &struct{ Body mcp.VersionCheck }{v}, nil
+	})
+
+	type versionIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		ID   string `path:"id" doc:"MCP server ID"`
+		Body struct {
+			Version string `json:"version" minLength:"1" maxLength:"128" doc:"The version or tag to install"`
+			Digest  string `json:"digest,omitempty" maxLength:"71" doc:"For a container image, the digest checkMCPVersion found: Studio installs it only while the tag still means it"`
+		}
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "updateMCPVersion", Method: http.MethodPost, Path: "/api/environments/{env}/mcp/{id}/version", Tags: tags,
+		DefaultStatus: http.StatusAccepted,
+		Description: "Moves a package server to another version, newer or older, in the VM it has: its fields, secrets, computers, network rules, tool settings and files stay, " +
+			"and a tool whose definition changed waits for the user. When the version can't be installed or doesn't list its tools, Studio goes back to the one the server had. " +
+			"409 while an install runs; 422 for a server that is off, for the version it runs already, and when an image's tag moved since the check.",
+	}, func(ctx context.Context, in *versionIn) (*struct{ Body MCPServerView }, error) {
+		svc, m, err := s.mcpServer(ctx, in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := svc.UpdateVersion(ctx, m, in.Body.Version, in.Body.Digest); err != nil {
 			return nil, mcpError(err)
 		}
 		if m, err = s.Store.MCPServer(ctx, in.Env, in.ID); err != nil {

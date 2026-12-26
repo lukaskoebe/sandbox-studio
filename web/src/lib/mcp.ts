@@ -13,6 +13,8 @@ export type McpParsed = components["schemas"]["MCPParsed"]
 export type McpPackage = components["schemas"]["MCPPackage"]
 /** A container image a server runs, as its registry describes it. */
 export type McpImage = components["schemas"]["MCPImageInfo"]
+/** The version a package server runs, and the one it can move to. */
+export type McpVersionCheck = components["schemas"]["VersionCheck"]
 /** What Studio installs and runs for a package server. */
 export type McpCommand = components["schemas"]["Command"]
 export type McpCompanion = components["schemas"]["MCPCompanion"]

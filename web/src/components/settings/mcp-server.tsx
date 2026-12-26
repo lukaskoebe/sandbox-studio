@@ -30,7 +30,7 @@ import {
   extrasOf,
   extrasProblem,
 } from "@/components/mcp/extras"
-import { ImageRows, ImageUpdate } from "@/components/mcp/image"
+import { ImageRows } from "@/components/mcp/image"
 import {
   InstallLog,
   PackageCommand,
@@ -46,6 +46,7 @@ import {
 } from "@/components/mcp/problems"
 import { ServerTools, useServerTools } from "@/components/mcp/server-tools"
 import { refreshMcp } from "@/components/mcp/tools"
+import { VersionUpdate } from "@/components/mcp/update"
 import { CountPill } from "@/components/count-pill"
 import { Ident } from "@/components/ident"
 import { BrokerSignInSection } from "@/components/mcp/broker-sign-in"
@@ -330,7 +331,7 @@ function Install({ env, server: m }: { env: string; server: McpServer }) {
             </>
           )}
         </dl>
-        {m.image && install.version && <ImageUpdate env={env} server={m} />}
+        <VersionUpdate env={env} server={m} />
         {m.command && <PackageCommand command={m.command} />}
         <InstallLog env={env} server={m} />
       </div>

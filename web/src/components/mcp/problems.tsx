@@ -128,14 +128,18 @@ function problemsOf(
         {label}
       </Button>
     )
-  // A failed update of a container image leaves the server the image it had.
+  // A failed update leaves the server the version it had, or Studio installs that one again.
   const kept =
-    !f && !!m.image && /^The install failed, and /.test(m.statusNote ?? "")
-  if (m.status === "failed" && pkg && (!m.install?.at || kept)) {
+    !f &&
+    /^The (install|update to .+?) failed, and the server /.test(
+      m.statusNote ?? ""
+    )
+  const updated = !f && /^The update to /.test(m.statusNote ?? "")
+  if (m.status === "failed" && pkg && (!m.install?.at || kept || updated)) {
     out.push({
       key: "install",
       status: "failed",
-      title: "The install failed",
+      title: updated ? "The update failed" : "The install failed",
       // Its note starts with the same words.
       detail:
         m.statusNote

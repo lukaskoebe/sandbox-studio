@@ -253,3 +253,27 @@ func TestParseChallenge(t *testing.T) {
 		t.Errorf("challenge = %v", got)
 	}
 }
+
+// A repository's tags come page by page, from the registry alone.
+func TestTags(t *testing.T) {
+	f := &fakeRegistry{}
+	f.needToken("ghcr.io/v2/acme/mcp/tags/list", func(r *http.Request) *http.Response {
+		if r.URL.Query().Get("last") == "v2" {
+			return answer(200, `{"tags":["v3","not a tag"]}`, nil)
+		}
+		return answer(200, `{"tags":["v1","v2"]}`, map[string]string{"Link": `<https://elsewhere.example/v2/x/tags/list?last=v2&n=1000>; rel="next"`})
+	})
+	c := &Client{Transport: f, Arch: "amd64"}
+	got, err := c.Tags(context.Background(), mustParse(t, "ghcr.io/acme/mcp:v1"))
+	if err != nil || !slices.Equal(got, []string{"v1", "v2", "v3"}) {
+		t.Errorf("tags %v %v", got, err)
+	}
+	for _, r := range f.asked {
+		if r.URL.Host == "elsewhere.example" {
+			t.Error("followed a page's address to another host")
+		}
+	}
+	if _, err := c.Tags(context.Background(), mustParse(t, "ghcr.io/acme/none:v1")); err == nil {
+		t.Error("a repository that isn't there has tags")
+	}
+}

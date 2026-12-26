@@ -513,6 +513,29 @@ server's page has an Install section on its Runtime tab: the state with the stat
 the command, **Reinstall**, and a **Log** that reads `GET /mcp/{id}/log` when opened. Setup
 changes a field's mode (`placeholders` on `PATCH`).
 
+### Updates
+
+A server moves to another version of its package in place (`internal/mcp/update.go`). Its fields,
+secrets, computers, extra settings, network rules, tool settings, limits and the VM's files stay;
+only the version in its server.json and what the install pinned change. Nothing looks on its own.
+
+- **Check for updates** on the Runtime tab (`POST /mcp/{id}/version/check`) finds the newest: npm's
+  `latest` or PyPI's latest release, when it is later than the one installed, and for an image the
+  highest tag written like the one it has (`v1.4.0` → `v1.10.0`, `3.12-alpine` → `3.13-alpine`:
+  the same prefix, number of parts and variant). A tag that is no version, such as `latest` or `7`,
+  or that has no later one, is looked up again, as it may mean another image now (`moved`). A
+  registry that doesn't list its tags still answers for the server's own.
+- **Choose a version** looks up the one typed, which may be older.
+- **Update** (`POST /mcp/{id}/version`) installs the version shown, with new pins. The tools are
+  listed again, and changed ones wait for the user as at any other time.
+
+The store keeps the old version until the new one listed its tools. If it can't be installed, or
+its program doesn't list any, Studio installs the old version again and the server goes on with
+it; the server's page says why the update failed, and the install log has the output. A server
+with companions is the exception: one may wait for a sign-in in its terminal, so the new version
+stays and **Test** lists its tools. When a new version needs a setting the server.json doesn't
+have, add it first under [Extra settings](#extra-settings). A server that is off can't be updated.
+
 ### Container images
 
 Many servers are published only as a container image: a `server.json` package of `registryType`
@@ -572,13 +595,11 @@ like set. A program that reads none of them doesn't work in placeholder mode: Ja
 binaries with their own list of roots, and an image that sets these variables itself. Use the real
 value for such a server.
 
-**A newer image.** A tag can move. Nothing looks on its own: **Check for a newer image** on the
-Runtime tab (`POST /mcp/{id}/image/check`) asks what the tag means now and shows both digests, and
-**Update** (`POST /mcp/{id}/image`) installs the one shown; if the tag moved again in between, it
-says so. The guest pulls the new image, then removes the old one, or removes it first when the disk
+**A newer image.** A tag can move, and a later one can appear: see [Updates](#updates). The digest
+shown is the one installed; if the tag moved again in between, Studio says so. The guest pulls the new image, then removes the old one, or removes it first when the disk
 can't hold both. A pull that fails leaves the old image in place and running. The tools are then
-listed, and changed ones wait for you, as for any server. An image named by digest has no newer
-one. A newer version under another tag is a new setup. Removed images free room on the broker's
+listed, and changed ones wait for you, as for any server. For an image named by digest,
+the user chooses a tag. Removed images free room on the broker's
 Docker disk; the disk's file on the host keeps its size until the server is deleted.
 
 **Not supported:** images that need a login; a registry on the local network or on another port;
@@ -864,7 +885,7 @@ Four tabs; `?tab=` keeps one, Tools without it:
   whole description, the [note](#notes-on-tools), Treat as read and the tool's sentence.
 - **Access**: Sign-in, the broker's sign-in, Computers, CLI usage and Limits.
 - **Runtime**: the package, image or address, the slug agents call at `mcp.studio.internal`,
-  Install (for an image with its digest, what it keeps and Check for a newer image), the broker
+  Install (for an image with its digest, what it keeps and Check for updates), the broker
   VM, Companion programs (not for an image) and Setup.
 - **Calls**: the recent calls (Caller: the computer, or You) and the watches.
 
@@ -1396,8 +1417,8 @@ Under `/api/environments/{env}`:
 | `POST /mcp/parse` | reads a source for the form: the suggested slug and title, the environment's next free ones ([Instances](#setting-a-server-up)), the remotes and packages with their fields, which fields the JSON already filled, a package's `command`, or why it can't be used (`unusable`). Echoes no value |
 | `GET`, `PATCH`, `DELETE /mcp/{id}` | `PATCH` takes `title`, `off`, `values`, `secretIds`, `secretFields`, `placeholders`, `companions` (the whole list), `scripting`, `limits` (`{reads, writes, day}`, 0 the default) and a package server's `stopIdleMinutes` ([Stop when idle for](#local-servers)). A server has `limitDefaults`, `scriptingDefaults` and `effectiveLimits`. A package server has `transport` `stdio`, `install`, `command`, `placeholderHosts`, `installing`, `companions`, `companionStates` (each one's `state`, `code`, `error`, `restarts`, `started`, `next`, `program` and `sha256`) and `stopIdleMinutes`, and in `GET` alone `broker` (`state`, `processes`, `stopsAt`, `heldBy`) |
 | `POST /mcp/{id}/install` | reinstalls a package server: 202; 409 while an install runs, 422 for a remote server |
-| `POST /mcp/{id}/image/check` | what the tag of a server's [container image](#container-images) means now: `{image, tag, newer, current, latest}`; changes nothing. 422 for a server without one, one named by digest, or a registry that has nothing Studio can run |
-| `POST /mcp/{id}/image` | `{digest}`: installs the image the check found: 202; 409 while an install runs, 422 when the tag moved again |
+| `POST /mcp/{id}/version/check` | `{version?}`: the version given, or the newest a package server can [move to](#updates): `{package, current, version, change, currentImage, image, note}`; changes nothing. 422 for a remote server, or a version that isn't there or can't run |
+| `POST /mcp/{id}/version` | `{version, digest?}`: moves the server to it, an image's as the check's digest: 202; 409 while an install runs, 422 when it runs that version already, is off, or the tag moved again |
 | `POST /mcp/{id}/stop` | **Stop now**: stops a package server's broker VM with its processes: 204; 409 while an install runs, 422 for a remote server or while a companion in `keep` mode holds the VM up |
 | `GET /mcp/{id}/log` | a package server's last install output (`install`), and its processes' stderr while the broker runs (`processes`, by computer) |
 | `POST /mcp/{id}/companions/{name}/restart` | starts a [companion](#companion-programs) again at once; while the broker is stopped, starts the broker with all the server's companions. Answers the server; 409 while an install runs, 422 when the server is off or the companion waits for a reinstall |

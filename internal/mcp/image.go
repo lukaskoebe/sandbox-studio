@@ -22,13 +22,14 @@ import (
 // A server published as a container image (docs/mcp.md#container-images) runs in the Docker of
 // its broker VM. Studio resolves the image's tag to a digest at its registry, records both, and
 // installs and runs the digest; a tag that moves changes nothing until the user updates the
-// server (image_update.go). Of a server.json's runtimeArguments Studio honours what names the
+// server (update.go). Of a server.json's runtimeArguments Studio honours what names the
 // container's variables and data folders and what narrows it, and refuses what widens it.
 
 // Images resolves container images at their registries (imageref.Client).
 type Images interface {
 	Resolve(ctx context.Context, r imageref.Ref, fresh bool) (imageref.Image, error)
 	Downloads(ctx context.Context, img imageref.Image) ([]string, error)
+	Tags(ctx context.Context, r imageref.Ref) ([]string, error)
 }
 
 // NewImages resolves images for this computer's VMs, at registries on public addresses only.
