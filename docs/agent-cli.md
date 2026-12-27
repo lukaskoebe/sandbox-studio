@@ -483,8 +483,8 @@ again only when its [restart policy](#restarting) says so.
   the computer, name, command, directory, port, the chat and teammate that started it (the
   calling chat, as the guest reports it, when it is a chat of this computer), and its state:
   running, exited (with its code, or the signal that ended it), stopped (by the user or the
-  agent), or ended (its computer stopped, it stopped unexpectedly, or its guest agent no longer
-  knew it). Ended jobs are
+  agent), or ended (its computer stopped, it stopped unexpectedly, the machine ran out of
+  memory and ended it, or its guest agent no longer knew it). Ended jobs are
   kept a week, ones that start again until they do; of one that started again the lists show the
   newest run. `studio job list` shows the running ones and the ones that ended in the last day.
 - **The news.** A job whose program exits by itself, or that its guest agent no longer knows,
@@ -546,11 +546,15 @@ kept then.
   didn't make (`internal/sandboxes/stops.go`): the guest agent disconnected on its own
   (`agentchan.Hub.OnDisconnect`) while no stop of Studio's (Stop, rebase, resize, a checkpoint
   restore, moving disks: `Manager.haltVM` marks the VM, a mutation holds the sandbox) was under
-  way, and the VM was then found stopped, as when the host's out-of-memory killer ends it. It
+  way, and the VM was then found stopped. It
   is logged as a warning with the sandbox, and its jobs end as "its computer stopped
   unexpectedly" (`endReason: unexpected`), as do the harness's background tasks that ended with
-  it; a stop of Studio's ends those as "its computer stopped". `studio doctor`'s `oom` check
-  warns about an earlyoom that would pick the VMs.
+  it; a stop of Studio's ends those as "its computer stopped". On Linux Studio then looks in
+  the system's journal for the out-of-memory killer that ended the VM, the kernel's or earlyoom
+  (`internal/oomkill`, read by users in the `adm`, `wheel` or `systemd-journal` group). When
+  the journal names it, the log, the jobs (`endReason: memory`) and the computer's page say that the
+  machine ran out of memory (`stopReason` of the sandbox, kept in memory until it runs again or
+  Studio restarts). `studio doctor`'s `oom` check warns about an earlyoom that would pick the VMs.
 - **The guest agent restarts** (an update, a crash). It kills the process groups of the jobs
   its earlier run left (their output had nowhere to go), and Studio ends their records as gone.
 - An older guest agent, from before jobs, answers that it doesn't know them: the command says

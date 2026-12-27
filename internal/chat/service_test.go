@@ -1609,7 +1609,7 @@ func TestEndBackground(t *testing.T) {
 // A harness's tasks that end with their agent say whether its computer stopped, and how; so do
 // jobs.
 func TestEndsWithTheComputer(t *testing.T) {
-	for cause, want := range map[string]string{"studio": store.JobEndComputer, "unexpected": store.JobEndUnexpected, "": EndAgent} {
+	for cause, want := range map[string]string{"studio": store.JobEndComputer, "unexpected": store.JobEndUnexpected, "memory": store.JobEndMemory, "": EndAgent} {
 		s := &Service{StopCause: func(context.Context, string, time.Duration) string { return cause }}
 		if got := s.agentEnd("sb1"); got != want {
 			t.Errorf("cause %q: %q, want %q", cause, got, want)
@@ -1622,6 +1622,8 @@ func TestEndsWithTheComputer(t *testing.T) {
 		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndUnexpected, Seconds: 60}: `Claude Code's task "npm run dev" ended because its computer stopped unexpectedly, after 1 min`,
 		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndComputer, Seconds: 60}:   `Claude Code's task "npm run dev" ended as its computer stopped, after 1 min`,
 		{Name: "web", State: store.JobEnded, EndReason: store.JobEndUnexpected, Seconds: 60}:                     "Job web ended because its computer stopped unexpectedly, after 1 min",
+		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndMemory, Seconds: 60}:     `Claude Code's task "npm run dev" ended because this machine ran out of memory and ended its computer, after 1 min`,
+		{Name: "web", State: store.JobEnded, EndReason: store.JobEndMemory, Seconds: 60}:                         "Job web ended because this machine ran out of memory and ended its computer, after 1 min",
 	} {
 		if got := m.Text(); got != want {
 			t.Errorf("%+v: %q", m, got)

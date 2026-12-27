@@ -147,7 +147,7 @@ type Service struct {
 	// have. A checkpoint schedule that runs after every task takes one then.
 	OnTaskDone func(sandboxID string)
 	// StopCause says why a sandbox's computer stopped, waiting up to wait to know
-	// (sandboxes.Manager): "studio", "unexpected", or "" while it runs or nothing is known. The
+	// (sandboxes.Manager): "studio", "unexpected", "memory", or "" while it runs or nothing is known. The
 	// end of a harness's background tasks says it. Nil: they end with their agent.
 	StopCause func(ctx context.Context, sandboxID string, wait time.Duration) string
 	// OnTurnEnd, when set, is told that a turn of a chat ended, before the chat is idle again,
@@ -1522,8 +1522,8 @@ const EndAgent = "agent"
 const stopCauseWait = 5 * time.Second
 
 // agentEnd is why the agent of a chat in sandboxID ended, for its harness's tasks: its computer
-// stopped, by Studio (store.JobEndComputer) or unexpectedly (store.JobEndUnexpected), or the
-// agent alone (EndAgent).
+// stopped, by Studio (store.JobEndComputer), unexpectedly (store.JobEndUnexpected) or for want of
+// memory (store.JobEndMemory), or the agent alone (EndAgent).
 func (s *Service) agentEnd(sandboxID string) string {
 	if s.StopCause == nil {
 		return EndAgent
@@ -1535,6 +1535,8 @@ func (s *Service) agentEnd(sandboxID string) string {
 		return store.JobEndComputer
 	case "unexpected":
 		return store.JobEndUnexpected
+	case "memory":
+		return store.JobEndMemory
 	}
 	return EndAgent
 }
@@ -1627,6 +1629,8 @@ func (m JobMarker) Text() string {
 			return fmt.Sprintf("%s's task %q ended as its computer stopped, after %s", who, m.Name, ran)
 		case store.JobEndUnexpected:
 			return fmt.Sprintf("%s's task %q ended because its computer stopped unexpectedly, after %s", who, m.Name, ran)
+		case store.JobEndMemory:
+			return fmt.Sprintf("%s's task %q ended because this machine ran out of memory and ended its computer, after %s", who, m.Name, ran)
 		}
 		return fmt.Sprintf("%s's task %q ended, after %s", who, m.Name, ran)
 	}
@@ -1653,6 +1657,8 @@ func (m JobMarker) Text() string {
 		text = fmt.Sprintf("Job %s ended as its computer stopped, after %s", m.Name, ran)
 	case store.JobEndUnexpected:
 		text = fmt.Sprintf("Job %s ended because its computer stopped unexpectedly, after %s", m.Name, ran)
+	case store.JobEndMemory:
+		text = fmt.Sprintf("Job %s ended because this machine ran out of memory and ended its computer, after %s", m.Name, ran)
 	}
 	if m.Again {
 		text += "; it starts again with the computer"

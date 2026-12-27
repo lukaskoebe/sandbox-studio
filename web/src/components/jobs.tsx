@@ -117,7 +117,9 @@ export function JobStatus({ job: j }: { job: Job }) {
         ? "Computer stopped"
         : j.endReason === "unexpected"
           ? "Computer stopped unexpectedly"
-          : "Gone"
+          : j.endReason === "memory"
+            ? "Computer ended: out of memory"
+            : "Gone"
   }
   return <StatusDot status={status} label={label} />
 }
@@ -144,6 +146,8 @@ export function jobWhen(j: Job): string {
       return `ended as its computer stopped${at}${after}`
     case "unexpected":
       return `ended because its computer stopped unexpectedly${at}${after}`
+    case "memory":
+      return `ended because this machine ran out of memory and ended its computer${at}${after}`
   }
   return `ended: the computer's agent no longer knew it${at}${after}`
 }

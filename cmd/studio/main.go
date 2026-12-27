@@ -82,6 +82,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/netreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 	"github.com/lukaskoebe/sandbox-studio/internal/notify"
+	"github.com/lukaskoebe/sandbox-studio/internal/oomkill"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
 	"github.com/lukaskoebe/sandbox-studio/internal/peers"
 	"github.com/lukaskoebe/sandbox-studio/internal/policy"
@@ -720,6 +721,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	hostDisk := &hostdisk.Watch{Dirs: hostDiskDirs(p.Data), Free: hostDiskFree, Log: log, WarnOnly: hostdisk.Purgeable()}
 	mgr.RoomForNew, mgr.LowDisk = hostDisk.RoomForNew, hostDisk.Warn
 	mgr.HostMemory = hostMemoryTotal
+	mgr.KilledForMemory = oomkill.Killed
 	liveComputersMemory = func(ctx context.Context) (uint64, int, uint64, error) {
 		used, n, err := mgr.RunningMemory(ctx, "")
 		total, _ := hostMemoryTotal()
@@ -741,7 +743,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	integs = append(integs, appSvc) // serves the app tools and settles app.publish approvals
 	gitRemote.Studio = hub
 	// A guest that goes without a stop from Studio is looked into: a computer that stopped
-	// unexpectedly, as by the host's out-of-memory killer, is logged and its jobs say so.
+	// unexpectedly, or because the host ran out of memory, is logged, and its jobs say so.
 	hub.OnDisconnect = mgr.GuestDisconnected
 	jobSvc.StopCause = mgr.StopCause
 	hub.OnConnect = func(id string) {

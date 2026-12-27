@@ -9907,10 +9907,10 @@ export interface components {
              */
             code: number;
             /**
-             * @description Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), its guest agent no longer knew it, or (a harness's task) its agent stopped
+             * @description Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, its guest agent no longer knew it, or (a harness's task) its agent stopped
              * @enum {string}
              */
-            endReason?: "computer" | "unexpected" | "gone" | "agent";
+            endReason?: "computer" | "unexpected" | "memory" | "gone" | "agent";
             harness?: string;
             id?: string;
             /** @description The job's name, or the harness's description of its task */
@@ -9946,10 +9946,10 @@ export interface components {
             /** @description The directory it started in */
             dir?: string;
             /**
-             * @description Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), or its guest agent no longer knew it
+             * @description Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, or its guest agent no longer knew it
              * @enum {string}
              */
-            endReason?: "computer" | "unexpected" | "gone";
+            endReason?: "computer" | "unexpected" | "memory" | "gone";
             /** Format: date-time */
             endedAt?: string;
             environmentId: string;
@@ -13044,6 +13044,11 @@ export interface components {
              * @enum {string}
              */
             status: "absent" | "created" | "starting" | "running" | "draining" | "suspended" | "stopped" | "crashed" | "creating" | "failed";
+            /**
+             * @description Why a stopped sandbox stopped, when neither the user nor Studio stopped it: unexpectedly, or memory: the machine Studio runs on ran out of memory and its out-of-memory killer ended the VM. Absent once it runs again, or after a restart of Studio
+             * @enum {string}
+             */
+            stopReason?: "unexpected" | "memory";
             /** @description The teammate that owns the sandbox; empty for unowned sandboxes */
             teammateId?: string;
             templateId?: string;
@@ -15530,6 +15535,11 @@ export interface components {
              * @enum {string}
              */
             status: "absent" | "created" | "starting" | "running" | "draining" | "suspended" | "stopped" | "crashed" | "creating" | "failed";
+            /**
+             * @description Why a stopped sandbox stopped, when neither the user nor Studio stopped it: unexpectedly, or memory: the machine Studio runs on ran out of memory and its out-of-memory killer ended the VM. Absent once it runs again, or after a restart of Studio
+             * @enum {string}
+             */
+            stopReason?: "unexpected" | "memory";
             /** @description The teammate that owns the sandbox; empty for unowned sandboxes */
             teammateId?: string;
             templateId?: string;

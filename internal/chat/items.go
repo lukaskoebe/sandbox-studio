@@ -215,7 +215,7 @@ type JobMarker struct {
 	Code      int    `json:"code" doc:"An exited job's exit code; -1 when a signal ended it"`
 	Signal    string `json:"signal,omitempty"`
 	StoppedBy string `json:"stoppedBy,omitempty" enum:"user,agent"`
-	EndReason string `json:"endReason,omitempty" enum:"computer,unexpected,gone,agent" doc:"Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), its guest agent no longer knew it, or (a harness's task) its agent stopped"`
+	EndReason string `json:"endReason,omitempty" enum:"computer,unexpected,memory,gone,agent" doc:"Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, its guest agent no longer knew it, or (a harness's task) its agent stopped"`
 	Again     bool   `json:"again,omitempty" doc:"It starts again with its computer (its restart policy)"`
 	Attempt   int    `json:"attempt,omitempty" doc:"It exited and starts again in a moment: which start in a row that is"`
 	Retries   int    `json:"retries,omitempty" doc:"How many starts in a row there may be"`

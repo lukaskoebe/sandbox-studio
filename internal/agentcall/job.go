@@ -392,6 +392,8 @@ func jobEnded(j jobView) string {
 		end = "ended as the computer stopped"
 	case "unexpected":
 		end = "ended because the computer stopped unexpectedly"
+	case "memory":
+		end = "ended because the machine Studio runs on ran out of memory and ended this computer"
 	}
 	return end
 }
