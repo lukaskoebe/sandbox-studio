@@ -135,8 +135,21 @@ changes, update the thresholds in the same commit and say why.
   ID (never its text) once, and goes on with the others. That chunk stays searchable by
   BM25 (`not_embedded`) and isn't tried again, also after a restart, until a new model. Each failure is logged with the exit status (on
   Windows the NTSTATUS, such as `0xC0000005`) and the last 8 KB of the child's stderr, where
-  llama.cpp writes its errors. The model is loaded once, in the child: about 420 MB resident
-  on Linux, 355 MB of it the mapped model and libraries; Studio's process holds none of it. embeddinggemma attends both ways, so llama.cpp gives its
+  llama.cpp writes its errors. The model is loaded in the child alone: about 420 MB resident
+  on Linux, 355 MB of it the mapped model and libraries, which the system reads from disk and
+  drops when memory is short; Studio's process holds none of it. A child that embedded nothing
+  for 5 minutes is ended, and the next embedding starts one again, in a second or two.
+- A text costs about 1 MB a token while it is embedded: llama.cpp reserves and zeroes a score
+  for each entry of the vocabulary (262,144 × 4 bytes) per token, which embedding never reads,
+  and its context keeps the most it ever reserved. Up to v0.56.0 one text of 2,048 tokens left
+  the child at 2.2 GB for good. Now a context that embedded more than 256 tokens is replaced
+  after the answer (`llamaModel.trim`, about 0.2 s), and a query is cut to its first 512 tokens:
+  it is compared with chunks of at most 1,200 characters, and 2,048 tokens take longer on a
+  small CPU than a harness waits for its prompt hook. BM25 still searches all its words.
+- A child ended by SIGTERM or SIGKILL from outside, as a host short of memory does, is no crash:
+  it counts neither toward the 5 failures nor against the text. One found gone before an
+  embedding is started again for it at once.
+- embeddinggemma attends both ways, so llama.cpp gives its
   context no KV memory (`llama_get_memory` is NULL) and `embed` clears memory only when
   there is some. Up to v0.3.2 it cleared unconditionally, every embedding failed with
   "invalid memory handle", and search ran on BM25 alone.

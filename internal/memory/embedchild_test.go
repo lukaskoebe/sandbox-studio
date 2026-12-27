@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ import (
 //   - fake-crash-always crashes on each request
 //   - fake-crash-on-poison crashes on each text with "poison" in it
 //   - fake-hang never answers a request
+//   - fake-killed ends by SIGKILL on each request, as the out-of-memory killer ends a process
 //   - fake-slow-answer answers each request after 300 ms
 //   - fake-version says hello in another protocol's version
 //   - fake-slow says nothing for a minute
@@ -72,6 +74,10 @@ func fakeEmbedChild(in io.Reader, out io.Writer, mode, modelPath string) int {
 				return 3
 			}
 		case "fake-hang":
+			time.Sleep(time.Minute)
+		case "fake-killed":
+			self, _ := os.FindProcess(os.Getpid())
+			_ = self.Kill()
 			time.Sleep(time.Minute)
 		case "fake-slow-answer":
 			time.Sleep(300 * time.Millisecond)
@@ -415,5 +421,83 @@ func TestEmbedChildWorkerSkipsPoison(t *testing.T) {
 	hits := f.search(f.env, SearchRequest{Query: "poison"})
 	if len(hits) == 0 {
 		t.Fatal("not found by keywords")
+	}
+}
+
+// TestEmbedChildIdle: a child that embeds nothing for embedIdle is ended, and the next
+// embedding starts one again at once.
+func TestEmbedChildIdle(t *testing.T) {
+	l, _ := fakeLlama(t, "fake-ok")
+	old := embedIdle
+	embedIdle = 300 * time.Millisecond
+	t.Cleanup(func() { l.Close(); embedIdle = old })
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first := l.child
+	// Used again and again, it stays.
+	for range 4 {
+		time.Sleep(100 * time.Millisecond)
+		if _, err := l.EmbedQuery(t.Context(), "abc"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-first.done:
+		t.Fatal("ended while in use")
+	default:
+	}
+	select {
+	case <-first.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the idle child still runs")
+	}
+	if !l.Ready() || l.Failure() != nil {
+		t.Fatal("an idle embedder isn't ready")
+	}
+	if v, err := l.EmbedQuery(t.Context(), "abcd"); err != nil || v[0] != 4 {
+		t.Fatalf("after the idle end: %v, %v", v, err)
+	}
+	if len(l.crashes) != 0 {
+		t.Fatal("the idle end counted as a crash")
+	}
+}
+
+// TestEmbedChildEndedByHost: a child the host's out-of-memory killer ends is no crash. Ended
+// while idle, the next embedding works; ended while embedding, that one fails, however often,
+// and neither the text nor the embedder is given up.
+func TestEmbedChildEndedByHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no signals")
+	}
+	l, logs := fakeLlama(t, "fake-ok")
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range crashLimit + 1 {
+		c := l.child
+		_ = c.cmd.Process.Kill()
+		<-c.done
+		if v, err := l.EmbedQuery(t.Context(), "abc"); err != nil || v[0] != 3 {
+			t.Fatalf("after it ended while idle: %v, %v", v, err)
+		}
+	}
+	if !strings.Contains(logs.String(), "ended while idle") {
+		t.Fatalf("log: %s", logs.String())
+	}
+
+	l, _ = fakeLlama(t, "fake-killed")
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for i := range crashLimit + 1 {
+		time.Sleep(60 * time.Millisecond) // past the backoff
+		_, err := l.EmbedDocument(t.Context(), "t", "the same text")
+		if err == nil || !strings.Contains(err.Error(), "ended from outside") || errors.Is(err, errInputCrashes) || errors.As(err, new(Unavailable)) {
+			t.Fatalf("round %d: %v", i, err)
+		}
+	}
+	if len(l.crashes) != 0 || l.Failure() != nil {
+		t.Fatalf("%d crashes, %v", len(l.crashes), l.Failure())
 	}
 }

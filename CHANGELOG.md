@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **A computer that this machine ended for want of memory says so.** Its page, the line above the
+  chat, its jobs and Studio's log say that the machine ran out of memory, instead of only that the
+  computer is off (Linux). One that stopped unexpectedly for another reason says that too.
+- **Memory search takes far less memory.** Its helper could grow to 2.2 GB after one long text
+  and kept it. Now it gives that back after each long text, and ends after 5 minutes without a
+  search. The next search starts it again, in a second or two. Of a very long search text, only
+  the beginning is compared by meaning; its words are all searched.
+
 ## v0.56.0 — 2026-12-26
 
 - **Update an MCP server in place.** **Check for updates** on a local server's **Runtime** tab finds a
