@@ -31,12 +31,12 @@ test("a Studio in a computer opens and signs in through its preview", async ({
     )
     const pushed = await innerAPI.push(pages, {
       url: "https://git.studio.internal/studio/teammate.git",
-      file: "hello/index.html",
+      file: "projects/hello/index.html",
       content: "<!doctype html><title>Hello</title><h1>Hello from inside</h1>",
       message: "A page",
     })
     expect(pushed.error, pushed.output).toBeUndefined()
-    const artifact = `/e/${innerEnv}/teammates/${tm}?tab=artifacts&artifact=${encodeURIComponent("hello/index.html")}`
+    const artifact = `/e/${innerEnv}/teammates/${tm}?tab=artifacts&artifact=${encodeURIComponent("projects/hello/index.html")}`
 
     const id = await api.createSandbox(sandboxName("inner"))
     await api.guestReady(id)
