@@ -746,6 +746,27 @@ func TestPromptNoteGoesWithTheNextPromptOnce(t *testing.T) {
 	}
 }
 
+// After a turn that its model's limit ended, the next message says that the user didn't stop it,
+// also a reminder's and with the line on Studio's next try after the failure.
+func TestTheMessageAfterAFailureSaysTheUserDidntStopIt(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{Fail: "You've hit your session limit"}, {}, {}}})
+	f.wait(t, f.send(t, "one").ID)
+	if err := f.s.AddRetryMarker(t.Context(), f.sb.EnvironmentID, f.chat.ID, "Studio tries this again at 11:12, unless you write here first."); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := f.s.Send(t.Context(), f.sb.EnvironmentID, f.chat.ID, f.launch(), Prompt{Text: "Reminder: check the deploy", Reminder: &FromReminder{ID: "r1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, turn.ID)
+	f.wait(t, f.send(t, "three").ID)
+	prompts, _, _ := f.agent.Snapshot()
+	const says = "The user didn't stop it and refused nothing"
+	if len(prompts) != 3 || strings.Contains(string(prompts[0]), says) || !strings.Contains(string(prompts[1]), says) || strings.Contains(string(prompts[2]), says) {
+		t.Fatalf("prompts %s", prompts)
+	}
+}
+
 // A prompt queued while a turn runs goes out once the chat is idle again.
 func TestQueueWaitsForTheRunningTurn(t *testing.T) {
 	release := make(chan struct{})

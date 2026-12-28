@@ -2075,12 +2075,46 @@ func (l *live) flush(r *run) {
 	}
 }
 
-// promptNotes is the text a chat's next prompt starts with: the undo note and the notes of the
-// integrations, one per line. sent tells the integrations the prompt went out with theirs.
+// afterFailure tells the agent that its last turn ended for its model, not for the user: a harness
+// may have told it otherwise. Claude Code writes that the user doesn't want to take the action, and
+// to wait for them, for a call that a message cut off, and a retry or a reminder isn't the user's.
+const afterFailure = "This note is from Studio, not the user: your last turn in this chat ended because a request to your model failed, as at a usage limit or an outage. " +
+	"The user didn't stop it and refused nothing. Where a tool result of that turn says that the user doesn't want to take an action, or tells you to stop and wait for the user, " +
+	"that call was only cut short. Don't wait for the user because of it: go on with the message that follows, and run the call again if it is still needed."
+
+// failedNote is afterFailure when the chat's last turn ended with its model's error, else empty.
+func (s *Service) failedNote(ctx context.Context, c store.Chat) (string, error) {
+	last, err := s.Store.LastChatTurn(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && (last.StopReason != StopInterrupted || last.UndoneAt != nil) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	items, err := s.Store.ChatItems(ctx, c.ID, last.ID)
+	if err != nil {
+		return "", err
+	}
+	// Other lines may follow the failure's, such as when Studio tries again.
+	for _, it := range items {
+		if m := ItemView(it).Marker; m != nil && m.Kind == MarkerError {
+			return afterFailure, nil
+		}
+	}
+	return "", nil
+}
+
+// promptNotes is the text a chat's next prompt starts with: the undo note, the note on a turn whose
+// model failed and the notes of the integrations, one per line. sent tells the integrations the prompt went out with theirs.
 func (s *Service) promptNotes(ctx context.Context, c store.Chat) (string, func(), error) {
 	note, err := s.undoNote(ctx, c)
 	if err != nil {
 		return "", nil, err
+	}
+	if failed, err := s.failedNote(ctx, c); err != nil {
+		return "", nil, err
+	} else if failed != "" {
+		note = strings.TrimPrefix(note+"\n"+failed, "\n")
 	}
 	if s.PromptNote == nil {
 		return note, func() {}, nil
