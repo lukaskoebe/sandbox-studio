@@ -8,12 +8,14 @@ import {
 } from "react"
 import {
   ArrowClockwiseIcon,
+  ArrowLeftIcon,
   AtIcon,
   CaretDownIcon,
   DownloadSimpleIcon,
   FileIcon,
   MagnifyingGlassIcon,
   SidebarSimpleIcon,
+  TextAlignLeftIcon,
   TextboxIcon,
   UploadSimpleIcon,
   XIcon,
@@ -51,6 +53,7 @@ import {
   useStoredSize,
 } from "@/components/resize-handle"
 import { Button } from "@/components/ui/button"
+import { useIsMobile } from "@/hooks/use-mobile"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -94,7 +97,8 @@ type FileContent = components["schemas"]["FileContent"]
  * shown, the path above them, and Go to file. Below 36rem the tree opens over the file
  * and closes once one is picked; with no file open it starts open, as nothing is under it. Folders opened in the tree stay open while Files moves about.
  * With no file open, the view beside the tree is empty and takes uploads into the folder
- * shown; files the selected request changed are marked.
+ * shown; files the selected request changed are marked. A phone shows one thing at a time: the
+ * tree over the whole width, or the file, with Back to the tree.
  */
 export function FilesPanel({
   env,
@@ -118,6 +122,7 @@ export function FilesPanel({
 }) {
   const root = useRef<HTMLDivElement>(null)
   const find = useRef<HTMLInputElement>(null)
+  const phone = useIsMobile()
   const narrow = useNarrow(root)
   const [rail, setRail] = useStoredSize(railSplit.key, railSplit.default)
   const [panel, panelWidth] = useElementWidth<HTMLDivElement>()
@@ -205,17 +210,31 @@ export function FilesPanel({
       }}
     >
       <div className="flex min-w-0 items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-pressed={tree}
-          className="aria-pressed:bg-muted"
-          aria-label={tree ? "Hide the tree" : "Show the tree"}
-          title={tree ? "Hide the tree" : "Show the tree"}
-          onClick={() => showTree(!tree)}
-        >
-          <SidebarSimpleIcon />
-        </Button>
+        {phone ? (
+          file && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="pointer-coarse:size-10"
+              aria-label="Back to the files"
+              onClick={() => open(dir)}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          )
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-pressed={tree}
+            className="aria-pressed:bg-muted"
+            aria-label={tree ? "Hide the tree" : "Show the tree"}
+            title={tree ? "Hide the tree" : "Show the tree"}
+            onClick={() => showTree(!tree)}
+          >
+            <SidebarSimpleIcon />
+          </Button>
+        )}
         <PathCrumbs
           dir={dir}
           file={file}
@@ -229,14 +248,39 @@ export function FilesPanel({
           env={env}
           sandboxId={sandboxId}
           onOpen={open}
-          className={narrow ? "w-32" : "w-56"}
+          className={
+            phone ? (file ? "hidden" : "flex-1") : narrow ? "w-32" : "w-56"
+          }
         />
       </div>
       <div
         ref={panel}
         className="relative flex min-h-0 flex-1 overflow-hidden rounded-md ring-1 ring-foreground/10"
       >
-        {tree && (
+        {phone && !file && (
+          <div className="flex min-w-0 flex-1 flex-col">
+            <ScrollArea className="min-h-0 flex-1" viewportClassName="py-1">
+              <FilesTree
+                env={env}
+                sandboxId={sandboxId}
+                place={place}
+                expanded={expanded}
+                onToggle={toggle}
+                onOpen={open}
+                changed={changed}
+              />
+            </ScrollArea>
+            <NoFile
+              env={env}
+              sandboxId={sandboxId}
+              dir={dir}
+              tree
+              onShowTree={() => {}}
+              bar
+            />
+          </div>
+        )}
+        {!phone && tree && (
           <>
             {narrow && (
               <button
@@ -290,9 +334,10 @@ export function FilesPanel({
               sandboxId={sandboxId}
               path={file}
               changed={changed.has(file)}
+              phone={phone}
             />
           </div>
-        ) : (
+        ) : phone ? null : (
           <NoFile
             env={env}
             sandboxId={sandboxId}
@@ -307,6 +352,9 @@ export function FilesPanel({
 }
 
 const treeKey = "studio.files.tree"
+/** The buttons over a file, large enough for a finger. */
+const fingerSize =
+  "pointer-coarse:size-10 pointer-coarse:[&_svg:not([class*='size-'])]:size-4"
 
 function treeHidden() {
   try {
@@ -333,7 +381,7 @@ function useNarrow(el: RefObject<HTMLElement | null>) {
 
 /**
  * The path of the place shown, each folder a link to it and the place itself in bold. When
- * narrow, the place alone. Its root switches between /workspace, /tmp and the whole computer,
+ * narrow, a folder after the root, or a file alone. Its root switches between /workspace, /tmp and the whole computer,
  * and Go to a path takes any path typed.
  */
 function PathCrumbs({
@@ -380,7 +428,7 @@ function PathCrumbs({
       title={absolutePath(place)}
       className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden font-mono text-caption whitespace-nowrap"
     >
-      {(!short || last === 0) && (
+      {(!short || !file || last === 0) && (
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Root: ${abs ? "/" : "/workspace"}`}
@@ -419,9 +467,13 @@ function PathCrumbs({
       {parts.map((p, i) => {
         if (i === 0 || (short && i < last)) return null
         const sep = i > 1 || (i === 1 && !abs)
-        const slash = sep && !short && (
-          <span className="text-muted-foreground">/</span>
-        )
+        const slash = short
+          ? !file && (
+              <span className="text-muted-foreground">
+                {last > 1 ? "/…/" : sep && "/"}
+              </span>
+            )
+          : sep && <span className="text-muted-foreground">/</span>
         if (i === last)
           return (
             <span key={i} className="flex min-w-0 items-center gap-0.5">
@@ -805,6 +857,7 @@ function NoFile({
   dir,
   tree,
   onShowTree,
+  bar,
 }: {
   env: string
   sandboxId: string
@@ -812,6 +865,8 @@ function NoFile({
   /** Whether the tree is shown beside it. */
   tree: boolean
   onShowTree: () => void
+  /** A row under a phone's tree, with the upload alone. */
+  bar?: boolean
 }) {
   const list = $api.useQuery(
     "get",
@@ -831,11 +886,16 @@ function NoFile({
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const folder = dir || "the workspace"
+  // Nothing to say under the tree outside the workspace, where nothing goes in.
+  if (bar && !canUpload) return null
 
   return (
     <div
       aria-label="No file open"
-      className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-xs text-muted-foreground"
+      className={cn(
+        "relative flex min-w-0 flex-col items-center justify-center text-center text-xs text-muted-foreground",
+        bar ? "max-h-1/2 shrink-0 gap-2 border-t p-2" : "flex-1 gap-3 p-4"
+      )}
       onDragOver={(e) => {
         if (!canUpload || !hasFiles(e.dataTransfer)) return
         e.preventDefault()
@@ -858,8 +918,8 @@ function NoFile({
           Drop to upload into {folder}
         </div>
       )}
-      <FileIcon className="size-6" />
-      {canUpload ? (
+      {!bar && <FileIcon className="size-6" />}
+      {bar ? null : canUpload ? (
         <p>
           {tree ? "Pick a file in the tree, or press" : "No file open. Press"}{" "}
           <kbd className="rounded border px-1 font-mono">/</kbd> to go to{" "}
@@ -878,7 +938,8 @@ function NoFile({
         {canUpload && (
           <Button
             size="xs"
-            variant="ghost"
+            variant={bar ? "outline" : "ghost"}
+            className="pointer-coarse:h-10 pointer-coarse:px-3 pointer-coarse:text-sm"
             title={`Upload files into ${folder}; you can also drop them here`}
             onClick={() => input.current?.click()}
           >
@@ -898,7 +959,7 @@ function NoFile({
         }}
       />
       {uploads.items.length > 0 && (
-        <div className="w-full max-w-sm text-left text-foreground">
+        <div className="min-h-0 w-full max-w-sm overflow-auto text-left text-foreground">
           <UploadList
             items={uploads.items}
             onClear={uploads.clear}
@@ -953,12 +1014,21 @@ function FileView({
   sandboxId,
   path,
   changed,
+  phone,
 }: {
   env: string
   sandboxId: string
   path: string
   changed: boolean
+  /** The path above names the file already, and long lines wrap unless turned off. */
+  phone: boolean
 }) {
+  const [wrap, setWrap] = useState(phone)
+  const [wrapFor, setWrapFor] = useState(phone)
+  if (wrapFor !== phone) {
+    setWrapFor(phone)
+    setWrap(phone)
+  }
   const content = $api.useQuery(
     "get",
     "/api/environments/{env}/sandboxes/{id}/files/content",
@@ -1018,7 +1088,8 @@ function FileView({
         <span
           className={cn(
             "min-w-0 truncate font-mono text-xs font-semibold",
-            changed && "text-amber-700 dark:text-amber-400"
+            changed && "text-amber-700 dark:text-amber-400",
+            phone && "sr-only"
           )}
           title={changed ? "Changed by the selected message" : undefined}
         >
@@ -1034,6 +1105,7 @@ function FileView({
           <Button
             variant="ghost"
             size="icon-xs"
+            className={fingerSize}
             title="Download"
             render={
               <DownloadLink
@@ -1052,6 +1124,20 @@ function FileView({
           <Button
             variant="ghost"
             size="icon-xs"
+            className={cn(fingerSize, "aria-pressed:bg-muted")}
+            title="Wrap long lines"
+            aria-label="Wrap long lines"
+            aria-pressed={wrap}
+            onClick={() => setWrap(!wrap)}
+          >
+            <TextAlignLeftIcon />
+          </Button>
+        )}
+        {text && !c.mimeType?.startsWith("image/") && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className={fingerSize}
             title={`Find in file (${modKey}F)`}
             aria-label="Find in file"
             onClick={openFind}
@@ -1063,6 +1149,7 @@ function FileView({
           <Button
             variant="ghost"
             size="icon-xs"
+            className={fingerSize}
             title="Mention in chat: the lines selected, or the file"
             aria-label="Mention in chat"
             // The selection stays for the lines.
@@ -1075,7 +1162,9 @@ function FileView({
         <Button
           variant="ghost"
           size="icon-xs"
+          className={fingerSize}
           title="Refresh"
+          aria-label="Refresh"
           disabled={content.isFetching}
           onClick={() => void refetch()}
         >
@@ -1113,6 +1202,7 @@ function FileView({
             sandboxId={sandboxId}
             find={finding ? find : undefined}
             onMatches={setMatches}
+            wrap={wrap}
           />
         )}
       </div>
@@ -1180,6 +1270,7 @@ function FileBody({
   sandboxId,
   find,
   onMatches,
+  wrap,
 }: {
   file: FileContent
   name: string
@@ -1188,6 +1279,7 @@ function FileBody({
   sandboxId: string
   find?: Find
   onMatches: (count: number) => void
+  wrap: boolean
 }) {
   const [streamFailed, setStreamFailed] = useState(false)
   const note = (text: string, download = false) => (
@@ -1256,5 +1348,13 @@ function FileBody({
   }
   const text = decodeText(c.data)
   if (!text) return note("This file is empty.")
-  return <CodeView path={path} text={text} find={find} onMatches={onMatches} />
+  return (
+    <CodeView
+      path={path}
+      text={text}
+      find={find}
+      onMatches={onMatches}
+      wrap={wrap}
+    />
+  )
 }

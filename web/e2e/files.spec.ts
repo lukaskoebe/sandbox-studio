@@ -102,10 +102,12 @@ test("Files highlights a file, shows the tree beside it, goes to a file by name,
   await expect(page).toHaveURL(/file=web%2Fsrc%2Fcheckout%2Fcoupon\.ts/)
   await expect(code).toContainText("applyCoupon")
 
-  // On a phone the tree opens over the file and closes once a file is picked.
+  // A phone shows the tree or the file, and goes back to the tree.
   await page.setViewportSize({ width: 390, height: 800 })
   await expect(tree).toBeHidden()
-  await screen.getByRole("button", { name: "Show the tree" }).click()
+  await screen.getByRole("button", { name: "Back to the files" }).click()
+  await expect(code).toBeHidden()
+  await expect(item("coupon\\.ts")).toBeVisible()
   await item("README\\.md").click()
   await expect(tree).toBeHidden()
   await expect(code).toContainText("shop with coupons")

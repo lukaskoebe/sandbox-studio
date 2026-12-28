@@ -252,7 +252,7 @@ function TreeFolder({
     <div
       style={indent}
       className={cn(
-        "flex h-6 items-center gap-1.5 pr-2 text-caption text-muted-foreground",
+        "flex h-6 items-center gap-1.5 pr-2 text-caption text-muted-foreground pointer-coarse:h-11",
         className
       )}
     >
@@ -263,7 +263,7 @@ function TreeFolder({
     return (
       <div
         style={indent}
-        className="flex h-6 items-center gap-1.5 text-caption text-muted-foreground"
+        className="flex h-6 items-center gap-1.5 text-caption text-muted-foreground pointer-coarse:h-11"
       >
         <Spinner /> Listing…
       </div>
@@ -271,7 +271,7 @@ function TreeFolder({
   if (list.isError)
     return note(
       `Can't list this folder: ${errorMessage(list.error)}`,
-      "h-auto py-1 text-destructive"
+      "h-auto py-1 text-destructive pointer-coarse:h-auto"
     )
   const entries = list.data.entries ?? []
   if (entries.length === 0) return note(dir ? "Empty" : "No files yet")
@@ -322,7 +322,7 @@ function TreeFolder({
               }}
               style={{ paddingLeft: 8 + (level - 1) * 14 }}
               className={cn(
-                "flex h-6 min-w-0 cursor-default items-center gap-1.5 pr-2 font-mono text-xs whitespace-nowrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset",
+                "flex h-6 min-w-0 cursor-default items-center gap-1.5 pr-2 font-mono text-xs whitespace-nowrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset pointer-coarse:h-11 pointer-coarse:gap-2 pointer-coarse:pr-3 pointer-coarse:text-sm",
                 selected && "bg-muted shadow-[inset_2px_0_0_var(--primary)]",
                 mark && "text-amber-700 dark:text-amber-400",
                 !openable && "text-muted-foreground hover:bg-transparent"
@@ -430,7 +430,7 @@ export function GoToFile({
 
   return (
     <div className={cn("relative min-w-0", className)}>
-      <div className="flex h-6 min-w-0 items-center gap-1.5 rounded-md border border-input bg-input/20 px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30">
+      <div className="flex h-6 min-w-0 items-center gap-1.5 rounded-md border border-input bg-input/20 px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30 pointer-coarse:h-10">
         <MagnifyingGlassIcon className="size-3 shrink-0 text-muted-foreground" />
         <input
           ref={input}
@@ -464,10 +464,10 @@ export function GoToFile({
               e.currentTarget.blur()
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground pointer-coarse:text-base"
         />
         {!focused && (
-          <kbd className="rounded-xs border px-1 font-mono text-meta text-muted-foreground">
+          <kbd className="rounded-xs border px-1 font-mono text-meta text-muted-foreground pointer-coarse:hidden">
             /
           </kbd>
         )}
