@@ -559,7 +559,7 @@ function PushReview({
   // pushed before but has none doesn't, unless the agent wrote one.
   const agentWrote = !!review?.pullRequestWritten
   const [openChoice, setOpenPR] = useState<boolean>()
-  const openPR = openChoice ?? (!!proposal && (!review?.old || agentWrote))
+  const openPR = openChoice ?? (!!proposal && (!review.old || agentWrote))
   // The agent may propose the title and description after the review opened: they show until
   // the reader writes their own.
   const [titleEdit, setPRTitle] = useState<string>()

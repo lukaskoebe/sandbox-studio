@@ -265,7 +265,7 @@ export function TaskOutputDialog({
   const data = out.data
   // The agent is gone, and the task with it.
   const gone = errorStatus(out.error) === 404
-  const running = !gone && (data?.running ?? true)
+  const goesOn = !gone && (data?.running ?? true)
   const runs = data?.task.runs ?? t.runs
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -276,8 +276,8 @@ export function TaskOutputDialog({
             <span className="min-w-0 wrap-anywhere">{t.name}</span>
             <span className="shrink-0 text-xs font-normal text-muted-foreground">
               <StatusDot
-                status={running ? "running" : "stopped"}
-                label={running ? "Running" : "Ended"}
+                status={goesOn ? "running" : "stopped"}
+                label={goesOn ? "Running" : "Ended"}
               />
             </span>
           </DialogTitle>
@@ -299,8 +299,7 @@ export function TaskOutputDialog({
             <p className="text-muted-foreground">{data.note}</p>
           ) : (
             <LogView>
-              {data.output ||
-                (running ? "No output yet." : "It wrote nothing.")}
+              {data.output || (goesOn ? "No output yet." : "It wrote nothing.")}
             </LogView>
           )
         ) : out.isPending ? (
