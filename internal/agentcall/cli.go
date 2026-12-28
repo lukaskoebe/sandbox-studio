@@ -63,10 +63,13 @@ type CLIEnv struct {
 	Poll time.Duration
 	// Chat is the chat whose agent runs the command; empty in a terminal.
 	Chat string
+	// Home is the home directory, which keeps the names of ports.
+	Home string
 }
 
 // OSEnv is the command's real surroundings.
 func OSEnv() CLIEnv {
+	home, _ := os.UserHomeDir()
 	return CLIEnv{
 		Stdin:  os.Stdin,
 		Stdout: os.Stdout,
@@ -85,6 +88,7 @@ func OSEnv() CLIEnv {
 		Now:       time.Now,
 		Poll:      5 * time.Second,
 		Chat:      os.Getenv(agentproto.ChatEnv),
+		Home:      home,
 	}
 }
 
@@ -207,6 +211,10 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 			fmt.Fprintln(env.Stdout, jobHelp)
 			return ExitOK
 		}
+		if len(args) > 1 && args[1] == "preview" {
+			fmt.Fprintln(env.Stdout, previewHelp)
+			return ExitOK
+		}
 		if len(args) > 1 && args[1] == "lint" {
 			fmt.Fprintln(env.Stdout, lintHelp)
 			return ExitOK
@@ -236,6 +244,9 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	}
 	if args[0] == "job" {
 		return runJob(ctx, c, args[1:], env)
+	}
+	if args[0] == "preview" {
+		return runPreview(args[1:], env)
 	}
 	if args[0] == "lint" {
 		return runLint(ctx, c, args[1:], env)
@@ -1117,7 +1128,7 @@ Commands:
 	for _, c := range cmds {
 		width = max(width, len(usageLine(c)))
 	}
-	for _, l := range slices.Concat(mcpHelpLines, jobHelpLines, [][2]string{lintHelpLine}) {
+	for _, l := range slices.Concat(mcpHelpLines, jobHelpLines, [][2]string{previewHelpLine, lintHelpLine}) {
 		width = max(width, len(l[0]))
 	}
 	group := ""
@@ -1140,6 +1151,7 @@ Commands:
 	for _, l := range jobHelpLines {
 		fmt.Fprintf(w, "  %-*s  %s\n", width, l[0], l[1])
 	}
+	fmt.Fprintf(w, "  %-*s  %s\n", width, previewHelpLine[0], previewHelpLine[1])
 	fmt.Fprintf(w, "\n  %-*s  %s\n", width, lintHelpLine[0], lintHelpLine[1])
 	fmt.Fprintln(w, "\n~/forge holds the pull requests of this sandbox's repositories as files; ~/memory holds your memory.")
 	fmt.Fprintln(w, "`studio links` lists the studio: links a message can use to point the user at a place in Studio.")

@@ -101,7 +101,7 @@ func HostDiskFree() (uint64, bool) {
 //	GET  /api/e2e/sandboxes/{id}          the guest's recorded State
 //	POST /api/e2e/sandboxes/{id}/connect  {"host": "example.com", "port": 80}: an HTTP request
 //	                                    through the gateway, in the background
-//	PUT  /api/e2e/sandboxes/{id}/ports    {"ports": [3000]}: the listening ports
+//	PUT  /api/e2e/sandboxes/{id}/ports    {"ports": [3000], "names": {"3000": "Shop"}}: the listening ports
 //	PUT  /api/e2e/sandboxes/{id}/forward  {"port": 7878}: the port is what this machine serves on it
 //	PUT  /api/e2e/sandboxes/{id}/disks    {"disks": [{"name": "home", "free": 1, "total": 4}]}: how
 //	                                    full its disks are, in bytes; null is plenty of room
@@ -724,13 +724,15 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		var body struct {
-			Ports []int `json:"ports"`
+			Ports []int          `json:"ports"`
+			Names map[int]string `json:"names"`
 		}
 		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
 			http.Error(w, "want {ports}", http.StatusBadRequest)
 			return
 		}
 		g.SetPorts(body.Ports)
+		g.SetPortNames(body.Names)
 		writeJSON(w, http.StatusOK, g.State())
 	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/forward", func(w http.ResponseWriter, req *http.Request) {

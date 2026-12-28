@@ -441,6 +441,7 @@ test("previews: Close stops the app on the port and the next one shows", async (
     // no port picked shows the lowest and stays on it.
     await api.json("PUT", `/api/e2e/sandboxes/${id}/ports`, {
       ports: [5173, 3000],
+      names: { "3000": "Shop front end" },
     })
     const listed = await api.json<{ port: number }[]>(
       "GET",
@@ -450,6 +451,18 @@ test("previews: Close stops the app on the port and the next one shows", async (
     await page.goto(`/e/${env}/sandboxes/${id}?tab=preview`)
     const port = page.getByRole("combobox", { name: "Port" })
     await expect(port).toContainText("localhost:3000")
+    // What the teammate calls it, beside the port; a port without a name is its number.
+    await expect(port).toContainText("Shop front end")
+    await port.click()
+    await expect(
+      page.getByRole("option", { name: "Shop front end · :3000" })
+    ).toBeVisible()
+    await expect(page.getByRole("option", { name: "Port 5173" })).toBeVisible()
+    await page.screenshot({
+      path: test.info().outputPath("preview-names.png"),
+      animations: "disabled",
+    })
+    await page.keyboard.press("Escape")
 
     await page.getByRole("button", { name: "Close preview" }).click()
     await expect(

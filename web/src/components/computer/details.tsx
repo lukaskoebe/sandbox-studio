@@ -326,8 +326,13 @@ export function ComputerDetails({
               <ul className="grid gap-1.5">
                 {ports.data.map((port) => (
                   <li key={port.port} className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-mono">
-                      :{port.port}
+                    <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                      <span className="shrink-0 font-mono">:{port.port}</span>
+                      {port.name && (
+                        <span className="truncate text-muted-foreground">
+                          {port.name}
+                        </span>
+                      )}
                     </span>
                     <Button
                       size="xs"

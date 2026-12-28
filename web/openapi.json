@@ -15572,6 +15572,10 @@
       "PreviewPort": {
         "additionalProperties": false,
         "properties": {
+          "name": {
+            "description": "What the teammate calls what runs there, or the job that serves it",
+            "type": "string"
+          },
           "port": {
             "format": "int64",
             "type": "integer"

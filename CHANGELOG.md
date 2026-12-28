@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- **Files on a phone.** The folders fill the screen, in rows large enough to tap, and an open file has
+  a way back to them. Long lines wrap; **Wrap long lines** turns that on or off on any screen.
+- **Terminals on a phone.** A finger scrolls them. A terminal open on several screens takes the size of
+  the one you use, so its lines aren't cut off or broken in the wrong place: tap it, or come back to
+  it. Computers need a restart for the last part.
+- **Replace em dashes.** Turn on **Replace em dashes in what teammates write** in Settings → General, and
+  new text gets a plain hyphen instead: files, commit messages, pull requests, comments, tasks and
+  MCP tool calls. Approval cards show the changed text. Text that was already there stays, and so do
+  searches and code such as `"—"`. Off by default; chat messages and other shell commands aren't
+  changed.
+- **Names for previews.** A teammate can say what runs on a port, such as "Shop", and you see the name
+  beside the port when you open the preview. Computers need a restart for this.
+- **A pull request together with the push.** Agents propose one with each new branch they push. Its
+  title and description are on the push's review, where you can edit them and decide on both at once.
+- **Look into background work.** One of Claude Code's own background tasks opens with **Output**, which
+  shows what it runs and what it has written so far, or a sub-agent's messages and tools. Computers
+  need a restart for this.
+- **A command's row says what it runs**, also while the agent is still writing it, instead of a bare
+  "Run".
+- **Chats that hit the same usage limit or outage no longer all try again in the same minute.** Each
+  picks a moment up to 5 minutes later, and says which.
+- **After a usage limit, Claude Code no longer takes a cut-off tool call for your refusal.** A retry, a
+  reminder or your next message also tells the agent that you didn't stop it.
+- **Updating Claude Code, Codex or OpenCode in a computer reaches its running chats**, each once its turn
+  has ended. Codex's background server no longer stays on the old version, and **Tools** says which
+  older version still runs.
+- **Fixed:** opening another version of an artifact could keep showing the notice that the version
+  before had left its page. Versions made within the same second are in their order.
+- **The desktop app says when Studio was updated** and offers to reload, as the browser does, instead of
+  going on with the old version's page.
 - **A computer that this machine ended for want of memory says so.** Its page, the line above the
   chat, its jobs and Studio's log say that the machine ran out of memory, instead of only that the
   computer is off (Linux). One that stopped unexpectedly for another reason says that too.
