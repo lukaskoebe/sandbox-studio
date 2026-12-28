@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -159,25 +161,54 @@ func TestWebExampleTemplateParses(t *testing.T) {
 }
 
 // The editor offers the Studio dev example (docs/template-builds.md); it must stay valid, with
-// the Go and Node versions Studio's own build needs (CONTRIBUTING.md).
-func TestStudioDevTemplateParses(t *testing.T) {
-	source, err := os.ReadFile("../../web/src/lib/studio-dev-template.yaml")
-	if err != nil {
-		t.Fatal(err)
+// what ci sets up for the same checks: make check and the end-to-end tests run in a computer made
+// from it (CONTRIBUTING.md, "Studio in Studio").
+func TestStudioDevTemplateHasWhatTheChecksNeed(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile("../../" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
-	spec, err := ParseYAML(source)
+	find := func(name, pattern string) string {
+		t.Helper()
+		m := regexp.MustCompile(pattern).FindStringSubmatch(read(name))
+		if m == nil {
+			t.Fatalf("%s has no %s", name, pattern)
+		}
+		return m[1]
+	}
+	spec, err := ParseYAML([]byte(read("web/src/lib/studio-dev-template.yaml")))
 	if err != nil {
 		t.Fatalf("ParseYAML(studio dev) error = %v", err)
-	}
-	tools := map[string]string{}
-	for _, tool := range spec.Tools {
-		tools[tool.Name] = tool.Version
 	}
 	// One build of Studio fills the default home with Go's caches (docs/spikes.md, S12).
 	if spec.Resources.HomeMiB != 16384 {
 		t.Errorf("home = %d MiB", spec.Resources.HomeMiB)
 	}
-	if tools["go"] != "1.26" || tools["node"] != "22" || len(spec.Apt) != 1 || spec.Apt[0] != "chromium" {
-		t.Fatalf("studio dev spec = %+v", spec)
+	const ci = ".github/workflows/ci.yml"
+	tools := map[string]string{}
+	for _, tool := range spec.Tools {
+		tools[tool.Name] = tool.Version
+	}
+	if want := find("go.mod", `(?m)^go (\d+\.\d+)`); tools["go"] != want {
+		t.Errorf("go %q, go.mod has %s", tools["go"], want)
+	}
+	if want := find(ci, `node-version: (\d+)`); tools["node"] != want {
+		t.Errorf("node %q, ci has %s", tools["node"], want)
+	}
+	if want := "pnpm@" + find(ci, `pnpm/action-setup@v\d+\s+with:\s+version: (\d+)`); !strings.Contains(spec.Setup, want+"\n") {
+		t.Errorf("setup doesn't install %s:\n%s", want, spec.Setup)
+	}
+	want := append(strings.Fields(find(ci, `apt-get install -y --no-install-recommends (.+)`)), "chromium-headless-shell", "shellcheck")
+	for _, name := range want {
+		if !slices.Contains(spec.Apt, name) {
+			t.Errorf("apt has no %s: %v", name, spec.Apt)
+		}
+	}
+	if !strings.Contains(spec.Setup, "PW_CHROMIUM=/usr/bin/chromium-headless-shell") {
+		t.Errorf("setup doesn't point the end-to-end tests at Chromium:\n%s", spec.Setup)
 	}
 }

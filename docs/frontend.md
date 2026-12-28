@@ -667,9 +667,10 @@ cd web
 STUDIO_LOGIN_URL="$(studio login-url)" pnpm exec playwright test -c e2e-live/playwright.config.ts
 ```
 
-Its one scenario creates a sandbox in the UI, runs `docker run hello-world` in its terminal
+Its main scenario creates a sandbox in the UI, runs `docker run hello-world` in its terminal
 (noted and left out when the image has no Docker), sets the level to Locked so that
 `registry.npmjs.org` gets an approval card and allows it, then starts Vite from npm and opens
 its preview, with previews turned on. It puts the level and the previews setting back and
-deletes the sandbox at the end. The smoke workflow runs it on Linux after its own steps, and
-uploads traces, screenshots and videos when it fails.
+deletes the sandbox at the end. Two short ones run an MCP server from its container image, and
+build a template and start a sandbox from it. The smoke workflow runs them on Linux and Windows
+after its own steps, and uploads traces, screenshots and videos when it fails.

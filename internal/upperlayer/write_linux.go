@@ -32,6 +32,9 @@ const (
 	maxSymlinkResolverPathBytes       = 8 << 20
 )
 
+// dbusMachineID is D-Bus's copy of the machine ID.
+const dbusMachineID = "var/lib/dbus/machine-id"
+
 var excludedPaths = []string{
 	"workspace",
 	"var/lib/docker",
@@ -54,7 +57,7 @@ var excludedPaths = []string{
 	"etc/hosts",
 	"etc/resolv.conf",
 	"etc/machine-id",
-	"var/lib/dbus/machine-id",
+	dbusMachineID,
 	"var/log",
 	"var/cache/apt/archives",
 	"var/lib/apt/lists",
@@ -918,9 +921,14 @@ func isAncestorOfExcluded(name string) bool {
 	return false
 }
 
+// opaqueDeletesExcluded reports whether an opaque directory hides an excluded path of the base
+// that a sandbox needs. OverlayFS marks every directory made in one of the base's as opaque,
+// whether or not the base has one there, such as /var/lib/dbus as a package brings D-Bus. The
+// machine ID in it is excluded only because it is the builder's: without one, D-Bus uses
+// /etc/machine-id.
 func opaqueDeletesExcluded(directory string) bool {
 	for _, excluded := range excludedPaths {
-		if strings.HasPrefix(excluded, directory+"/") {
+		if excluded != dbusMachineID && strings.HasPrefix(excluded, directory+"/") {
 			return true
 		}
 	}

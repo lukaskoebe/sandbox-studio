@@ -440,6 +440,26 @@ A scratch Studio (v0.33.0-62, msb 0.8.4) on a 14 GB, 8-core Linux host made a co
   image. Plan for about 30 GB of free host disk (the base image on the host, then again
   inside, plus the caches) and a host that can back the outer VM's memory with room to spare.
 
+**Again on 2026-12-28**, on a GitHub Linux runner (4 cores, 16 GB, nested KVM), with a computer
+from the Studio dev template (4 CPUs, 8 GB) on the v0.56.0 base image, msb 0.8.7, at Guarded:
+
+- **The documented steps** pass, from cold caches: `make web` 15 s, `make e2e-bin` 2½ min,
+  `make check` 13 min, `make e2e` 29 min. Afterwards the home held 5.5 GB and the workspace
+  3.6 GB, and 6 GB of memory was available.
+- **A computer inside it started once in five tries.** The runner is a VM itself, so this one was
+  the third in the other. `make build` took half a minute with warm caches, and the inner Studio
+  installed msb and pulled the base image. One guest agent connected; the other starts ran into
+  their time limits (`boot guest: exec timed out after 30s`, `context deadline exceeded`), three of
+  them in a row after the end-to-end tests, at a load of 7.5. Not tried with one VM fewer around
+  it.
+- **The outer Studio connected to the inner one** over the computer's SSH, and showed a preview of
+  one of its (fake) computers and an artifact.
+- **Found:** no template build had finished since msb 0.7.16
+  ([template builds](template-builds.md)), and packages that bring D-Bus failed the export too.
+  Debian's full `chromium` fails the test of a service worker in a framed preview, and calls
+  Google's hosts, which ask; `chromium-headless-shell` does neither.
+  `/tmp` is on the root's overlay, where a file's device number isn't its directory's.
+
 ## S13 — OpenCode 2.4.5 (2026-12-05)
 
 The linux-x64 release binary (its sum checked against `SHA256SUMS`) ran on the Linux host with

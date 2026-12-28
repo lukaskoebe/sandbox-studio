@@ -48,6 +48,9 @@ func TestCopiesLeaveTheirFilesOutOfTheCache(t *testing.T) {
 	if fs.Type == unix.TMPFS_MAGIC {
 		t.Skip("a tmpfs keeps its files in the cache; set TMPDIR to a disk's directory")
 	}
+	if fs.Type == unix.OVERLAYFS_SUPER_MAGIC {
+		t.Skip("cachestat sees no pages through an overlay; set TMPDIR to a disk's directory")
+	}
 	// A file of a few chunks, and more small files than are dropped at once.
 	files := map[string]int{"big": 3*cacheChunk + 12345, "hot": 1 << 20}
 	for i := range maxPending + 20 {

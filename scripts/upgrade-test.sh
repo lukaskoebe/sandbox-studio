@@ -142,7 +142,9 @@ boot_id() { guest "$1" cat /proc/sys/kernel/random/boot_id; }
 same_boot() {
 	local now
 	now=$(boot_id "$1")
-	[ -n "$now" ] && [ "$now" = "$(cat "$2")" ] || fail "$1 was booted again: boot ID $now, before $(cat "$2")."
+	if [ -z "$now" ] || [ "$now" != "$(cat "$2")" ]; then
+		fail "$1 was booted again: boot ID $now, before $(cat "$2")."
+	fi
 	say "$1 still runs the same VM."
 }
 

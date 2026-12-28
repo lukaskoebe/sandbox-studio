@@ -160,21 +160,22 @@ func IsHTML(p string) bool {
 // /a/<token>/) on origin (scheme://host): the header's sandbox gives it an opaque origin, also
 // when opened as a tab of its own, so it has no cookies, no storage and no Studio API. Scripts,
 // styles, pictures and fonts come from its own version and /_studio/ or inline, and it fetches
-// only files of its own version. It sends no form and runs only in Studio's frames.
-func Policy(origin, base string) string {
-	return "sandbox allow-scripts; " + FramePolicy(origin, base)
+// only files of its own version. It sends no form and runs only in Studio's frames; around are
+// other pages that may show Studio itself in a frame (inner.Around).
+func Policy(origin, base string, around ...string) string {
+	return "sandbox allow-scripts; " + FramePolicy(origin, base, around...)
 }
 
 // FramePolicy is Policy without its sandbox: what Studio's frame asks of what it shows (the
 // iframe's csp attribute, where the browser has it), so a page that moves the frame to another
 // address isn't shown. webrtc 'block' keeps peer connections closed where browsers know it.
-func FramePolicy(origin, base string) string {
+func FramePolicy(origin, base string, around ...string) string {
 	own := origin + base
 	files := own + " " + origin + Prefix
 	return fmt.Sprintf("default-src 'none'; "+
 		"script-src %[1]s 'unsafe-inline'; style-src %[1]s 'unsafe-inline'; img-src %[1]s data: blob:; "+
 		"font-src %[1]s data:; media-src %[1]s data: blob:; connect-src %[2]s; "+
-		"form-action 'none'; base-uri 'none'; frame-ancestors %[3]s; webrtc 'block'", files, own, origin)
+		"form-action 'none'; base-uri 'none'; frame-ancestors %[3]s; webrtc 'block'", files, own, strings.Join(append([]string{origin}, around...), " "))
 }
 
 // AssetPolicy is the Content-Security-Policy of Studio's own files under /_studio/, opened by

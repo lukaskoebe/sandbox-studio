@@ -74,6 +74,10 @@ func TestPolicy(t *testing.T) {
 		strings.Contains(p, "allow-top-navigation") || strings.Contains(p, "allow-popups") {
 		t.Errorf("the policy gives too much: %s", p)
 	}
+	p = Policy("http://7979-abc.localhost:7878", "/a/tok/", "http://127.0.0.1:7878")
+	if want := "frame-ancestors http://7979-abc.localhost:7878 http://127.0.0.1:7878;"; !strings.Contains(p, want) {
+		t.Errorf("want %q in %s", want, p)
+	}
 }
 
 func TestInject(t *testing.T) {
