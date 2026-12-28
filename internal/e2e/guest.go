@@ -307,7 +307,7 @@ func (g *Guest) handle(st net.Conn) {
 	case agentproto.KindTools, agentproto.KindHarnessUpdate:
 		err = g.serveTools(st, br, h.Kind)
 	case agentproto.KindPTY:
-		err = g.servePTY(st, br, h.Session)
+		err = g.servePTY(st, br, h)
 	case agentproto.KindTCP:
 		if b, t := g.screencastTab(h.Port); t != nil {
 			err = g.serveScreencast(st, br, b, t)
@@ -539,9 +539,10 @@ func (p *ptyStream) exit() {
 const prompt = "agent@sandbox:/workspace$ "
 
 // servePTY runs a line-based fake shell: it echoes input, and answers echo, printf, printenv,
-// sleep and exit. Secret placeholders from the last config are its environment, as with the real
+// sleep, stty size and exit. Secret placeholders from the last config are its environment, as with the real
 // agent's profile hook.
-func (g *Guest) servePTY(st net.Conn, br *bufio.Reader, name string) error {
+func (g *Guest) servePTY(st net.Conn, br *bufio.Reader, h agentproto.Header) error {
+	name, size := h.Session, agentproto.Resize{Cols: h.Cols, Rows: h.Rows}
 	if name == "" {
 		name = "main"
 	}
@@ -562,11 +563,17 @@ func (g *Guest) servePTY(st net.Conn, br *bufio.Reader, name string) error {
 		if err != nil {
 			return err
 		}
+		if typ == agentproto.FrameResize {
+			_ = json.Unmarshal(payload, &size)
+		}
 		if typ != agentproto.FrameData {
 			continue
 		}
 		for _, b := range payload {
 			switch {
+			case (b == '\r' || b == '\n') && string(line) == "stty size":
+				line = line[:0]
+				p.write(fmt.Sprintf("\r\n%d %d\r\n%s", size.Rows, size.Cols, prompt))
 			case b == '\r' || b == '\n':
 				p.write("\r\n")
 				out, exit := g.shell(string(line))

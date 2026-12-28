@@ -5,6 +5,7 @@ import {
   approvalsButton,
   expect,
   sandboxName,
+  terminal,
   test,
   type Api,
 } from "./fixtures"
@@ -526,4 +527,56 @@ test("a finger taps and scrolls the teammate's browser, and moves a pointer", as
   await picture(page, info, "pointer")
   await modes.getByRole("button", { name: "Touch" }).tap()
   await page.getByRole("button", { name: `Hand back to ${name}` }).tap()
+})
+
+test("a finger scrolls a terminal, which has the phone's size", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  const { sb, tm } = await worker(api, env, "Scroll")
+  // The size in the terminal's address is from before the box changed.
+  await page.addInitScript(() => {
+    const Real = window.WebSocket
+    window.WebSocket = class extends Real {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(String(url).replace(/cols=\d+/, "cols=200"), protocols)
+      }
+    }
+  })
+  await api.json("POST", `/api/environments/${env}/sandboxes/${sb}/chats`)
+  await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
+  const term = terminal(page)
+  await term.run("stty size")
+  await expect(term.rows).toContainText(/\d+ [2-6]\d\s/)
+  await expect(term.rows).not.toContainText(" 200")
+
+  // The program takes the mouse, as tmux does: the wheel turns against the finger.
+  await term.run(`printf '\\e[?1000h\\e[?1006h'`)
+  const box = (await page
+    .locator(".xterm")
+    .filter({ visible: true })
+    .boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const cdp = await page.context().newCDPSession(page)
+  const slide = async (by: number) => {
+    const touch = (type: string, points: { x: number; y: number }[]) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type: type as "touchStart",
+        touchPoints: points,
+      })
+    await touch("touchStart", [{ x, y }])
+    for (let i = 1; i <= 10; i++)
+      await touch("touchMove", [{ x, y: y + (by * i) / 10 }])
+    await touch("touchEnd", [])
+  }
+  await expect(term.rows).not.toContainText("[<6")
+  await slide(120)
+  await expect(term.rows).toContainText("[<64;")
+  await expect(term.rows).not.toContainText("[<65;")
+  await slide(-120)
+  await expect(term.rows).toContainText("[<65;")
+  await fits(page)
+  await picture(page, info, "terminal")
 })

@@ -71,7 +71,7 @@ The code works for five minutes, and five wrong tries close it. One pairing is o
 
 ### Passkeys
 
-On the phone, the bar at the bottom has **Home** with what waits for you, **Threads**, **+** for a new thread, **Computers**, and **More**, a page with your teammates, the environment's pages and the settings. Tap the name at the top to switch to another thread, teammate or computer, or for the options of what is open. In a thread the bar switches between the chat and the computer's changes, browser, terminal and files.
+On the phone, the bar at the bottom has **Home** with what waits for you, **Threads**, **+** for a new thread, **Computers**, and **More**, a page with your teammates, the environment's pages and the settings. Tap the name at the top to switch to another thread, teammate or computer, or for the options of what is open. In a thread the bar switches between the chat and the computer's changes, browser, terminal and files. In a terminal, slide a finger up or down to scroll. A terminal open on several screens has the size of the one used last: tap it to fit it to the phone.
 
 A passkey lets a paired phone do more, and keeps it paired:
 
