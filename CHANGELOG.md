@@ -7,11 +7,14 @@
   picks one in its model menu. An open thread can move to another agent and back: the next message
   brings along what the new agent missed, and the thread shows where it moved. Check-ins, scheduled
   tasks and the terminal stay on the teammate's own agent.
-- **Coding agents kept up to date.** Studio looks once a day for newer versions of Claude Code, Codex and
-  OpenCode that have been out for at least a day. By default it tells you which computers are
-  behind. With **Install when idle** in Settings → General, it installs them where nothing works, one
-  computer at a time, tries each, and goes back to the version before if the new one doesn't work.
-  In a computer's **Tools** you can have it keep the version it has.
+- **Coding agents stay up to date.** Studio looks once a day for new versions of Claude Code, Codex and
+  OpenCode and tells you on Home which computers are behind. With Settings → General → **Update
+  coding agents** on **Install when idle**, it also installs them: only in running computers where
+  nothing works, one at a time, and only releases that have been out for a day. It tries each new
+  version without calling a model, and puts the old one back if it doesn't work. **Keep this
+  version** in a computer's Tools leaves that computer out, and **Another version** installs any exact
+  one. A version you installed also survives a rebase. Computers that already run need one restart
+  before Studio can update them by itself.
 - **Files on a phone.** The folders fill the screen, in rows large enough to tap, and an open file has
   a way back to them. Long lines wrap; **Wrap long lines** turns that on or off on any screen.
 - **Terminals on a phone.** A finger scrolls them. A terminal open on several screens takes the size of
