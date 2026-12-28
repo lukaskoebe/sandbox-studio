@@ -19,6 +19,18 @@ import (
 // []agentproto.Disk, or an agentproto.Error as a guest older than KindDisk answers.
 func diskGuest(t *testing.T, f *checkpointFixture, guestVersion string, reply any) {
 	t.Helper()
+	answeringGuest(t, f, guestVersion, func(kind string) any {
+		if kind == agentproto.KindDisk {
+			return reply
+		}
+		return nil
+	})
+}
+
+// answeringGuest connects a guest agent of the version given that answers each kind of stream with
+// what answer returns, and closes it for nil.
+func answeringGuest(t *testing.T, f *checkpointFixture, guestVersion string, answer func(kind string) any) {
+	t.Helper()
 	if err := f.manager.Hub.Listen(f.sandbox.ID, f.paths.AgentSocket(f.sandbox.ID)); err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +57,10 @@ func diskGuest(t *testing.T, f *checkpointFixture, guestVersion string, reply an
 				return
 			}
 			var h agentproto.Header
-			if agentproto.ReadJSONLine(bufio.NewReader(st), &h) == nil && h.Kind == agentproto.KindDisk {
-				_ = agentproto.WriteJSONLine(st, reply)
+			if agentproto.ReadJSONLine(bufio.NewReader(st), &h) == nil {
+				if reply := answer(h.Kind); reply != nil {
+					_ = agentproto.WriteJSONLine(st, reply)
+				}
 			}
 			st.Close()
 		}

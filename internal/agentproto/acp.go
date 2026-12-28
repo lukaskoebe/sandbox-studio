@@ -20,6 +20,10 @@ const (
 // frees once an agent's process exits, which can be a moment after its stream closed.
 const CodeFull = "full"
 
+// CheckChat starts the chat IDs of agents that Studio starts only to try a harness's version
+// (chat.Service.CheckAgent): there is no such chat, and memory takes no session of it.
+const CheckChat = "update-check-"
+
 // StartACP is the body of a KindACP stream: the ACP agent of one chat, run in the
 // workspace through a login shell with Env added, like StartSession. Env holds
 // placeholders and fixed paths only.

@@ -65,6 +65,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/fallback"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/harnessupdates"
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostsleep"
@@ -642,6 +643,13 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		m := installs.Load()
 		return m != nil && m.ClaudeInstalling(id)
 	}
+	// A coding agent's download hosts while Studio updates it by itself, when nobody is asked.
+	gw.Updating = func(id string) string {
+		if m := installs.Load(); m != nil {
+			return m.HarnessUpdating(id)
+		}
+		return ""
+	}
 	// The format guard and the sign-in cards of Claude subscriptions that sign in on the computer.
 	claudeSub := &claudesub.Service{Store: st, Bus: bus, Log: log, Terminal: func(ctx context.Context, sb store.Sandbox) bool {
 		_, terminal := claudeKinds.Of(ctx, sb)
@@ -744,7 +752,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// unexpectedly, as by the host's out-of-memory killer, is logged and its jobs say so.
 	hub.OnDisconnect = mgr.GuestDisconnected
 	jobSvc.StopCause = mgr.StopCause
+	// The teammates' coding agents are kept up to date (docs/harnesses.md#updating-by-itself).
+	harnessUpdater := &harnessupdates.Service{Store: st, Releases: harnessReleases(), Computers: mgr, Bus: bus,
+		Log: log.With("component", "harnessupdates"), Pace: harnessPace, Unset: harnessMode}
 	hub.OnConnect = func(id string) {
+		harnessUpdater.Connected(id)
 		mgr.GuestConnected(ctx, id)
 		mgr.Configure(id)
 		jobSvc.Connected(id)
@@ -986,7 +998,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	previewLogins := preview.NewLogins()
 	apiServer := &api.Server{PreviewLogins: previewLogins, Store: st, Waiters: waits, Sandboxes: mgr, Builds: builds, Templates: registry, Policy: engine, Vault: vault, Bus: bus, Conns: conns, Records: records, Caddy: caddy, Auth: auth, Memory: mem, AgentMem: agentMem, MemRepo: memRepo, SettingsRepo: settingsRepo, Log: log, Addr: addr,
 		Integrations: integs, Git: gitRemote, System: system, Browser: brw, Chats: chats, Login: logins, Reach: gw, HostGit: api.HostGitIdentity,
-		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), MCP: mcpServers, Remote: remoteAccess,
+		HostLogins: hostLogins(p.Data), ModelsClient: modelsClient(), HarnessReleases: harnessReleases(), HarnessUpdates: harnessUpdater, MCP: mcpServers, Remote: remoteAccess,
 		Budget: turns, Reminders: rem, NextSteps: nexts, Notify: notifier, Decisions: answered}
 	answered.SendNote = apiServer.WatchMessenger().SendDeclinedNote
 	notifier.Call, notifier.Describe, notifier.Who = apiServer.NotifyCaller(), apiServer.NotifyApproval, apiServer.NotifyWho
@@ -1022,6 +1034,11 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	apiServer.Answers, answers.Stalled = answers, apiServer.Stalled
 	chats.Fallback, chats.Relaunch = apiServer.FallBack, apiServer.ChatRelaunch
 	go beats.Run(ctx)
+	harnessUpdater.Chats = chats
+	harnessUpdater.Launch = func(ctx context.Context, sb store.Sandbox) (chat.Launch, error) {
+		return apiServer.ChatLaunch(ctx, sb, "")
+	}
+	go harnessUpdater.Run(ctx)
 	// Lead writes each environment's day at its time, from what Studio records (docs/lead.md).
 	apiServer.Lead = &lead.Service{Store: st, AgentMem: agentMem, Keys: vault, Utility: leadUtility(agentMem.Utility), Bus: bus,
 		Log: log.With("component", "lead"), LowDisks: mgr.LowDisks, Send: apiServer.LeadMessenger(),

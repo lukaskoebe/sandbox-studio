@@ -117,15 +117,17 @@ type Manager struct {
 
 	configuring sync.Map // sandbox ID → chan struct{}, see Configure
 	claude      claudeInstalls
-	signIns     claudeSignIns
-	autoFailed  sync.Map // sandbox ID → when its scheduled checkpoint last failed, see scheduledCheckpoint
-	tasksDone   sync.Map // sandbox ID → when its newest task that changed files ended, see TaskDone
-	lowDisks    sync.Map // sandbox ID → its nearly full []agentproto.Disk, see WatchDisks
-	kickOnce    sync.Once
-	kick        chan struct{} // see scheduleKick
-	harness     harnessConfigs
-	credentials harnessConfigs // the files and environment of credentials (internal/credentials)
-	system      atomic.Pointer[SystemConfig]
+	// harnessUpdates are the computers Studio updates a harness in by itself (harnessupdate.go).
+	harnessUpdates harnessUpdating
+	signIns        claudeSignIns
+	autoFailed     sync.Map // sandbox ID → when its scheduled checkpoint last failed, see scheduledCheckpoint
+	tasksDone      sync.Map // sandbox ID → when its newest task that changed files ended, see TaskDone
+	lowDisks       sync.Map // sandbox ID → its nearly full []agentproto.Disk, see WatchDisks
+	kickOnce       sync.Once
+	kick           chan struct{} // see scheduleKick
+	harness        harnessConfigs
+	credentials    harnessConfigs // the files and environment of credentials (internal/credentials)
+	system         atomic.Pointer[SystemConfig]
 	// sandbox ID → *sync.Mutex held by lifecycle changes, see tryMutation. Entries stay for
 	// the Manager's lifetime so a deleted sandbox's lock can't be swapped under a holder.
 	mutating sync.Map

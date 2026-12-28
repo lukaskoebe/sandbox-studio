@@ -62,6 +62,7 @@ type Guest struct {
 	ports    []int
 	disks    []agentproto.Disk
 	tools    *agentproto.Tools // what it has installed; nil is defaultTools
+	kept     map[string]string // the version an update replaced, by harness
 	// claudeAuth is what `claude auth status --text` prints, and claudeOut whether it exits 1
 	// (not signed in); claudeLogouts counts `claude auth logout` runs, signOuts the deletes of
 	// a fork's copy (SetClaudeAuth).
@@ -304,7 +305,7 @@ func (g *Guest) handle(st net.Conn) {
 		g.claudeSigned = false
 		g.mu.Unlock()
 		err = agentproto.WriteJSONLine(st, struct{}{})
-	case agentproto.KindTools, agentproto.KindHarnessUpdate:
+	case agentproto.KindTools, agentproto.KindHarnessUpdate, agentproto.KindHarnessKept:
 		err = g.serveTools(st, br, h.Kind)
 	case agentproto.KindPTY:
 		err = g.servePTY(st, br, h.Session)
@@ -905,6 +906,7 @@ func (g *Guest) SetPorts(ports []int) {
 func defaultTools() agentproto.Tools {
 	const global = "/opt/mise/config/config.toml"
 	return agentproto.Tools{
+		Keeps:     true,
 		Harnesses: []agentproto.HarnessVersion{{Harness: "claude", Version: "2.1.325"}, {Harness: "codex", Version: "0.162.1"}, {Harness: "opencode", Version: "2.4.5"}},
 		ClaudeACP: agentproto.ClaudeACPVersion,
 		Mise: []agentproto.MiseTool{
@@ -916,7 +918,8 @@ func defaultTools() agentproto.Tools {
 	}
 }
 
-// SetTools sets what the guest has installed; nil is defaultTools. With old it answers as a
+// SetTools sets what the guest has installed; nil is defaultTools. Its Broken is a version that
+// won't run once an update that keeps the old one installed it. With old it answers as a
 // guest from before KindTools.
 func (g *Guest) SetTools(t *agentproto.Tools, old bool) {
 	g.mu.Lock()
@@ -925,7 +928,7 @@ func (g *Guest) SetTools(t *agentproto.Tools, old bool) {
 }
 
 // serveTools answers KindTools, and KindHarnessUpdate as the real guest does without npm: a
-// moment later the version is installed. Version 9.9.9 fails as npm does without a network.
+// moment later the version is installed. It answers KindHarnessKept too. Version 9.9.9 fails as npm does without a network.
 func (g *Guest) serveTools(st net.Conn, br *bufio.Reader, kind string) error {
 	g.mu.Lock()
 	old := g.oldAgent
@@ -933,6 +936,10 @@ func (g *Guest) serveTools(st net.Conn, br *bufio.Reader, kind string) error {
 	if old {
 		return agentproto.WriteJSONLine(st, agentproto.Error{Error: "unknown stream kind " + strconv.Quote(kind)})
 	}
+	if kind == agentproto.KindHarnessKept {
+		return g.serveHarnessKept(st, br)
+	}
+	broken := ""
 	if kind == agentproto.KindHarnessUpdate {
 		var req agentproto.HarnessUpdate
 		if err := agentproto.ReadJSONLine(br, &req); err != nil {
@@ -953,11 +960,21 @@ func (g *Guest) serveTools(st net.Conn, br *bufio.Reader, kind string) error {
 		t.Harnesses = slices.Clone(t.Harnesses)
 		for i := range t.Harnesses {
 			if t.Harnesses[i].Harness == req.Harness {
+				if g.kept == nil {
+					g.kept = map[string]string{}
+				}
+				delete(g.kept, req.Harness)
+				if req.Keep {
+					g.kept[req.Harness] = t.Harnesses[i].Version
+				}
 				t.Harnesses[i].Version = req.Version
 			}
 		}
 		g.tools = &t
 		g.mu.Unlock()
+		if req.Keep && t.Broken == req.Version {
+			broken = req.Harness + " --version: exit code 1: no such module"
+		}
 	}
 	g.mu.Lock()
 	t := defaultTools()
@@ -965,6 +982,37 @@ func (g *Guest) serveTools(st net.Conn, br *bufio.Reader, kind string) error {
 		t = *g.tools
 	}
 	g.mu.Unlock()
+	t.Broken = broken
+	return agentproto.WriteJSONLine(st, t)
+}
+
+// serveHarnessKept puts back the version an update kept, or forgets it.
+func (g *Guest) serveHarnessKept(st net.Conn, br *bufio.Reader) error {
+	var req agentproto.HarnessKept
+	if err := agentproto.ReadJSONLine(br, &req); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	version := g.kept[req.Harness]
+	delete(g.kept, req.Harness)
+	t := defaultTools()
+	if g.tools != nil {
+		t = *g.tools
+	}
+	t.Harnesses = slices.Clone(t.Harnesses)
+	if req.Restore {
+		for i := range t.Harnesses {
+			if t.Harnesses[i].Harness == req.Harness && version != "" {
+				t.Harnesses[i].Version = version
+			}
+		}
+		g.tools = &t
+	}
+	g.mu.Unlock()
+	if req.Restore && version == "" {
+		return agentproto.WriteJSONLine(st, agentproto.Error{Error: "no version is kept"})
+	}
+	t.Broken = ""
 	return agentproto.WriteJSONLine(st, t)
 }
 

@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
-	"github.com/lukaskoebe/sandbox-studio/internal/api"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/e2e"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/harnessupdates"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
 	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
 	"github.com/lukaskoebe/sandbox-studio/internal/imageref"
@@ -237,9 +237,13 @@ func mcpRegistry() *mcp.Registry {
 func mcpTemplates() []mcp.Template { return e2e.MCPTemplates() }
 
 // harnessReleases asks the fake upstream, which stands in for npm too.
-func harnessReleases() api.HarnessReleases {
+func harnessReleases() *npmrelease.Finder {
 	return &npmrelease.Finder{Client: fakeUpstream.Client()}
 }
+
+// harnessPace looks at the computers all the time and waits for nothing. harnessMode is off until a
+// test turns the updates on, as Home would tell of the fake releases in every test.
+var harnessPace, harnessMode = harnessupdates.Pace{Every: 500 * time.Millisecond}, harnessupdates.ModeOff
 
 // hostLogins looks in a home of its own in the data directory, which the tests fill: never in
 // the home of the user who runs them, and without the CLIs' variables.

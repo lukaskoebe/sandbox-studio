@@ -3216,6 +3216,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep the version of a harness's CLI that a running computer has
+         * @description Studio then doesn't update it by itself, and installs this version again after a rebase brought another. A user's update still works, and the version it installs is kept instead.
+         */
+        put: operations["keepSandboxHarness"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update": {
         parameters: {
             query?: never;
@@ -3227,7 +3247,7 @@ export interface paths {
         put?: never;
         /**
          * Install another version of a harness's CLI in a running computer
-         * @description The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.
+         * @description The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode, and Studio installs this version again once the computer is idle, unless the base image has a newer one; Claude Code is in the home and stays. 409 while Studio updates a coding agent in the computer by itself. 502 when a computer started before v0.48.0 is asked for one of the other two.
          */
         post: operations["updateSandboxHarness"];
         delete?: never;
@@ -6004,6 +6024,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/harness-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The coding agents' updates: the mode, the newest releases, the computers behind them, and versions that didn't work */
+        get: operations["getHarnessUpdates"];
+        /**
+         * Set how the teammates' coding agents are updated: off, tell (look for releases daily; the default) or install (also install them in idle computers)
+         * @description Studio installs in running computers where no chat and no terminal's agent works, one at a time, and a release only once it has been out for a day. It tries each: the version runs, and a chat session opens without a prompt. Otherwise it puts the old version back and skips the new one everywhere.
+         */
+        put: operations["setHarnessUpdates"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/host-disk": {
         parameters: {
             query?: never;
@@ -6479,6 +6520,38 @@ export interface components {
             /** @description The studio command there, if it isn't found by itself */
             program?: string;
         };
+        AgentComputer: {
+            environmentId: string;
+            /** @enum {string} */
+            harness: "claude" | "codex" | "opencode";
+            name: string;
+            /** @description Why Studio hasn't updated it yet */
+            note?: string;
+            sandboxId: string;
+            /**
+             * @description current: it has the newest release; available: it has an older one; kept: the user keeps its version; updating: Studio updates it now; restart: its guest agent is from before Studio could update it by itself, until it restarts; off: it doesn't run
+             * @enum {string}
+             */
+            state: "current" | "available" | "kept" | "updating" | "restart" | "off";
+            /** @description The version it has, as far as Studio knows */
+            version?: string;
+        };
+        AgentFailure: {
+            /** Format: date-time */
+            at: string;
+            environmentId: string;
+            /** @enum {string} */
+            harness: "claude" | "codex" | "opencode";
+            /** @description The computer's name */
+            name: string;
+            /** @description The version the computer had before */
+            previous: string;
+            sandboxId: string;
+            /** @description Why the old version couldn't be put back; absent when it is back */
+            stuck?: string;
+            version: string;
+            why: string;
+        };
         AgentInfo: {
             arch: string;
             version: string;
@@ -6488,6 +6561,15 @@ export interface components {
             /** @description SHA256 fingerprint */
             fingerprint: string;
             type: string;
+        };
+        AgentRelease: {
+            /** @enum {string} */
+            harness: "claude" | "codex" | "opencode";
+            /** Format: date-time */
+            publishedAt: string;
+            /** @description It didn't work, so Studio waits for the next one */
+            skipped?: boolean;
+            version: string;
         };
         AgentStatus: {
             available: boolean;
@@ -9541,6 +9623,9 @@ export interface components {
             /** @description What it covers, in words: a host with its ports, an action on an origin, a server's tool, a secret */
             what: string;
         };
+        HarnessKeepInBody: {
+            keep: boolean;
+        };
         HarnessRelease: {
             harness: string;
             version: string;
@@ -9557,6 +9642,27 @@ export interface components {
         HarnessUpdateInBody: {
             /** @description An exact version, such as GET /api/harnesses/{harness}/release names */
             version: string;
+        };
+        HarnessUpdates: {
+            /**
+             * Format: date-time
+             * @description When Studio last looked for releases
+             */
+            checkedAt?: string;
+            /** @description The teammates' computers, but for those whose agent updates itself */
+            computers: components["schemas"]["AgentComputer"][];
+            /** @description Why the last look failed */
+            error?: string;
+            /** @description Versions Studio installed that didn't work. It put the old version back and installs them nowhere else */
+            failures: components["schemas"]["AgentFailure"][];
+            /** @enum {string} */
+            mode: "off" | "tell" | "install";
+            /** @description The newest stable release of each agent the teammates run that has been out for a day */
+            releases: components["schemas"]["AgentRelease"][];
+        };
+        HarnessUpdatesInBody: {
+            /** @enum {string} */
+            mode: "off" | "tell" | "install";
         };
         Header: {
             name: string;
@@ -13480,6 +13586,10 @@ export interface components {
         SandboxHarness: {
             /** @enum {string} */
             harness: "claude" | "codex" | "opencode";
+            /** @description The computer keeps this version: Studio doesn't update it by itself */
+            keep?: boolean;
+            /** @description The newest stable release that has been out for a day, when the computer is behind it. Absent when Studio looks for none (GET /api/system/harness-updates) */
+            newer?: string;
             /** @description The versions its processes run now: after an update, those that started before it still run the old one. Absent when none runs */
             running?: string[] | null;
             /** @description Studio can install another version of it in the computer */
@@ -23630,6 +23740,45 @@ export interface operations {
             };
         };
     };
+    keepSandboxHarness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Sandbox ID */
+                id: string;
+                harness: "claude" | "codex" | "opencode";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HarnessKeepInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxTools"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     updateSandboxHarness: {
         parameters: {
             query?: never;
@@ -30185,6 +30334,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GitIdentity"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getHarnessUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarnessUpdates"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setHarnessUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HarnessUpdatesInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarnessUpdates"];
                 };
             };
             /** @description Error */

@@ -51,6 +51,8 @@ type Tools struct {
 	Running   []agentproto.HarnessVersion // the versions processes run now, by harness and version
 	Mise      []Tool
 	MiseError string
+	Keeps     bool   // the guest keeps a version it replaces (agentproto.Tools.Keeps)
+	Broken    string // why what InstallHarness installed doesn't run
 }
 
 // Tool is one version of a tool mise has, and where it came from.
@@ -87,6 +89,9 @@ func (m *Manager) UpdateHarness(ctx context.Context, envID, id, harness, version
 	}
 	if !agentproto.HarnessVersionPattern.MatchString(version) {
 		return Tools{}, fmt.Errorf("%w: %q is not an exact version", ErrInvalidHarnessUpdate, version)
+	}
+	if m.HarnessUpdating(id) != "" {
+		return Tools{}, ErrHarnessUpdating
 	}
 	ctx, cancel := context.WithTimeout(ctx, updateAsk)
 	defer cancel()
@@ -135,7 +140,7 @@ func (m *Manager) templatePins(ctx context.Context, sb store.Sandbox) map[string
 
 // withOrigins says where each of t's mise tools came from, given the template's pins.
 func withOrigins(t agentproto.Tools, pins map[string]string) Tools {
-	out := Tools{Harnesses: t.Harnesses, Running: t.Running, MiseError: t.MiseError, Mise: make([]Tool, 0, len(t.Mise))}
+	out := Tools{Harnesses: t.Harnesses, Running: t.Running, MiseError: t.MiseError, Keeps: t.Keeps, Broken: t.Broken, Mise: make([]Tool, 0, len(t.Mise))}
 	if out.Harnesses == nil {
 		out.Harnesses = []agentproto.HarnessVersion{}
 	}

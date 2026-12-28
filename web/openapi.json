@@ -222,6 +222,108 @@
         ],
         "type": "object"
       },
+      "AgentComputer": {
+        "additionalProperties": false,
+        "properties": {
+          "environmentId": {
+            "type": "string"
+          },
+          "harness": {
+            "enum": [
+              "claude",
+              "codex",
+              "opencode"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "description": "Why Studio hasn't updated it yet",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "state": {
+            "description": "current: it has the newest release; available: it has an older one; kept: the user keeps its version; updating: Studio updates it now; restart: its guest agent is from before Studio could update it by itself, until it restarts; off: it doesn't run",
+            "enum": [
+              "current",
+              "available",
+              "kept",
+              "updating",
+              "restart",
+              "off"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The version it has, as far as Studio knows",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandboxId",
+          "environmentId",
+          "name",
+          "harness",
+          "state"
+        ],
+        "type": "object"
+      },
+      "AgentFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "harness": {
+            "enum": [
+              "claude",
+              "codex",
+              "opencode"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The computer's name",
+            "type": "string"
+          },
+          "previous": {
+            "description": "The version the computer had before",
+            "type": "string"
+          },
+          "sandboxId": {
+            "type": "string"
+          },
+          "stuck": {
+            "description": "Why the old version couldn't be put back; absent when it is back",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "version",
+          "previous",
+          "sandboxId",
+          "environmentId",
+          "name",
+          "why",
+          "at"
+        ],
+        "type": "object"
+      },
       "AgentInfo": {
         "additionalProperties": false,
         "properties": {
@@ -255,6 +357,36 @@
         "required": [
           "type",
           "fingerprint"
+        ],
+        "type": "object"
+      },
+      "AgentRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "enum": [
+              "claude",
+              "codex",
+              "opencode"
+            ],
+            "type": "string"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "It didn't work, so Studio waits for the next one",
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "version",
+          "publishedAt"
         ],
         "type": "object"
       },
@@ -8444,6 +8576,18 @@
         ],
         "type": "object"
       },
+      "HarnessKeepInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keep"
+        ],
+        "type": "object"
+      },
       "HarnessRelease": {
         "additionalProperties": false,
         "properties": {
@@ -8497,6 +8641,73 @@
         },
         "required": [
           "version"
+        ],
+        "type": "object"
+      },
+      "HarnessUpdates": {
+        "additionalProperties": false,
+        "properties": {
+          "checkedAt": {
+            "description": "When Studio last looked for releases",
+            "format": "date-time",
+            "type": "string"
+          },
+          "computers": {
+            "description": "The teammates' computers, but for those whose agent updates itself",
+            "items": {
+              "$ref": "#/components/schemas/AgentComputer"
+            },
+            "type": "array"
+          },
+          "error": {
+            "description": "Why the last look failed",
+            "type": "string"
+          },
+          "failures": {
+            "description": "Versions Studio installed that didn't work. It put the old version back and installs them nowhere else",
+            "items": {
+              "$ref": "#/components/schemas/AgentFailure"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "tell",
+              "install"
+            ],
+            "type": "string"
+          },
+          "releases": {
+            "description": "The newest stable release of each agent the teammates run that has been out for a day",
+            "items": {
+              "$ref": "#/components/schemas/AgentRelease"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "releases",
+          "computers",
+          "failures"
+        ],
+        "type": "object"
+      },
+      "HarnessUpdatesInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "off",
+              "tell",
+              "install"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
         ],
         "type": "object"
       },
@@ -19334,6 +19545,14 @@
               "codex",
               "opencode"
             ],
+            "type": "string"
+          },
+          "keep": {
+            "description": "The computer keeps this version: Studio doesn't update it by itself",
+            "type": "boolean"
+          },
+          "newer": {
+            "description": "The newest stable release that has been out for a day, when the computer is behind it. Absent when Studio looks for none (GET /api/system/harness-updates)",
             "type": "string"
           },
           "running": {
@@ -38196,9 +38415,87 @@
         "x-studio-tier": "read"
       }
     },
+    "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/keep": {
+      "put": {
+        "description": "Studio then doesn't update it by itself, and installs this version again after a rebase brought another. A user's update still works, and the version it installs is kept instead.",
+        "operationId": "keepSandboxHarness",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "harness",
+            "required": true,
+            "schema": {
+              "enum": [
+                "claude",
+                "codex",
+                "opencode"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessKeepInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxTools"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Keep the version of a harness's CLI that a running computer has",
+        "tags": [
+          "sandboxes"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
     "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update": {
       "post": {
-        "description": "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
+        "description": "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode, and Studio installs this version again once the computer is idle, unless the base image has a newer one; Claude Code is in the home and stays. 409 while Studio updates a coding agent in the computer by itself. 502 when a computer started before v0.48.0 is asked for one of the other two.",
         "operationId": "updateSandboxHarness",
         "parameters": [
           {
@@ -48738,6 +49035,79 @@
           "system"
         ],
         "x-studio-tier": "read"
+      }
+    },
+    "/api/system/harness-updates": {
+      "get": {
+        "operationId": "getHarnessUpdates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessUpdates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The coding agents' updates: the mode, the newest releases, the computers behind them, and versions that didn't work",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Studio installs in running computers where no chat and no terminal's agent works, one at a time, and a release only once it has been out for a day. It tries each: the version runs, and a chat session opens without a prompt. Otherwise it puts the old version back and skips the new one everywhere.",
+        "operationId": "setHarnessUpdates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HarnessUpdatesInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessUpdates"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set how the teammates' coding agents are updated: off, tell (look for releases daily; the default) or install (also install them in idle computers)",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "step-up"
       }
     },
     "/api/system/host-disk": {

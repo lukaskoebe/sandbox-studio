@@ -50,7 +50,7 @@ var tierLists = map[remote.Tier][]string{
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserCursors", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
 		// settings and system, as shown
-		"getDoctor", "getHostDisk", "getImageUsage", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
+		"getDoctor", "getHostDisk", "getImageUsage", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getHarnessUpdates", "getCurated",
 		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting", "getNotifyElsewhere",
 		// remote access
 		"getRemoteAccess", "getRemoteUnticked", "listRemoteDevices", "listRemoteLog",
@@ -85,7 +85,7 @@ var tierLists = map[remote.Tier][]string{
 		// computers
 		"createSandbox", "createTemplateSandbox", "startSandbox", "stopSandbox", "suspendSandbox", "resumeSandbox", "repairSandboxVM", "resizeSandbox",
 		"resizeSandboxDisks", "setSandboxBase", "clearSandboxBase", "forkSandbox", "rebaseSandbox", "createCheckpoint", "renameCheckpoint",
-		"setCheckpointSchedule", "cloneRepository", "uploadFile", "pasteFile", "updateSandboxHarness", "stopPort", "dismissSandboxProgress",
+		"setCheckpointSchedule", "cloneRepository", "uploadFile", "pasteFile", "updateSandboxHarness", "keepSandboxHarness", "stopPort", "dismissSandboxProgress",
 		"startSession", "stopSession", "closeTerminal", "renameTerminal", "cancelSandboxImport",
 		// builds
 		"validateBuildSource", "cancelBuildJob",
@@ -140,7 +140,7 @@ var tierLists = map[remote.Tier][]string{
 		// the browser's sign-ins and patterns
 		"deleteBrowser", "setBrowserStealth", "setBrowserWebGPU", "setBrowserOwnLocalhost", "createBrowserPattern", "deleteBrowserPattern",
 		// updates and trackers
-		"installUpdate", "setUpdates", "cleanImages", "setTrackers",
+		"installUpdate", "setUpdates", "setHarnessUpdates", "cleanImages", "setTrackers",
 		// the curated list: an entry turned on again lets more through
 		"setCurated",
 	},

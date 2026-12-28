@@ -195,6 +195,16 @@ func encode(st storer.EncodedObjectStorer, o interface {
 // ReadOnlyToken is a forge token the upstream lets read repositories but not push to them.
 const ReadOnlyToken = "e2e-read-only-token"
 
+// harnessPackument is npm's document about a harness's package: a release from three days ago, and
+// for Codex one from an hour ago, which is too young to be installed by itself.
+func harnessPackument(path string, now time.Time) string {
+	old, young := now.Add(-72*time.Hour).UTC().Format(time.RFC3339), now.Add(-time.Hour).UTC().Format(time.RFC3339)
+	if path == "/@openai/codex" {
+		return fmt.Sprintf(`{"dist-tags":{"latest":"0.171.0"},"versions":{"0.170.0":{},"0.171.0":{}},"time":{"0.170.0":%q,"0.171.0":%q}}`, old, young)
+	}
+	return fmt.Sprintf(`{"dist-tags":{"latest":"2.1.345","stable":"2.1.340"},"versions":{"2.1.340":{},"2.1.345":{}},"time":{"2.1.340":%q,"2.1.345":%q}}`, old, old)
+}
+
 // ServeHTTP answers git smart HTTP for https://<host>/<path>.git/{info/refs,git-upload-pack,
 // git-receive-pack}.
 func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -216,6 +226,17 @@ func (u *Upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			tags = `{"latest":"0.170.0"}`
 		}
 		_, _ = io.WriteString(w, tags)
+		return
+	}
+	if r.Method == http.MethodGet && (r.URL.Path == "/@anthropic-ai/claude-code" || r.URL.Path == "/@openai/codex") {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, harnessPackument(r.URL.Path, time.Now()))
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/repos/"+agentproto.OpenCodeRepo+"/releases" {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `[{"tag_name":"v2.6.0","published_at":%q},{"tag_name":"v2.5.0","published_at":%q}]`,
+			time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), time.Now().Add(-72*time.Hour).UTC().Format(time.RFC3339))
 		return
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/repos/"+agentproto.OpenCodeRepo+"/releases/latest" {

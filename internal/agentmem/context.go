@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agenthook"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
@@ -44,6 +45,9 @@ const (
 
 func (s *Service) hook(ctx context.Context, c caller, ev agenthook.Event) (agenthook.Result, error) {
 	res := agenthook.Result{Event: ev.Event}
+	if strings.HasPrefix(ev.Chat, agentproto.CheckChat) {
+		return res, nil
+	}
 	if ev.SessionID == "" || len(ev.SessionID) > agenthook.MaxSessionID || !slices.Contains(agenthook.Events, ev.Event) {
 		return res, nil
 	}

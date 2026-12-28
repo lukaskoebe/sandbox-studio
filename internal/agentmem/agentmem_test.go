@@ -237,6 +237,11 @@ func TestScopeEnforcement(t *testing.T) {
 		t.Fatalf("bob's sessions %+v", ss)
 	}
 
+	// An agent started only to try its version has no session.
+	if r := f.hook(f.sbBob.ID, map[string]any{"harness": "claude", "event": agenthook.SessionStart, "sessionId": "s-check", "chat": agentproto.CheckChat + "x"}); r.Context != "" {
+		t.Fatalf("a check got context %q", r.Context)
+	}
+
 	// No teammate, no memory: hooks are neutral, tools fail.
 	if r := f.hook(f.sbPlain.ID, map[string]any{"event": agenthook.SessionStart, "sessionId": "s"}); r.Context != "" {
 		t.Fatalf("plain sandbox got context %q", r.Context)

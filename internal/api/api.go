@@ -33,6 +33,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/fallback"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
+	"github.com/lukaskoebe/sandbox-studio/internal/harnessupdates"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
 	"github.com/lukaskoebe/sandbox-studio/internal/integrations"
@@ -126,6 +127,9 @@ type Server struct {
 	// HarnessReleases finds the harnesses' newest releases, for updating one in a computer;
 	// GET /api/harnesses/{harness}/release answers 501 without it.
 	HarnessReleases HarnessReleases
+	// HarnessUpdates keeps the coding agents up to date (internal/harnessupdates); its endpoints
+	// answer 503 without it.
+	HarnessUpdates *harnessupdates.Service
 	// MCP serves the MCP servers Studio owns (docs/mcp.md); the /mcp endpoints answer 501
 	// without it.
 	MCP *mcp.Service

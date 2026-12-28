@@ -20,10 +20,10 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentbin"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
-	"github.com/lukaskoebe/sandbox-studio/internal/api"
 	"github.com/lukaskoebe/sandbox-studio/internal/diskspace"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/harnessupdates"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostlogins"
 	"github.com/lukaskoebe/sandbox-studio/internal/imagecache"
 	"github.com/lukaskoebe/sandbox-studio/internal/mcp"
@@ -443,7 +443,10 @@ func mcpIndex() *mcp.Index { return &mcp.Index{} }
 func mcpTemplates() []mcp.Template { return nil }
 
 // harnessReleases asks npm for the harnesses' newest releases.
-func harnessReleases() api.HarnessReleases { return &npmrelease.Finder{} }
+func harnessReleases() *npmrelease.Finder { return &npmrelease.Finder{} }
+
+// harnessPace and harnessMode are how the coding agents' updates start out.
+var harnessPace, harnessMode = harnessupdates.DefaultPace, harnessupdates.ModeTell
 
 // hostLogins finds the CLIs' logins in the home directory of the user Studio runs as.
 func hostLogins(string) *hostlogins.Finder {
