@@ -80,13 +80,23 @@ CI runs the suite on every push.
 
 A teammate can work on Studio in a computer of your own Studio. Build a template from the
 **Studio dev** example ([template builds](docs/template-builds.md)), create a computer from it and
-clone the repository there. The checks and the end-to-end tests above run in it as they are.
+clone the repository there. The checks and the end-to-end tests above run in it as they are:
+the template has the tools they need, and points the end-to-end tests at its own Chromium
+(`PW_CHROMIUM`). A template built from an older example lacks some of them: build it again.
 
-To see a build, start it with a data folder of its own, as a job, so that it outlives the turn:
+**Network.** At the security level Guarded, a new environment's, all that the build and the checks
+download is on the [curated list](docs/network.md#curated-list), so nothing asks. At Locked, allow
+these on port 443: `github.com`, `proxy.golang.org`, `sum.golang.org` and `registry.npmjs.org`.
+
+**Pushing.** Add your forge with a token under Settings → Git forges, for GitHub one that may
+write the repository or your fork, and `.github/workflows` too when a change touches it. A
+`git push` in the computer then waits for your review in Studio. `studio pr create` proposes the
+pull request, and `studio pr checks --wait` shows its CI ([git review](docs/git-review.md)).
+
+To see a build, start it as a job, so that it outlives the turn:
 
 ```sh
 make web e2e-bin
-export SANDBOX_STUDIO_HOME=/workspace/studio-data
 studio job start --name studio --port 7979 -- bin/studio-e2e -addr 127.0.0.1:7979
 bin/studio-e2e -addr 127.0.0.1:7979 login-url
 ```
@@ -97,12 +107,16 @@ link on that port.
 
 Studio notices that it runs in a computer by `/etc/sandbox-studio`, and `internal/inner` then makes
 its login work through the outer Studio's preview. `STUDIO_IN_STUDIO=0` turns that off and `=1`
-on. What doesn't work through a preview:
+on. Two things don't work through a preview:
 
-- Previews and DevTools of the inner Studio's computers, whose addresses lead to the outer one. The
-  teammate's own browser opens them.
-- Artifacts in the preview panel: open the inner Studio in a tab.
+- Previews and DevTools of the inner Studio's computers, whose addresses lead to the outer one.
 - Signing in from the panel in Safari and the desktop app, which refuse its cookies: use a tab.
+
+For these, connect the outer Studio to the inner one over the computer's SSH, as to one on another
+computer ([connected Studios](docs/design/connected-studios.md)). On your own computer, turn on
+**SSH access** in Settings → General. Then choose **Connect a Studio…** in Settings → Other Studios
+and give `<computer>.studio` as the SSH name, and under **It uses another port or place** the port
+7979 and the command `/workspace/sandbox-studio/bin/studio-e2e`, where the clone is.
 
 For real computers inside, tick **Nested virtualization** when you create the computer, and give
 the host room: 8 GB of memory for it and about 30 GB of disk. A development build has no base image

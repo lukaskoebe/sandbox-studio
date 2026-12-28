@@ -3,7 +3,8 @@ import { test as base, expect, type Locator, type Page } from "@playwright/test"
 // One pass through Studio on a real VM: create a computer, run a container in it, approve a
 // host it asks for, call a local MCP server Studio runs in a broker VM next to a companion
 // program, and open a preview of a server it runs, then close it. A second, short one runs an
-// MCP server from its container image, and a third builds a template and starts from it. See playwright.config.ts.
+// MCP server from its container image, and a third builds a template and starts from it. See
+// playwright.config.ts.
 
 const test = base.extend({
   // The session global-setup.ts logged in with. Playwright wants an object pattern for
@@ -454,6 +455,5 @@ test("a template builds, and a computer made from it has what setup did", async 
     expect(await term.result("files", 60_000)).toBe(`${mark}-${mark}`)
   } finally {
     await page.request.delete(`${env}/sandboxes/${id}`)
-    await page.request.delete(`${env}/templates/${templateId}`)
   }
 })
