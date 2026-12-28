@@ -110,6 +110,16 @@ func TestChatsOnTwoHarnesses(t *testing.T) {
 	if err != nil || l.Provider != openai.ID || l.HarnessID != codex || l.Env["OPENAI_API_KEY"] != openai.Placeholder || l.Alone {
 		t.Fatalf("planned %+v, %v", l, err)
 	}
+	// The computer's config has the files of all three, each once, and the default's environment. What
+	// changes while they run, as the em dash hook, reaches a running Claude Code of an extra too.
+	files, vars, err := s.HarnessConfig(t.Context(), sb)
+	paths := map[string]int{}
+	for _, f := range files {
+		paths[f.Path]++
+	}
+	if err != nil || paths[".claude/settings.json"] != 1 || paths[".codex/config.toml"] != 1 || paths[".config/opencode/opencode.json"] != 1 || vars["OPENAI_API_KEY"] != "" {
+		t.Errorf("configured %v with %v, %v", paths, vars, err)
+	}
 	// A question of another teammate, a check-in or a scheduled run starts on the default.
 	if l, err := s.ChatLaunch(t.Context(), sb, ""); err != nil || l.Provider != claude.ID || l.HarnessID != "" {
 		t.Fatalf("Studio's own chats run on %+v, %v", l, err)

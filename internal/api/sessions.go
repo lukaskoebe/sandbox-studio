@@ -227,11 +227,11 @@ func (s *Server) planSessionOf(ctx context.Context, sb store.Sandbox, p store.Te
 // guest connects, so the harness is set up in a plain terminal too (sandboxes.HarnessConfig).
 // A sandbox without a teammate, or whose teammate can't run yet, gets git's setup alone, as a
 // block of the file, so git still goes through the virtual remote: it commits as the user
-// of this computer, or as the teammate.
+// of this computer, or as the teammate. What the teammate also runs on adds its files.
 func (s *Server) HarnessConfig(ctx context.Context, sb store.Sandbox) ([]agentproto.HomeFile, map[string]string, error) {
 	plan, err := s.planSession(ctx, sb)
 	if err == nil {
-		return plan.files, plan.env, nil
+		return s.alsoConfigured(ctx, sb, plan.files), plan.env, nil
 	}
 	rewrites, rerr := s.gitRewrites(ctx, sb.EnvironmentID)
 	if rerr != nil {
@@ -247,7 +247,36 @@ func (s *Server) HarnessConfig(ctx context.Context, sb store.Sandbox) ([]agentpr
 	} else if p, terr := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID); terr == nil {
 		who = s.harnessTeammate(ctx, p)
 	}
-	return append([]agentproto.HomeFile{harness.GitBlock(who, rewrites)}, harness.SigningFiles(who)...), nil, nil
+	files := append([]agentproto.HomeFile{harness.GitBlock(who, rewrites)}, harness.SigningFiles(who)...)
+	return s.alsoConfigured(ctx, sb, files), nil, nil
+}
+
+// alsoConfigured is files with those of the harnesses sb's teammate also runs on, so a chat's agent
+// that reads its config as it runs has the latest there too. A file two of them write is the
+// first one's: the default's, then in their order. One that can't run yet adds nothing, and their
+// environment comes only with their chats.
+func (s *Server) alsoConfigured(ctx context.Context, sb store.Sandbox, files []agentproto.HomeFile) []agentproto.HomeFile {
+	p, err := s.sessionTeammate(ctx, sb)
+	if err != nil {
+		return files
+	}
+	for _, h := range p.Harnesses {
+		on, _ := p.On(h.ID)
+		plan, err := s.planSessionOf(ctx, sb, on)
+		if err != nil {
+			continue
+		}
+		have := map[string]bool{}
+		for _, f := range files {
+			have[f.Path] = true
+		}
+		for _, f := range plan.files {
+			if !have[f.Path] {
+				files = append(files, f)
+			}
+		}
+	}
+	return files
 }
 
 // providerHost is the host a provider's key must be bound to.
