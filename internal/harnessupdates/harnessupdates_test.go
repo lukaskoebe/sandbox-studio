@@ -20,6 +20,13 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
+// What Studio runs with (cmd/studio).
+var (
+	_ Computers = (*sandboxes.Manager)(nil)
+	_ Chats     = (*chat.Service)(nil)
+	_ Releases  = (*npmrelease.Finder)(nil)
+)
+
 // world is a fake of the computers, their chats and the releases, over a real store.
 type world struct {
 	t     *testing.T

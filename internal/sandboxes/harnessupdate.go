@@ -127,6 +127,12 @@ func (m *Manager) HarnessBusy(ctx context.Context, sb store.Sandbox, harness str
 	return "", nil
 }
 
+// Running says whether computer id runs and its guest agent is connected.
+func (m *Manager) Running(id string) bool {
+	_, ok := m.Hub.Connected(id)
+	return ok
+}
+
 // HarnessComputers are the computers that run now and whose guest agent is connected.
 func (m *Manager) HarnessComputers(ctx context.Context) ([]store.Sandbox, error) {
 	all, err := m.Store.AllSandboxes(ctx)
@@ -135,7 +141,7 @@ func (m *Manager) HarnessComputers(ctx context.Context) ([]store.Sandbox, error)
 	}
 	out := []store.Sandbox{}
 	for _, sb := range all {
-		if _, ok := m.Hub.Connected(sb.ID); ok && Public(sb) {
+		if m.Running(sb.ID) && Public(sb) {
 			out = append(out, sb)
 		}
 	}
