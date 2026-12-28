@@ -7,6 +7,11 @@
   picks one in its model menu. An open thread can move to another agent and back: the next message
   brings along what the new agent missed, and the thread shows where it moved. Check-ins, scheduled
   tasks and the terminal stay on the teammate's own agent.
+- **Coding agents kept up to date.** Studio looks once a day for newer versions of Claude Code, Codex and
+  OpenCode that have been out for at least a day. By default it tells you which computers are
+  behind. With **Install when idle** in Settings → General, it installs them where nothing works, one
+  computer at a time, tries each, and goes back to the version before if the new one doesn't work.
+  In a computer's **Tools** you can have it keep the version it has.
 - **Files on a phone.** The folders fill the screen, in rows large enough to tap, and an open file has
   a way back to them. Long lines wrap; **Wrap long lines** turns that on or off on any screen.
 - **Terminals on a phone.** A finger scrolls them. A terminal open on several screens takes the size of
@@ -35,6 +40,11 @@
   older version still runs.
 - **Fixed:** after a teammate changed its agent but kept its provider, an open thread could go on with the
   old one. Memory sessions name the agent they really ran on.
+- **Fixed: template builds finish again.** Since a microsandbox update every build failed at its end. So
+  did templates whose packages bring D-Bus, such as Chromium.
+- **Studio can be developed in one of its own computers.** The Studio dev template has everything the
+  checks and browser tests need; build one made from the older example again. Artifacts of a Studio
+  that runs in a computer show in the preview.
 - **Fixed:** opening another version of an artifact could keep showing the notice that the version
   before had left its page. Versions made within the same second are in their order.
 - **The desktop app says when Studio was updated** and offers to reload, as the browser does, instead of
