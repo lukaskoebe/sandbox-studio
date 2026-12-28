@@ -189,10 +189,12 @@ func (s *Service) commandTurn(ctx context.Context, chatID, turnID string) bool {
 // edits are gone. It is due while the chat's newest turn is undone, so it goes out once; a
 // slash command since doesn't count.
 func (s *Service) undoNote(ctx context.Context, c store.Chat) (string, error) {
-	turns, err := s.Store.ChatTurns(ctx, c.ID)
+	turns, err := s.knownTurns(ctx, c)
 	if err != nil {
 		return "", err
 	}
+	// What another harness did since, in a chat that moved, wasn't told this one of the undo.
+	turns = slices.DeleteFunc(turns, func(t store.ChatTurn) bool { return t.UndoneAt == nil && t.Harness != c.Harness })
 	// A slash command since (a /compact) changed no files and carried no note.
 	end := len(turns)
 	for end > 0 && turns[end-1].UndoneAt == nil && s.commandTurn(ctx, c.ID, turns[end-1].ID) {

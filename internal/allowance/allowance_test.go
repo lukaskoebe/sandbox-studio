@@ -132,3 +132,57 @@ func TestAnsweredCountsInTheBackground(t *testing.T) {
 	w.Answered(store.Sandbox{ID: "sb"}, "api.anthropic.com", h) // no teammate: nothing to count
 	w.Answered(store.Sandbox{ID: "sb", TeammateID: "tm"}, "api.anthropic.com", http.Header{})
 }
+
+// A teammate that also runs on a subscription uses that one's week too, counted apart. Of two on
+// one host, the answer is the one's a chat's agent runs on.
+func TestAnotherSubscriptionCounts(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	env, err := st.CreateEnvironment(ctx, "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for name, kind := range map[string]string{"api": teammates.KindAnthropicAPI, "one": teammates.KindChatGPTSubscription, "two": teammates.KindChatGPTSubscription} {
+		p, err := st.CreateProvider(ctx, store.Provider{ID: store.NewID(), EnvironmentID: env.ID, Name: name, Kind: kind}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = p.ID
+	}
+	tm, err := st.CreateTeammate(ctx, store.Teammate{EnvironmentID: env.ID, Name: "Ada", Harness: "claude", ProviderID: ids["api"], Harnesses: []store.TeammateHarness{
+		{Harness: "codex", ProviderID: ids["one"]}, {Harness: "codex", ProviderID: ids["two"]}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: env.ID, Name: "Ada", TeammateID: tm.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	running := []string{}
+	w := &Watch{Store: st, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return now }, Running: func(string) []string { return running }}
+	host := teammates.HostOf(teammates.KindChatGPTSubscription)
+	for _, a := range []struct {
+		on   []string
+		used float64
+	}{{nil, 10}, {nil, 13}, {[]string{ids["two"], ids["one"]}, 40}, {[]string{ids["two"]}, 41}} {
+		now = now.Add(time.Minute)
+		running = a.on
+		if err := w.count(ctx, sb, host, a.used, time.Unix(1_800_300_000, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]float64{"one": 3, "two": 1} {
+		if got, err := st.TeammateWeekOn(ctx, env.ID, tm.ID, ids[name], now); err != nil || math.Abs(got.Used-want) > 1e-9 || got.Kind != teammates.KindChatGPTSubscription {
+			t.Errorf("%s: %+v, %v; want %v", name, got, err, want)
+		}
+	}
+	if got, err := st.TeammateWeek(ctx, env.ID, tm.ID, now); err != nil || got.Used != 0 || got.Kind != teammates.KindAnthropicAPI {
+		t.Errorf("the default: %+v, %v", got, err)
+	}
+}

@@ -218,3 +218,63 @@ func TestSweepRemovesLoginVMsLeftBehind(t *testing.T) {
 		t.Fatalf("removed %v; want the login VM only", e.vms.removed)
 	}
 }
+
+// A computer's Codex has one auth file: of its teammate's logins, the one a chat runs on now gets
+// it, and otherwise the default's.
+func TestAuthFileOfAnotherLogin(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	own := e.provider(t, "Own", teammates.KindChatGPTSubscription)
+	extra := e.provider(t, "Extra", teammates.KindChatGPTSubscription)
+	api := e.provider(t, "API", teammates.KindAnthropicAPI)
+	for _, p := range []*store.Provider{&own, &extra} {
+		if err := e.svc.storeCodex(ctx, *p, testLogin(t, time.Now().Add(time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := e.st.Provider(ctx, e.env, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*p = stored
+	}
+	for name, on := range map[string]store.Teammate{
+		"both":  {Harness: teammates.HarnessCodex, ProviderID: own.ID, Harnesses: []store.TeammateHarness{{Harness: teammates.HarnessCodex, ProviderID: extra.ID}}},
+		"extra": {Harness: teammates.HarnessClaude, ProviderID: api.ID, Harnesses: []store.TeammateHarness{{Harness: teammates.HarnessCodex, ProviderID: extra.ID}}},
+	} {
+		on.EnvironmentID, on.Name = e.env, name
+		m, err := e.st.CreateTeammate(ctx, on)
+		if err != nil {
+			t.Fatal(err)
+		}
+		box, err := e.st.CreateSandbox(ctx, store.Sandbox{EnvironmentID: e.env, Name: name, CPUs: 1, TeammateID: m.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.guest.connected[box.ID] = true
+	}
+	var running []string
+	e.svc.Running = func(string) []string { return running }
+	push := func(p store.Provider) int {
+		t.Helper()
+		e.guest.mu.Lock()
+		e.guest.written = nil
+		e.guest.mu.Unlock()
+		e.svc.pushCodexAuth(ctx, p)
+		e.guest.mu.Lock()
+		defer e.guest.mu.Unlock()
+		return len(e.guest.written)
+	}
+	if n := push(own); n != 1 {
+		t.Errorf("the default's login went to %d computers; want 1", n)
+	}
+	if n := push(extra); n != 1 {
+		t.Errorf("the other login went to %d computers; want the one without a default of its kind", n)
+	}
+	running = []string{api.ID, extra.ID, own.ID}
+	if n := push(extra); n != 2 {
+		t.Errorf("in use, the other login went to %d computers; want 2", n)
+	}
+	if n := push(own); n != 0 {
+		t.Errorf("the default's login took the place of the one in use on %d computers", n)
+	}
+}

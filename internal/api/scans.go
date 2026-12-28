@@ -41,7 +41,7 @@ func (s *Server) ScanNews(ctx context.Context, n policy.ScanNews) error {
 	if steered, err := chats.SteerRunning(ctx, n.EnvironmentID, c.ID, p); err != nil || steered {
 		return err
 	}
-	if err := s.spend(ctx, n.EnvironmentID, c.SandboxID, budget.Scan); err != nil {
+	if err := s.spend(ctx, n.EnvironmentID, c.SandboxID, c.ID, budget.Scan); err != nil {
 		return err
 	}
 	lead := leadMessenger{s}

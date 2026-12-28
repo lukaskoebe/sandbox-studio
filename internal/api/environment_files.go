@@ -73,15 +73,25 @@ type FileTeammate struct {
 	Provider      string   `json:"provider,omitempty" maxLength:"64" doc:"The name of a provider of this file; empty if the teammate has none"`
 	Model         string   `json:"model,omitempty" maxLength:"128"`
 	Models        []string `json:"models,omitempty" maxItems:"20" doc:"Models also offered in chats"`
-	Effort        string   `json:"effort,omitempty" enum:"low,medium,high,xhigh,max" doc:"How long its agents think; left out for the model's own default"`
-	GitName       string   `json:"gitName,omitempty" maxLength:"100"`
-	GitEmail      string   `json:"gitEmail,omitempty" maxLength:"254"`
+	// Harnesses are what it also runs on.
+	Harnesses []FileHarness `json:"harnesses,omitempty" maxItems:"8" doc:"What it also runs on, which a chat picks"`
+	Effort    string        `json:"effort,omitempty" enum:"low,medium,high,xhigh,max" doc:"How long its agents think; left out for the model's own default"`
+	GitName   string        `json:"gitName,omitempty" maxLength:"100"`
+	GitEmail  string        `json:"gitEmail,omitempty" maxLength:"254"`
 	// UseHostGitIdentity is the teammate's choice to commit as the user. The identity itself
 	// is read on the host that imports the file.
 	UseHostGitIdentity bool `json:"useHostGitIdentity,omitempty"`
 	// OnItsOwn is how far it went without the user. An import sets suggests at most.
 	OnItsOwn string `json:"onItsOwn,omitempty" enum:"suggests,acts" doc:"How far it goes without the user, left out while off; acts is imported as suggests"`
 	OwnTurns int    `json:"ownTurns,omitempty" minimum:"0" maximum:"100" doc:"At acts, how many steps of its own it starts in a day; left out for 6"`
+}
+
+// FileHarness is something a teammate also runs on. Provider names a provider of the file.
+type FileHarness struct {
+	Harness  string   `json:"harness" enum:"opencode,claude,codex"`
+	Provider string   `json:"provider" minLength:"1" maxLength:"64"`
+	Model    string   `json:"model,omitempty" maxLength:"128"`
+	Models   []string `json:"models,omitempty" maxItems:"20" doc:"Models also offered in chats on it"`
 }
 
 // FileRule is a network rule. Teammate names a teammate of the file; empty means the whole
@@ -197,6 +207,10 @@ func (s *Server) buildEnvironmentFile(ctx context.Context, envID string) (Enviro
 			Provider: providerName[t.ProviderID], Model: t.Model, Models: t.Models, Effort: t.Effort, GitName: t.GitName, GitEmail: t.GitEmail,
 			UseHostGitIdentity: t.UseHostGitIdentity, OnItsOwn: t.OnItsOwn,
 		})
+		for _, h := range t.Harnesses {
+			last := &f.Teammates[len(f.Teammates)-1]
+			last.Harnesses = append(last.Harnesses, FileHarness{Harness: h.Harness, Provider: providerName[h.ProviderID], Model: h.Model, Models: h.Models})
+		}
 		if t.OwnTurns != store.DefaultOwnTurns {
 			f.Teammates[len(f.Teammates)-1].OwnTurns = t.OwnTurns
 		}
@@ -493,6 +507,16 @@ func (s *Server) checkEnvironmentFile(f EnvironmentFile) (importPlan, error) {
 			}
 			if k, _ := teammates.LookupKind(prov.Kind); p.Model == "" && k.APIKey {
 				return plan, bad("teammate %q needs a model for provider %q", p.Name, prov.Name)
+			}
+		}
+		for _, fh := range ft.Harnesses {
+			prov, ok := providers[fh.Provider]
+			if !ok {
+				return plan, bad("teammate %q also runs on provider %q, which the file does not list", p.Name, fh.Provider)
+			}
+			// A teammate may have no provider of its own yet; the zero one is not terminal only.
+			if p, err = alsoRunsOn(p, providers[ft.Provider], prov, store.TeammateHarness{Harness: fh.Harness, Model: strings.TrimSpace(fh.Model), Models: fh.Models}); err != nil {
+				return plan, err
 			}
 		}
 		teammateIDs[p.Name] = p.ID

@@ -41,7 +41,7 @@ func newService(t *testing.T, perDay int) (*Service, store.Sandbox, *time.Time) 
 
 func spend(t *testing.T, s *Service, sb store.Sandbox, kind string) Verdict {
 	t.Helper()
-	v, err := s.Spend(context.Background(), sb, kind)
+	v, err := s.Spend(context.Background(), sb, "", kind)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ func (m peerMessenger) Ask(ctx context.Context, env, sandboxID, chatID, title, t
 	if chatID != "" {
 		return chatID, m.Tell(ctx, env, chatID, text, from, nil)
 	}
-	if err := m.lead.s.spend(ctx, env, sandboxID, budget.Ask); err != nil {
+	if err := m.lead.s.spend(ctx, env, sandboxID, chatID, budget.Ask); err != nil {
 		return "", err
 	}
 	return m.lead.start(ctx, env, sandboxID, title, chat.Prompt{Text: text, Peer: &from})
@@ -39,7 +39,7 @@ func (m peerMessenger) Tell(ctx context.Context, env, chatID, text string, from 
 	if c.State == store.ChatTerminal {
 		return errors.New("the thread runs in a terminal, so Studio can't write in it")
 	}
-	if err := m.lead.s.spend(ctx, env, c.SandboxID, budget.Ask); err != nil {
+	if err := m.lead.s.spend(ctx, env, c.SandboxID, c.ID, budget.Ask); err != nil {
 		return err
 	}
 	if err := m.lead.ready(ctx, env, c.SandboxID); err != nil {

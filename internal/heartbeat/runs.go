@@ -346,14 +346,14 @@ func (s *Service) startRun(ctx context.Context, tm store.Teammate, t store.Task,
 	if err != nil {
 		return skip("%v", err), nil
 	}
-	if working.ID != "" && working.Harness != launch.Harness.Name() {
+	if working.ID != "" && (working.Harness != launch.Harness.Name() || working.HarnessID != "") {
 		return busy("the task's thread works on another harness"), nil
 	}
 	// A scheduled run is a turn the agent starts without the user: past its teammate's turns
 	// of the day it waits for the user to give more (the card that asks, or a larger budget),
 	// as for any fix, also once they said not today.
 	if claim != nil && s.Budget != nil {
-		if v, err := s.Budget.Spend(ctx, sb, budget.ScheduleRun); err != nil {
+		if v, err := s.Budget.Spend(ctx, sb, "", budget.ScheduleRun); err != nil {
 			return verdict{}, err
 		} else if !v.OK {
 			return fixable(FixBudget, "%s", v.Reason), nil

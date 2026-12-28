@@ -624,7 +624,7 @@ func (s *Service) send(ctx context.Context, m Messenger, a store.Ask) (store.Ask
 	for _, b := range asked {
 		if b.FromChat == a.FromChat && b.ToTeammate == a.ToTeammate && b.ToChat != "" {
 			if c, err := s.Store.Chat(ctx, a.EnvironmentID, b.ToChat); err == nil && c.State != store.ChatTerminal && c.State != store.ChatOrphaned &&
-				c.TeammateID == to.ID && c.Harness == to.Harness {
+				c.TeammateID == to.ID && c.Harness == to.Harness && c.HarnessID == "" {
 				chatID = c.ID
 			}
 			break

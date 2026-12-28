@@ -142,7 +142,7 @@ type Verdict struct {
 
 // Spender is Spend, for the services that call it.
 type Spender interface {
-	Spend(ctx context.Context, sb store.Sandbox, kind string) (Verdict, error)
+	Spend(ctx context.Context, sb store.Sandbox, chatID, kind string) (Verdict, error)
 }
 
 // Service keeps the turn budgets and settles their cards.
@@ -187,11 +187,12 @@ func (s *Service) log() *slog.Logger {
 // Day is Studio's local date at t, which a budget counts by.
 func Day(t time.Time) string { return t.In(time.Local).Format(time.DateOnly) }
 
-// Spend counts a turn of kind that sb's teammate's agent is about to start without the user.
+// Spend counts a turn of kind that sb's teammate's agent is about to start without the user, in
+// chat chatID, whose subscription's week it uses; "" is one on what the teammate runs by default.
 // OK means go on. Otherwise the turn must not start: it waits for the card named in the
 // verdict (raised now if none asks yet), or until the card the user closed asks again, or the
 // user refused more today. A computer without a teammate has no budget.
-func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Verdict, error) {
+func (s *Service) Spend(ctx context.Context, sb store.Sandbox, chatID, kind string) (Verdict, error) {
 	if sb.TeammateID == "" {
 		return Verdict{OK: true}, nil
 	}
@@ -204,7 +205,15 @@ func (s *Service) Spend(ctx context.Context, sb store.Sandbox, kind string) (Ver
 	}
 	now := s.now()
 	day := Day(now)
-	share, err := s.Store.TeammateWeek(ctx, sb.EnvironmentID, sb.TeammateID, now)
+	on := ""
+	if chatID != "" {
+		if c, err := s.Store.Chat(ctx, sb.EnvironmentID, chatID); err == nil {
+			if tm, err := s.Store.ChatTeammate(ctx, c); err == nil {
+				on = tm.ProviderID
+			}
+		}
+	}
+	share, err := s.Store.TeammateWeekOn(ctx, sb.EnvironmentID, sb.TeammateID, on, now)
 	if err != nil {
 		return Verdict{}, err
 	}
@@ -287,7 +296,7 @@ func (s *Service) OwnTurn(c store.Chat) bool {
 		s.log().Warn("counting an agent's own turn", "chat", c.ID, "err", err)
 		return true
 	}
-	v, err := s.Spend(ctx, sb, Own)
+	v, err := s.Spend(ctx, sb, c.ID, Own)
 	if err != nil {
 		s.log().Warn("counting an agent's own turn", "chat", c.ID, "err", err)
 		return true

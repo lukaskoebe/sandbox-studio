@@ -266,7 +266,8 @@ func (s *Store) DeleteProvider(ctx context.Context, envID, id string) error {
 	if err != nil {
 		return err
 	}
-	if names, err := names(ctx, tx, "SELECT name FROM teammates WHERE environment_id = ? AND provider_id = ? ORDER BY name", envID, id); err != nil {
+	if names, err := names(ctx, tx, `SELECT name FROM teammates WHERE environment_id = ?
+		AND (provider_id = ? OR id IN (SELECT teammate_id FROM teammate_harnesses WHERE provider_id = ?)) ORDER BY name`, envID, id, id); err != nil {
 		return err
 	} else if len(names) > 0 {
 		return InUseError{fmt.Sprintf("the provider is used by %s; change or delete them first", describeNames("teammate", names))}
@@ -339,6 +340,8 @@ type Teammate struct {
 	Model           string `json:"model" doc:"The default model: new chats, the terminal, check-ins and scheduled runs use it. Empty lets the harness pick"`
 	// Models are offered in chats besides Model, which a chat switches to.
 	Models []string `json:"models" doc:"The models also offered in chats, besides the default"`
+	// Harnesses are what it also runs on, which a chat picks (On).
+	Harnesses []TeammateHarness `json:"harnesses" doc:"What the teammate also runs on: each an agent with its provider and models, which a chat picks. Its own harness, provider and model stay the default, which the terminal, check-ins, scheduled runs and other teammates' questions use"`
 	// Effort is how long its agents think (harness.Efforts); empty is the model's own default.
 	Effort   string `json:"effort" enum:",low,medium,high,xhigh,max" doc:"How long its agents think before they answer; empty is the model's own default. A model without the level takes the nearest lower one it has"`
 	GitName  string `json:"gitName"`
@@ -398,18 +401,22 @@ type Teammate struct {
 }
 
 // teammateCols selects a teammate; provider_id reads as "" for a teammate without a provider.
-const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, browser_webgpu, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage, always_approve_tasks, effort, on_its_own, own_turns"
+const teammateCols = "id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness, IFNULL(provider_id, ''), model, models, git_name, git_email, created_at, updated_at, security_level, heartbeat_every, heartbeat_from, heartbeat_to, heartbeat_model, heartbeat_at, heartbeat_thread, heartbeat_quiet, IFNULL(heartbeat_chat_id, ''), browser_stealth, browser_share_pages, browser_own_tab, browser_own_localhost, browser_webgpu, use_host_git_identity, memory_learn, memory_dream, studio_repo, memory_storage, settings_storage, always_approve_tasks, effort, on_its_own, own_turns, " + harnessesJSON
 
 func scanTeammate(row interface{ Scan(...any) error }) (Teammate, error) {
 	var p Teammate
 	var created, updated, beat int64
 	var every, from, to int
-	var models, beatModel, beatThread string
+	var models, harnesses, beatModel, beatThread string
 	var beatQuiet bool
-	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.BrowserWebGPU, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage, &p.AlwaysApproveTasks, &p.Effort, &p.OnItsOwn, &p.OwnTurns)
+	err := row.Scan(&p.ID, &p.EnvironmentID, &p.Name, &p.Role, &p.Avatar, &p.ApprovalScope, &p.ApprovalPattern, &p.Soul, &p.Harness, &p.ProviderID, &p.Model, &models, &p.GitName, &p.GitEmail, &created, &updated, &p.SecurityLevel, &every, &from, &to, &beatModel, &beat, &beatThread, &beatQuiet, &p.HeartbeatChatID, &p.BrowserStealth, &p.BrowserSharePages, &p.BrowserOwnTab, &p.BrowserOwnLocalhost, &p.BrowserWebGPU, &p.UseHostGitIdentity, &p.MemoryLearn, &p.MemoryDream, &p.StudioRepo, &p.MemoryStorage, &p.SettingsStorage, &p.AlwaysApproveTasks, &p.Effort, &p.OnItsOwn, &p.OwnTurns, &harnesses)
 	p.Models = []string{}
 	if err == nil {
 		err = json.Unmarshal([]byte(models), &p.Models)
+	}
+	p.Harnesses = []TeammateHarness{}
+	if err == nil {
+		err = json.Unmarshal([]byte(harnesses), &p.Harnesses)
 	}
 	if every > 0 {
 		p.Heartbeat = &Heartbeat{EveryHours: every, FromHour: from, ToHour: to, Model: beatModel, Thread: beatThread, Quiet: beatQuiet}
@@ -441,15 +448,30 @@ func (s *Store) CreateTeammate(ctx context.Context, p Teammate) (Teammate, error
 	}
 	p.OwnTurns = ownTurns(p)
 	p.CreatedAt, p.UpdatedAt = time.Unix(t, 0), time.Unix(t, 0)
-	return p, teammateExists(insertTeammate(ctx, s.db, p, t), p.Name)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return p, err
+	}
+	defer tx.Rollback()
+	if err := teammateExists(insertTeammate(ctx, tx, p, t), p.Name); err != nil {
+		return p, err
+	}
+	if err := tx.Commit(); err != nil {
+		return p, err
+	}
+	return s.Teammate(ctx, p.EnvironmentID, p.ID)
 }
 
-// insertTeammate writes a teammate row, with a NULL provider when it has none.
-func insertTeammate(ctx context.Context, q execer, p Teammate, t int64) error {
+// insertTeammate writes a teammate row, with a NULL provider when it has none, and what it also
+// runs on.
+func insertTeammate(ctx context.Context, q execQueryRower, p Teammate, t int64) error {
 	_, err := q.ExecContext(ctx, `INSERT INTO teammates (id, environment_id, name, role, avatar, approval_scope, approval_pattern, soul, harness,
 		provider_id, model, models, effort, git_name, git_email, use_host_git_identity, on_its_own, own_turns, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.ID, p.EnvironmentID, p.Name, p.Role, p.Avatar, p.ApprovalScope, p.ApprovalPattern, p.Soul, p.Harness, nullable(p.ProviderID), p.Model, modelsJSON(p.Models), p.Effort, p.GitName, p.GitEmail, p.UseHostGitIdentity, p.OnItsOwn, ownTurns(p), t, t)
-	return err
+	if err != nil {
+		return err
+	}
+	return setHarnesses(ctx, q, p.ID, p.Harnesses)
 }
 
 // ownTurns is how many steps of its own a new teammate starts in a day.
@@ -689,7 +711,7 @@ func (s *Store) SetApprovalPattern(ctx context.Context, envID, id, level string)
 	return err
 }
 
-// UpdateTeammate replaces the editable fields of a teammate.
+// UpdateTeammate replaces the editable fields of a teammate. Nil Harnesses stay as they are.
 func (s *Store) UpdateTeammate(ctx context.Context, p Teammate) (Teammate, error) {
 	if p.ApprovalScope == "" {
 		p.ApprovalScope = "environment"
@@ -710,6 +732,11 @@ func (s *Store) UpdateTeammate(ctx context.Context, p Teammate) (Teammate, error
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return p, ErrNotFound
+	}
+	if p.Harnesses != nil {
+		if err := setHarnesses(ctx, tx, p.ID, p.Harnesses); err != nil {
+			return p, teammateExists(err, p.Name)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return p, err

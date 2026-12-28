@@ -172,7 +172,7 @@ func TestRoutines(t *testing.T) {
 	if _, err := s.Budget.SetPerDay(ctx, env.ID, iris.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := s.Budget.Spend(ctx, sb, budget.ScheduleRun); err != nil || !v.OK {
+	if v, err := s.Budget.Spend(ctx, sb, "", budget.ScheduleRun); err != nil || !v.OK {
 		t.Fatalf("spend: %+v %v", v, err)
 	}
 	rec = do(h, http.MethodGet, testOrigin+"/api/environments/"+env.ID+"/routines?teammateId="+iris.ID, "")

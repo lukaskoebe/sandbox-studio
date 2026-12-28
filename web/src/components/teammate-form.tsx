@@ -36,6 +36,12 @@ import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ModelInput, knownModels } from "@/components/model-input"
 import { ModelsInput } from "@/components/models-input"
+import {
+  AlsoRunsOn,
+  harnessesValid,
+  modelNeeded,
+  type HarnessDraft,
+} from "@/components/teammate-harnesses"
 import { ModelSuggestions, ProviderDialog } from "@/components/provider-dialog"
 import { TerminalOnlyModel } from "@/components/terminal-only"
 import { TeammateAvatar } from "@/components/teammate-avatar"
@@ -54,7 +60,6 @@ import { useProviderModels } from "@/lib/provider-models"
 import {
   approvalScopes,
   harnessLabels,
-  isSubscription,
   isTerminalOnly,
   kindLabels,
 } from "@/lib/teammates"
@@ -99,6 +104,20 @@ const shapeAvatars = [
   "star",
   "cross",
 ]
+
+/** What a teammate also runs on, for telling whether it changed. */
+function harnessesText(
+  list: {
+    harness: string
+    providerId: string
+    model: string
+    models: string[] | null
+  }[]
+) {
+  return JSON.stringify(
+    list.map((h) => [h.harness, h.providerId, h.model.trim(), h.models ?? []])
+  )
+}
 
 /** The slug the server derives the default git email from. */
 function slug(name: string) {
@@ -213,6 +232,9 @@ export function TeammateForm({
     ? suggestions.models
     : knownModels(provider?.kind, harness)
   const [models, setModels] = useState<string[]>(teammate?.models ?? [])
+  const [harnesses, setHarnesses] = useState<HarnessDraft[]>(() =>
+    (teammate?.harnesses ?? []).map((h) => ({ ...h, models: h.models ?? [] }))
+  )
   const [gitName, setGitName] = useState(teammate?.gitName ?? "")
   const [gitEmail, setGitEmail] = useState(teammate?.gitEmail ?? "")
   const [useHostGit, setUseHostGit] = useState(
@@ -246,18 +268,19 @@ export function TeammateForm({
       envName,
     })
 
+  // The default isn't also one of the others, should it become what one of them was.
+  const also = harnesses.filter(
+    (h) => h.harness !== harness || h.providerId !== providerId
+  )
   const soulBytes = new TextEncoder().encode(soul).length
-  const needsModel =
-    provider !== undefined &&
-    !isSubscription(provider.kind) &&
-    !isTerminalOnly(provider.kind) &&
-    provider.kind !== "openai_compatible"
+  const needsModel = modelNeeded(provider)
   const valid =
     name.trim() !== "" &&
     provider !== undefined &&
     harness !== undefined &&
     supported.includes(harness) &&
     (!needsModel || model.trim() !== "") &&
+    (terminal || harnessesValid(also, providers)) &&
     soulBytes <= maxSoulBytes
 
   const saved = () => {
@@ -281,7 +304,23 @@ export function TeammateForm({
   const update = $api.useMutation(
     "put",
     "/api/environments/{env}/teammates/{id}",
-    { onSuccess: saved, onError: onFailed }
+    {
+      onSuccess: (t) => {
+        // The new ones have IDs now, which keep their chats on them as they change.
+        setHarnesses((list) =>
+          list.map((h) => ({
+            ...h,
+            id:
+              h.id ??
+              t.harnesses?.find(
+                (x) => x.harness === h.harness && x.providerId === h.providerId
+              )?.id,
+          }))
+        )
+        saved()
+      },
+      onError: onFailed,
+    }
   )
   const saving = create.isPending || update.isPending
 
@@ -294,6 +333,14 @@ export function TeammateForm({
     providerId,
     model: model.trim() || undefined,
     models: models.filter((m) => m !== model.trim()),
+    // A terminal-only teammate has no chats to run on something else.
+    harnesses: terminal
+      ? []
+      : also.map((h) => ({
+          ...h,
+          model: h.model.trim() || undefined,
+          models: h.models.filter((m) => m !== h.model.trim()),
+        })),
     gitName: gitName.trim() || undefined,
     gitEmail: gitEmail.trim() || undefined,
     useHostGitIdentity: useHostGit || undefined,
@@ -320,6 +367,8 @@ export function TeammateForm({
       harness !== teammate.harness ||
       model !== teammate.model ||
       models.join(" ") !== (teammate.models ?? []).join(" ") ||
+      harnessesText(terminal ? [] : also) !==
+        harnessesText(teammate.harnesses ?? []) ||
       gitName !== teammate.gitName ||
       gitEmail !== teammate.gitEmail ||
       useHostGit !== teammate.useHostGitIdentity ||
@@ -351,6 +400,9 @@ export function TeammateForm({
       harness && harnessLabels[harness],
       provider?.name,
       models.length > 0 ? `+${models.length} in chats` : undefined,
+      !terminal && also.length > 0
+        ? `also ${[...new Set(also.map((h) => harnessLabels[h.harness]))].join(", ")}`
+        : undefined,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -578,6 +630,21 @@ export function TeammateForm({
               terminal, check-ins and scheduled tasks use the default.
             </FieldDescription>
           </Field>
+          {terminal ? (
+            harnesses.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Without chats, it no longer runs on its other agents.
+              </p>
+            )
+          ) : (
+            <AlsoRunsOn
+              env={env}
+              providers={providers}
+              own={{ harness, providerId }}
+              value={also}
+              onChange={setHarnesses}
+            />
+          )}
           {teammate && <TeammateEffort env={env} teammate={teammate} />}
         </FormSection>
         <FormSection
