@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.57.0 — 2026-12-28
 
 - **Teammates run on several agents.** A teammate can also run on other agents, such as Codex beside
   Claude Code, each with its own provider and models (**Settings → Model → Also runs on**). A thread
