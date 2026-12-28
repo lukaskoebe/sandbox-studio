@@ -94,7 +94,8 @@ others' files too. Allow only the proxy's, on your own computer:
 studio allow storage.googleapis.com --method GET --path '/proxy-golang-org-prod/*'
 ```
 
-At Locked, allow `github.com`, `proxy.golang.org`, `sum.golang.org` and `registry.npmjs.org` too.
+`make e2e` asks for a few more, such as `example.com` and `api.anthropic.com`, which some tests
+try. At Locked, allow `github.com`, `proxy.golang.org`, `sum.golang.org` and `registry.npmjs.org` too.
 
 **Pushing.** Add your forge with a token under Settings → Git forges, for GitHub one that may
 write the repository or your fork, and `.github/workflows` too when a change touches it. A
@@ -127,9 +128,10 @@ and give `<computer>.studio` as the SSH name, and under **It uses another port o
 7979 and the command `/workspace/sandbox-studio/bin/studio-e2e`, where the clone is.
 
 For real computers inside, tick **Nested virtualization** when you create the computer, and give
-the host room: 8 GB of memory for it and about 30 GB of disk. A development build has no base image
-of its own, so start `bin/studio` with `-image` and a published one. Keep
-its data and microsandbox's home on `/workspace`. Nobody has started a computer in a computer yet
+the host room: 8 GB of memory for it and about 30 GB of disk. `make build`, then start `bin/studio`
+with `-image` and a published base image, as a development build has none of its own. Keep its data
+(`SANDBOX_STUDIO_HOME`) and microsandbox's home (`MSB_HOME`) on `/workspace`. A Linux host has
+started a computer in a computer this way
 ([S12](docs/spikes.md#s12--studio-inside-a-studio-computer-2026-12-05)).
 
 ## Conventions

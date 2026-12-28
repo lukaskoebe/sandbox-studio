@@ -440,6 +440,21 @@ A scratch Studio (v0.33.0-62, msb 0.8.4) on a 14 GB, 8-core Linux host made a co
   image. Plan for about 30 GB of free host disk (the base image on the host, then again
   inside, plus the caches) and a host that can back the outer VM's memory with room to spare.
 
+**Again on 2026-12-28**, on a GitHub Linux runner (4 cores, 16 GB, nested KVM), with a computer
+from the Studio dev template (4 CPUs, 8 GB) on the v0.56.0 base image, msb 0.8.7, at Guarded:
+
+- **The documented steps**, from cold caches: `make web` 21 s, `make e2e-bin` 3¼ min, `make check`
+  about 17 min, `make e2e` 46 min. Afterwards the home held 5.5 GB and the workspace 3.6 GB, and
+  6 GB of memory was available.
+- **A computer inside it works.** `make build` took 32 s with warm caches, and `studio create`
+  about 85 s with Studio's start, msb's install and the pull of the base image. The inner guest
+  agent connected.
+- **The outer Studio connected to the inner one** over the computer's SSH, and showed a preview of
+  one of its (fake) computers and an artifact.
+- **Found:** no template build had finished since msb 0.7.16
+  ([template builds](template-builds.md)), and packages that bring D-Bus failed the export too.
+  `/tmp` is on the root's overlay, where a file's device number isn't its directory's.
+
 ## S13 — OpenCode 2.4.5 (2026-12-05)
 
 The linux-x64 release binary (its sum checked against `SHA256SUMS`) ran on the Linux host with

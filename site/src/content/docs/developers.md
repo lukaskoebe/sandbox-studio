@@ -65,6 +65,8 @@ Start with the [developer docs index](https://github.com/lukaskoebe/sandbox-stud
 
 `make check` runs the formatters, linters and tests, and `make e2e` the browser tests against a Studio with fake computers. After changing the API, `make api` regenerates `web/openapi.json` and the UI's types. [CONTRIBUTING.md](https://github.com/lukaskoebe/sandbox-studio/blob/main/CONTRIBUTING.md) lists the rest, such as the smoke workflow and the fuzz targets.
 
+You can also give the work to a teammate: build a template from the **Studio dev** example and make its computer from it. [Studio in Studio](https://github.com/lukaskoebe/sandbox-studio/blob/main/CONTRIBUTING.md#studio-in-studio) has the steps, the one host to allow and what a Studio in a computer can't do.
+
 ## Release process
 
 Releases are built from version tags by `.github/workflows/release.yml`. A release branch (`release/v1.2.3`) runs the same build and smoke tests without publishing, and the tag is pushed only once that run and ci pass on the branch's head. Before that, `make check` runs on main, and `make e2e` when the UI changed. After a release, the screenshots workflow retakes these docs' screenshots. The process builds and attests the images and platform binaries. Do not treat an untagged branch as a released version. Read the [release guide](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/release.md) before preparing a release.
