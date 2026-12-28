@@ -477,14 +477,16 @@ func TestOldGuestIsLeftAlone(t *testing.T) {
 // An update cut off by Studio's stop is tried or forgotten by the next Studio.
 func TestGoesOnAfterAStop(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		installed, mute bool
-		want            []string
-		version         string
+		name    string
+		has     string
+		mute    bool
+		want    []string
+		version string
 	}{
-		{"installed", true, false, nil, "0.170.0"},
-		{"installed and broken", true, true, []string{"ada back to 0.162.1"}, "0.162.1"},
-		{"not installed", false, false, nil, "0.162.1"},
+		{"installed", "0.170.0", false, nil, "0.170.0"},
+		{"installed and broken", "0.170.0", true, []string{"ada back to 0.162.1"}, "0.162.1"},
+		{"not installed", "0.162.1", false, nil, "0.162.1"},
+		{"neither in place", "", false, []string{"ada back to 0.162.1"}, "0.162.1"},
 	} {
 		w := newWorld(t)
 		b := w.add("ada")
@@ -495,10 +497,7 @@ func TestGoesOnAfterAStop(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		b.kept = "0.162.1"
-		if tc.installed {
-			b.version = "0.170.0"
-		}
+		b.kept, b.version = "0.162.1", tc.has
 		w.mute["0.170.0"] = tc.mute
 		w.restart(w.s.Store)
 		w.pass(time.Minute)

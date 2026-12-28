@@ -686,7 +686,7 @@ func clip(why string) string {
 }
 
 // finish goes on with an update that Studio's or the computer's stop cut off, once the computer is
-// idle: it tries the version when that is installed, and else forgets it.
+// idle: it tries the version when that is installed, and else forgets it, with the old one in place.
 func (s *Service) finish(ctx context.Context, sb store.Sandbox, harness string, c choice) (done bool) {
 	if busy, err := s.busy(ctx, sb, harness); err != nil || busy != "" {
 		return false
@@ -701,6 +701,9 @@ func (s *Service) finish(ctx context.Context, sb store.Sandbox, harness string, 
 		launch, chats, _ := s.launch(ctx, sb, harness)
 		err = s.try(ctx, sb, harness, c.From, c.Trying, "", launch, chats)
 	} else if err == nil {
+		if versionOf(t, harness) == "" { // cut off between the two: only the kept one is left
+			_, _ = s.Computers.SettleHarness(ctx, sb.ID, harness, true)
+		}
 		if t, err = s.Computers.SettleHarness(ctx, sb.ID, harness, false); err == nil {
 			s.note(sb, t)
 			err = s.edit(ctx, func(d *saved) { d.choose(sb.ID, harness).Trying = "" })
