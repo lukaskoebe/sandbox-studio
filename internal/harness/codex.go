@@ -74,6 +74,10 @@ func (Codex) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, erro
 		fmt.Fprintf(&b, "env_key = %s\n", tomlString(provider.EnvVar))
 		b.WriteString("wire_api = \"responses\"\n")
 	}
+	// A `codex` typed in a shell would start a background server from a copy of itself in the
+	// home, which outlives the terminal, stays on its version when Studio updates Codex and
+	// updates itself. Without it the terminal runs its own, as Studio's do.
+	b.WriteString("\n[features]\ndaemon_auto_start = false\n")
 	b.WriteString("\n[notice]\nhide_full_access_warning = true\n")
 	b.WriteString("\n[projects.\"/workspace\"]\ntrust_level = \"trusted\"\n")
 	// Memory tools.

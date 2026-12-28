@@ -3227,7 +3227,7 @@ export interface paths {
         put?: never;
         /**
          * Install another version of a harness's CLI in a running computer
-         * @description The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.
+         * @description The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.
          */
         post: operations["updateSandboxHarness"];
         delete?: never;
@@ -13480,6 +13480,8 @@ export interface components {
         SandboxHarness: {
             /** @enum {string} */
             harness: "claude" | "codex" | "opencode";
+            /** @description The versions its processes run now: after an update, those that started before it still run the old one. Absent when none runs */
+            running?: string[] | null;
             /** @description Studio can install another version of it in the computer */
             updatable: boolean;
             version: string;

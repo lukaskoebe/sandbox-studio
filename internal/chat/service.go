@@ -43,6 +43,7 @@ var (
 	startTimeout = 90 * time.Second       // starting the agent and its session
 	idleTimeout  = 30 * time.Minute       // how long an agent runs on with no turn
 	runIdle      = time.Minute            // how long a scheduled run's or check-in's agent runs on after its turn
+	updateIdle   = 5 * time.Second        // how long the agent of an updated harness runs on after its turn
 	quietAfter   = 30 * time.Second       // how long a turn without an answer to wait for may be quiet before it ends
 	steerTimeout = 30 * time.Second       // how long the agent may take to answer _session/steering
 	slotRetry    = 250 * time.Millisecond // how often a start looks for a free slot
@@ -1230,6 +1231,9 @@ type live struct {
 	// scheduled run's or check-in's message (UserBody.Run) makes the agent unattended, also in a
 	// thread that had other turns; a message of the user's first leaves it a chat's.
 	unattended, prompted bool
+	// outdated is the agent of a harness that was updated since it started (HarnessUpdated).
+	// Guarded by mu.
+	outdated bool
 
 	mu     sync.Mutex
 	turn   *run    // the running turn
@@ -1288,7 +1292,13 @@ func (s *Service) ensure(ctx context.Context, c store.Chat, launch Launch) (*liv
 		select {
 		case <-l.conn.Done():
 		default:
-			return l, nil
+			l.mu.Lock()
+			outdated := l.outdated
+			l.mu.Unlock()
+			if !outdated || !l.resting() {
+				return l, nil
+			}
+			l.shutdown(ctx) // the next runs the harness's new version, on the same session
 		}
 	}
 	l, _, err := s.startAgent(ctx, c, launch, false)
@@ -1715,7 +1725,51 @@ func (l *live) rest() {
 	if l.unattended && l.prompted {
 		after, why = runIdle, "its scheduled run or check-in ended"
 	}
-	l.idle = time.AfterFunc(after, func() { l.s.retire(l, why) })
+	if l.outdated {
+		after, why = updateIdle, "its harness was updated"
+	}
+	l.idle = time.AfterFunc(after, func() {
+		if l.s.retire(l, why) || !l.resting() {
+			return
+		}
+		// Its chat wasn't free that moment, as right after a turn.
+		l.mu.Lock()
+		if l.outdated && !isClosed(l.conn) {
+			l.rest()
+		}
+		l.mu.Unlock()
+	})
+}
+
+// HarnessUpdated is told that a sandbox's harness was updated. Its chats' agents go on running the
+// version they started with, so each is stopped and starts again on the new one with the chat's
+// next message, on the same session: at once when it rests, else once its turn and its background
+// tasks ended. It says whether it stopped any at once.
+func (s *Service) HarnessUpdated(sandboxID, harness string) bool {
+	s.mu.Lock()
+	var list []*live
+	for _, l := range s.live {
+		if l.sandboxID == sandboxID && l.harness == harness {
+			list = append(list, l)
+		}
+	}
+	s.mu.Unlock()
+	stopped := false
+	for _, l := range list {
+		l.mu.Lock()
+		l.outdated = true
+		l.mu.Unlock()
+		if s.retire(l, "its harness was updated") {
+			stopped = true
+			continue
+		}
+		if l.resting() { // its chat was held that moment, as at a turn's end
+			l.mu.Lock()
+			l.rest()
+			l.mu.Unlock()
+		}
+	}
+	return stopped
 }
 
 // prompt turns p into the agent's content (promptBlocks). A model that reads text only is

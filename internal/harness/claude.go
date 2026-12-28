@@ -155,8 +155,15 @@ func (Claude) ACPCommand(provider Provider) []string {
 
 // ACPEnv points the SDK at the image's Claude Code: the adapter is installed without the
 // SDK's own copy of the binary, so chat and TUI run the same pinned version.
+//
+// CLAUDE_CODE_FIZZY_GROVE is a switch of Claude Code's own that it doesn't document. A message
+// steered into a turn cuts off the tool calls that haven't started, as while a hook or a question
+// holds them up, and by default Claude Code tells the model "The user doesn't want to take this
+// action right now. STOP what you are doing and wait for the user", which it still obeys after a
+// limit ended the turn. With the switch the model reads that the call was skipped, that nothing
+// refused it, and to run it again if still needed (docs/harnesses.md, "Steering").
 func (Claude) ACPEnv(Provider) map[string]string {
-	return map[string]string{"CLAUDE_CODE_EXECUTABLE": "/usr/local/bin/claude"}
+	return map[string]string{"CLAUDE_CODE_EXECUTABLE": "/usr/local/bin/claude", "CLAUDE_CODE_FIZZY_GROVE": "1"}
 }
 
 // ACPMCPServers: the TUI gets Studio's MCP server from --mcp-config, which the adapter has

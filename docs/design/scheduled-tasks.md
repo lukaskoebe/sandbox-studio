@@ -244,9 +244,11 @@ A turn nobody is behind (a scheduled run, a check-in, a reminder, a job's or a w
 step the agent set itself) that ends because the model's provider is at a limit or down is kept in
 `turn_retries` (migrations 131 and 133, `internal/retry`), a row for each such turn, and tried again:
 
-- **When.** A minute after the limit resets: what the provider's answer says, or the agent's error
+- **When.** One to six minutes after the limit resets, at random (`margin`, `spread`), so that the
+  chats that met the same limit don't all come back in one minute: what the provider's answer says, or the agent's error
   ("resets 11:10am (UTC)", "try again in 4 hours"), else after 30 minutes. After an outage in 5
-  minutes, then 10, 20, 40 and 60. Six tries at most. A teammate with a
+  minutes, then 10, 20, 40 and 60, each up to half as long again, by 5 minutes at most. The time
+  is drawn once, kept in `turn_retries`, and is the one the chat and Home show. Six tries at most. A teammate with a
   [fallback](../teammates.md#fallback) goes on with that instead, and is tried again only when the
   fallback fails too.
 - **What.** The same message with the same run ID, when the agent had done nothing; else a note to go
@@ -258,10 +260,14 @@ step the agent set itself) that ends because the model's provider is at a limit 
   again, nor is another teammate's question, which is told at once that there is no answer.
 - A try waits up to an hour while another chat works on the computer, and always for a turn of its own
   chat; it starts the computer when it is off, and counts toward the turns of the day. Past those it
-  goes tomorrow, or an hour later while the card asking for more waits, without using up a try.
+  goes tomorrow, or an hour later while the card asking for more waits, spread out the same way,
+  without using up a try.
 - A try that Studio's stop kept from its chat goes at the next start. One whose turn had begun was cut
   off like any other turn, and the chat says so.
-- The chat says "Studio tries this again at 11:11, unless you write here first", and Home says it
+- The next message of a chat whose last turn ended this way, a try, a reminder or the user's, starts
+  with a note that the user didn't stop it (`chat.failedNote`;
+  [harnesses](../harnesses.md#claude-subscription-chats), "Steering").
+- The chat says "Studio tries this again at 11:14, unless you write here first", and Home says it
   after the failure.
 
 ## Check-ins continue one thread

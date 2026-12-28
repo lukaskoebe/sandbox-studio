@@ -787,14 +787,6 @@ func (s *session) cancel() {
 	}
 }
 
-// skippedNotRefused is a switch of Claude Code's own that it doesn't document. A message steered
-// into a turn cuts off the tool calls that haven't started, as while a hook or a question holds them
-// up, and by default Claude Code tells the model "The user doesn't want to take this action right
-// now. STOP what you are doing and wait for the user". With it the model reads that the call was
-// skipped, that nothing refused it, and to run it again if still needed. Checked on 2.1.325 and
-// 2.1.358 against a fake Messages API (docs/harnesses.md, "Steering").
-const skippedNotRefused = "CLAUDE_CODE_FIZZY_GROVE=1"
-
 // start runs Claude Code for the session with s.mu held. The first run creates the session
 // with its ID; later runs resume it, once its transcript exists.
 func (s *session) start() (*process, error) {
@@ -828,7 +820,7 @@ func (s *session) start() (*process, error) {
 	}
 	cmd := exec.Command(s.a.claudeBinary(), args...)
 	cmd.Dir = s.cwd
-	cmd.Env = append(append(os.Environ(), skippedNotRefused), s.a.opts.ClaudeEnv...)
+	cmd.Env = append(os.Environ(), s.a.opts.ClaudeEnv...)
 	cmd.Stderr = s.a.opts.Log
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

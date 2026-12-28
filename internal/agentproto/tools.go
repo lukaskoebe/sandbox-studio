@@ -74,6 +74,9 @@ var HarnessVersionPattern = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1
 // Tools is what a sandbox has installed: the harnesses' CLIs and what mise manages.
 type Tools struct {
 	Harnesses []HarnessVersion `json:"harnesses"`
+	// Running are the versions of the harnesses that processes run now: after an update, those
+	// that started before it still run the old one. A guest from before v0.57 leaves it out.
+	Running []HarnessVersion `json:"running,omitempty"`
 	// ClaudeACP is the version of Claude's chat adapter (ClaudeACPPackage), or "" without one.
 	ClaudeACP string     `json:"claudeAcp,omitempty"`
 	Mise      []MiseTool `json:"mise"`

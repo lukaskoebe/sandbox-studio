@@ -188,7 +188,7 @@ Turn on **Only tell me when something changed** for a schedule whose runs are of
 
 A scheduled run that couldn't start says why in its row, with what fixes it: **Sign in**, **Add key**, **Choose provider**, **Open computer** or **More turns**. Home shows it too, as one line with the fix and **Run now**, until a run starts or you close the line.
 
-A run that started and then failed because the AI provider was at a limit or down is tried again by itself: a minute after the limit resets, or a few minutes after an outage, up to six times. A line in the thread says when. The same goes for check-ins, reminders and the news of background jobs. Write in the thread or pause the schedule to call it off; if the next scheduled run comes first, that one does the work. Your own messages and **Run now** aren't tried again.
+A run that started and then failed because the AI provider was at a limit or down is tried again by itself: one to six minutes after the limit resets, or a few minutes after an outage, up to six times. Each chat picks its moment at random, so that they don't all start at once. A line in the thread says when. The same goes for check-ins, reminders and the news of background jobs. Write in the thread or pause the schedule to call it off; if the next scheduled run comes first, that one does the work. Your own messages and **Run now** aren't tried again.
 
 ### When a teammate proposes a schedule
 

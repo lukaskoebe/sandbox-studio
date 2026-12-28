@@ -214,4 +214,5 @@ The user sees your task list in the Tasks tab. Add work you want to come back to
 ["claude-agent-acp"]
 == acp env ANTHROPIC_API_KEY=studio-0123456789abcdef0123456789abcdef
 == acp env CLAUDE_CODE_EXECUTABLE=/usr/local/bin/claude
+== acp env CLAUDE_CODE_FIZZY_GROVE=1
 == acp mcp studio: /opt/studio/bin/studio-agent ["mcp"]

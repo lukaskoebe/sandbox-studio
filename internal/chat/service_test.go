@@ -1414,6 +1414,52 @@ func TestUnattendedAgentIsReleasedAfterItsTurn(t *testing.T) {
 	}
 }
 
+// An update of a computer's harness stops its chats' agents, so they start again on the new version:
+// a resting one at once, and one at work once its turn ended, or with the next message. Another
+// harness's update leaves them.
+func TestHarnessUpdatedStartsTheAgentAgain(t *testing.T) {
+	defer func(d time.Duration) { updateIdle = d }(updateIdle)
+	updateIdle = 20 * time.Millisecond
+	release := make(chan struct{})
+	var prompts atomic.Int32
+	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{{}, {}, {}}, BeforePrompt: func() {
+		if prompts.Add(1) == 2 {
+			<-release
+		}
+	}})
+	f.wait(t, f.send(t, "one").ID)
+	first := f.s.get(f.chat.ID)
+	if f.s.HarnessUpdated(f.sb.ID, "codex") || f.s.get(f.chat.ID) != first {
+		t.Fatal("another harness's update stopped the agent")
+	}
+	if !f.s.HarnessUpdated(f.sb.ID, "opencode") || f.s.get(f.chat.ID) != nil {
+		t.Fatal("the resting agent still runs")
+	}
+
+	turn := f.send(t, "two")
+	second := f.s.get(f.chat.ID)
+	if second == nil || f.s.HarnessUpdated(f.sb.ID, "opencode") || isClosed(second.conn) {
+		t.Fatal("the update stopped an agent at work")
+	}
+	close(release)
+	f.wait(t, turn.ID)
+	for end := time.Now().Add(5 * time.Second); f.s.get(f.chat.ID) != nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the agent still runs after its turn")
+		}
+	}
+
+	f.wait(t, f.send(t, "three").ID)
+	third := f.s.get(f.chat.ID)
+	third.mu.Lock()
+	third.outdated = true // as when the update came while its chat was held
+	third.mu.Unlock()
+	f.send(t, "four")
+	if f.s.get(f.chat.ID) == third || !isClosed(third.conn) {
+		t.Fatal("the next message went to the old agent")
+	}
+}
+
 // In a task's thread, or the check-in thread, each run's message makes its agent unattended
 // again, though the chat has a session, and NewSession starts the next run's agent without it; a
 // message of the user's lets the agent rest as a chat's.

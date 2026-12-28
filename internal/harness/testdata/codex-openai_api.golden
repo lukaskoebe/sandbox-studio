@@ -15,6 +15,9 @@ base_url = "https://api.openai.com/v1"
 env_key = "OPENAI_API_KEY"
 wire_api = "responses"
 
+[features]
+daemon_auto_start = false
+
 [notice]
 hide_full_access_warning = true
 
