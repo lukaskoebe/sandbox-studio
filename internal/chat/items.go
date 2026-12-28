@@ -268,6 +268,8 @@ func ItemView(it store.ChatItem) Item {
 	case *TextBody:
 		v.Text = b
 	case *ToolBody:
+		// Items from before callTitle hold the harness's title as it came.
+		b.Title = callTitle(b.Title, b.Kind, b.Input, b.Locations, false)
 		v.Tool = b
 	case *PlanBody:
 		v.Plan = b

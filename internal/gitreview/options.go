@@ -25,6 +25,9 @@ type PROptions struct {
 type PullRequestChoice struct {
 	Open  bool   `json:"open" doc:"Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it"`
 	Title string `json:"title,omitempty" maxLength:"200" doc:"The pull request's title; empty keeps the proposed one"`
+	// Body and Base are the proposal as the user saw it, which the agent may have changed since.
+	Body *string `json:"body,omitempty" maxLength:"65536" doc:"The pull request's description, as shown or edited; omitted keeps the proposed one"`
+	Base string  `json:"base,omitempty" maxLength:"255" doc:"For a push: the branch the shown pull request merges into. The decision is refused if the agent proposed another since"`
 	// Attribution ends the description with the line naming the teammate and sandbox the
 	// push came from.
 	Attribution bool `json:"attribution,omitempty" doc:"End the pull request's description with its attribution line, which names the teammate and sandbox the push came from"`

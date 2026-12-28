@@ -68,6 +68,10 @@ func (g *chatGuest) killAgent() {
 	}
 }
 
+func (g *chatGuest) TaskLog(context.Context, string, agentproto.TaskLogRequest) (agentproto.TaskLog, error) {
+	return agentproto.TaskLog{Missing: true}, nil
+}
+
 func (g *chatGuest) Disks(context.Context, string) ([]agentproto.Disk, error) {
 	return nil, nil
 }

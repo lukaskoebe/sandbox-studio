@@ -36,6 +36,7 @@
 //     (see companion.go).
 //   - KindJobStart, KindJobStop, KindJobLog (host → guest): one request line, one reply line.
 //     KindJobWatch: one request line, then a line on each change (see jobs.go).
+//   - KindTaskLog (host → guest): one request line, one reply line (see tasklog.go).
 package agentproto
 
 import (

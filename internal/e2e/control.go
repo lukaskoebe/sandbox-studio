@@ -684,6 +684,21 @@ func (r *Runtime) Control() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// What a background task of a chat's harness has written so far (jobs.go).
+	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/tasks/{task}", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		var body agentproto.TaskLog
+		if err := json.NewDecoder(io.LimitReader(req.Body, 64<<10)).Decode(&body); err != nil {
+			http.Error(w, "want {output, subagent, cut}", http.StatusBadRequest)
+			return
+		}
+		g.SetTask(req.PathValue("task"), body)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	// A chat's scripted agent sends a session update on its own, such as a background task's.
 	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/acp/{chat}/update", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.Guest(req.PathValue("id"))

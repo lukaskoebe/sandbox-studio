@@ -123,7 +123,18 @@ func fakeClaude() {
 		switch {
 		case strings.HasPrefix(text, "serve"):
 			// A server goes on in the background after the turn, until "stop serving".
+			// Its call comes first, then the task's start, which names the call.
+			fmt.Println(`{"type":"assistant","message":{"id":"msg_serve","content":[{"type":"tool_use","id":"toolu_serve","name":"Bash","input":{"command":"npm run dev -- --port 3000","run_in_background":true}}]}}`)
+			started := func(task, call string) {
+				fmt.Printf(`{"type":"system","subtype":"task_started","task_id":%q,"tool_use_id":%q,"task_type":"local_bash","description":"npm run dev","session_id":%q}`+"\n", task, call, session)
+			}
+			if !strings.Contains(text, "listed first") {
+				started("b1", "toolu_serve")
+			}
 			fmt.Printf(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"npm run dev"}],"session_id":%q}`+"\n", session)
+			if strings.Contains(text, "listed first") {
+				started("b1", "toolu_serve")
+			}
 			emit("doc-text.jsonl")
 		case strings.HasPrefix(text, "stop serving"):
 			fmt.Printf(`{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":%q}`+"\n", session)
@@ -1133,6 +1144,24 @@ func TestBackgroundTasksAreReported(t *testing.T) {
 	}
 	if !ended {
 		t.Fatal("the task didn't end")
+	}
+}
+
+// What a background task runs comes with it, whichever of the two messages Claude Code sends first.
+func TestBackgroundTasksSayWhatTheyRun(t *testing.T) {
+	for _, prompt := range []string{"serve the app", "serve the app, listed first"} {
+		setHome(t)
+		s := startShim(t)
+		s.prompt(t, s.open(t), prompt)
+		runs := ""
+		for _, n := range s.drain() {
+			if u := n.Update; u.AsyncTaskID == "b1" && u.TaskType == acp.TaskBackground && u.State != acp.TaskCompleted && u.Description != "" {
+				runs = u.Description
+			}
+		}
+		if runs != "npm run dev -- --port 3000" {
+			t.Errorf("%q: runs %q", prompt, runs)
+		}
 	}
 }
 

@@ -103,6 +103,8 @@ type Guest struct {
 	// jobs are the agents' jobs of this boot, and jobWatches wake their watch streams (jobs.go).
 	jobs       []*fakeJob
 	jobWatches []chan struct{}
+	// tasks are the outputs of the harnesses' background tasks, by task ID (SetTask).
+	tasks map[string]agentproto.TaskLog
 }
 
 type session struct {
@@ -348,6 +350,8 @@ func (g *Guest) handle(st net.Conn) {
 		err = g.serveJobStop(st, br)
 	case agentproto.KindJobLog:
 		err = g.serveJobLog(st, br)
+	case agentproto.KindTaskLog:
+		err = g.serveTaskLog(st, br)
 	case agentproto.KindJobWatch:
 		err = g.serveJobWatch(st, br)
 	case agentproto.KindFiles:

@@ -576,6 +576,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/chats/{chat}/background/{task}/output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The output so far of a background task the chat's harness reports, from its computer: what a command wrote, or a subagent's messages and the tools it ran. A note says why there is none. 404 once the agent that ran it stopped. */
+        get: operations["getChatTaskOutput"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/chats/{chat}/cancel": {
         parameters: {
             query?: never;
@@ -9568,6 +9585,8 @@ export interface components {
             id: string;
             /** @description The harness's description of it */
             name: string;
+            /** @description What it runs, when the harness says: a command, or what a subagent was asked */
+            runs?: string;
             /** Format: date-time */
             since: string;
         };
@@ -12436,6 +12455,10 @@ export interface components {
         PullRequestChoice: {
             /** @description End the pull request's description with its attribution line, which names the teammate and sandbox the push came from */
             attribution?: boolean;
+            /** @description For a push: the branch the shown pull request merges into. The decision is refused if the agent proposed another since */
+            base?: string;
+            /** @description The pull request's description, as shown or edited; omitted keeps the proposed one */
+            body?: string;
             /** @description Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it */
             open: boolean;
             /** @description The pull request's title; empty keeps the proposed one */
@@ -12545,6 +12568,8 @@ export interface components {
             owner: string;
             /** @description The pull request the push can open: set for a branch other than the repository's default, on a forge with an API, when none is open from it */
             pullRequest?: components["schemas"]["PullRequest"];
+            /** @description The agent wrote the pull request's title and description; otherwise they come from the commits */
+            pullRequestWritten?: boolean;
             repo: string;
             /** @description The sandbox's name */
             sandbox: string;
@@ -14607,6 +14632,19 @@ export interface components {
             /** Format: date-time */
             at: string;
             text: string;
+        };
+        TaskOutput: {
+            /** @description Output leaves out what came before */
+            cut: boolean;
+            /** @description Why there is no output to show */
+            note?: string;
+            /** @description The end of its output, up to 64 KB of plain text: what a command wrote, or a subagent's messages and the tools it ran */
+            output: string;
+            /** @description It still runs, so more may come */
+            running: boolean;
+            /** @description The task is a subagent */
+            subagent: boolean;
+            task: components["schemas"]["HarnessTask"];
         };
         TaskRun: {
             /** Format: date-time */
@@ -16973,6 +17011,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getChatTaskOutput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Chat ID */
+                chat: string;
+                /** @description The background task's ID, as the harness names it */
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOutput"];
+                };
             };
             /** @description Error */
             default: {

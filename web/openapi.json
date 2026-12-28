@@ -8474,6 +8474,10 @@
             "description": "The harness's description of it",
             "type": "string"
           },
+          "runs": {
+            "description": "What it runs, when the harness says: a command, or what a subagent was asked",
+            "type": "string"
+          },
           "since": {
             "format": "date-time",
             "type": "string"
@@ -16522,6 +16526,16 @@
             "description": "End the pull request's description with its attribution line, which names the teammate and sandbox the push came from",
             "type": "boolean"
           },
+          "base": {
+            "description": "For a push: the branch the shown pull request merges into. The decision is refused if the agent proposed another since",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "body": {
+            "description": "The pull request's description, as shown or edited; omitted keeps the proposed one",
+            "maxLength": 65536,
+            "type": "string"
+          },
           "open": {
             "description": "Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it",
             "type": "boolean"
@@ -16797,6 +16811,10 @@
           "pullRequest": {
             "$ref": "#/components/schemas/PullRequest",
             "description": "The pull request the push can open: set for a branch other than the repository's default, on a forge with an API, when none is open from it"
+          },
+          "pullRequestWritten": {
+            "description": "The agent wrote the pull request's title and description; otherwise they come from the commits",
+            "type": "boolean"
           },
           "repo": {
             "type": "string"
@@ -22299,6 +22317,42 @@
         ],
         "type": "object"
       },
+      "TaskOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "cut": {
+            "description": "Output leaves out what came before",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "Why there is no output to show",
+            "type": "string"
+          },
+          "output": {
+            "description": "The end of its output, up to 64 KB of plain text: what a command wrote, or a subagent's messages and the tools it ran",
+            "type": "string"
+          },
+          "running": {
+            "description": "It still runs, so more may come",
+            "type": "boolean"
+          },
+          "subagent": {
+            "description": "The task is a subagent",
+            "type": "boolean"
+          },
+          "task": {
+            "$ref": "#/components/schemas/HarnessTask"
+          }
+        },
+        "required": [
+          "task",
+          "running",
+          "output",
+          "subagent",
+          "cut"
+        ],
+        "type": "object"
+      },
       "TaskRun": {
         "additionalProperties": false,
         "properties": {
@@ -27238,6 +27292,70 @@
           "jobs"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/chats/{chat}/background/{task}/output": {
+      "get": {
+        "description": "The output so far of a background task the chat's harness reports, from its computer: what a command wrote, or a subagent's messages and the tools it ran. A note says why there is none. 404 once the agent that ran it stopped.",
+        "operationId": "getChatTaskOutput",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat ID",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "Chat ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The background task's ID, as the harness names it",
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "description": "The background task's ID, as the harness names it",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/chats/{chat}/cancel": {
