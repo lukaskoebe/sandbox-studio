@@ -53,6 +53,12 @@ while sleep 20; do
   "$st" show dev --json | jq -e '.status=="running"' >/dev/null || { echo "the computer isn't running"; "$st" show dev; break; }
 done
 guest 'tar -C /tmp/steps -cz .' </dev/null >"$out/steps.tgz"
+echo "== the inner Studio, connected over the computer's SSH"
+api POST /api/studios -H 'Content-Type: application/json' -d '{"name":"dev","host":"dev.studio","port":7979,"program":"/workspace/sandbox-studio/bin/studio-e2e"}' | jq -c . || curl -sS -b "$jar" -X POST $base/api/studios -H 'Content-Type: application/json' -d '{"name":"dev","host":"dev.studio","port":7979,"program":"/workspace/sandbox-studio/bin/studio-e2e"}'
+sleep 12; api GET /api/studios | jq -c .
+(cd web && sudo npm i -g pnpm@11 >/dev/null 2>&1; pnpm install --frozen-lockfile >/dev/null && pnpm exec playwright install --with-deps chromium >/dev/null 2>&1
+ cp ../.github/sis/through.spec.ts e2e-live/through.spec.ts
+ STUDIO_LOGIN_URL="$("$st" login-url)" OUT="$out" pnpm exec playwright test -c e2e-live/playwright.config.ts through)
 id=$("$st" show dev --json | jq -r .id)
 api GET "/api/environments/$env/sandboxes/$id/connections" >"$out/connections.json"
 jq -r '.[] | [.host,.port,.verdict//.decision//.action,.reason] | @tsv' "$out/connections.json" | sort | uniq -c | sort -rn | head -60
