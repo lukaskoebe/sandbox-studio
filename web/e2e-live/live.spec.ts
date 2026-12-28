@@ -3,7 +3,7 @@ import { test as base, expect, type Locator, type Page } from "@playwright/test"
 // One pass through Studio on a real VM: create a computer, run a container in it, approve a
 // host it asks for, call a local MCP server Studio runs in a broker VM next to a companion
 // program, and open a preview of a server it runs, then close it. A second, short one runs an
-// MCP server from its container image. See playwright.config.ts.
+// MCP server from its container image, and a third builds a template and starts from it. See playwright.config.ts.
 
 const test = base.extend({
   // The session global-setup.ts logged in with. Playwright wants an object pattern for
@@ -395,5 +395,65 @@ test("a local MCP server runs from its container image", async ({ page }) => {
     expect(await tried.text()).toContain("Echo: from-image")
   } finally {
     await page.request.delete(`${mcp}/${id}`)
+  }
+})
+
+// A template build from its spec to a computer that starts from it. The export of the builder's
+// root layer reads what microsandbox gives its guests, which no fake does (docs/template-builds.md).
+test("a template builds, and a computer made from it has what setup did", async ({
+  page,
+}) => {
+  const envs = (await (await page.request.get("/api/environments")).json()) as {
+    id: string
+  }[]
+  const env = `/api/environments/${envs[0].id}`
+  const mark = Math.random().toString(36).slice(2, 8)
+  const submitted = await page.request.post(`${env}/builds`, {
+    data: {
+      source: [
+        "resources:",
+        "  cpus: 2",
+        "  memory: 2GiB",
+        "setup: |",
+        `  echo ${mark} > ~/from-setup`,
+        `  echo ${mark} | sudo tee /opt/from-setup`,
+        "",
+      ].join("\n"),
+    },
+  })
+  expect(submitted.status(), await submitted.text()).toBe(202)
+  const { id: build } = (await submitted.json()) as { id: string }
+  const job = async () =>
+    (await (await page.request.get(`${env}/builds/${build}`)).json()) as {
+      status: string
+      templateId?: string
+    }
+  await expect
+    .poll(async () => (await job()).status, {
+      timeout: 10 * 60_000,
+      intervals: [2_000],
+    })
+    .toMatch(/^(ready|failed|cancelled)$/)
+  const { status, templateId } = await job()
+  const log = await (
+    await page.request.get(`${env}/builds/${build}/log`)
+  ).text()
+  expect(status, log).toBe("ready")
+
+  const created = await page.request.post(
+    `${env}/templates/${templateId}/sandboxes`,
+    { data: { name: `template-${mark}` }, timeout: 5 * 60_000 }
+  )
+  expect(created.status(), await created.text()).toBe(201)
+  const { id } = (await created.json()) as { id: string }
+  try {
+    await page.goto(`/e/${envs[0].id}/sandboxes/${id}`)
+    const term = terminal(page)
+    await expect(term.rows).toContainText("$", { timeout: 10 * 60_000 })
+    await term.run("echo files=$(cat ~/from-setup)-$(cat /opt/from-setup)")
+    expect(await term.result("files", 60_000)).toBe(`${mark}-${mark}`)
+  } finally {
+    await page.request.delete(`${env}/sandboxes/${id}`)
+    await page.request.delete(`${env}/templates/${templateId}`)
   }
 })
