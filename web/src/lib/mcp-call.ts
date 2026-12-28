@@ -84,7 +84,8 @@ function record(v: unknown): Record<string, unknown> | undefined {
 
 /**
  * The command line a shell call runs: the input's command, as a string or as Codex's words
- * (`bash -lc <script>`), or else the title, which Claude Code starts with Run.
+ * (`bash -lc <script>`), or else the title, which Claude Code starts with Run. Nothing while the
+ * title says only that a command runs (internal/chat/toolname.go).
  */
 export function shellCommand(tool: ToolLike): string {
   const c = record(tool.input)?.command
@@ -97,8 +98,13 @@ export function shellCommand(tool: ToolLike): string {
       ? words.length === 3 && /^-l?c$/.test(words[1])
         ? words[2]
         : words.join(" ")
-      : (tool.title ?? "").replace(/^Run /, "")
+      : unnamed.test(tool.title ?? "")
+        ? ""
+        : (tool.title ?? "").replace(/^Run /, "")
 }
+
+/** Titles of a command nothing more is known about. */
+const unnamed = /^(Run|Run a command|A command it didn't finish writing)$/
 
 /** The command a call runs when it is `studio mcp` (shellCommand). */
 function commandOf(tool: ToolLike): string | undefined {
