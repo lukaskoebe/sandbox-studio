@@ -50,12 +50,13 @@ setup: |
 
 The editor's **Insert example** menu also has **Studio dev**
 (`web/src/lib/studio-dev-template.yaml`), for working on Sandbox Studio itself: Go 1.26,
-Node.js 22 with pnpm 11, Debian's `chromium` for the end-to-end tests (`PW_CHROMIUM` points at it
-in login shells), and GTK, WebKitGTK and shellcheck for `make check`, on 4 CPUs and 8 GiB, with a
-16 GiB home for Go's caches. A Go test compares it with what `ci.yml` and `go.mod` name. A sandbox runs VMs of its own only with nested
-virtualization, which the host may lack, so Studio runs there as its e2e build, with in-process
-fakes for the VMs and the guest agent ([end-to-end tests](frontend.md#end-to-end-tests)). In a
-sandbox from it, with the repository cloned:
+Node.js 22 with pnpm 11, Debian's `chromium-headless-shell` for the end-to-end tests
+(`PW_CHROMIUM` points at it in login shells), and GTK, WebKitGTK and shellcheck for `make check`,
+on 4 CPUs and 8 GiB, with a 16 GiB home for Go's caches. A Go test compares it with what `ci.yml`
+and `go.mod` name. A sandbox runs VMs of its own only with nested virtualization, which the host
+may lack, so Studio runs there as its e2e build, with in-process fakes for the VMs and the guest
+agent ([end-to-end tests](frontend.md#end-to-end-tests)). In a sandbox from it, with the
+repository cloned:
 
 ```sh
 make web    # the web UI, which make check needs

@@ -202,13 +202,13 @@ func TestStudioDevTemplateHasWhatTheChecksNeed(t *testing.T) {
 	if want := "pnpm@" + find(ci, `pnpm/action-setup@v\d+\s+with:\s+version: (\d+)`); !strings.Contains(spec.Setup, want+"\n") {
 		t.Errorf("setup doesn't install %s:\n%s", want, spec.Setup)
 	}
-	want := append(strings.Fields(find(ci, `apt-get install -y --no-install-recommends (.+)`)), "chromium", "shellcheck")
+	want := append(strings.Fields(find(ci, `apt-get install -y --no-install-recommends (.+)`)), "chromium-headless-shell", "shellcheck")
 	for _, name := range want {
 		if !slices.Contains(spec.Apt, name) {
 			t.Errorf("apt has no %s: %v", name, spec.Apt)
 		}
 	}
-	if !strings.Contains(spec.Setup, "PW_CHROMIUM=/usr/bin/chromium") {
+	if !strings.Contains(spec.Setup, "PW_CHROMIUM=/usr/bin/chromium-headless-shell") {
 		t.Errorf("setup doesn't point the end-to-end tests at Chromium:\n%s", spec.Setup)
 	}
 }

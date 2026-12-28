@@ -70,8 +70,11 @@ add helpers there rather than copying one into a second spec. To use an installe
 instead of Playwright's download, set `PW_CHROMIUM`:
 
 ```sh
-PW_CHROMIUM=/usr/bin/chromium make e2e
+PW_CHROMIUM=/usr/bin/chromium-headless-shell make e2e
 ```
+
+The headless shell is what Playwright downloads. In a full Chromium, the test of a service worker
+in a framed preview fails.
 
 The fakes and the scenarios are described in [frontend](docs/frontend.md#end-to-end-tests).
 CI runs the suite on every push.
