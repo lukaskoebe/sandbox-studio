@@ -3,6 +3,7 @@ package harness
 import (
 	_ "embed"
 	"fmt"
+	"strings"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
 	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
@@ -27,6 +28,16 @@ type OpenCode struct{}
 //
 //go:embed opencode-plugin.js
 var opencodePlugin string
+
+// plainDashesOff is the plugin's line for Sandbox.PlainDashes.
+const plainDashesOff = "const PLAIN_DASHES = false\n"
+
+func plugin(plainDashes bool) string {
+	if !plainDashes {
+		return opencodePlugin
+	}
+	return strings.Replace(opencodePlugin, plainDashesOff, "const PLAIN_DASHES = true\n", 1)
+}
 
 func (OpenCode) Name() string { return teammates.HarnessOpenCode }
 
@@ -94,7 +105,7 @@ func (OpenCode) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, e
 	return []GuestFile{
 		{Path: ".config/opencode/opencode.json", Content: b, Mode: 0o644},
 		{Path: ".config/opencode/service.json", Content: opencodeService, Mode: 0o600},
-		{Path: ".config/opencode/plugins/studio-memory.js", Content: opencodePlugin, Mode: 0o644},
+		{Path: ".config/opencode/plugins/studio-memory.js", Content: plugin(s.PlainDashes), Mode: 0o644},
 		rules,
 	}, nil
 }

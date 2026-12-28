@@ -25180,6 +25180,19 @@
           "summary"
         ],
         "type": "object"
+      },
+      "WritingSetting": {
+        "additionalProperties": false,
+        "properties": {
+          "plainDashes": {
+            "description": "Replace the em dashes in what agents newly write with hyphens: files, commit messages, pull requests, comments, tasks and MCP tool calls",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plainDashes"
+        ],
+        "type": "object"
       }
     }
   },
@@ -49598,6 +49611,77 @@
           "system"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/system/writing": {
+      "get": {
+        "operationId": "getWritingSetting",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingSetting"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "operationId": "setWritingSetting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritingSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingSetting"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace em dashes in what teammates write, or leave them",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/template-spec/vocabulary": {

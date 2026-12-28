@@ -12,6 +12,7 @@ import {
   HardDriveIcon,
   ListChecksIcon,
   ListDashesIcon,
+  MinusIcon,
   PaletteIcon,
   TextAaIcon,
   PencilSimpleIcon,
@@ -106,6 +107,7 @@ export function GeneralSettings({ env }: { env: string }) {
         <PreviewsSection />
         <TerminalShellSection />
         <ChatStepsSection />
+        <PlainDashesSection />
         <StorageSection />
         <SetupSection env={env} />
         <TipsSection env={env} />
@@ -728,6 +730,40 @@ function ChatStepsSection() {
           checked={steps.every}
           disabled={!steps.loaded || steps.pending}
           onCheckedChange={steps.setEvery}
+        />
+      }
+    />
+  )
+}
+
+/** Whether Studio replaces the em dashes in what teammates write. */
+function PlainDashesSection() {
+  const queryClient = useQueryClient()
+  const setting = $api.useQuery("get", "/api/system/writing")
+  const set = $api.useMutation("put", "/api/system/writing", {
+    onSuccess: (data) =>
+      queryClient.setQueryData(["get", "/api/system/writing"], data),
+    onError: (err) =>
+      toast.error("Could not change how teammates write", {
+        description: errorMessage(err),
+      }),
+  })
+  const on = set.isPending
+    ? set.variables.body.plainDashes
+    : !!setting.data?.plainDashes
+  return (
+    <SettingRow
+      icon={MinusIcon}
+      title="Replace em dashes in what teammates write"
+      description="Files, commit messages, pull requests, comments, tasks and MCP tool calls get a hyphen instead. Text that was already there stays as it is, and so do chat messages and other shell commands. An agent that is running may need a new session to take the change."
+      control={
+        <Switch
+          aria-label="Replace em dashes in what teammates write"
+          checked={on}
+          disabled={!setting.data || set.isPending}
+          onCheckedChange={(plainDashes) =>
+            set.mutate({ body: { plainDashes } })
+          }
         />
       }
     />

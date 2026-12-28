@@ -149,6 +149,7 @@ Memory uses them, and so do the [host sleep notes](#host-sleep-notes).
   `--dangerously-bypass-hook-trust`, as a fallback if the hash ever changes. The
   `post_tool_use` hash was checked against the `currentHash` that Codex 0.162.1's
   app-server reports in `hooks/list` (2026-12-05).
+- `PreToolUse` (`tool-start`) is there only while Studio replaces [em dashes](#em-dashes).
 - Codex's app-server also runs a short titling thread per chat. Its hooks come with
   `transcript_path` null and Codex's own title prompt, so studio-agent answers them neutrally.
 - OpenCode's plugin default-exports `sandbox-studio.memory` with OpenCode 2's `setup(ctx)`
@@ -244,6 +245,55 @@ Studio tells the agent why (`internal/hostsleep`):
 - The notes stay out of memory: Claude Code keeps hook context as attachments and Codex as
   developer messages, which extraction skips, and OpenCode's are in tool results or errors
   (1.x: also the system prompt).
+
+### Em dashes
+
+**Settings → General → Replace em dashes in what teammates write** (`/api/system/writing`, the
+setting `writing.v1`, `sandboxes.WritingSetting`; off by default) has Studio replace the em dashes
+agents newly write. It changes the call and never refuses it: a refusal costs a turn, and would
+stop an edit that has to touch such text. `internal/dashes` holds the rules, as pure functions:
+
+- `a — b` and `a—b` become `a - b`, `3—5` becomes `3-5`, and one that starts a line becomes `- `.
+- One alone in quotes or slashes (`"—"`, `s/—/-/`), at the edge of a character class (`[—–]`), in a
+  URL or in a `{{placeholder}}` stays, so that code about em dashes still works.
+- One that was there stays. In an edit it is one the old text has too, beside the same word
+  before or after it; in a file written whole, one the file has with the same words on both sides.
+
+In the computer, a pre-tool hook does it: `studio-agent hook tool-start` (`agentcall.RunToolStart`).
+It asks Studio nothing and answers `{}` when anything fails, so the call then runs as it is. The hook
+is in the harness's config only while the setting is on. Turning the setting on or off writes the
+config of the connected computers again (`configureAll`). Claude Code picks changed hooks up while
+it runs; Codex and OpenCode read them when they start, so a running agent of theirs keeps what it
+started with.
+
+| | Claude Code | Codex | OpenCode |
+|---|---|---|---|
+| Hook | [`PreToolUse`](https://code.claude.com/docs/en/hooks#pretooluse-decision-control), matcher `Write\|Edit\|NotebookEdit\|Bash` | [`PreToolUse`](https://learn.chatgpt.com/docs/hooks), matcher `apply_patch\|Bash`; its trusted hash covers the matcher | the plugin's `execute.before` (1.x: `tool.execute.before`), with `PLAIN_DASHES` set to true; it runs studio-agent only for a call that writes and has an em dash |
+| Changed input | `updatedInput`, the whole input, with no `permissionDecision`: `"allow"` would skip the permission prompt | `updatedInput` with `permissionDecision: "allow"`, the only form Codex takes. There it only means that the hook doesn't block: 0.162.1 keeps no decision from it (`pre_tool_use.rs`), and its approval follows as ever | `event.input` (1.x: the members of `output.args`, which is the object the tool runs with) |
+| What changes | `content`, `new_string`, `new_source` | the added lines of the patch | `content`, `newString`, the added lines of `patchText` |
+
+Never changed: `old_string`, a patch's removed and context lines, paths. An edit that does nothing
+but put an em dash in runs as it is, since the harness would refuse one that changes nothing. The
+agent gets a note beside the result, because its next edit would otherwise look for the text it
+sent. In Claude Code's auto mode, which Studio doesn't use, a call a hook changed can be denied.
+
+A shell command is only changed where it certainly writes a message (`dashes.Command`): the `-m` of
+a plain `git commit`, and the title and body of `gh pr` and `gh issue`, given as one quoted word or
+as `"$(cat <<'EOF' … EOF)"`. Anything else might look for em dashes, as `grep` and `sed` do.
+
+On the host, before an approval card shows them:
+
+- calls of [MCP servers](mcp.md#the-gate) (`mcp.Service.gateCall`), `studio mcp` included. Tools that
+  only read are left alone. So are arguments that look for something or name it, by their names
+  (`dashes.Args`: `query`, `old_text`, `path`, `id`, `name`), and values the tool's schema lists.
+- the calls of Studio's own tools that write text for people (`Manager.PlainDashesIn`): pull
+  requests, comments and reviews, tasks, facts, reports and questions to teammates. Memory pages and
+  proposed instructions carry over text that was there, so they stay.
+
+Not covered: what an agent says in a chat, files a shell command or a script writes, a commit
+message from a file or an editor, a file sent with `studio mcp put`,
+an MCP server set up inside a computer rather than in Studio, `\u2014` and `&mdash;` in the text of
+a file, and computers whose studio-agent is older than the setting until they restart.
 
 ## Persistence
 

@@ -165,6 +165,12 @@ func main() {
 			fmt.Println("{}")
 			return
 		}
+		if event == agenthook.ToolStart {
+			if err := agentcall.RunToolStart(h.Name, os.Stdin, os.Stdout); err != nil {
+				fmt.Fprintf(os.Stderr, "studio-agent: hook %s: %v\n", event, err)
+			}
+			return
+		}
 		if err := agentcall.RunHook(context.Background(), h, event, os.Stdin, os.Stdout, agentcall.HookOptions{}); err != nil {
 			fmt.Fprintf(os.Stderr, "studio-agent: hook %s: %v\n", event, err)
 		}

@@ -70,6 +70,9 @@ type Sandbox struct {
 	// Others are the names of the teammate's other sandboxes when the block was written, so
 	// the agent knows its work may live in one it can't reach from here.
 	Others []string
+	// PlainDashes: the user has Studio replace the em dashes agents write (package dashes), so
+	// the harness runs the tool-start hook.
+	PlainDashes bool
 }
 
 // GitRewrite points real repository URLs at Studio's virtual git remote: git's
