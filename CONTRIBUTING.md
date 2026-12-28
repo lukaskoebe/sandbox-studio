@@ -80,13 +80,21 @@ CI runs the suite on every push.
 
 A teammate can work on Studio in a computer of your own Studio. Build a template from the
 **Studio dev** example ([template builds](docs/template-builds.md)), create a computer from it and
-clone the repository there. The checks and the end-to-end tests above run in it as they are:
-the template has the tools they need, and points the end-to-end tests at its own Chromium
-(`PW_CHROMIUM`). A template built from an older example lacks some of them: build it again.
+clone the repository into `/workspace` there. The checks and the end-to-end tests above run in it
+as they are: the template has the tools they need, and points the end-to-end tests at its own
+Chromium (`PW_CHROMIUM`). A template built from an older example lacks some of them: build it
+again. Start with `make web`, which installs the npm packages that `make check` uses.
 
-**Network.** At the security level Guarded, a new environment's, all that the build and the checks
-download is on the [curated list](docs/network.md#curated-list), so nothing asks. At Locked, allow
-these on port 443: `github.com`, `proxy.golang.org`, `sum.golang.org` and `registry.npmjs.org`.
+**Network.** At the security level Guarded, a new environment's, nearly all that the build and the
+checks download is on the [curated list](docs/network.md#curated-list). One host asks: the Go
+module proxy sends large modules on to its storage at `storage.googleapis.com`, which serves
+others' files too. Allow only the proxy's, on your own computer:
+
+```sh
+studio allow storage.googleapis.com --method GET --path '/proxy-golang-org-prod/*'
+```
+
+At Locked, allow `github.com`, `proxy.golang.org`, `sum.golang.org` and `registry.npmjs.org` too.
 
 **Pushing.** Add your forge with a token under Settings → Git forges, for GitHub one that may
 write the repository or your fork, and `.github/workflows` too when a change touches it. A
