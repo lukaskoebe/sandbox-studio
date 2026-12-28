@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Temporary: the released Studio builds the branch's Studio dev template in a real VM, at the
+# default security level, and inner.sh runs the documented steps in a computer made from it.
+set -uo pipefail
+out=$RUNNER_TEMP/sis; mkdir -p "$out"
+export SANDBOX_STUDIO_HOME=$RUNNER_TEMP/studio-home; mkdir -p "$SANDBOX_STUDIO_HOME"
+SANDBOX_STUDIO_VERSION=v0.56.0 SANDBOX_STUDIO_INSTALL_DIR=$RUNNER_TEMP/bin sh install.sh
+st=$RUNNER_TEMP/bin/studio
+"$st" >"$out/studio.log" 2>&1 &
+for _ in $(seq 600); do grep -q 'sandbox studio listening' "$out/studio.log" && break; sleep 1; done
+jar=$out/../jar; base=http://127.0.0.1:7878
+link=$("$st" login-url)
+curl -fsS -c "$jar" -H 'Content-Type: application/json' -d "{\"token\":\"${link##*#studio-login=}\"}" $base/api/auth/exchange
+api() { local m=$1 p=$2; shift 2; curl -fsS -b "$jar" -X "$m" "$@" "$base$p"; }
+env=$(api GET /api/environments | jq -r '.[0].id')
+api GET /api/environments | jq -c '.[0]'
+echo "nested: $(api GET /api/system/nested-virt)"
+# What would ask the user: noted, then allowed, so that the run goes on.
+( while sleep 2; do
+    api GET /api/approvals 2>/dev/null | jq -r '.[] | [.id,.kind,.subject] | @tsv' | while IFS=$'\t' read -r id kind subject; do
+      echo "ASKED $kind $subject" | tee -a "$out/asked.txt"
+      "$st" approve "$id" 2>&1 | tail -1
+    done
+  done ) &
+asker=$!
+echo "== template"
+job=$(jq -n --rawfile s web/src/lib/studio-dev-template.yaml '{source:$s}' | api POST "/api/environments/$env/builds" -H 'Content-Type: application/json' -d @- | jq -r .id)
+t0=$SECONDS
+while :; do
+  state=$(api GET "/api/environments/$env/builds/$job" | jq -r .state)
+  case $state in ready|failed|cancelled) break;; esac
+  sleep 5
+done
+echo "template: $state after $((SECONDS-t0)) s"
+api GET "/api/environments/$env/builds/$job" | jq 'del(.source)'
+api GET "/api/environments/$env/builds/$job/log" | jq -r .text >"$out/template.log"; tail -n 60 "$out/template.log"
+[ "$state" = ready ] || exit 1
+tpl=$(api GET "/api/environments/$env/templates" | jq -r '.[0].id')
+nested=$(api GET /api/system/nested-virt | jq .supported)
+api POST "/api/environments/$env/templates/$tpl/sandboxes" -H 'Content-Type: application/json' -d "{\"name\":\"dev\",\"nestedVirt\":$nested}" | jq -c '{id,status}'
+for _ in $(seq 120); do [ "$("$st" show dev --json | jq -r .status)" = running ] && break; sleep 3; done
+"$st" show dev
+"$st" ssh enable
+guest() { ssh -o BatchMode=yes -o ConnectTimeout=60 dev.studio "$@"; }
+for _ in $(seq 60); do guest true && break; sleep 3; done
+guest 'cat >/tmp/inner.sh' <.github/sis/inner.sh
+guest "setsid nohup env BRANCH=$GITHUB_REF_NAME bash -l /tmp/inner.sh >/tmp/inner.log 2>&1 </dev/null &"
+seen=0
+while sleep 20; do
+  guest cat /tmp/inner.log </dev/null >"$out/inner.log.new" 2>/dev/null && mv "$out/inner.log.new" "$out/inner.log"
+  n=$(wc -l <"$out/inner.log"); tail -n +$((seen+1)) "$out/inner.log" | grep -E '^(##|\|)' ; seen=$n
+  grep -q '^## done' "$out/inner.log" && break
+  "$st" show dev --json | jq -e '.status=="running"' >/dev/null || { echo "the computer isn't running"; "$st" show dev; break; }
+done
+guest 'tar -C /tmp/steps -cz .' </dev/null >"$out/steps.tgz"
+id=$("$st" show dev --json | jq -r .id)
+api GET "/api/environments/$env/sandboxes/$id/connections" >"$out/connections.json"
+jq -r '.[] | [.host,.port,.verdict//.decision//.action,.reason] | @tsv' "$out/connections.json" | sort | uniq -c | sort -rn | head -60
+kill $asker
+echo "== asked"; sort "$out/asked.txt" 2>/dev/null | uniq -c
+df -h /; free -m
+"$st" quit
