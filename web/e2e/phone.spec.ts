@@ -527,3 +527,60 @@ test("a finger taps and scrolls the teammate's browser, and moves a pointer", as
   await modes.getByRole("button", { name: "Touch" }).tap()
   await page.getByRole("button", { name: `Hand back to ${name}` }).tap()
 })
+
+test("a phone shows a computer's files over its whole width, and a file with its lines wrapped", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  const { sb, tm, computer } = await worker(api, env, "Files")
+  await api.json("POST", `/api/environments/${env}/sandboxes/${sb}/chats`)
+  await page.goto(`/e/${env}/teammates/${tm}?tab=files`)
+  const screen = page.getByRole("region", { name: `${computer}'s screen` })
+  const tree = screen.getByRole("tree", { name: "Workspace" })
+  const item = (n: string) =>
+    tree.getByRole("treeitem", { name: new RegExp(`^${n}( |$)`) })
+  await expect(item("README\\.md")).toBeVisible()
+  // Rows are as high as a finger, and the list is as wide as the phone.
+  const row = (await item("README\\.md").boundingBox())!
+  expect(row.height).toBeGreaterThanOrEqual(44)
+  expect(row.width).toBeGreaterThan(330)
+  await expect(
+    screen.getByRole("button", { name: /^Upload into workspace/ })
+  ).toBeVisible()
+  await item("web").tap()
+  await item("src").tap()
+  await item("checkout").tap()
+  await fits(page)
+  await picture(page, info, "files")
+
+  await item("coupon\\.ts").tap()
+  const code = screen.locator("pre")
+  await expect(code).toContainText("applyCoupon")
+  await expect(tree).toHaveCount(0)
+  const over = () =>
+    code.evaluate((pre) => {
+      const box = pre.closest("[data-slot=scroll-area-viewport]")!
+      return box.scrollWidth - box.clientWidth
+    })
+  expect(await over()).toBeLessThanOrEqual(0)
+  await picture(page, info, "file")
+  const wrap = screen.getByRole("button", { name: "Wrap long lines" })
+  await expect(wrap).toHaveAttribute("aria-pressed", "true")
+  await wrap.tap()
+  await expect.poll(over).toBeGreaterThan(0)
+
+  // Back is the folder it was in, still open.
+  await screen.getByRole("button", { name: "Back to the files" }).tap()
+  await expect(item("coupon\\.ts")).toBeVisible()
+
+  await screen.getByRole("combobox", { name: "Go to file" }).tap()
+  await page.keyboard.type("readme")
+  await screen
+    .getByRole("listbox", { name: "Files to go to" })
+    .getByRole("option")
+    .first()
+    .tap()
+  await expect(code).toContainText("shop with coupons")
+  await fits(page)
+})

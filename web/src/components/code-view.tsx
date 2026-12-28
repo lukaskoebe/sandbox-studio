@@ -102,18 +102,21 @@ function MarkedTokens({
 /**
  * A text file, highlighted by its language, with line numbers. It is as tall as its lines, and
  * scrolls once its parent, a flex column, has no more room. With find, the matches are marked,
- * the current one scrolled to, and onMatches hears how many there are.
+ * the current one scrolled to, and onMatches hears how many there are. With wrap, long lines go on
+ * below rather than out of view.
  */
 export function CodeView({
   path,
   text,
   find,
   onMatches,
+  wrap,
 }: {
   path: string
   text: string
   find?: Find
   onMatches?: (count: number) => void
+  wrap?: boolean
 }) {
   const parser = useParsers([path])(path)
   const lines = useMemo(() => {
@@ -171,7 +174,13 @@ export function CodeView({
               >
                 {i + 1}
               </span>
-              <span className="pr-2 whitespace-pre">
+              <span
+                className={
+                  wrap
+                    ? "min-w-0 flex-1 pr-2 wrap-anywhere whitespace-pre-wrap"
+                    : "pr-2 whitespace-pre"
+                }
+              >
                 {marked ? (
                   <MarkedTokens
                     tokens={l}
