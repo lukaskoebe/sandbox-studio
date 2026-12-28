@@ -68,7 +68,21 @@ A file opens its diff, **Stacked** or **Split**, with **Open in Files**. In a re
 
 **Tools** lists, while the computer runs, the harnesses' versions and each version of a tool that mise has, with where it came from: **template** (the computer's template pins it), **added** (`mise use -g` pinned it in the computer), **kept** (a rebase kept it from before), **project** (a project's `mise.toml` asks for it) or **unused** (installed, but nothing asks for this version). **missing** marks a version a config asks for that isn't installed. Hover a label for the version it asks for. A dimmed version isn't the one the computer's shells run outside a project with its own `mise.toml`.
 
-**Update…** next to Claude Code, Codex or OpenCode installs its newest stable release in the computer. The dialog names the hosts the computer downloads it from, so allow them if Studio asks. The computer's chats go on with the new version, each once its running turn and background work have ended. An open terminal keeps the old one until you start the harness in it again. While something still runs an older version, the list says which. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code stays. The next Studio release's base image brings a newer one for every computer. A computer started before Studio was upgraded lists its tools once it restarts.
+**Update…** next to Claude Code, Codex or OpenCode installs its newest stable release in the computer. The dialog names the hosts the computer downloads it from, so allow them if Studio asks. The computer's chats go on with the new version, each once its running turn and background work have ended. An open terminal keeps the old one until you start the harness in it again. While something still runs an older version, the list says which. After a rebase or disk resize Studio installs the version again once the computer is idle, unless the base image has a newer one. To go back to an older version, type it under **Another version**. A computer started before Studio was upgraded lists its tools once it restarts.
+
+#### Keep coding agents up to date
+
+**Settings → General → Update coding agents** sets what Studio does about new versions of Claude Code, Codex and OpenCode, for all your computers:
+
+- **Tell me**, the default: Studio looks once a day and tells you on Home which computers have an older version.
+- **Install when idle**: Studio also installs them. It only touches a running computer in which no chat and no agent in a terminal works, one computer at a time, and never starts one for it.
+- **Off**: Studio doesn't look.
+
+Studio waits until a release has been out for a day. After an install it checks that the new version runs and that a chat can start with it, without calling a model. If not, it puts the old version back, skips that version on every computer, and says so on Home. Each computer gets updates for the agent its teammate runs; Claude Code that you signed in to in the terminal updates itself.
+
+While Studio updates a computer, it doesn't ask you about the computer's connections: the download is let through unless one of your rules denies it, and a connection that would need your answer is refused, to be tried again a few minutes later.
+
+To leave a computer out, turn on **Keep this version** in the dialog behind its **Update…** button. A computer that says it needs a restart started before Studio could do this: restart it once.
 
 ## Stop, suspend, and resume
 

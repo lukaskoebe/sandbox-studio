@@ -12,7 +12,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import {
   $api,
   errorMessage,
@@ -31,6 +33,9 @@ const sources: Record<SandboxHarness["harness"], string[]> = {
   codex: ["registry.npmjs.org"],
   opencode: ["github.com", "release-assets.githubusercontent.com"],
 }
+
+/** An exact version, as the update takes one (agentproto.HarnessVersionPattern). */
+const exactVersion = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/
 
 /** How many mise tools show before "Show all". */
 const folded = 8
@@ -116,7 +121,7 @@ export function ComputerTools({
   useEffect(() => {
     if (running) void refetch()
   }, [running, sb.startedAt, refetch])
-  const [asking, setAsking] = useState<SandboxHarness>()
+  const [askingFor, setAsking] = useState<SandboxHarness["harness"]>()
   const [all, setAll] = useState(false)
   const update = $api.useMutation(
     "post",
@@ -158,6 +163,22 @@ export function ComputerTools({
     )
   }
 
+  const keep = $api.useMutation(
+    "put",
+    "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/keep",
+    {
+      onSuccess: (t) =>
+        queryClient.setQueryData(
+          ["get", "/api/environments/{env}/sandboxes/{id}/tools", path],
+          t
+        ),
+      onError: (err) =>
+        toast.error("Could not change that", {
+          description: errorMessage(err),
+        }),
+    }
+  )
+
   if (!running) {
     return (
       <p className="text-muted-foreground">
@@ -181,6 +202,7 @@ export function ComputerTools({
     )
   }
   const t: SandboxTools = tools.data
+  const asking = t.harnesses.find((h) => h.harness === askingFor)
   const mise = [...t.mise].sort(
     (a, b) =>
       a.name.localeCompare(b.name) ||
@@ -211,12 +233,22 @@ export function ComputerTools({
                   size="xs"
                   variant="outline"
                   disabled={update.isPending}
-                  onClick={() => setAsking(h)}
+                  onClick={() => setAsking(h.harness)}
                   aria-label={`Update ${label}…`}
                 >
                   {busy && <Spinner />}
                   {busy ? "Updating…" : "Update…"}
                 </Button>
+              )}
+              {(h.keep || h.newer) && (
+                <span className="w-full text-meta text-muted-foreground">
+                  {h.newer && (
+                    <>
+                      <span className="font-mono">{h.newer}</span> is out.{" "}
+                    </>
+                  )}
+                  {h.keep && "This computer keeps its version."}
+                </span>
               )}
               {old.length > 0 && (
                 <span className="w-full text-meta text-muted-foreground">
@@ -261,6 +293,13 @@ export function ComputerTools({
         <UpdateHarnessDialog
           harness={asking}
           computer={sb.name}
+          keeping={keep.isPending}
+          onKeep={(on) =>
+            keep.mutate({
+              params: { path: { env, id: sb.id, harness: asking.harness } },
+              body: { keep: on },
+            })
+          }
           onUpdate={(v) => startUpdate(asking, v)}
           onCancel={() => setAsking(undefined)}
         />
@@ -309,11 +348,15 @@ function ToolRow({ tool: m }: { tool: SandboxTool }) {
 function UpdateHarnessDialog({
   harness: h,
   computer,
+  keeping,
+  onKeep,
   onUpdate,
   onCancel,
 }: {
   harness: SandboxHarness
   computer: string
+  keeping: boolean
+  onKeep: (keep: boolean) => void
   onUpdate: (version: string) => void
   onCancel: () => void
 }) {
@@ -324,8 +367,11 @@ function UpdateHarnessDialog({
     { params: { path: { harness: h.harness } } },
     { retry: false, staleTime: 10 * 60_000 }
   )
+  const [other, setOther] = useState("")
+  const typed = other.trim().replace(/^v/, "")
   const v = release.data?.version
   const cmp = v ? compareVersions(v, h.version) : 0
+  const version = typed || (cmp === 0 ? undefined : v)
   return (
     <AlertDialog
       open
@@ -383,19 +429,47 @@ function UpdateHarnessDialog({
             <li>It is kept through a rebase or a disk resize.</li>
           ) : (
             <li>
-              Studio&apos;s chats were tested with the base image&apos;s {label}
-              . A rebase brings that version back, should chats have trouble
-              with a newer one.
+              After a rebase or a disk resize, Studio installs it again, unless
+              the base image has a newer one.
             </li>
           )}
+          <li>
+            Should chats have trouble with it, install the version from before
+            here.
+          </li>
         </ul>
+        <div className="grid gap-3 text-sm">
+          <label className="flex items-center justify-between gap-4">
+            Another version
+            <Input
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              placeholder={h.version}
+              className="w-36 font-mono"
+            />
+          </label>
+          <label className="flex items-center justify-between gap-4">
+            <span>
+              Keep this version
+              <span className="block text-meta text-muted-foreground">
+                Studio doesn&apos;t update {label} here by itself.
+              </span>
+            </span>
+            <Switch
+              aria-label="Keep this version"
+              checked={h.keep ?? false}
+              disabled={keeping}
+              onCheckedChange={onKeep}
+            />
+          </label>
+        </div>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            disabled={!v || cmp === 0}
-            onClick={() => v && onUpdate(v)}
+            disabled={!version || !exactVersion.test(version)}
+            onClick={() => version && onUpdate(version)}
           >
-            {cmp < 0 && v ? `Install ${v}` : "Update"}
+            {typed || (cmp < 0 && v) ? `Install ${version}` : "Update"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

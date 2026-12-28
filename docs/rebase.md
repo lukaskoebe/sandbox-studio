@@ -197,6 +197,9 @@ out of memory. One accepted while another copies waits its turn before step 2, w
 as it was, and its timeout starts once its turn comes. The sandbox page shows "Waiting for
 another sandbox's copy to finish".
 
+A rebase brings the new base image's Codex and OpenCode. A newer version the computer was given
+before is installed again once it is idle ([harnesses](harnesses.md#updating-by-itself)).
+
 After an update that brings a new base image, Home's notice names the sandboxes still on the
 old one, with **Rebase all…**. Its dialog lists where each goes: one without a template onto
 the current base, one with a template onto that template rebuilt on it. A sandbox whose

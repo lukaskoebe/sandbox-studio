@@ -111,6 +111,7 @@ const stale: Record<string, string[]> = {
     "/api/environments/{env}/sandboxes/{id}/merges",
     "/api/environments/{env}/merges/{merge}",
     "/api/environments/{env}/lineage",
+    "/api/system/harness-updates",
     "/api/environments/{env}/sandboxes/{id}/mcp",
   ],
   terminals: [

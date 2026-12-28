@@ -40,6 +40,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { HarnessUpdatesSection } from "@/components/harness-updates"
 import { SettingsLink } from "@/components/settings/link"
 import { RemoveOldImages } from "@/components/old-images"
 import { SettingsPage } from "@/components/settings/page"
@@ -106,6 +107,7 @@ export function GeneralSettings({ env }: { env: string }) {
         <PreviewsSection />
         <TerminalShellSection />
         <ChatStepsSection />
+        <HarnessUpdatesSection />
         <StorageSection />
         <SetupSection env={env} />
         <TipsSection env={env} />

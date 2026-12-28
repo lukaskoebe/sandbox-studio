@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/notice"
 import { DisksNotice } from "@/components/move-disks"
+import { HarnessUpdatesNotice } from "@/components/harness-updates"
 import { HostDiskNotice } from "@/components/host-disk"
 import { RemoteIdleNotice } from "@/components/remote-idle"
 import { McpFailingNotice } from "@/components/mcp-failing"
@@ -107,6 +108,7 @@ function Home() {
         <RemoteIdleNotice env={env} />
         <DisksNotice env={env} />
         <BaseNotice env={env} sandboxes={sandboxes.data ?? []} />
+        <HarnessUpdatesNotice env={env} />
         <DiskNotice env={env} sandboxes={sandboxes.data ?? []} />
         <McpFailingNotice env={env} />
         <MemoryRemovals env={env} />

@@ -400,8 +400,12 @@ or the first start does, downloading through the computer's network rules:
 | Harness | From | Where, and after a rebase |
 |---|---|---|
 | Claude Code | `downloads.claude.ai`, checked against the release's manifests ([installing Claude Code](#installing-claude-code)) | the home; stays |
-| Codex | `registry.npmjs.org`, with npm | `/usr/local`; the base image's comes back |
-| OpenCode | its GitHub release, checked against the release's `SHA256SUMS` | `/usr/local`; the base image's comes back |
+| Codex | `registry.npmjs.org`, with npm | `/usr/local`; the base image's comes back, then [this one](#updating-by-itself) |
+| OpenCode | its GitHub release, checked against the release's `SHA256SUMS` | `/usr/local`; the base image's comes back, then this one |
+
+npm installs into a directory beside the one in place (`/usr/local/lib/studio-kept`), and the guest
+swaps the two once the download is whole, so a failed one changes nothing. The dialog also takes any
+other exact version, which is the way back from one that gives trouble.
 
 Terminals and chats start the binaries in `/usr/local/bin` (chats through
 `CLAUDE_CODE_EXECUTABLE` and `CODEX_PATH`), so new ones run the new version. A process that runs
@@ -427,9 +431,63 @@ The guest reports the versions that processes run (`Tools.running`, from the pro
 `/proc`; for a program that was replaced, what was installed when it was), and **Tools** says which
 older one still runs. The chat adapters `claude-agent-acp` and `codex-acp` keep their
 versions, which were checked together with the pinned harnesses: a much newer Codex or OpenCode may
-confuse chats, and a rebase is the way back. A computer on a base image with OpenCode 1 needs a
+confuse chats, and installing the older version is the way back. A computer on a base image with OpenCode 1 needs a
 rebase to get OpenCode 2. A computer started before the Studio that has this needs a restart, as
 its guest agent doesn't know the request; the tab says so.
+
+### Updating by itself
+
+**Settings › General › Update coding agents** (`internal/harnessupdates`; the setting
+`harness-updates`, `GET` and `PUT /api/system/harness-updates`) is for all of Studio:
+
+- **Off** looks for nothing.
+- **Tell me**, the default, looks for releases once a day and says on Home and in Settings which
+  computers are behind.
+- **Install when idle** also installs them.
+
+It covers the harness of each computer's teammate. Another harness in the computer isn't set up, so
+nothing could try a new version of it, and a terminal-only teammate's Claude Code updates itself.
+
+**Which version.** The newest stable release that has been out for a day (`npmrelease.Finder.Aged`):
+for Claude Code the one npm's `stable` tag names, for Codex the newest at or below `latest` that
+isn't deprecated, for OpenCode the newest GitHub release that isn't a prerelease. A computer that is
+ahead of it is never moved back.
+
+**When.** A pass each minute looks at the running computers, and never starts one. A computer is
+idle when none of its chats runs, waits for an answer or has background work and none was used in
+the last 10 minutes; when no terminal runs the same harness, and no other agent in a terminal printed
+in the last 10; when no rebase, resize or the like is under way; and when the disk has 1 GB free.
+Background jobs (`studio job`) don't count. One computer is updated at a time, after a wait of up to
+half an hour picked at random.
+
+**Trying it.** First a chat's agent is started with the version the computer has and a session is
+opened (`chat.Service.CheckAgent`): without a prompt, so no model is called. If that fails, as with
+an expired sign-in, nothing is installed, as the same check couldn't judge the new version. Then the
+guest installs with `keep`: it keeps the old version under `/usr/local/lib/studio-kept`, or in the
+home for Claude Code, and runs the new one's `--version`. Studio opens a session with it, twice if
+the first fails, and has the guest forget the old version or put it back (`KindHarnessKept`), which
+needs no download. A version that didn't work is skipped in every computer until a newer one is
+out, and Home has a line about it. A download that fails says nothing about the version: it is tried
+again a day later. If Studio stops in between, the next one goes on: it tries the version if it is
+installed. With a Claude subscription a chat's agent is Studio's own adapter, which starts Claude
+Code with the first prompt, so there the check of `--version` is what tries the program.
+
+**The network.** Nobody is there to answer a card. While Studio updates a computer by itself, that
+computer reaches the harness's download hosts without asking, unless a rule denies them, and any
+connection that would ask the user is refused at once instead
+([network](network.md#updates-of-coding-agents)).
+
+**Keep this version**, in the update's dialog
+(`PUT /api/environments/{env}/sandboxes/{id}/harnesses/{harness}/keep`), leaves a computer out. An
+update by the user still works, and the version it installs is then kept.
+
+**After a rebase.** Studio remembers the version a computer was given, by the user or by itself, with
+the root disk's generation. When a rebase or disk resize brought a new root disk with an older
+version, it installs the remembered one again once the computer is idle, with no wait and in any mode,
+**Off** too. A newer one in the base image wins, unless the version is kept. A fork has its source's
+versions and what it keeps. A version somebody installs in the computer itself counts as chosen.
+
+A computer whose guest agent is from before this is left alone, and Settings says to restart it.
 
 ## Chats (ACP)
 

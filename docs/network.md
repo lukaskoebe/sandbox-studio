@@ -742,6 +742,16 @@ Allowing Anthropic's API is a channel Studio can't watch: an agent could send th
 files there under another account's key, and the tunnel hides it. The rule is the user's to
 remove, and the threat model says so.
 
+### Updates of coding agents
+
+While Studio [updates a coding agent by itself](harnesses.md#updating-by-itself), for the minutes
+that takes, the computer reaches that agent's download hosts without asking (`policy.HarnessHosts`):
+`downloads.claude.ai` for Claude Code, `registry.npmjs.org` for Codex, `github.com` and
+`release-assets.githubusercontent.com` for OpenCode. Deny rules still refuse them. Nobody is there
+to answer a card, so a connection of the computer's that would ask the user is refused at once with
+a message to try again (`policy.ErrUpdating`), also one of a job that runs in the background. An
+update the user starts is decided like any other connection.
+
 ### Refused secrets
 
 The sandbox only sees placeholders, so it can't tell an expired or mistyped value from any

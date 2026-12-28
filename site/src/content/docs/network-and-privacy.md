@@ -53,7 +53,7 @@ Claude Code is Anthropic's software, so Studio doesn't ship it, nor Claude's cha
 
 ### Harness versions
 
-When you look for an update of a computer's Claude Code, Codex or OpenCode, Studio asks npm's registry for the newest release of the package, and keeps the answer for a while.
+When you look for an update of a computer's Claude Code, Codex or OpenCode, Studio asks npm's registry, or GitHub for OpenCode, for the newest release, and keeps the answer for a while. It also asks once a day for the ones your teammates run, unless **Settings → General → Update coding agents** is **Off**.
 
 ### MCP catalog
 
