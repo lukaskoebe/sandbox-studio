@@ -39,8 +39,8 @@ func (s *Service) OpenInTerminal(ctx context.Context, envID, chatID string, laun
 	if !sessionID.MatchString(c.ACPSessionID) {
 		return "", Conflict("the agent's session ID can't be passed to its terminal")
 	}
-	if launch.Harness == nil || launch.Harness.Name() != c.Harness {
-		return "", Conflict(fmt.Sprintf("the teammate no longer runs %s; start a new chat", c.Harness))
+	if err := runsOn(c, launch); err != nil {
+		return "", err
 	}
 	name := TerminalSession(c.ID)
 	if c.State == store.ChatTerminal {

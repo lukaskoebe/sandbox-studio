@@ -535,7 +535,7 @@ func (s *Service) claim(ctx context.Context, n store.NextStep, before store.Chat
 		var sb store.Sandbox
 		if sb, err = s.Store.Sandbox(ctx, n.EnvironmentID, n.SandboxID); err == nil {
 			var v budget.Verdict
-			if v, err = s.Budget.Spend(ctx, sb, budget.Next); err == nil && !v.OK {
+			if v, err = s.Budget.Spend(ctx, sb, n.ChatID, budget.Next); err == nil && !v.OK {
 				why = v.Reason + "."
 			}
 		}

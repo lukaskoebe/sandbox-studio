@@ -48,7 +48,7 @@ func (m jobMessenger) SendJobNews(ctx context.Context, env, chatID, text string,
 	}
 	// The news starts a turn without the user: it counts toward the teammate's turns of the
 	// day, and past them goes to Home instead, as a watch's does.
-	if err := m.lead.s.spend(ctx, env, c.SandboxID, budget.Job); err != nil {
+	if err := m.lead.s.spend(ctx, env, c.SandboxID, c.ID, budget.Job); err != nil {
 		return err
 	}
 	if err := m.lead.ready(ctx, env, c.SandboxID); err != nil {

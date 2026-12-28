@@ -40,9 +40,8 @@ func (s *Store) SetProviderWeek(ctx context.Context, providerID string, w Provid
 	}
 	if part > 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO teammate_weeks (teammate_id, provider_id, resets_at, used) VALUES (?, ?, ?, ?)
-			ON CONFLICT (teammate_id) DO UPDATE SET
-				used = excluded.used + CASE WHEN provider_id = excluded.provider_id AND resets_at = excluded.resets_at THEN used ELSE 0 END,
-				provider_id = excluded.provider_id, resets_at = excluded.resets_at`,
+			ON CONFLICT (teammate_id, provider_id) DO UPDATE SET
+				used = excluded.used + CASE WHEN resets_at = excluded.resets_at THEN used ELSE 0 END, resets_at = excluded.resets_at`,
 			teammateID, providerID, w.ResetsAt.Unix(), part); err != nil {
 			return err
 		}
@@ -61,12 +60,18 @@ type TeammateWeek struct {
 	Kind string
 }
 
-// TeammateWeek returns a teammate's share of its subscription's week at now.
+// TeammateWeek returns a teammate's share of the week of the subscription it runs on by default.
 func (s *Store) TeammateWeek(ctx context.Context, envID, teammateID string, now time.Time) (TeammateWeek, error) {
+	return s.TeammateWeekOn(ctx, envID, teammateID, "", now)
+}
+
+// TeammateWeekOn is TeammateWeek of another provider the teammate runs on; "" is its default's.
+func (s *Store) TeammateWeekOn(ctx context.Context, envID, teammateID, on string, now time.Time) (TeammateWeek, error) {
 	var w TeammateWeek
 	var providerID string
-	err := s.db.QueryRowContext(ctx, `SELECT t.week_share, IFNULL(t.provider_id, ''), IFNULL(p.kind, '') FROM teammates t LEFT JOIN providers p ON p.id = t.provider_id
-		WHERE t.environment_id = ? AND t.id = ?`, envID, teammateID).Scan(&w.Share, &providerID, &w.Kind)
+	err := s.db.QueryRowContext(ctx, `SELECT t.week_share, IFNULL(p.id, ''), IFNULL(p.kind, '') FROM teammates t
+		LEFT JOIN providers p ON p.id = IIF(? = '', t.provider_id, ?) AND p.environment_id = t.environment_id
+		WHERE t.environment_id = ? AND t.id = ?`, on, on, envID, teammateID).Scan(&w.Share, &providerID, &w.Kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrNotFound
 	}

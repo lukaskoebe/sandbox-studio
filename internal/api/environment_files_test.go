@@ -22,7 +22,7 @@ func TestEnvironmentFileRoundTrip(t *testing.T) {
 	local := createProvider(t, h, work, `{"name":"Local","kind":"openai_compatible","apiKey":"sk-local-key","baseUrl":"https://llm.example.com/v1","model":"qwen3-coder","images":true,"contextWindow":32768}`)
 	teammateURL := testOrigin + "/api/environments/" + work.ID + "/teammates"
 	ada := decode[store.Teammate](t, do(h, "POST", teammateURL, `{"name":"Ada","role":"Reviewer","avatar":"🦊","approvalScope":"teammate","soul":"# Ada\nCareful.","harness":"claude","providerId":"`+anthropic.ID+`","model":"claude-sonnet-5-5","gitName":"Ada (agent)","gitEmail":"ada@agents.invalid","useHostGitIdentity":true}`))
-	bob := decode[store.Teammate](t, do(h, "POST", teammateURL, `{"name":"Bob","harness":"opencode","providerId":"`+local.ID+`"}`))
+	bob := decode[store.Teammate](t, do(h, "POST", teammateURL, `{"name":"Bob","harness":"opencode","providerId":"`+local.ID+`","harnesses":[{"harness":"claude","providerId":"`+anthropic.ID+`","model":"claude-opus-5-5","models":["claude-haiku-5-5"]}]}`))
 
 	rulesURL := testOrigin + "/api/environments/" + work.ID + "/rules"
 	for _, body := range []string{

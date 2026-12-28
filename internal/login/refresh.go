@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
@@ -175,8 +176,10 @@ func (s *Service) refreshProvider(ctx context.Context, p store.Provider) error {
 }
 
 // pushCodexAuth writes the provider's auth file into the running sandboxes of the teammates that
-// run on it now: their own provider, or their fallback while that is in use. A terminal doesn't
-// fall back, so the own login's file stays unless the fallback needs its place. A
+// run on it now: their own provider, their fallback while that is in use, or one they also run on.
+// Codex has one auth file in a computer: of several logins it is the one a chat's agent runs on now,
+// else the own one's. A terminal doesn't fall back, so the own login's file stays unless the
+// fallback needs its place. A
 // sandbox that isn't connected gets its file when its next session starts.
 func (s *Service) pushCodexAuth(ctx context.Context, p store.Provider) {
 	files, err := s.GuestFiles(ctx, p)
@@ -194,14 +197,20 @@ func (s *Service) pushCodexAuth(ctx context.Context, p store.Provider) {
 			kinds[q.ID] = q.Kind
 		}
 	}
-	mine := map[string]bool{}
+	mine := map[string][]string{} // teammate → the logins its computers may need, the usual one first
 	for _, t := range list {
 		on := t.ProviderID
 		if f, err := s.Store.TeammateFallback(ctx, p.EnvironmentID, t.ID); err == nil && f.Active(s.now()) && kinds[f.ProviderID] == p.Kind {
 			on = f.ProviderID
 		}
-		if on == p.ID {
-			mine[t.ID] = true
+		var logins []string
+		for _, id := range append([]string{on}, t.Providers()...) {
+			if kinds[id] == p.Kind && !slices.Contains(logins, id) {
+				logins = append(logins, id)
+			}
+		}
+		if slices.Contains(logins, p.ID) {
+			mine[t.ID] = logins
 		}
 	}
 	sandboxes, err := s.Store.Sandboxes(ctx, p.EnvironmentID)
@@ -209,7 +218,18 @@ func (s *Service) pushCodexAuth(ctx context.Context, p store.Provider) {
 		return
 	}
 	for _, sb := range sandboxes {
-		if sb.Kind != "" || !mine[sb.TeammateID] {
+		logins := mine[sb.TeammateID]
+		if sb.Kind != "" || len(logins) == 0 {
+			continue
+		}
+		use := logins[0]
+		if len(logins) > 1 && s.Running != nil {
+			running := s.Running(sb.ID)
+			if i := slices.IndexFunc(running, func(id string) bool { return slices.Contains(logins, id) }); i >= 0 {
+				use = running[i]
+			}
+		}
+		if use != p.ID {
 			continue
 		}
 		if _, ok := s.Guest.Connected(sb.ID); !ok {

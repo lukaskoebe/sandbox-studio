@@ -629,7 +629,7 @@ func (s *Service) send(m Messenger, due []store.Reminder) {
 			s.log().Warn("sending a reminder", "reminder", first.ID, "err", err)
 			return
 		}
-		v, err := s.Budget.Spend(ctx, sb, budget.Reminder)
+		v, err := s.Budget.Spend(ctx, sb, first.ChatID, budget.Reminder)
 		switch {
 		case err != nil:
 			s.log().Warn("counting a reminder's turn", "reminder", first.ID, "err", err)

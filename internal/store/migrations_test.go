@@ -1112,3 +1112,50 @@ func TestMigrateTaskThreadTitles(t *testing.T) {
 		}
 	}
 }
+
+// Teammates keep what they run on as their default, their chats stay on it, and what each used of
+// its subscription's week is kept.
+func TestMigrateTeammateHarnesses(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file::memory:?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	t.Cleanup(func() { s.Close() })
+	if err := s.migrateTo(ctx, 138); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO environments (id, name, created_at) VALUES ('env', 'Work', 1)`,
+		`INSERT INTO providers (id, environment_id, name, kind, created_at, updated_at) VALUES ('sub', 'env', 'Sub', 'chatgpt_subscription', 1, 1), ('api', 'env', 'API', 'anthropic_api', 1, 1)`,
+		`INSERT INTO teammates (id, environment_id, name, role, soul, harness, model, provider_id, git_name, git_email, created_at, updated_at)
+		 VALUES ('ada', 'env', 'Ada', '', '', 'codex', 'm', 'sub', 'Ada', 'ada@agents.invalid', 1, 1)`,
+		`INSERT INTO teammate_weeks (teammate_id, provider_id, resets_at, used) VALUES ('ada', 'sub', 9, 12.5)`,
+		`INSERT INTO sandboxes (id, environment_id, name, cpus, memory_mib, workspace_mib, docker_mib, created_at, teammate_id) VALUES ('sb', 'env', 'sb', 1, 512, 1024, 1024, 1, 'ada')`,
+		`INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at) VALUES ('old', 'env', 'sb', 'ada', 'claude', 'Before', 'idle', 1, 1, 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := s.migrateTo(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	ada, err := s.Teammate(ctx, "env", "ada")
+	if err != nil || ada.Harness != "codex" || ada.ProviderID != "sub" || ada.Model != "m" || ada.Harnesses == nil || len(ada.Harnesses) != 0 {
+		t.Fatalf("teammate %+v, %v", ada, err)
+	}
+	c, err := s.Chat(ctx, "env", "old")
+	if err != nil || c.Harness != "claude" || c.HarnessID != "" {
+		t.Fatalf("chat %+v, %v", c, err)
+	}
+	if _, ok := ada.ForChat(c); ok {
+		t.Fatal("a chat of another harness runs on the default")
+	}
+	var used float64
+	if err := db.QueryRowContext(ctx, "SELECT used FROM teammate_weeks WHERE teammate_id = 'ada' AND provider_id = 'sub' AND resets_at = 9").Scan(&used); err != nil || used != 12.5 {
+		t.Fatalf("week %v, %v", used, err)
+	}
+}

@@ -337,7 +337,7 @@ func TestDailyBudget(t *testing.T) {
 	if err := f.st.SetTeammateTurnBudget(context.Background(), f.env, f.tm.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := f.s.Budget.Spend(context.Background(), f.sb, budget.ScheduleRun); err != nil || !v.OK {
+	if v, err := f.s.Budget.Spend(context.Background(), f.sb, "", budget.ScheduleRun); err != nil || !v.OK {
 		t.Fatalf("%+v %v", v, err)
 	}
 	turn := f.turn()

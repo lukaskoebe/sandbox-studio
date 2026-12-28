@@ -18,7 +18,7 @@ func (s *Server) WhyFailed(ctx context.Context, c store.Chat, failure string) (f
 		return fallback.Failure{}, false
 	}
 	host := ""
-	if tm, err := s.Store.Teammate(ctx, c.EnvironmentID, c.TeammateID); err == nil {
+	if tm, err := s.Store.ChatTeammate(ctx, c); err == nil {
 		if p, err := s.Store.Provider(ctx, c.EnvironmentID, tm.ProviderID); err == nil {
 			host = answersHost(p)
 		}
@@ -47,7 +47,7 @@ func (s *Server) SendRetry(ctx context.Context, env, chatID string, p chat.Promp
 		}
 	}
 	// Counted before the computer starts, which it wouldn't for a turn that may not go.
-	if err := s.spendRetry(ctx, env, c.SandboxID); err != nil {
+	if err := s.spendRetry(ctx, env, c); err != nil {
 		return err
 	}
 	if err := (leadMessenger{s}).ready(ctx, env, c.SandboxID); err != nil {
@@ -66,15 +66,15 @@ func (s *Server) SendRetry(ctx context.Context, env, chatID string, p chat.Promp
 
 // spendRetry counts a try toward the teammate's turns of the day. Past them it is retry.NotNow: an
 // hour later while a card asks for more, and tomorrow once the user said not today.
-func (s *Server) spendRetry(ctx context.Context, env, sandboxID string) error {
+func (s *Server) spendRetry(ctx context.Context, env string, c store.Chat) error {
 	if s.Budget == nil {
 		return nil
 	}
-	sb, err := s.Store.Sandbox(ctx, env, sandboxID)
+	sb, err := s.Store.Sandbox(ctx, env, c.SandboxID)
 	if err != nil {
 		return err
 	}
-	v, err := s.Budget.Spend(ctx, sb, budget.Retry)
+	v, err := s.Budget.Spend(ctx, sb, c.ID, budget.Retry)
 	if err != nil || v.OK {
 		return err
 	}

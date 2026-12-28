@@ -150,7 +150,7 @@ func onFallback(tm store.Teammate, f store.Fallback) store.Teammate {
 // with; stalled says that Studio stopped it, as its provider doesn't answer. The teammate's other chats start on the fallback too, until the provider may serve again.
 func (s *Server) FallBack(ctx context.Context, c store.Chat, failure string, stalled bool) (chat.Switch, bool) {
 	none := chat.Switch{}
-	if s.Answers == nil || c.TeammateID == "" {
+	if s.Answers == nil || c.TeammateID == "" || c.HarnessID != "" { // it stands in for the default alone
 		return none, false
 	}
 	tm, err := s.Store.Teammate(ctx, c.EnvironmentID, c.TeammateID)
@@ -257,7 +257,7 @@ func (s *Server) fallbackLaunch(ctx context.Context, sb store.Sandbox, tm store.
 	if err != nil {
 		return chat.Launch{}, err
 	}
-	if err := s.claudeCode(ctx, sb); err != nil {
+	if err := s.claudeCode(ctx, sb, plan.harness.Name()); err != nil {
 		return chat.Launch{}, err
 	}
 	launch := launchOf(plan)

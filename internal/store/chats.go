@@ -31,6 +31,9 @@ type Chat struct {
 	SandboxID     string `json:"sandboxId"`
 	TeammateID    string `json:"teammateId"`
 	Harness       string `json:"harness"`
+	// HarnessID is which of the things its teammate also runs on the chat uses
+	// (TeammateHarness); empty is the teammate's default.
+	HarnessID string `json:"harnessId,omitempty" doc:"Which of the teammate's harnesses the chat runs on; absent for its default"`
 	// ACPSessionID is the harness's own session ID, also what its TUI resumes.
 	ACPSessionID string    `json:"acpSessionId,omitempty"`
 	Title        string    `json:"title"`
@@ -96,12 +99,12 @@ type ChatItem struct {
 	Rev        int64           `json:"rev"`
 }
 
-const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, quiet, news_rev, effort"
+const chatCols = "id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, quiet, news_rev, effort, harness_id"
 
 func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
 	var c Chat
 	var created, updated int64
-	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet, &c.Quiet, &c.NewsRev, &c.Effort)
+	err := row.Scan(&c.ID, &c.EnvironmentID, &c.SandboxID, &c.TeammateID, &c.Harness, &c.ACPSessionID, &c.Title, &c.State, &c.Rev, &created, &updated, &c.Heartbeat, &c.TaskID, &c.Model, &c.TitleSet, &c.Quiet, &c.NewsRev, &c.Effort, &c.HarnessID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -210,8 +213,8 @@ func (s *Store) CreateChat(ctx context.Context, c Chat) (Chat, error) {
 		c.ID = NewID()
 	}
 	t := now()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set) VALUES (?, ?, ?, ?, ?, ?, 'idle', 1, ?, ?, ?, ?, ?, ?)",
-		c.ID, c.EnvironmentID, c.SandboxID, c.TeammateID, c.Harness, c.Title, t, t, c.Heartbeat, c.TaskID, c.Model, c.TitleSet)
+	_, err := s.db.ExecContext(ctx, "INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, title, state, rev, created_at, updated_at, heartbeat, task_id, model, title_set, harness_id) VALUES (?, ?, ?, ?, ?, ?, 'idle', 1, ?, ?, ?, ?, ?, ?, ?)",
+		c.ID, c.EnvironmentID, c.SandboxID, c.TeammateID, c.Harness, c.Title, t, t, c.Heartbeat, c.TaskID, c.Model, c.TitleSet, c.HarnessID)
 	if err != nil {
 		return c, err
 	}

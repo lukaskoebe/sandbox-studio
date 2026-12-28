@@ -353,13 +353,13 @@ func (s *Service) settleQueuedRuns(ctx context.Context) {
 }
 
 // thread returns the routine's thread when a run can go on in it: it exists, is on the run's
-// computer and harness, and is a chat, not the terminal's or one whose session is gone. A
+// computer and harness, on what the teammate runs by default, and is a chat, not the terminal's or one whose session is gone. A
 // thread that can't is replaced. Check-ins go to the teammate's latest computer, so a check-in
 // thread left on a computer that is the latest again, once the newer one is gone, goes on: it
 // is linked again rather than a third made.
 func (s *Service) thread(ctx context.Context, r routine, sb store.Sandbox, harnessName string) (store.Chat, bool, error) {
 	usable := func(c store.Chat) bool {
-		return r.owns(c) && c.SandboxID == sb.ID && c.Harness == harnessName && c.State == store.ChatIdle
+		return r.owns(c) && c.SandboxID == sb.ID && c.Harness == harnessName && c.HarnessID == "" && c.State == store.ChatIdle
 	}
 	if id := r.threadID(); id != "" {
 		c, err := s.Store.Chat(ctx, sb.EnvironmentID, id)
@@ -470,7 +470,7 @@ func (s *Service) compact(ctx context.Context, c store.Chat, t store.ChatTurn, r
 		return
 	}
 	launch, err := s.Plan(ctx, sb, c.Model)
-	if err != nil || launch.Harness == nil || launch.Harness.Name() != c.Harness || !harness.CompactsOnRequest(launch.Harness) {
+	if err != nil || launch.Harness == nil || launch.Harness.Name() != c.Harness || c.HarnessID != "" || !harness.CompactsOnRequest(launch.Harness) {
 		return // the next run starts a new session
 	}
 	// Only right after the run: a message of the user's waiting, or a turn since, is the user's

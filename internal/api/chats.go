@@ -46,8 +46,19 @@ type PromptRequest struct {
 // NewChatRequest is a new chat's first prompt, and the model it starts on.
 type NewChatRequest struct {
 	PromptRequest
-	Model  string `json:"model,omitempty" maxLength:"128" doc:"One of the models the sandbox's teammate offers; omitted for its default"`
-	Effort string `json:"effort,omitempty" enum:"low,medium,high,xhigh,max" doc:"How long the agent thinks; omitted for the teammate's level"`
+	Model string `json:"model,omitempty" maxLength:"128" doc:"One of the models the sandbox's teammate offers on that harness; omitted for its default"`
+	// HarnessID picks one of the things the teammate also runs on (store.TeammateHarness).
+	HarnessID string `json:"harnessId,omitempty" maxLength:"64" doc:"Which of the teammate's harnesses the chat runs on, whose models model picks from; omitted for its default"`
+	Effort    string `json:"effort,omitempty" enum:"low,medium,high,xhigh,max" doc:"How long the agent thinks; omitted for the teammate's level"`
+}
+
+// chatOn is tm on its harness id, for a chat that picks it.
+func chatOn(tm store.Teammate, id string) (store.Teammate, error) {
+	on, ok := tm.On(id)
+	if !ok {
+		return on, huma.Error422UnprocessableEntity(fmt.Sprintf("%s doesn't run on that; pick one of its harnesses", tm.Name))
+	}
+	return on, nil
 }
 
 // offeredModel checks that p offers m, as a chat's model: "" for its default.
@@ -135,7 +146,11 @@ func (s *Server) registerChats(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		launch, plan, err := s.chatPlan(ctx, sb)
+		on := ""
+		if in.Body != nil {
+			on = in.Body.HarnessID
+		}
+		launch, plan, err := s.chatPlan(ctx, sb, on)
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +160,7 @@ func (s *Server) registerChats(api huma.API) {
 				return nil, err
 			}
 		}
-		c, err := chats.Create(ctx, sb, launch.Harness.Name())
+		c, err := chats.CreateOn(ctx, sb, launch)
 		if err == nil && model != "" {
 			c, err = chats.SetModel(ctx, in.Env, c.ID, model)
 		}
@@ -218,14 +233,16 @@ func (s *Server) registerChats(api huma.API) {
 		Env  string `path:"env" doc:"Environment ID"`
 		Chat string `path:"chat" doc:"Chat ID"`
 		Body struct {
-			Model string `json:"model" maxLength:"128" doc:"One of the models the chat's teammate offers; empty for its default"`
+			Model     string  `json:"model" maxLength:"128" doc:"One of the models the chat's teammate offers on that harness; empty for its default"`
+			HarnessID *string `json:"harnessId,omitempty" maxLength:"64" doc:"Which of the teammate's harnesses the chat runs on, empty for its default; omitted, it stays on the one it is on"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "setChatModel", Method: http.MethodPut, Path: "/api/environments/{env}/chats/{chat}/model", Tags: []string{"chats"},
 		Description: "Sets the model the chat runs on from its next message: its teammate's default or one of the models it " +
 			"also offers. The agent switches its session when that message goes; an agent that can't refuses the message " +
-			"with 409. The terminal, check-ins and scheduled runs keep the default.",
+			"with 409. harnessId moves the chat to another of its teammate's harnesses; 409 for one of another agent, " +
+			"which doesn't know the chat's session. The terminal, check-ins and scheduled runs keep the default.",
 	}, func(ctx context.Context, in *modelIn) (*struct{ Body store.Chat }, error) {
 		chats, err := s.chats()
 		if err != nil {
@@ -239,11 +256,23 @@ func (s *Server) registerChats(api huma.API) {
 		if err != nil {
 			return nil, apiError(err)
 		}
-		m, err := offeredModel(p, in.Body.Model)
+		id := c.HarnessID
+		if in.Body.HarnessID != nil {
+			id = *in.Body.HarnessID
+		}
+		on, err := chatOn(p, id)
 		if err != nil {
 			return nil, err
 		}
-		c, err = chats.SetModel(ctx, in.Env, in.Chat, m)
+		m, err := offeredModel(on, in.Body.Model)
+		if err != nil {
+			return nil, err
+		}
+		if id == c.HarnessID {
+			c, err = chats.SetModel(ctx, in.Env, in.Chat, m)
+		} else {
+			c, err = chats.SetHarness(ctx, in.Env, in.Chat, id, on.Harness, m)
+		}
 		return &struct{ Body store.Chat }{c}, apiError(err)
 	})
 
@@ -601,7 +630,7 @@ func (s *Server) chats() (*chat.Service, error) {
 // ChatLaunch plans a chat's agent in a sandbox on model ("" for the teammate's default), as
 // sending a chat prompt does. Check-ins and scheduled runs use it.
 func (s *Server) ChatLaunch(ctx context.Context, sb store.Sandbox, model string) (chat.Launch, error) {
-	launch, plan, err := s.chatPlan(ctx, sb)
+	launch, plan, err := s.chatPlan(ctx, sb, "")
 	if err != nil {
 		return launch, err
 	}
@@ -614,12 +643,22 @@ func (s *Server) ChatLaunch(ctx context.Context, sb store.Sandbox, model string)
 // a Claude subscription's agent runs Claude Code itself (harness.Claude.ACPCommand).
 // A new chat runs on the teammate's default model.
 func (s *Server) chatLaunch(ctx context.Context, sb store.Sandbox) (chat.Launch, error) {
-	launch, _, err := s.chatPlan(ctx, sb)
+	launch, _, err := s.chatPlan(ctx, sb, "")
 	return launch, err
 }
 
-func (s *Server) chatPlan(ctx context.Context, sb store.Sandbox) (chat.Launch, sessionPlan, error) {
-	plan, err := s.planSession(ctx, sb)
+// chatPlan plans a chat's agent in sb on its teammate's harness on (store.TeammateHarness), "" for
+// the default.
+func (s *Server) chatPlan(ctx context.Context, sb store.Sandbox, on string) (chat.Launch, sessionPlan, error) {
+	tm, err := s.sessionTeammate(ctx, sb)
+	if err != nil {
+		return chat.Launch{}, sessionPlan{}, err
+	}
+	run, err := chatOn(tm, on)
+	if err != nil {
+		return chat.Launch{}, sessionPlan{}, err
+	}
+	plan, err := s.planSessionOf(ctx, sb, run)
 	if err != nil {
 		return chat.Launch{}, plan, err
 	}
@@ -627,16 +666,21 @@ func (s *Server) chatPlan(ctx context.Context, sb store.Sandbox) (chat.Launch, s
 		// Its sign-in lives in the computer's own Claude Code, which only the terminal runs.
 		return chat.Launch{}, plan, huma.Error409Conflict(terminalOnlyMessage(plan.teammate.Name), terminalOnlyDetail())
 	}
-	if err := s.claudeCode(ctx, sb); err != nil {
+	if err := s.claudeCode(ctx, sb, plan.harness.Name()); err != nil {
 		return chat.Launch{}, plan, err
 	}
 	launch := launchOf(plan)
-	launch.Provider = plan.teammate.ProviderID
+	launch.Provider, launch.HarnessID = plan.teammate.ProviderID, on
+	// Two of one agent share its config in the computer, though their providers or models differ.
+	launch.Alone = sharesHarness(tm, run.Harness)
+	if on != "" { // the fallback stands in for the default
+		return launch, plan, nil
+	}
 	f, err := s.Store.TeammateFallback(ctx, sb.EnvironmentID, sb.TeammateID)
 	if err != nil {
 		return launch, plan, apiError(err)
 	}
-	launch.Alone = f.ProviderID != ""
+	launch.Alone = launch.Alone || f.ProviderID != ""
 	if f.Active(time.Now()) && s.checkFallback(ctx, plan.teammate, f) == nil {
 		// One that can't run now leaves the chat on its own model.
 		if on, err := s.fallbackLaunch(ctx, sb, plan.teammate, f); err == nil {
@@ -644,6 +688,20 @@ func (s *Server) chatPlan(ctx context.Context, sb store.Sandbox) (chat.Launch, s
 		}
 	}
 	return launch, plan, nil
+}
+
+// sharesHarness says whether tm runs harness in more than one way.
+func sharesHarness(tm store.Teammate, harness string) bool {
+	n := 0
+	if tm.Harness == harness {
+		n++
+	}
+	for _, h := range tm.Harnesses {
+		if h.Harness == harness {
+			n++
+		}
+	}
+	return n > 1
 }
 
 // launchOf is how a chat's agent starts as plan says, on the teammate's default model.
@@ -691,7 +749,11 @@ func (s *Server) ChatRelaunch(ctx context.Context, envID, chatID, asked string) 
 	if err != nil {
 		return chat.Launch{}, err
 	}
-	launch, plan, err := s.chatPlan(ctx, sb)
+	on, err := s.chatHarness(ctx, c)
+	if err != nil {
+		return chat.Launch{}, err
+	}
+	launch, plan, err := s.chatPlan(ctx, sb, on)
 	if err != nil {
 		return launch, err
 	}
@@ -701,6 +763,22 @@ func (s *Server) ChatRelaunch(ctx context.Context, envID, chatID, asked string) 
 	launch = chatModel(launch, plan, c)
 	launch.Asked = asked
 	return launch, nil
+}
+
+// chatHarness is which of its teammate's harnesses an existing chat runs on now
+// (store.Teammate.ForChat). One the teammate no longer runs is refused.
+func (s *Server) chatHarness(ctx context.Context, c store.Chat) (string, error) {
+	tm, err := s.Store.Teammate(ctx, c.EnvironmentID, c.TeammateID)
+	if err != nil {
+		return "", apiError(err)
+	}
+	if _, ok := tm.ForChat(c); !ok {
+		return "", apiError(chat.ErrOtherHarness(c.Harness))
+	}
+	if _, ok := tm.On(c.HarnessID); !ok {
+		return "", nil
+	}
+	return c.HarnessID, nil
 }
 
 // FileList is a directory of a sandbox's workspace.
@@ -962,7 +1040,7 @@ func (f *chatFeed) emit(send func(event string, rev int64, v any)) {
 		}
 	}
 	c := f.c
-	if f.sent == nil || c.State != f.sent.State || c.Title != f.sent.Title || c.ACPSessionID != f.sent.ACPSessionID {
+	if f.sent == nil || c.State != f.sent.State || c.Title != f.sent.Title || c.Harness != f.sent.Harness || c.HarnessID != f.sent.HarnessID || c.ACPSessionID != f.sent.ACPSessionID {
 		send("chat", c.Rev, c)
 		f.sent = &c
 	}

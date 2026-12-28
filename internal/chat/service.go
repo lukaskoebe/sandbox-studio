@@ -117,6 +117,9 @@ type Launch struct {
 	Effort string
 	// Asked is the model a scheduled run or check-in asked for, when that isn't its chat's.
 	Asked string
+	// HarnessID is which of the things its teammate also runs on the agent is of
+	// (store.Chat.HarnessID); "" is the teammate's default, which alone has a fallback.
+	HarnessID string
 	// Provider is the provider's ID: a running agent of another one starts again. Fallback says
 	// that it is the teammate's fallback, which has none of its own.
 	Provider string
@@ -259,6 +262,12 @@ func (s *Service) Watch(chatID string) (<-chan struct{}, func()) {
 		}
 		s.mu.Unlock()
 	}
+}
+
+// CreateOn adds an idle chat with the sandbox's owner teammate on what launch runs, one of the
+// things the teammate also runs on, say.
+func (s *Service) CreateOn(ctx context.Context, sb store.Sandbox, launch Launch) (store.Chat, error) {
+	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: launch.Harness.Name(), HarnessID: launch.HarnessID})
 }
 
 // Create adds an idle chat with the sandbox's owner teammate.
@@ -565,6 +574,11 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 	if p.chats, err = s.chatMentions(ctx, c, p.Mentions); err != nil {
 		return store.ChatTurn{}, err
 	}
+	// Also when its agent runs on from before the teammate changed: it knows neither the new
+	// harness's model nor its other options.
+	if err := runsOn(c, launch); err != nil {
+		return store.ChatTurn{}, err
+	}
 	if c, err = s.lock(ctx, c, store.ChatRunning); err != nil {
 		return store.ChatTurn{}, err
 	}
@@ -574,7 +588,7 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 	}
 	s.stops[c.ID] = false
 	s.mu.Unlock()
-	launch = s.onProvider(ctx, c, launch)
+	launch = s.onLaunch(ctx, c, launch)
 	l, err := s.ensure(ctx, c, launch)
 	if err == nil {
 		l, err = s.plainEffort(ctx, c, l, launch)
@@ -733,6 +747,23 @@ func (s *Service) SetModel(ctx context.Context, envID, chatID, model string) (st
 		return c, err
 	}
 	if err := s.Store.SetChatModel(ctx, c.ID, model); err != nil {
+		return c, err
+	}
+	s.changed(envID, chatID, true)
+	return s.Store.Chat(ctx, envID, chatID)
+}
+
+// SetHarness moves a chat to another of the things its teammate runs on (store.TeammateHarness),
+// and to model there, from its next message. Only one of the chat's harness knows its session.
+func (s *Service) SetHarness(ctx context.Context, envID, chatID, harnessID, harness, model string) (store.Chat, error) {
+	c, err := s.Store.Chat(ctx, envID, chatID)
+	if err != nil {
+		return c, err
+	}
+	if c.Harness != harness {
+		return c, Conflict(fmt.Sprintf("this chat runs on %s; start a new chat to use %s", cmp.Or(harnessTitles[c.Harness], c.Harness), cmp.Or(harnessTitles[harness], harness)))
+	}
+	if err := s.Store.SetChatHarness(ctx, c.ID, harnessID, model); err != nil {
 		return c, err
 	}
 	s.changed(envID, chatID, true)
@@ -1128,7 +1159,7 @@ func (s *Service) sendNext(chatID string) {
 	s.mu.Unlock()
 	if s.Relaunch != nil {
 		launch, err := s.Relaunch(context.Background(), q.envID, chatID, q.launch.Asked)
-		if err == nil && (launch.Fallback || q.launch.Fallback || launch.Provider != q.launch.Provider) {
+		if err == nil && (launch.Fallback || q.launch.Fallback || !sameAgent(launch, q.launch)) {
 			q.launch = launch
 		}
 	}
@@ -1305,12 +1336,25 @@ func (s *Service) ensure(ctx context.Context, c store.Chat, launch Launch) (*liv
 	return l, err
 }
 
+// runsOn refuses a launch of another harness than the chat's, whose session only its own knows.
+func runsOn(c store.Chat, launch Launch) error {
+	if launch.Harness == nil || launch.Harness.Name() != c.Harness {
+		return ErrOtherHarness(c.Harness)
+	}
+	return nil
+}
+
+// ErrOtherHarness refuses a chat whose teammate no longer runs its harness.
+func ErrOtherHarness(harness string) error {
+	return Conflict(fmt.Sprintf("the teammate no longer runs %s; start a new chat", cmp.Or(harnessTitles[harness], harness)))
+}
+
 // startAgent starts the chat's agent and creates or reattaches its session. With reload,
 // an existing session is reattached with session/load where the agent can, and the
 // replay comes back folded (nil otherwise).
 func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, reload bool) (*live, *folder, error) {
-	if launch.Harness == nil || launch.Harness.Name() != c.Harness {
-		return nil, nil, Conflict(fmt.Sprintf("the teammate no longer runs %s; start a new chat", c.Harness))
+	if err := runsOn(c, launch); err != nil {
+		return nil, nil, err
 	}
 	if launch.Alone { // its time to start begins after the wait
 		done, err := s.startAlone(ctx, c.SandboxID)

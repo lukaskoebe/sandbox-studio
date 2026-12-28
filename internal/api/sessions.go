@@ -121,17 +121,24 @@ func providerToFix(id string) error {
 
 // planSession checks that sb's owner teammate can run its harness and renders the files.
 func (s *Server) planSession(ctx context.Context, sb store.Sandbox) (sessionPlan, error) {
-	if sb.TeammateID == "" {
-		return sessionPlan{}, huma.Error409Conflict("the sandbox has no owner teammate; agent sessions run in a teammate's sandbox")
-	}
-	p, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	p, err := s.sessionTeammate(ctx, sb)
 	if err != nil {
-		return sessionPlan{}, apiError(err)
+		return sessionPlan{}, err
 	}
 	return s.planSessionOf(ctx, sb, p)
 }
 
-// planSessionOf is planSession for p as sb's owner, whose provider and model may be its fallback's.
+// sessionTeammate is sb's owner, whose agents run in it.
+func (s *Server) sessionTeammate(ctx context.Context, sb store.Sandbox) (store.Teammate, error) {
+	if sb.TeammateID == "" {
+		return store.Teammate{}, huma.Error409Conflict("the sandbox has no owner teammate; agent sessions run in a teammate's sandbox")
+	}
+	p, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
+	return p, apiError(err)
+}
+
+// planSessionOf is planSession for p as sb's owner, whose provider and model may be its fallback's, or
+// which may be on another of its harnesses (store.Teammate.On).
 func (s *Server) planSessionOf(ctx context.Context, sb store.Sandbox, p store.Teammate) (sessionPlan, error) {
 	if p.ProviderID == "" {
 		return sessionPlan{}, huma.Error409Conflict(fmt.Sprintf("teammate %s has no provider; choose one in its settings first", p.Name))
@@ -258,7 +265,7 @@ func (s *Server) startSession(ctx context.Context, envID, id string) (agentproto
 	if err != nil {
 		return agentproto.Session{}, err
 	}
-	if err := s.claudeCode(ctx, sb); err != nil {
+	if err := s.claudeCode(ctx, sb, plan.harness.Name()); err != nil {
 		return agentproto.Session{}, err
 	}
 	running, err := s.guest().Sessions(ctx, id)
@@ -292,10 +299,10 @@ func (s *Server) startSession(ctx context.Context, envID, id string) (agentproto
 	return agentproto.Session{Name: name, Harness: req.Harness, Windows: 1}, nil
 }
 
-// claudeCode waits for Claude Code in a computer whose teammate runs it: the computer installs it
-// on its first start (sandboxes.EnsureClaudeCode).
-func (s *Server) claudeCode(ctx context.Context, sb store.Sandbox) error {
-	if s.Sandboxes == nil || s.Sandboxes.Hub == nil {
+// claudeCode waits for Claude Code in a computer when harness is it: the computer of a teammate that
+// runs it installs it on its first start (sandboxes.EnsureClaudeCode).
+func (s *Server) claudeCode(ctx context.Context, sb store.Sandbox, harness string) error {
+	if harness != teammates.HarnessClaude || s.Sandboxes == nil || s.Sandboxes.Hub == nil {
 		return nil
 	}
 	err := s.Sandboxes.EnsureClaudeCode(ctx, sb)

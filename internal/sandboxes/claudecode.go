@@ -64,8 +64,9 @@ func (c *ClaudeKinds) Of(ctx context.Context, sb store.Sandbox) (runs, terminal 
 		return k.runs, k.terminal
 	}
 	k = claudeKind{at: time.Now()}
-	if t, err := c.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID); err == nil && t.Harness == teammates.HarnessClaude {
+	if t, err := c.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID); err == nil && t.Runs(teammates.HarnessClaude) {
 		k.runs = true
+		// Only the default can be terminal only: chats run on the others.
 		if p, err := c.Store.Provider(ctx, sb.EnvironmentID, t.ProviderID); err == nil {
 			k.terminal = teammates.TerminalOnly(p.Kind)
 		}
@@ -84,13 +85,14 @@ type claudeInstall struct {
 	err  error
 }
 
-// runsClaude reports whether sb is a computer whose owner teammate runs Claude Code.
+// runsClaude reports whether sb is a computer whose owner teammate runs Claude Code, by default or
+// besides.
 func (m *Manager) runsClaude(ctx context.Context, sb store.Sandbox) bool {
 	if sb.Kind != "" || sb.TeammateID == "" {
 		return false
 	}
 	t, err := m.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
-	return err == nil && t.Harness == teammates.HarnessClaude
+	return err == nil && t.Runs(teammates.HarnessClaude)
 }
 
 // claudeCodeSoon starts installing Claude Code in a connected computer that needs it, without
