@@ -19,6 +19,7 @@ curl -fsS -c "$jar" -H 'Content-Type: application/json' -d "{\"token\":\"${link#
 env=$(api GET /api/environments | jq -r '.[0].id')
 api GET /api/environments | jq -c '.[0]'
 echo "nested: $(api GET /api/system/nested-virt)"
+"$st" allow storage.googleapis.com --method GET --path '/proxy-golang-org-prod/*'
 # What would ask the user: noted, then allowed, so that the run goes on.
 ( while sleep 2; do
     api GET /api/approvals 2>/dev/null | jq -r '.[] | [.id,.kind,.subject] | @tsv' | while IFS=$'\t' read -r id kind subject; do
