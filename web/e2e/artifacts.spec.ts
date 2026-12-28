@@ -362,7 +362,7 @@ test("a new version's card opens it while the old one is open", async ({
   const leaving = await api.push(sb, {
     url: remote,
     file: `${dir}/report.html`,
-    content: `<!doctype html><title>Report</title><p>This is draft 4</p><script>location.href = "about:blank"</script>`,
+    content: `<!doctype html><title>Report</title><p>This is draft 4</p><script>addEventListener("load", () => setTimeout(() => (location.href = "https://example.com/"), 500))</script>`,
     message: `Draft 4\n\nChat: ${chat}`,
   })
   expect(leaving.error, leaving.output).toBeUndefined()

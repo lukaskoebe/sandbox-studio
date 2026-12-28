@@ -548,8 +548,8 @@ test("a finger scrolls a terminal, which has the phone's size", async ({
   await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
   const term = terminal(page)
   await term.run("stty size")
-  await expect(term.rows).toContainText(/\d+ [2-6]\d\s/)
-  await expect(term.rows).not.toContainText(" 200")
+  await expect(term.rows).toContainText(/\d+ [2-6]\dagent/)
+  await expect(term.rows).not.toContainText(" 200agent")
 
   // The program takes the mouse, as tmux does: the wheel turns against the finger.
   await term.run(`printf '\\e[?1000h\\e[?1006h'`)
