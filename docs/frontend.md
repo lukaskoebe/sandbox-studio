@@ -79,7 +79,9 @@ binary embeds (`//go:embed`) and serves at `/`.
   `ErrorBoundary`, and a route that fails shows `RouteError` (the router's
   `defaultErrorComponent`; a page that draws the window bar draws it on its error page too). A
   chunk that doesn't load, as after an update when the page asks for its old version's files,
-  offers only Reload, since trying again asks for the same file. The server answers a missing
+  offers only Reload, since trying again asks for the same file. A page left open over an update
+  says so and offers Reload (`lib/offline/shell.ts`): through its service worker, or in the
+  desktop app's window, which has none, by reading Studio's page again once its socket is back. The server answers a missing
   `/assets/` file with a 404, never `index.html`.
 - Installable app: `public/manifest.webmanifest` (served as `application/manifest+json`)
   with the icons in `public/` (`icon.svg` is the source; the PNGs and `favicon.ico` are

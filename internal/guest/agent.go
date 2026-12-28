@@ -375,7 +375,7 @@ func (a *Agent) servePTY(st net.Conn, br *bufio.Reader, h agentproto.Header) err
 			case agentproto.FrameResize:
 				var r agentproto.Resize
 				if json.Unmarshal(p, &r) == nil && r.Cols > 0 && r.Rows > 0 {
-					_ = pty.Setsize(f, &pty.Winsize{Cols: r.Cols, Rows: r.Rows})
+					resizeClient(f, cmd.Process, &pty.Winsize{Cols: r.Cols, Rows: r.Rows})
 				}
 			}
 		}
@@ -401,6 +401,18 @@ func (a *Agent) servePTY(st net.Conn, br *bufio.Reader, h agentproto.Header) err
 		}
 	}
 	return write(agentproto.FrameExit, []byte(strconv.Itoa(code)))
+}
+
+// resizeClient gives a tmux client its size. tmux sizes a session to the client used last, and
+// takes a resize for use: Studio sends the size a terminal has already when the user comes back
+// to it, and as the kernel tells of changes only, the client is told here.
+func resizeClient(f *os.File, client *os.Process, size *pty.Winsize) {
+	now, err := pty.GetsizeFull(f)
+	same := err == nil && now.Cols == size.Cols && now.Rows == size.Rows
+	_ = pty.Setsize(f, size) // a terminal that is gone ends servePTY's read loop
+	if same {
+		_ = client.Signal(syscall.SIGWINCH)
+	}
 }
 
 func validSessionName(s string) bool {

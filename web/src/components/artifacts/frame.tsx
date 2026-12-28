@@ -26,17 +26,12 @@ const askGap = 1000
  * frame (it has the focus, and the browser counts a recent click or key) and at most once a
  * second; blocked holds them off, as while one is being asked about.
  */
-export function SandboxFrame({
-  src,
-  base,
-  title,
-  watch,
-  onAsk,
-  blocked,
-  className,
-  style,
-  preview,
-}: {
+export function SandboxFrame(props: FrameProps) {
+  // Another version starts over: what the page before did, such as leaving, isn't its doing.
+  return <VersionFrame key={props.src} {...props} />
+}
+
+type FrameProps = {
   src: string
   base: string
   title: string
@@ -48,7 +43,19 @@ export function SandboxFrame({
   style?: CSSProperties
   /** Shown, not used: no focus, no clicks. */
   preview?: boolean
-}) {
+}
+
+function VersionFrame({
+  src,
+  base,
+  title,
+  watch,
+  onAsk,
+  blocked,
+  className,
+  style,
+  preview,
+}: FrameProps) {
   const theme = useResolvedTheme()
   const look = useStyleName()
   const ref = useRef<HTMLIFrameElement>(null)

@@ -29,6 +29,7 @@ import {
   useTextSize,
 } from "@/lib/theme"
 import { pictureRefs, type OpenPicture } from "@/lib/terminal-pictures"
+import { TouchScroll } from "@/lib/touch-scroll"
 import { cn } from "@/lib/utils"
 
 // The TUI's terminal palette, so a sandbox's terminal looks the same in the browser and in
@@ -267,6 +268,10 @@ export type TerminalSize = { cols: number; rows: number }
 
 /** How small minSize may make the terminal's text, in pixels. */
 const minFontSize = 6
+const terminalFont =
+  '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
+/** How many lines of a finger's way make one turn of the wheel, which moves tmux by five. */
+const wheelLines = 3
 
 /**
  * The terminal's side of OSC 52. tmux copies a mouse selection with an empty clipboard name
@@ -343,6 +348,8 @@ export function Terminal({
   const termRef = useRef<XTerm>(null)
   // Puts the WebGL renderer back after it lost its context, see the terminal's creation.
   const webglRef = useRef<() => void>(null)
+  // Has tmux size the session to this terminal, see the terminal's creation.
+  const claimRef = useRef<() => void>(null)
   // The terminal follows the page's light or dark theme, unless this browser keeps it dark.
   const palette = palettes[useTerminalTheme()]
   const keptDark = useTerminalsDark()
@@ -513,8 +520,7 @@ export function Terminal({
     ctrlArmedRef.current = false
     setCtrlArmed(false)
     const term = new XTerm({
-      fontFamily:
-        '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+      fontFamily: terminalFont,
       fontSize: fontSizeRef.current,
       cursorBlink: true,
       theme: paletteRef.current,
@@ -636,6 +642,17 @@ export function Terminal({
     const send = (data: string | Uint8Array<ArrayBuffer>) => {
       if (ws?.readyState === WebSocket.OPEN) ws.send(data)
     }
+    const sendSize = () =>
+      send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }))
+    // tmux sizes a session to the terminal used last, of all the windows and devices it shows
+    // in, and in the others lines are cut off. Its size sent again makes this one the last.
+    claimRef.current = () => {
+      if (el.offsetWidth > 0 && document.visibilityState === "visible")
+        sendSize()
+    }
+    const claim = () => claimRef.current?.()
+    window.addEventListener("focus", claim)
+    document.addEventListener("visibilitychange", claim)
     const connect = () => {
       if (suspendedRef.current) return park()
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:"
@@ -652,6 +669,8 @@ export function Terminal({
         attempts = 0
         connectedRef.current = true
         setConnected(true)
+        // The box may have changed while the socket connected, as when a phone turns.
+        sendSize()
       }
       sock.onmessage = (e) => term.write(new Uint8Array(e.data as ArrayBuffer))
       sock.onclose = (e) => {
@@ -676,9 +695,7 @@ export function Terminal({
     const subs = [
       term.onData((d) => send(encoder.encode(consumeCtrl(d)))),
       term.onBinary((d) => send(Uint8Array.from(d, (c) => c.charCodeAt(0)))),
-      term.onResize(({ cols, rows }) =>
-        send(JSON.stringify({ type: "resize", cols, rows }))
-      ),
+      term.onResize(sendSize),
     ]
     const terminalTextarea = el.querySelector("textarea")
     const markTerminalPaste = (event: ClipboardEvent) => {
@@ -721,6 +738,72 @@ export function Terminal({
     }
     el.addEventListener("mousedown", keepRightButton, true)
     el.addEventListener("mouseup", keepRightButton, true)
+    // xterm.js takes no touches: a finger scrolls as the wheel does, which tmux and full-screen
+    // programs handle themselves. They move several lines for each turn of it.
+    const touch = new TouchScroll()
+    let frame = 0
+    const scroll = (lines: number, x: number, y: number) => {
+      if (lines === 0) return
+      if (
+        term.modes.mouseTrackingMode === "none" &&
+        term.buffer.active.type === "normal"
+      ) {
+        term.scrollLines(lines * wheelLines)
+        return
+      }
+      for (let i = 0; i < Math.abs(lines); i++)
+        term.element?.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: Math.sign(lines),
+            deltaMode: WheelEvent.DOM_DELTA_LINE,
+            clientX: x,
+            clientY: y,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+    }
+    const step = () => (el.offsetHeight / term.rows) * wheelLines
+    const touchDown = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return
+      cancelAnimationFrame(frame)
+      touch.down(e.pointerId, e.clientY, e.timeStamp)
+    }
+    const touchMove = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return
+      scroll(
+        touch.move(e.pointerId, e.clientY, e.timeStamp, step()),
+        e.clientX,
+        e.clientY
+      )
+    }
+    const touchUp = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return
+      touch.up(e.pointerId, e.timeStamp)
+      const { clientX, clientY } = e
+      const glide = (now: number) => {
+        scroll(touch.glide(now, step()), clientX, clientY)
+        if (touch.going) frame = requestAnimationFrame(glide)
+      }
+      if (touch.going) frame = requestAnimationFrame(glide)
+    }
+    const touchCancel = () => touch.stop()
+    el.addEventListener("pointerdown", touchDown)
+    el.addEventListener("pointermove", touchMove)
+    el.addEventListener("pointerup", touchUp)
+    el.addEventListener("pointercancel", touchCancel)
+    // Text measured before the terminal's font arrived would keep the other font's width.
+    const font = `${term.options.fontSize}px "JetBrains Mono"`
+    if (!document.fonts.check(font))
+      void document.fonts.load(font).then(
+        () => {
+          if (disposed) return
+          term.options.fontFamily = `${terminalFont}, monospace`
+          webgl?.clearTextureAtlas()
+          if (el.offsetWidth > 0) refit()
+        },
+        () => {}
+      )
     // Attach once the terminal is visible and sized: the shell starts at the size we send,
     // and tabs that are never shown never connect.
     let started = false
@@ -748,6 +831,14 @@ export function Terminal({
     return () => {
       parkRef.current = null
       webglRef.current = null
+      claimRef.current = null
+      window.removeEventListener("focus", claim)
+      document.removeEventListener("visibilitychange", claim)
+      cancelAnimationFrame(frame)
+      el.removeEventListener("pointerdown", touchDown)
+      el.removeEventListener("pointermove", touchMove)
+      el.removeEventListener("pointerup", touchUp)
+      el.removeEventListener("pointercancel", touchCancel)
       disposed = true
       clearTimeout(retry)
       observer.disconnect()
@@ -794,6 +885,7 @@ export function Terminal({
     }
     webglRef.current?.()
     refit()
+    claimRef.current?.()
     // A box being typed in elsewhere on the page, such as the chat's, keeps the keys. Another
     // terminal's input doesn't: switching sessions by key leaves it focused, and the keys
     // follow to the session switched to.
@@ -826,7 +918,7 @@ export function Terminal({
       >
         <ContextMenuTrigger
           ref={container}
-          className="relative min-h-0 min-w-0 flex-1"
+          className="relative min-h-0 min-w-0 flex-1 touch-none"
           aria-label="Terminal"
         />
         <ContextMenuContent>
