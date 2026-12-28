@@ -53,7 +53,7 @@ const MAX_REWRITE_BYTES = 16 * 1024 * 1024
 // Studio writes true here while the user has it replace the em dashes agents write.
 const PLAIN_DASHES = false
 
-// The tools that write, by the names OpenCode 1.x and 2 give them. MCP calls all pass Studio,
+// The tools that write, by the names OpenCode 1.x and 2 give them. Calls of Studio's MCP servers pass Studio,
 // which does the same to them on the host.
 const WRITING_TOOLS = new Set(["write", "edit", "patch", "apply_patch", "bash", "shell"])
 

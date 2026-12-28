@@ -231,13 +231,14 @@ It covers:
 - pull requests, comments, reviews and tasks it makes through Studio, facts it remembers, and its questions to other teammates
 - calls to [MCP servers](../mcp-servers/) that write something. If such a call waits for you, its card shows the changed text, so you approve what is sent.
 
-Studio changes the call instead of refusing it, and tells the teammate when it changed a file or a command. Text that was there before stays as it is, and so do searches, paths and links, and an em dash alone in quotes, such as `"—"` in code.
+Studio changes the call instead of refusing it, and tells the teammate when it changed a file or a command. Text that was there before stays as it is, and so do searches, web addresses, the names of the files it opens, and an em dash alone in quotes, such as `"—"` in code.
 
 It doesn't cover:
 
 - what a teammate says in a chat
 - other shell commands, and files that commands or scripts write
 - memory pages, and instructions a teammate proposes for itself
+- MCP servers set up inside a computer rather than in Studio
 
 It works with Claude Code, Codex and OpenCode. Claude Code takes a change of the setting while it runs. Codex and OpenCode take it when they next start; a new terminal session or a restart of the computer does that.
 

@@ -41,7 +41,8 @@ var hookTimeouts = map[string]int{
 }
 
 // writingTools are the tools whose calls the tool-start hook rewrites, as each harness's hook
-// matcher names them. MCP calls all pass Studio, which does the same to them on the host.
+// matcher names them. Calls of Studio's MCP servers pass Studio, which does the same to
+// them on the host.
 var writingTools = map[string]string{
 	"claude": "Write|Edit|NotebookEdit|Bash",
 	"codex":  "apply_patch|Bash",

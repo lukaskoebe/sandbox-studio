@@ -283,8 +283,7 @@ as `"$(cat <<'EOF' … EOF)"`. Anything else might look for em dashes, as `grep`
 
 On the host, before an approval card shows them:
 
-- calls of [MCP servers](mcp.md#the-gate) (`mcp.Service.gateCall`), `studio mcp` included. The
-  harnesses' MCP lists are locked to servers that pass Studio, so there are no others. Tools that
+- calls of [MCP servers](mcp.md#the-gate) (`mcp.Service.gateCall`), `studio mcp` included. Tools that
   only read are left alone. So are arguments that look for something or name it, by their names
   (`dashes.Args`: `query`, `old_text`, `path`, `id`, `name`), and values the tool's schema lists.
 - the calls of Studio's own tools that write text for people (`Manager.PlainDashesIn`): pull
@@ -292,7 +291,8 @@ On the host, before an approval card shows them:
   proposed instructions carry over text that was there, so they stay.
 
 Not covered: what an agent says in a chat, files a shell command or a script writes, a commit
-message from a file or an editor, a file sent with `studio mcp put`, `\u2014` and `&mdash;` in the text of
+message from a file or an editor, a file sent with `studio mcp put`,
+an MCP server set up inside a computer rather than in Studio, `\u2014` and `&mdash;` in the text of
 a file, and computers whose studio-agent is older than the setting until they restart.
 
 ## Persistence
