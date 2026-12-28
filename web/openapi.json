@@ -19364,6 +19364,16 @@
             ],
             "type": "string"
           },
+          "running": {
+            "description": "The versions its processes run now: after an update, those that started before it still run the old one. Absent when none runs",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "updatable": {
             "description": "Studio can install another version of it in the computer",
             "type": "boolean"
@@ -38337,7 +38347,7 @@
     },
     "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update": {
       "post": {
-        "description": "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
+        "description": "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
         "operationId": "updateSandboxHarness",
         "parameters": [
           {

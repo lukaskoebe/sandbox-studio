@@ -75,6 +75,25 @@ test("Details lists a computer's tools, where each came from, and updates any of
     await expect(harnesses).toContainText(`${label}${to}`)
   }
 
+  // What started before an update runs on with the old version, and the row says so.
+  await expect(card.getByText(/still runs/)).toHaveCount(0)
+  await api.json("PUT", `/api/e2e/sandboxes/${id}/tools`, {
+    tools: {
+      harnesses: [{ harness: "codex", version: "0.170.0" }],
+      running: [
+        { harness: "codex", version: "0.162.1" },
+        { harness: "codex", version: "0.170.0" },
+      ],
+      mise: [],
+    },
+  })
+  await page.reload()
+  await screen.getByRole("tab", { name: "Details" }).click()
+  await expect(harnesses).toContainText(
+    "0.162.1 still runs, until its turn or terminal ends.",
+    { timeout: 15_000 }
+  )
+
   // npm's failure is the answer's; a version that isn't one never reaches the guest.
   const update = `/api/environments/${env}/sandboxes/${id}/harnesses/claude/update`
   let res = await api.request.post(update, { data: { version: "9.9.9" } })

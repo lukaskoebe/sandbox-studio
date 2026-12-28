@@ -454,8 +454,28 @@ or the first start does, downloading through the computer's network rules:
 | OpenCode | its GitHub release, checked against the release's `SHA256SUMS` | `/usr/local`; the base image's comes back |
 
 Terminals and chats start the binaries in `/usr/local/bin` (chats through
-`CLAUDE_CODE_EXECUTABLE` and `CODEX_PATH`), so new ones run the new version; running ones keep
-theirs until they start again. The chat adapters `claude-agent-acp` and `codex-acp` keep their
+`CLAUDE_CODE_EXECUTABLE` and `CODEX_PATH`), so new ones run the new version. A process that runs
+keeps the version it started with:
+
+- **Chats.** `claude`, `codex app-server` (which `codex-acp` starts) and `opencode acp` run on
+  between turns, for up to 30 idle minutes and longer with background work, so a chat in use never
+  reached the new version. After an update Studio stops each agent of that harness in the computer
+  (`chat.Service.HarnessUpdated`): a resting one at once, another once its turn and background tasks
+  ended. The next message starts it again on the same session.
+- **Codex's background server.** A `codex` typed in a shell starts `codex app-server
+  --managed-daemon` from a copy of itself in `~/.codex/packages/app-server-daemon`, with an updater
+  beside it. It outlives the terminal, and later terminals join it, also with
+  `daemon_auto_start` off (seen with 0.162.1). Studio's `config.toml` sets
+  `features.daemon_auto_start = false`, so none starts any more; Studio's own terminals and chats
+  never used it. After an update of Codex the guest agent stops a server of another version once no
+  terminal is connected to it and no session was written to for 10 minutes (`retireCodexDaemon`):
+  a terminal whose server goes away stays without its answers.
+- **Terminals** keep their version until the harness is started again in them. OpenCode's background
+  service is off, so its terminals have a server of their own.
+
+The guest reports the versions that processes run (`Tools.running`, from the programs' paths in
+`/proc`; for a program that was replaced, what was installed when it was), and **Tools** says which
+older one still runs. The chat adapters `claude-agent-acp` and `codex-acp` keep their
 versions, which were checked together with the pinned harnesses: a much newer Codex or OpenCode may
 confuse chats, and a rebase is the way back. A computer on a base image with OpenCode 1 needs a
 rebase to get OpenCode 2. A computer started before the Studio that has this needs a restart, as
@@ -472,7 +492,7 @@ below; a golden test enforces it.
 | Harness | Command | Extra environment | MCP servers in `session/new` |
 |---|---|---|---|
 | OpenCode | `opencode acp`, which serves the agent from a server of its own on stdio, never the background service | none | none (read from `opencode.json`) |
-| Claude | `claude-agent-acp`; a Claude subscription: `studio-agent claude-acp` | `CLAUDE_CODE_EXECUTABLE=/usr/local/bin/claude` | `studio`: `studio-agent mcp` |
+| Claude | `claude-agent-acp`; a Claude subscription: `studio-agent claude-acp` | `CLAUDE_CODE_EXECUTABLE=/usr/local/bin/claude`, `CLAUDE_CODE_FIZZY_GROVE=1` ([steering](#claude-subscription-chats)) | `studio`: `studio-agent mcp` |
 | Codex | `codex-acp` | `CODEX_PATH=/usr/local/bin/codex`, `NO_BROWSER=1`, `INITIAL_AGENT_MODE=agent-full-access`, `MODEL_PROVIDER=studio` (API-key providers) | none (read from `config.toml`) |
 
 The adapters are installed without their own copies of the Claude Code and Codex binaries,
@@ -700,6 +720,20 @@ the card stays. The cycle it interrupts ends with a result of its own, often an 
 names only the messages it answered (`user_message_uuids`); the turn goes on until a result
 names every steered message, and that result ends it. With no turn running, it answers
 `promptRequired` and Studio sends the message as the next prompt.
+
+A message at `"now"` also cuts off the tool calls that haven't started, as while a hook or a
+question holds them up, and Claude Code words their results as a refusal: "The user doesn't want to
+take this action right now. STOP what you are doing and wait for the user to tell you how to
+proceed." When a usage limit then ends the turn, a retry or a reminder, which isn't the user's, finds
+an agent that waits for the user. Reproduced on 2026-12-28 with Claude Code 2.1.325 and 2.1.358
+against a fake Messages API; a limit alone, a failed subagent and SIGTERM leave no such text. Two
+things keep it from the model:
+
+- `CLAUDE_CODE_FIZZY_GROVE=1` in a chat's environment, a switch Claude Code doesn't document: the
+  results then say that the call was skipped, that nothing refused it and to run it again if still
+  needed. Checked on both versions; if a later one drops it, the text is back.
+- For every harness, the first message after a turn that its model's error ended starts with a note
+  that the user didn't stop it (`chat.afterFailure`).
 
 **Cycles of Claude Code's own.** When a command a steered message moved to the background
 finishes while no turn runs, Claude Code starts a model cycle by itself: its `system/init` and

@@ -120,11 +120,12 @@ func dumpACP(cmd []string, env map[string]string, servers []acp.MCPServer) strin
 // acpConstants are the only values besides placeholders an ACP agent's environment may
 // hold: paths and modes, nothing secret.
 var acpConstants = map[string]string{
-	"CLAUDE_CODE_EXECUTABLE": "/usr/local/bin/claude",
-	"CODEX_PATH":             "/usr/local/bin/codex",
-	"NO_BROWSER":             "1",
-	"INITIAL_AGENT_MODE":     "agent-full-access",
-	"MODEL_PROVIDER":         "studio",
+	"CLAUDE_CODE_EXECUTABLE":  "/usr/local/bin/claude",
+	"CLAUDE_CODE_FIZZY_GROVE": "1",
+	"CODEX_PATH":              "/usr/local/bin/codex",
+	"NO_BROWSER":              "1",
+	"INITIAL_AGENT_MODE":      "agent-full-access",
+	"MODEL_PROVIDER":          "studio",
 }
 
 // checkACPEnv: an ACP agent sees placeholders and acpConstants, never anything else.

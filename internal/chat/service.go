@@ -43,6 +43,7 @@ var (
 	startTimeout = 90 * time.Second       // starting the agent and its session
 	idleTimeout  = 30 * time.Minute       // how long an agent runs on with no turn
 	runIdle      = time.Minute            // how long a scheduled run's or check-in's agent runs on after its turn
+	updateIdle   = 5 * time.Second        // how long the agent of an updated harness runs on after its turn
 	quietAfter   = 30 * time.Second       // how long a turn without an answer to wait for may be quiet before it ends
 	steerTimeout = 30 * time.Second       // how long the agent may take to answer _session/steering
 	slotRetry    = 250 * time.Millisecond // how often a start looks for a free slot
@@ -1231,6 +1232,9 @@ type live struct {
 	// scheduled run's or check-in's message (UserBody.Run) makes the agent unattended, also in a
 	// thread that had other turns; a message of the user's first leaves it a chat's.
 	unattended, prompted bool
+	// outdated is the agent of a harness that was updated since it started (HarnessUpdated).
+	// Guarded by mu.
+	outdated bool
 
 	mu     sync.Mutex
 	turn   *run    // the running turn
@@ -1290,7 +1294,13 @@ func (s *Service) ensure(ctx context.Context, c store.Chat, launch Launch) (*liv
 		select {
 		case <-l.conn.Done():
 		default:
-			return l, nil
+			l.mu.Lock()
+			outdated := l.outdated
+			l.mu.Unlock()
+			if !outdated || !l.resting() {
+				return l, nil
+			}
+			l.shutdown(ctx) // the next runs the harness's new version, on the same session
 		}
 	}
 	l, _, err := s.startAgent(ctx, c, launch, false)
@@ -1802,7 +1812,51 @@ func (l *live) rest() {
 	if l.unattended && l.prompted {
 		after, why = runIdle, "its scheduled run or check-in ended"
 	}
-	l.idle = time.AfterFunc(after, func() { l.s.retire(l, why) })
+	if l.outdated {
+		after, why = updateIdle, "its harness was updated"
+	}
+	l.idle = time.AfterFunc(after, func() {
+		if l.s.retire(l, why) || !l.resting() {
+			return
+		}
+		// Its chat wasn't free that moment, as right after a turn.
+		l.mu.Lock()
+		if l.outdated && !isClosed(l.conn) {
+			l.rest()
+		}
+		l.mu.Unlock()
+	})
+}
+
+// HarnessUpdated is told that a sandbox's harness was updated. Its chats' agents go on running the
+// version they started with, so each is stopped and starts again on the new one with the chat's
+// next message, on the same session: at once when it rests, else once its turn and its background
+// tasks ended. It says whether it stopped any at once.
+func (s *Service) HarnessUpdated(sandboxID, harness string) bool {
+	s.mu.Lock()
+	var list []*live
+	for _, l := range s.live {
+		if l.sandboxID == sandboxID && l.harness == harness {
+			list = append(list, l)
+		}
+	}
+	s.mu.Unlock()
+	stopped := false
+	for _, l := range list {
+		l.mu.Lock()
+		l.outdated = true
+		l.mu.Unlock()
+		if s.retire(l, "its harness was updated") {
+			stopped = true
+			continue
+		}
+		if l.resting() { // its chat was held that moment, as at a turn's end
+			l.mu.Lock()
+			l.rest()
+			l.mu.Unlock()
+		}
+	}
+	return stopped
 }
 
 // prompt turns p into the agent's content (promptBlocks). A model that reads text only is
@@ -2162,12 +2216,46 @@ func (l *live) flush(r *run) {
 	}
 }
 
-// promptNotes is the text a chat's next prompt starts with: the undo note and the notes of the
-// integrations, one per line. sent tells the integrations the prompt went out with theirs.
+// afterFailure tells the agent that its last turn ended for its model, not for the user: a harness
+// may have told it otherwise. Claude Code writes that the user doesn't want to take the action, and
+// to wait for them, for a call that a message cut off, and a retry or a reminder isn't the user's.
+const afterFailure = "This note is from Studio, not the user: your last turn in this chat ended because a request to your model failed, as at a usage limit or an outage. " +
+	"The user didn't stop it and refused nothing. Where a tool result of that turn says that the user doesn't want to take an action, or tells you to stop and wait for the user, " +
+	"that call was only cut short. Don't wait for the user because of it: go on with the message that follows, and run the call again if it is still needed."
+
+// failedNote is afterFailure when the chat's last turn ended with its model's error, else empty.
+func (s *Service) failedNote(ctx context.Context, c store.Chat) (string, error) {
+	last, err := s.Store.LastChatTurn(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && (last.StopReason != StopInterrupted || last.UndoneAt != nil) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	items, err := s.Store.ChatItems(ctx, c.ID, last.ID)
+	if err != nil {
+		return "", err
+	}
+	// Other lines may follow the failure's, such as when Studio tries again.
+	for _, it := range items {
+		if m := ItemView(it).Marker; m != nil && m.Kind == MarkerError {
+			return afterFailure, nil
+		}
+	}
+	return "", nil
+}
+
+// promptNotes is the text a chat's next prompt starts with: the undo note, the note on a turn whose
+// model failed and the notes of the integrations, one per line. sent tells the integrations the prompt went out with theirs.
 func (s *Service) promptNotes(ctx context.Context, c store.Chat) (string, func(), error) {
 	note, err := s.undoNote(ctx, c)
 	if err != nil {
 		return "", nil, err
+	}
+	if failed, err := s.failedNote(ctx, c); err != nil {
+		return "", nil, err
+	} else if failed != "" {
+		note = strings.TrimPrefix(note+"\n"+failed, "\n")
 	}
 	if s.PromptNote == nil {
 		return note, func() {}, nil

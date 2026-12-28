@@ -77,6 +77,11 @@ export function compareVersions(a: string, b: string) {
   return 0
 }
 
+/** The versions of a harness that run on after an update to another. */
+function stillRunning(h: SandboxHarness) {
+  return (h.running ?? []).filter((v) => v !== h.version)
+}
+
 /**
  * The Details tab's Tools: the harnesses' CLIs, each with its update, and what mise has,
  * each version with where it came from. The computer's guest agent says, so it has to run.
@@ -95,7 +100,16 @@ export function ComputerTools({
     "get",
     "/api/environments/{env}/sandboxes/{id}/tools",
     path,
-    { enabled: running, retry: false, staleTime: 30_000 }
+    {
+      enabled: running,
+      retry: false,
+      staleTime: 30_000,
+      // An old version goes away by itself, once the turn that runs it ended.
+      refetchInterval: (q) =>
+        q.state.data?.harnesses.some((h) => stillRunning(h).length > 0)
+          ? 30_000
+          : false,
+    }
   )
   // A restart may bring a newer guest agent, and the tools it had before are gone anyway.
   const { refetch } = tools
@@ -132,7 +146,7 @@ export function ComputerTools({
           toast.success(`${label} ${version} on ${sb.name}`, {
             id,
             description:
-              "New terminals and chats run it; running ones keep theirs until they start again.",
+              "Chats go on with it, each once its running turn has ended. Open terminals keep theirs until you start them again.",
           })
         },
         onError: (err) =>
@@ -182,8 +196,12 @@ export function ComputerTools({
           const busy =
             update.isPending &&
             update.variables.params.path.harness === h.harness
+          const old = stillRunning(h)
           return (
-            <li key={h.harness} className="flex min-h-6 items-center gap-2">
+            <li
+              key={h.harness}
+              className="flex min-h-6 flex-wrap items-center gap-x-2"
+            >
               <span className="min-w-0 flex-1 truncate">{label}</span>
               <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
                 {h.version}
@@ -199,6 +217,12 @@ export function ComputerTools({
                   {busy && <Spinner />}
                   {busy ? "Updating…" : "Update…"}
                 </Button>
+              )}
+              {old.length > 0 && (
+                <span className="w-full text-meta text-muted-foreground">
+                  <span className="font-mono">{old.join(", ")}</span> still
+                  runs, until its turn or terminal ends.
+                </span>
               )}
             </li>
           )
@@ -351,8 +375,9 @@ function UpdateHarnessDialog({
             : if Studio asks, allow it.
           </li>
           <li>
-            Terminals and chats already running {label} keep their version until
-            they start again.
+            Chats go on with it, each once its running turn and background work
+            have ended. Open terminals keep their version until you start{" "}
+            {label} in them again.
           </li>
           {h.harness === "claude" ? (
             <li>It is kept through a rebase or a disk resize.</li>

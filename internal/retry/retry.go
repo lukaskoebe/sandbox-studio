@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,9 @@ const (
 	every = 30 * time.Second
 	// margin is how long after a limit's reset a turn goes, as clocks differ.
 	margin = time.Minute
+	// spread is how much later than its time a try goes at most, at random: the chats that met the
+	// same limit or outage don't all come back in the same minute.
+	spread = 5 * time.Minute
 	// busyFor is how long a due retry waits while another chat works on the computer.
 	busyFor = time.Hour
 	// sendFor bounds one try: the computer may have to start.
@@ -71,6 +75,8 @@ type Service struct {
 	Send func(ctx context.Context, envID, chatID string, p chat.Prompt, claim func(context.Context) error) error
 	Log  *slog.Logger
 	Now  func() time.Time // time.Now when nil
+	// Random is a random time below most; rand.N when nil.
+	Random func(most time.Duration) time.Duration
 
 	mu      sync.Mutex
 	sending map[string]bool // by sandbox
@@ -82,6 +88,18 @@ func (s *Service) now() time.Time {
 		return s.Now()
 	}
 	return time.Now()
+}
+
+// spreadOut is t, up to spread later, or up to half of wait when that is less.
+func (s *Service) spreadOut(t time.Time, wait time.Duration) time.Time {
+	most := min(spread, wait/2)
+	if most <= 0 {
+		return t
+	}
+	if s.Random != nil {
+		return t.Add(s.Random(most))
+	}
+	return t.Add(rand.N(most))
 }
 
 func (s *Service) log() *slog.Logger {
@@ -217,10 +235,11 @@ func (s *Service) turnEnded(ctx context.Context, c store.Chat, t store.ChatTurn)
 			fmt.Sprintf("Studio tried this again %d times and leaves it now.", MaxTries)))
 	}
 	now := s.now()
-	due := now.Add(why.For + margin)
+	due := s.spreadOut(now.Add(why.For+margin), 2*spread)
 	if !why.Limit {
 		// An outage: 5 minutes, then 10, 20 … up to an hour.
-		due = now.Add(min(5*time.Minute<<(r.Tries-1), time.Hour))
+		wait := min(5*time.Minute<<(r.Tries-1), time.Hour)
+		due = s.spreadOut(now.Add(wait), wait)
 	}
 	next, on, err := s.nextRun(ctx, c, p, now)
 	if err != nil {
@@ -477,7 +496,7 @@ func (s *Service) send(ctx context.Context, r store.TurnRetry, p chat.Prompt) er
 		return errors.Join(s.Store.ClearTurnRetry(ctx, r.ChatID, r.TurnSeq),
 			s.Chats.AddRetryMarker(ctx, r.EnvironmentID, r.ChatID, "Studio doesn't try this again: "+never.Reason))
 	case errors.As(err, &later):
-		r.DueAt = later.Until
+		r.DueAt = s.spreadOut(later.Until, 2*spread) // the teammate's other chats wait for the same time
 		return s.Store.SetTurnRetry(ctx, r)
 	case errors.Is(ctx.Err(), context.Canceled):
 		return err // Studio stops, and its next start goes on (Recover)
@@ -493,7 +512,7 @@ func (s *Service) send(ctx context.Context, r store.TurnRetry, p chat.Prompt) er
 		return errors.Join(err, s.Store.ClearTurnRetry(ctx, r.ChatID, r.TurnSeq), s.Chats.AddRetryMarker(ctx, r.EnvironmentID, r.ChatID,
 			"Studio couldn't try this again: "+err.Error()))
 	}
-	r.DueAt = s.now().Add(5 * time.Minute)
+	r.DueAt = s.spreadOut(s.now().Add(5*time.Minute), 5*time.Minute)
 	return errors.Join(err, s.Store.SetTurnRetry(ctx, r))
 }
 

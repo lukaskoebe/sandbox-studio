@@ -757,6 +757,27 @@ func TestPromptNoteGoesWithTheNextPromptOnce(t *testing.T) {
 	}
 }
 
+// After a turn that its model's limit ended, the next message says that the user didn't stop it,
+// also a reminder's and with the line on Studio's next try after the failure.
+func TestTheMessageAfterAFailureSaysTheUserDidntStopIt(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{Fail: "You've hit your session limit"}, {}, {}}})
+	f.wait(t, f.send(t, "one").ID)
+	if err := f.s.AddRetryMarker(t.Context(), f.sb.EnvironmentID, f.chat.ID, "Studio tries this again at 11:12, unless you write here first."); err != nil {
+		t.Fatal(err)
+	}
+	turn, err := f.s.Send(t.Context(), f.sb.EnvironmentID, f.chat.ID, f.launch(), Prompt{Text: "Reminder: check the deploy", Reminder: &FromReminder{ID: "r1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, turn.ID)
+	f.wait(t, f.send(t, "three").ID)
+	prompts, _, _ := f.agent.Snapshot()
+	const says = "The user didn't stop it and refused nothing"
+	if len(prompts) != 3 || strings.Contains(string(prompts[0]), says) || !strings.Contains(string(prompts[1]), says) || strings.Contains(string(prompts[2]), says) {
+		t.Fatalf("prompts %s", prompts)
+	}
+}
+
 // A prompt queued while a turn runs goes out once the chat is idle again.
 func TestQueueWaitsForTheRunningTurn(t *testing.T) {
 	release := make(chan struct{})
@@ -1401,6 +1422,52 @@ func TestUnattendedAgentIsReleasedAfterItsTurn(t *testing.T) {
 	}
 	if f.s.get(chat.ID) == nil {
 		t.Fatal("the chat's agent was retired too")
+	}
+}
+
+// An update of a computer's harness stops its chats' agents, so they start again on the new version:
+// a resting one at once, and one at work once its turn ended, or with the next message. Another
+// harness's update leaves them.
+func TestHarnessUpdatedStartsTheAgentAgain(t *testing.T) {
+	defer func(d time.Duration) { updateIdle = d }(updateIdle)
+	updateIdle = 20 * time.Millisecond
+	release := make(chan struct{})
+	var prompts atomic.Int32
+	f := newFixture(t, &acptest.Agent{SessionID: "ses_1", Turns: []acptest.Turn{{}, {}, {}}, BeforePrompt: func() {
+		if prompts.Add(1) == 2 {
+			<-release
+		}
+	}})
+	f.wait(t, f.send(t, "one").ID)
+	first := f.s.get(f.chat.ID)
+	if f.s.HarnessUpdated(f.sb.ID, "codex") || f.s.get(f.chat.ID) != first {
+		t.Fatal("another harness's update stopped the agent")
+	}
+	if !f.s.HarnessUpdated(f.sb.ID, "opencode") || f.s.get(f.chat.ID) != nil {
+		t.Fatal("the resting agent still runs")
+	}
+
+	turn := f.send(t, "two")
+	second := f.s.get(f.chat.ID)
+	if second == nil || f.s.HarnessUpdated(f.sb.ID, "opencode") || isClosed(second.conn) {
+		t.Fatal("the update stopped an agent at work")
+	}
+	close(release)
+	f.wait(t, turn.ID)
+	for end := time.Now().Add(5 * time.Second); f.s.get(f.chat.ID) != nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the agent still runs after its turn")
+		}
+	}
+
+	f.wait(t, f.send(t, "three").ID)
+	third := f.s.get(f.chat.ID)
+	third.mu.Lock()
+	third.outdated = true // as when the update came while its chat was held
+	third.mu.Unlock()
+	f.send(t, "four")
+	if f.s.get(f.chat.ID) == third || !isClosed(third.conn) {
+		t.Fatal("the next message went to the old agent")
 	}
 }
 
