@@ -248,6 +248,61 @@ soul" and names the command ([harnesses](harnesses.md#files)).
 - The terminal always uses the default. A chat opened in the terminal runs the TUI on the
   default too.
 
+### Also runs on
+
+A teammate can run on more than its own harness and provider: each entry of **Also runs on** is a
+harness with a provider and models (`teammate_harnesses`, migration 139; `harnesses` on the
+teammate). Its columns stay the default.
+
+- At most 8, each harness and provider once, the default's not again. The provider and models are
+  checked as the default's. A provider that signs in inside the computer (`claude_terminal`) can't
+  be one, and a teammate that is terminal only has none. `PUT …/teammates/{id}` without `harnesses`
+  keeps them; an entry with its `id`, or of the same harness and provider, keeps its chats.
+- A chat has the entry it runs on (`chats.harness_id`, empty for the default) beside its harness.
+  A new chat picks one with `harnessId`, and the composer's model picker groups the models by agent.
+  What plans a chat's agent takes the teammate as that entry has it (`store.Teammate.On`,
+  `Server.chatPlan`).
+- The user can move an open chat to another entry ([below](#switching-a-chats-agent)).
+- An entry that is gone leaves its chats on the default if that runs the same harness. Otherwise
+  their messages are refused until the user picks another; so are those of a chat from before the
+  teammate's default changed.
+- Check-ins, scheduled runs, questions between teammates and the terminal use the default, and never
+  reuse a chat on another entry. So does the [fallback](#fallback): it stands in for the default
+  alone.
+- Claude Code is installed in the computer when any entry runs it. Two entries of one harness share
+  its config files there, so their agents start one after the other (`chat.Launch.Alone`). Codex has
+  one auth file: of several ChatGPT subscriptions, a refresh writes the one a chat runs on now, else
+  the default's.
+- A subscription's [week](#a-share-of-the-week) is counted for each provider, and the share holds
+  for the one the turn would use.
+- A provider that an entry uses can't be deleted (409). A copy to another environment takes the
+  entries whose provider has a match there, and an environment's file has them as `harnesses`. They
+  aren't in `teammate.yaml`: a provider is of one Studio.
+
+### Switching a chat's agent
+
+`PUT /api/environments/{env}/chats/{chat}/model` with `harnessId` moves a chat to another of its
+teammate's entries from its next message (`chat.Service.SetHarness`). Within a harness the session
+goes on. Another harness gets a session of its own, and the chat keeps one for each it was on
+(`chat_sessions`, migration 140): entries that share a harness share its session.
+
+- Only an idle chat moves, and not while the harness it leaves runs background tasks, which would
+  end with its agent (409). Studio's jobs run on. A chat in the terminal comes back first.
+- The first message then starts with what the new agent missed (`internal/chat/handoff.go`), in a
+  `<studio-handoff>` block: the conversation condensed as for a mentioned chat (at most 24 KiB, its
+  end), the last plan, and each repository's branch and number of changed files. No model writes it.
+  Undone turns are left out. It goes to the other harness's provider; the composer says so before.
+- Going back resumes the harness's old session and tells it only what came since. Where that session
+  is gone, a new one is told everything, instead of the chat ending.
+- `chat_sessions.seen_seq` is the turn up to which a session knows the conversation. It moves once
+  the agent took the message: after one that failed or was stopped before anything came of it, the
+  next has the block again. A slash command goes without it and leaves it to the next message.
+- Each turn keeps the harness it ran on (`chat_turns.harness`), and the thread shows "Now on Codex"
+  with the model where it changed. How full the context is counts for each harness apart. Undo works
+  across the switch, and tells the agent whose turns were undone at its next message.
+- A chat that was moved keeps its title, whatever its new agent calls its session. A check-ins' or a
+  task's thread that was moved off the default is left to the user: the next run starts a new one.
+
 ### Thinking level
 
 How long agents think before they answer: low, medium, high, xhigh or max, or empty for the

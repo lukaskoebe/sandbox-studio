@@ -689,8 +689,9 @@ test("the live view knows the page's cursors without asking at each move", async
     await hover(x, y)
     expect(await cursor()).toBe(want)
   }
-  // Moving over known ground asks for a point only once the mouse rests.
-  expect(asked).toBeLessThanOrEqual(3)
+  // Moving over known ground asks for a point only once the mouse rests: at the three places, and
+  // at the one before them, whose question may go out after the count began.
+  expect(asked).toBeLessThanOrEqual(4)
 })
 
 test("the live view shows the page's cursor under the mouse while you drive", async ({

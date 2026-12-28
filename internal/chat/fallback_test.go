@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp/acptest"
+	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -297,4 +298,67 @@ func TestStartAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	done()
+}
+
+// A chat's running agent of one harness never goes on with another's launch, though both use the
+// same provider: neither for a new message nor for one that waited while the teammate changed.
+func TestAnotherHarnessOnTheSameProvider(t *testing.T) {
+	agent := &acptest.Agent{Turns: []acptest.Turn{{Steps: []acptest.Step{says("Here.")}}, {Steps: []acptest.Step{{WaitCancel: true}}}}}
+	f := newFixture(t, agent)
+	f.sendOn(t, f.on("p", "", false), "Do it")
+	f.idle(t)
+	other := f.on("p", "", false)
+	other.Harness, _ = harness.Lookup("codex")
+	if _, err := f.s.Send(t.Context(), f.sb.EnvironmentID, f.chat.ID, other, Prompt{Text: "Again"}); err == nil || !strings.Contains(err.Error(), "no longer runs OpenCode") {
+		t.Fatalf("sent to the old agent: %v", err)
+	}
+	f.s.Relaunch = func(context.Context, string, string, string) (Launch, error) { return other, nil }
+	f.sendOn(t, f.on("p", "", false), "Work")
+	if _, queued, err := f.s.Enqueue(t.Context(), f.sb.EnvironmentID, f.chat.ID, f.on("p", "", false), Prompt{Text: "And more"}, nil); err != nil || !queued {
+		t.Fatalf("queued %v, %v", queued, err)
+	}
+	if err := f.s.Cancel(t.Context(), f.sb.EnvironmentID, f.chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.until(t, "the waiting message is refused", func(Log) bool {
+		q := f.s.Queued(f.chat.ID)
+		return len(q) == 1 && strings.Contains(q[0].Error, "no longer runs OpenCode")
+	})
+	if prompts, _, _ := agent.Snapshot(); len(prompts) != 2 {
+		t.Fatalf("prompts %s", prompts)
+	}
+}
+
+// Another provider of the same harness is another agent, and the running ones are listed by use.
+func TestProvidersOfASandbox(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{})
+	f.g.newAgent = func() *acptest.Agent {
+		return &acptest.Agent{SessionID: "ses_n", Turns: []acptest.Turn{{Steps: []acptest.Step{says("Here.")}}}}
+	}
+	send := func(chatID string, l Launch) {
+		t.Helper()
+		if _, err := f.s.Send(t.Context(), f.sb.EnvironmentID, chatID, l, Prompt{Text: "Hi"}); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if c, err := f.s.Store.Chat(t.Context(), f.sb.EnvironmentID, chatID); err == nil && c.State == store.ChatIdle {
+				return
+			}
+		}
+		t.Fatal("the turn didn't end")
+	}
+	extra := f.on("q", "", false)
+	extra.HarnessID = "x"
+	second, err := f.s.CreateOn(t.Context(), f.sb, extra)
+	if err != nil || second.HarnessID != "x" {
+		t.Fatalf("second chat %+v, %v", second, err)
+	}
+	send(f.chat.ID, f.on("p", "", false))
+	send(second.ID, extra)
+	if got := f.s.Providers(f.sb.ID); strings.Join(got, " ") != "q p" {
+		t.Fatalf("providers %v", got)
+	}
+	if got := f.s.Providers("other"); len(got) != 0 {
+		t.Fatalf("another computer's %v", got)
+	}
 }

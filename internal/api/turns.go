@@ -53,10 +53,11 @@ func (s *Server) registerTurns(api huma.API) {
 	})
 }
 
-// spend counts a turn of kind that a computer's agent is about to start without the user
+// spend counts a turn of kind that a computer's agent is about to start without the user, in chat
+// chatID ("" for a new one),
 // against its teammate's budget (internal/budget). Past it, the error says why the turn
 // doesn't start: it waits for a card, or the user said not today.
-func (s *Server) spend(ctx context.Context, envID, sandboxID, kind string) error {
+func (s *Server) spend(ctx context.Context, envID, sandboxID, chatID, kind string) error {
 	if s.Budget == nil {
 		return nil
 	}
@@ -64,7 +65,7 @@ func (s *Server) spend(ctx context.Context, envID, sandboxID, kind string) error
 	if err != nil {
 		return err
 	}
-	v, err := s.Budget.Spend(ctx, sb, kind)
+	v, err := s.Budget.Spend(ctx, sb, chatID, kind)
 	if err != nil {
 		return err
 	}

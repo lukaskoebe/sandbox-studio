@@ -31,7 +31,7 @@ func TestTeammateTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Budget.Spend(ctx, sb, budget.Watch); err != nil {
+	if _, err := s.Budget.Spend(ctx, sb, "", budget.Watch); err != nil {
 		t.Fatal(err)
 	}
 

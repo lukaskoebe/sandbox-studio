@@ -57,7 +57,7 @@ type fakeBudget struct {
 	spent int
 }
 
-func (b *fakeBudget) Spend(context.Context, store.Sandbox, string) (budget.Verdict, error) {
+func (b *fakeBudget) Spend(context.Context, store.Sandbox, string, string) (budget.Verdict, error) {
 	b.spent++
 	return b.v, nil
 }
@@ -456,7 +456,7 @@ func TestAClosedTurnsCardHoldsAReminder(t *testing.T) {
 	if err := f.s.Store.SetTeammateTurnBudget(ctx, f.sb.EnvironmentID, f.sb.TeammateID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := turns.Spend(ctx, f.sb, budget.ScheduleRun); err != nil || !v.OK {
+	if v, err := turns.Spend(ctx, f.sb, "", budget.ScheduleRun); err != nil || !v.OK {
 		t.Fatalf("the day's one turn: %+v, %v", v, err)
 	}
 	f.set(t, `{"note":"check","in":"20m"}`)

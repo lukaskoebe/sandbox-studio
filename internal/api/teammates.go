@@ -92,11 +92,22 @@ type TeammateInput struct {
 	ProviderID    string   `json:"providerId" minLength:"1"`
 	Model         string   `json:"model,omitempty" maxLength:"128" doc:"The default model. Required for API-key providers; defaults to the model of an OpenAI-compatible provider"`
 	Models        []string `json:"models,omitempty" maxItems:"20" doc:"Models also offered in chats besides the default; each chat picks one"`
-	GitName       string   `json:"gitName,omitempty" maxLength:"100" doc:"Defaults to the name"`
-	GitEmail      string   `json:"gitEmail,omitempty" maxLength:"254" doc:"Defaults to <slug>@agents.invalid"`
+	// Harnesses are what the teammate also runs on; nil keeps a teammate's.
+	Harnesses []TeammateHarnessInput `json:"harnesses,omitempty" maxItems:"8" doc:"What the teammate also runs on, which a chat picks; omitted, an update keeps them. A provider that signs in inside the computer's terminal can't be one, and its teammates have none"`
+	GitName   string                 `json:"gitName,omitempty" maxLength:"100" doc:"Defaults to the name"`
+	GitEmail  string                 `json:"gitEmail,omitempty" maxLength:"254" doc:"Defaults to <slug>@agents.invalid"`
 	// UseHostGitIdentity commits with the host user's git identity; GitName and GitEmail stay
 	// the fallback.
 	UseHostGitIdentity bool `json:"useHostGitIdentity,omitempty" doc:"Commit with the git identity of the user Studio runs as, when the host has one"`
+}
+
+// TeammateHarnessInput is something a teammate also runs on.
+type TeammateHarnessInput struct {
+	ID         string   `json:"id,omitempty" maxLength:"64" doc:"The one to change, whose chats stay on it; omitted, the one of that harness and provider, or a new one"`
+	Harness    string   `json:"harness" enum:"opencode,claude,codex"`
+	ProviderID string   `json:"providerId" minLength:"1"`
+	Model      string   `json:"model,omitempty" maxLength:"128" doc:"The model its chats start on, as the teammate's"`
+	Models     []string `json:"models,omitempty" maxItems:"20" doc:"Models also offered in chats on it"`
 }
 
 func (s *Server) registerTeammates(api huma.API) {
@@ -537,7 +548,7 @@ func (s *Server) registerTeammates(api huma.API) {
 		Description: "Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, " +
 			"harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own " +
 			"only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; " +
-			"without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied.",
+			"without one it has no provider until one is chosen, and what it also runs on is left out. Sandboxes, chats, memory, secrets and provider keys are not copied.",
 	}, func(ctx context.Context, in *copyTeammateIn) (*struct{ Body store.Teammate }, error) {
 		src, err := s.Store.Teammate(ctx, in.Env, in.ID)
 		if err != nil {
@@ -559,6 +570,15 @@ func (s *Server) registerTeammates(api huma.API) {
 		}
 		if p.ProviderID, err = s.matchingProvider(ctx, in.Env, target, src.ProviderID); err != nil {
 			return nil, err
+		}
+		for _, h := range src.Harnesses {
+			if h.ProviderID, err = s.matchingProvider(ctx, in.Env, target, h.ProviderID); err != nil {
+				return nil, err
+			}
+			// Two providers there may have one match here.
+			if h.ProviderID != "" && !runsAlready(p, h.Harness, h.ProviderID) {
+				p.Harnesses = append(p.Harnesses, h)
+			}
 		}
 		existing, err := s.Store.Teammates(ctx, target)
 		if err != nil {
@@ -642,25 +662,80 @@ func (s *Server) teammateFrom(ctx context.Context, env, id string, in TeammateIn
 	if err != nil {
 		return p, apiError(err)
 	}
-	k, _ := teammates.LookupKind(provider.Kind)
-	if !teammates.Supports(provider.Kind, p.Harness) {
-		return p, huma.Error422UnprocessableEntity(fmt.Sprintf("provider %s can't run %s; it supports %s", provider.Name, p.Harness, strings.Join(k.Harnesses, " and ")))
-	}
-	if p.Model == "" && provider.Kind == teammates.KindOpenAICompatible {
-		p.Model = provider.Model
-	}
-	if p.Model == "" && k.APIKey {
-		return p, huma.Error422UnprocessableEntity("API-key providers need a model")
-	}
-	if p.Model != "" {
-		if err := teammates.CheckModel(p.Model); err != nil {
-			return p, apiError(err)
-		}
-	}
-	if p.Models, err = offeredModels(p.Model, in.Models); err != nil {
+	if p.Model, p.Models, err = modelsOn(provider, p.Harness, p.Model, in.Models); err != nil {
 		return p, err
 	}
+	if in.Harnesses != nil {
+		p.Harnesses = []store.TeammateHarness{}
+	}
+	for _, h := range in.Harnesses {
+		on, err := s.Store.Provider(ctx, env, h.ProviderID)
+		if errors.Is(err, store.ErrNotFound) {
+			return p, huma.Error422UnprocessableEntity(fmt.Sprintf("provider %s is not in this environment", h.ProviderID))
+		}
+		if err != nil {
+			return p, apiError(err)
+		}
+		if p, err = alsoRunsOn(p, provider, on, store.TeammateHarness{ID: h.ID, Harness: h.Harness, Model: strings.TrimSpace(h.Model), Models: h.Models}); err != nil {
+			return p, err
+		}
+	}
 	return p, nil
+}
+
+// modelsOn checks a harness of provider with its default model and the ones it also offers, and
+// returns them with the default filled in.
+func modelsOn(provider store.Provider, harness, model string, models []string) (string, []string, error) {
+	k, _ := teammates.LookupKind(provider.Kind)
+	if !teammates.Supports(provider.Kind, harness) {
+		return "", nil, huma.Error422UnprocessableEntity(fmt.Sprintf("provider %s can't run %s; it supports %s", provider.Name, harness, strings.Join(k.Harnesses, " and ")))
+	}
+	if model == "" && provider.Kind == teammates.KindOpenAICompatible {
+		model = provider.Model
+	}
+	if model == "" && k.APIKey {
+		return "", nil, huma.Error422UnprocessableEntity("API-key providers need a model")
+	}
+	if model != "" {
+		if err := teammates.CheckModel(model); err != nil {
+			return "", nil, apiError(err)
+		}
+	}
+	models, err := offeredModels(model, models)
+	return model, models, err
+}
+
+// maxHarnesses bounds what a teammate runs on besides its default.
+const maxHarnesses = 8
+
+// alsoRunsOn adds h on provider to what p, whose default provider is own, also runs on.
+func alsoRunsOn(p store.Teammate, own, provider store.Provider, h store.TeammateHarness) (store.Teammate, error) {
+	refuse := func(format string, args ...any) (store.Teammate, error) {
+		return p, huma.Error422UnprocessableEntity(fmt.Sprintf(format, args...))
+	}
+	switch {
+	case teammates.TerminalOnly(own.Kind):
+		return refuse("%s is terminal only, so there are no chats to run on something else", p.Name)
+	case teammates.TerminalOnly(provider.Kind):
+		return refuse("provider %s signs in inside the computer's terminal, so no chat can run on it", provider.Name)
+	case runsAlready(p, h.Harness, provider.ID):
+		return refuse("%s already runs %s on provider %s; offer more models there instead", p.Name, h.Harness, provider.Name)
+	case len(p.Harnesses) >= maxHarnesses:
+		return refuse("a teammate runs on at most %d things besides its default", maxHarnesses)
+	}
+	var err error
+	if h.Model, h.Models, err = modelsOn(provider, h.Harness, h.Model, h.Models); err != nil {
+		return p, err
+	}
+	h.ProviderID = provider.ID
+	p.Harnesses = append(p.Harnesses, h)
+	return p, nil
+}
+
+// runsAlready says whether p runs harness on a provider, by default or besides.
+func runsAlready(p store.Teammate, harness, providerID string) bool {
+	return p.Harness == harness && p.ProviderID == providerID ||
+		slices.ContainsFunc(p.Harnesses, func(h store.TeammateHarness) bool { return h.Harness == harness && h.ProviderID == providerID })
 }
 
 // maxOfferedModels bounds the models a teammate offers besides its default.

@@ -107,6 +107,9 @@ type Service struct {
 	// FreeMemory is the host's available memory in MiB, ok false when it can't tell; nil reads
 	// /proc/meminfo. A stopped utility VM isn't started while too little is free.
 	FreeMemory func() (mib int, ok bool)
+	// Running lists the providers of a sandbox's running chat agents, the last used first
+	// (chat.Service.Providers): whose auth file its Codex needs when its teammate has several.
+	Running func(sandboxID string) []string
 
 	mu       sync.Mutex
 	callMu   sync.Mutex      // one CLI call at a time: calls start and stop the utility VMs

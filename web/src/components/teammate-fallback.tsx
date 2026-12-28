@@ -209,8 +209,8 @@ export function TeammateFallback({
             </SelectContent>
           </Select>
           <FieldDescription>
-            Providers that run {harnessLabels[teammate.harness]}, as a chat
-            can&apos;t change its agent.
+            Providers that run {harnessLabels[teammate.harness]}, so its chats
+            go on with the same agent.
           </FieldDescription>
         </Field>
         {provider && (
