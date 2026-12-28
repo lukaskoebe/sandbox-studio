@@ -85,7 +85,12 @@ test("coding agents: Studio tells of a new version, keeps one, and installs it w
   await page.goto(`/e/${env}`)
   const release = page.getByRole("region", { name: "Claude Code release" })
   await expect(release).toContainText("2.1.340 is out")
-  await expect(release.getByRole("link", { name })).toBeVisible()
+  // It names three computers at most, those of other specs among them.
+  await expect(
+    release.getByRole("link", {
+      name: new RegExp(`^(${name}|\\d+ more)$`),
+    })
+  ).toBeVisible()
   await look(page, "updates-home")
   await release.getByRole("button", { name: "Dismiss" }).click()
   await expect(release).toBeHidden()

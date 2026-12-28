@@ -103,7 +103,7 @@ export function HarnessUpdatesSection() {
       {waiting.length > 0 && (
         <ul
           aria-label="Computers not on the newest version"
-          className="grid gap-1 text-muted-foreground"
+          className="grid max-h-48 gap-1 overflow-y-auto text-muted-foreground"
         >
           {waiting.map((c) => (
             <li key={`${c.sandboxId} ${c.harness}`}>
@@ -135,6 +135,9 @@ function ComputerLink({
     </Link>
   )
 }
+
+/** How many computers a line on Home names; Settings lists them all. */
+const shown = 3
 
 const dismissedKey = "studio.harness-updates-notice"
 
@@ -245,12 +248,25 @@ export function HarnessUpdatesNotice({ env }: { env: string }) {
           {harnessLabels[r.harness]}{" "}
           <span className="font-mono">{r.version}</span> is out. Update it from
           Details of{" "}
-          {computers.map((c, i) => (
+          {computers.slice(0, shown).map((c, i) => (
             <Fragment key={c.sandboxId}>
               {i > 0 && ", "}
               <ComputerLink computer={c} />
             </Fragment>
           ))}
+          {computers.length > shown && (
+            <>
+              {" "}
+              and{" "}
+              <Link
+                to="/e/$env/settings/general"
+                params={{ env }}
+                className="underline underline-offset-4"
+              >
+                {computers.length - shown} more
+              </Link>
+            </>
+          )}
           .
         </Notice>
       ))}
