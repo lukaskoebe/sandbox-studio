@@ -123,12 +123,3 @@ func setHarnesses(ctx context.Context, q execQueryRower, teammateID string, list
 	_, err = q.ExecContext(ctx, "DELETE FROM teammate_harnesses WHERE teammate_id = ? AND position = -1", teammateID)
 	return err
 }
-
-// SetChatHarness puts an idle chat on another of what its teammate runs on, with the same harness,
-// and on model there.
-func (s *Store) SetChatHarness(ctx context.Context, chatID, harnessID, model string) error {
-	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, _ int64) error {
-		_, err := tx.ExecContext(ctx, "UPDATE chats SET harness_id = ?, model = ? WHERE id = ?", harnessID, model, chatID)
-		return err
-	})
-}

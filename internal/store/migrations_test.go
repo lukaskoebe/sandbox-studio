@@ -1159,3 +1159,48 @@ func TestMigrateTeammateHarnesses(t *testing.T) {
 		t.Fatalf("week %v, %v", used, err)
 	}
 }
+
+// Turns from before chats could change their harness are marked with their chat's.
+func TestMigrateChatSessions(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file::memory:?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	t.Cleanup(func() { s.Close() })
+	if err := s.migrateTo(ctx, 139); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO environments (id, name, created_at) VALUES ('env', 'Work', 1)`,
+		`INSERT INTO teammates (id, environment_id, name, role, soul, harness, model, git_name, git_email, created_at, updated_at)
+		 VALUES ('ada', 'env', 'Ada', '', '', 'codex', '', 'Ada', 'ada@agents.invalid', 1, 1)`,
+		`INSERT INTO sandboxes (id, environment_id, name, cpus, memory_mib, workspace_mib, docker_mib, created_at, teammate_id) VALUES ('sb', 'env', 'sb', 1, 512, 1024, 1024, 1, 'ada')`,
+		`INSERT INTO chats (id, environment_id, sandbox_id, teammate_id, harness, acp_session_id, title, state, rev, created_at, updated_at) VALUES ('c', 'env', 'sb', 'ada', 'claude', 'ses', 'Before', 'idle', 1, 1, 1)`,
+		`INSERT INTO chat_turns (id, chat_id, seq, origin, started_at, rev) VALUES ('t', 'c', 1, 'chat', 1, 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := s.migrateTo(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if turn, err := s.ChatTurn(ctx, "c", "t"); err != nil || turn.Harness != "claude" {
+		t.Fatalf("turn %+v, %v", turn, err)
+	}
+	if _, moved, err := s.ChatSession(ctx, "c", "claude"); err != nil || moved {
+		t.Fatalf("moved %v, %v", moved, err)
+	}
+	if err := s.SwitchChat(ctx, "c", "codex", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if x, ok, err := s.ChatSession(ctx, "c", "claude"); err != nil || !ok || x.SessionID != "ses" || x.SeenSeq != 1 || x.FirstSeq != 1 {
+		t.Fatalf("the session it left: %+v, %v, %v", x, ok, err)
+	}
+	if c, err := s.Chat(ctx, "env", "c"); err != nil || c.Harness != "codex" || c.ACPSessionID != "" {
+		t.Fatalf("chat %+v, %v", c, err)
+	}
+}

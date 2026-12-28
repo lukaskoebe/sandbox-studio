@@ -182,7 +182,7 @@ func (s *Service) reconcile(ctx context.Context, c store.Chat, l *live, replay *
 	if replay == nil {
 		return s.terminalTurn(ctx, c, nil, "Continued in the terminal. This agent can't show those messages here.")
 	}
-	stored, err := s.Store.ChatTurns(ctx, c.ID)
+	stored, err := s.ownTurns(ctx, c) // another harness's aren't in this session
 	if err != nil {
 		return err
 	}
@@ -219,7 +219,7 @@ func (s *Service) reconcile(ctx context.Context, c store.Chat, l *live, replay *
 			return err
 		}
 	}
-	s.retitle(c, replay.title)
+	s.agentTitle(ctx, c, replay.title)
 	s.changed(c.EnvironmentID, c.ID, false)
 	return nil
 }
@@ -278,8 +278,8 @@ func (s *Service) terminalTurn(ctx context.Context, c store.Chat, entries []*ent
 
 // samePrompt reports whether a replayed prompt is the one Studio sent: the replay may
 // carry more (the undo note, attachments as text), so the stored prompt need only be in
-// it. Whitespace doesn't count.
+// it. Whitespace doesn't count, nor what a handoff told, which has the other messages.
 func samePrompt(stored, replayed string) bool {
 	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	return strings.Contains(norm(replayed), norm(stored))
+	return strings.Contains(norm(handoffText.ReplaceAllString(replayed, "")), norm(stored))
 }

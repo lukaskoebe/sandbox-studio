@@ -114,7 +114,53 @@ func TestChatsOnTwoHarnesses(t *testing.T) {
 	if l, err := s.ChatLaunch(t.Context(), sb, ""); err != nil || l.Provider != claude.ID || l.HarnessID != "" {
 		t.Fatalf("Studio's own chats run on %+v, %v", l, err)
 	}
+	if l, err := s.ChatRelaunch(t.Context(), env.ID, first.ID, ""); err != nil || l.Provider != claude.ID || l.HarnessID != "" {
+		t.Fatalf("the first planned %+v, %v", l, err)
+	}
 	if rec := do(h, "PUT", envBase+"/chats/"+second.ID+"/model", `{"model":"gpt-big"}`); rec.Code != http.StatusOK || decode[store.Chat](t, rec).HarnessID != codex {
 		t.Fatalf("another model: %d %s", rec.Code, rec.Body)
 	}
+}
+
+// A chat goes on with another of its teammate's harnesses from its next message, and back.
+func TestChatSwitchesHarness(t *testing.T) {
+	h, s, g, env := newChatServer(t, nil)
+	g.agentFor = func(req agentproto.StartACP) *acptest.Agent {
+		return &acptest.Agent{SessionID: "ses_" + req.Harness, Turns: make([]acptest.Turn, 4)}
+	}
+	claude := createProvider(t, h, env, `{"name":"Claude","kind":"anthropic_api","apiKey":"`+providerKey+`"}`)
+	openai := createProvider(t, h, env, `{"name":"OpenAI","kind":"openai_api","apiKey":"`+providerKey+`2"}`)
+	sb := newChatSandbox(t, h, s, env, claude.ID, "claude")
+	envBase := testOrigin + "/api/environments/" + env.ID
+	mate := envBase + "/teammates/" + sb.TeammateID
+	tm := decode[store.Teammate](t, do(h, "PUT", mate, `{"name":"Ada claude","harness":"claude","providerId":"`+claude.ID+`","model":"claude-sonnet-4-5","harnesses":[
+		{"harness":"codex","providerId":"`+openai.ID+`","model":"gpt-big","models":["gpt-small"]}]}`))
+	codex := tm.Harnesses[0].ID
+	c := decode[store.Chat](t, do(h, "POST", envBase+"/sandboxes/"+sb.ID+"/chats", `{"text":"Hi"}`))
+	base := envBase + "/chats/" + c.ID
+	waitIdle(t, h, base)
+
+	turn := func(body string, harness, model string) {
+		t.Helper()
+		rec := do(h, "PUT", base+"/model", body)
+		if got := decode[store.Chat](t, rec); rec.Code != http.StatusOK || got.Harness != harness || got.State != store.ChatIdle {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+		if rec := do(h, "POST", base+"/prompt", `{"text":"Go on"}`); rec.Code != http.StatusAccepted {
+			t.Fatalf("prompt: %d %s", rec.Code, rec.Body)
+		}
+		log := waitIdle(t, h, base)
+		if last := log.Turns[len(log.Turns)-1]; last.Harness != harness || last.Model != model {
+			t.Fatalf("%s ran on %+v", body, last)
+		}
+	}
+	turn(`{"model":"gpt-small","harnessId":"`+codex+`"}`, "codex", "gpt-small")
+	turn(`{"model":"","harnessId":""}`, "claude", "claude-sonnet-4-5")
+
+	// A chat whose harness its teammate no longer runs waits for the user to pick another.
+	do(h, "PUT", mate, `{"name":"Ada claude","harness":"codex","providerId":"`+openai.ID+`","model":"gpt-big","harnesses":[]}`)
+	if rec := do(h, "POST", base+"/prompt", `{"text":"Again"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no longer runs Claude Code") {
+		t.Fatalf("prompt on a harness that is gone: %d %s", rec.Code, rec.Body)
+	}
+	turn(`{"model":""}`, "codex", "gpt-big")
 }

@@ -144,3 +144,76 @@ test("a new thread runs on the agent picked for it, beside one on the default", 
   const agents = (await api.guest(sb)).acp
   expect(agents.map((a) => a.harness).sort()).toEqual(["claude", "codex"])
 })
+
+test("an open thread goes on with another agent, which gets the conversation, and back", async ({
+  page,
+  api,
+  env,
+}, testInfo) => {
+  const provider = await openai(api, env)
+  const teammate = await addTeammate(api, env, sandboxName("Mover"), {
+    harnesses: [
+      { harness: "codex", providerId: provider.id, model: "gpt-6.1-sol" },
+    ],
+  })
+  const sb = await api.createSandbox(sandboxName("mover"), teammate)
+  await api.guestReady(sb)
+  await api.json("PUT", `/api/e2e/sandboxes/${sb}/quiet`, { on: true })
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${sb}/chats`
+  ))!
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  const picker = main.getByRole("button", { name: /^Model: / })
+  const answers = main.getByText("Nothing new since the last run.")
+  const send = async (text: string, count: number) => {
+    await main.getByRole("textbox", { name: "Message" }).fill(text)
+    await main.getByRole("textbox", { name: "Message" }).press("Enter")
+    await expect(answers).toHaveCount(count)
+  }
+  const pick = async (agent: string) => {
+    await picker.click()
+    await page
+      .getByRole("menu")
+      .getByRole("group", { name: agent, exact: true })
+      .getByRole("menuitemradio")
+      .first()
+      .click()
+  }
+  const notice = main.getByText("which gets the conversation so far")
+
+  await send("Remember the blue door", 1)
+  await expect(notice).toHaveCount(0)
+
+  await page.setViewportSize(phone)
+  await pick("Codex")
+  await expect(picker).toHaveAccessibleName("Model: gpt-6.1-sol on Codex")
+  await expect(notice).toHaveText(
+    `Your next message goes to Codex on ${provider.name}, which gets the conversation so far.`
+  )
+  await expectFits(page)
+  await page.screenshot({ path: testInfo.outputPath("notice-phone.png") })
+  await send("Go on from there", 2)
+  await expect(notice).toHaveCount(0)
+  await expect(main).toContainText("Now on Codex · gpt-6.1-sol")
+  // What the agent was told besides isn't shown as the user's.
+  await expect(main).not.toContainText("studio-handoff")
+  await expectFits(page)
+  await page.screenshot({ path: testInfo.outputPath("moved-phone.png") })
+
+  await page.setViewportSize(wide)
+  await pick("Claude Code")
+  await expect(notice).toBeVisible()
+  await send("And back", 3)
+  await expect(main).toContainText("Now on Claude Code · claude-sonnet-5-5")
+  await page.screenshot({ path: testInfo.outputPath("moved-back.png") })
+
+  const agents = (await api.guest(sb)).acp
+  expect(agents.map((a) => a.harness)).toEqual(["claude", "codex", "claude"])
+  const told = agents.map((a) => JSON.stringify(a.prompts[0]))
+  expect(told[0]).not.toContain("studio-handoff")
+  expect(told[1]).toContain("user: Remember the blue door")
+  expect(told[2]).toContain("user: Go on from there")
+  expect(told[2]).not.toContain("blue door")
+})

@@ -23,7 +23,11 @@ import {
 import { BackgroundWork } from "@/components/chat/background-work"
 import { Composer, type Prompt } from "@/components/chat/composer"
 import { OpenWorkspaceFile, PreviewSandbox } from "@/components/chat/markdown"
-import { ModelPicker, type ModelChoice } from "@/components/chat/model-picker"
+import {
+  ModelPicker,
+  runsOn,
+  type ModelChoice,
+} from "@/components/chat/model-picker"
 import type { Effort } from "@/lib/effort"
 import {
   ContextMeter,
@@ -63,7 +67,13 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller"
 import { Spinner } from "@/components/ui/spinner"
-import { $api, errorMessage, fetchClient } from "@/lib/api/client"
+import {
+  $api,
+  errorMessage,
+  fetchClient,
+  type Harness,
+  type Teammate,
+} from "@/lib/api/client"
 import {
   changeCount,
   type Chat,
@@ -84,6 +94,7 @@ import {
 } from "@/lib/first-message"
 import type { Artifact } from "@/lib/artifacts"
 import { useOffline } from "@/lib/offline/state"
+import { harnessLabels } from "@/lib/teammates"
 import { plural } from "@/lib/approval-kinds"
 import { findText, useFindView } from "@/lib/find"
 import { cn } from "@/lib/utils"
@@ -207,11 +218,15 @@ function ChatLog({
   onLoadEarlier: () => Promise<void>
 }) {
   const turnById = useMemo(() => new Map(turns.map((t) => [t.id, t])), [turns])
-  // The turns that ran on another model than the one before them.
-  const switchedTo = new Map<string, string>()
+  // The turns that ran on another agent or model than the one before them.
+  const switchedTo = new Map<string, { model?: string; harness?: string }>()
   turns.forEach((t, i) => {
-    const before = turns[i - 1]?.model
-    if (before && t.model && t.model !== before) switchedTo.set(t.id, t.model)
+    const before = turns.at(i - 1)
+    if (i === 0 || !before) return
+    if (before.harness && t.harness && t.harness !== before.harness)
+      switchedTo.set(t.id, { model: t.model, harness: t.harness })
+    else if (before.model && t.model && t.model !== before.model)
+      switchedTo.set(t.id, { model: t.model })
   })
   // Offline, a turn that ran may be over by now: nothing shows as still going on.
   const offline = useOffline()
@@ -375,7 +390,7 @@ function ChatLog({
                       <Fragment key={key}>
                         {switched && (
                           <MessageScrollerItem>
-                            <ModelSwitch model={switched} />
+                            <ModelSwitch {...switched} />
                           </MessageScrollerItem>
                         )}
                         <MessageScrollerItem
@@ -507,7 +522,13 @@ function ChatLog({
                 chat={chat}
                 history={sentBefore(items, turns)}
                 queued={queued}
-                context={latestContext(turns)}
+                context={latestContext(
+                  // Each agent the thread was on has a context of its own.
+                  turns.filter((t) => !t.harness || t.harness === chat.harness)
+                )}
+                moved={
+                  turns.length > 0 && turns.at(-1)?.harness !== chat.harness
+                }
                 teammateName={teammateName}
                 onSending={onSending}
                 onSent={() => setSending((s) => s && { ...s, sent: true })}
@@ -672,15 +693,43 @@ function runTurns(items: ChatItem[]) {
   return { byTurn, starts, quiet }
 }
 
-/** Where a thread went on with another model. */
-function ModelSwitch({ model }: { model: string }) {
+/** Where a thread went on with another model, or another agent. */
+function ModelSwitch({ model, harness }: { model?: string; harness?: string }) {
   return (
     <p className="flex items-center gap-2 text-caption text-muted-foreground">
       <span className="h-px flex-1 bg-border" />
       <span>
-        Switched to <span className="font-mono">{model}</span>
+        {harness ? (
+          <>
+            Now on {agentName(harness)}
+            {model && " · "}
+          </>
+        ) : (
+          "Switched to "
+        )}
+        {model && <span className="font-mono">{model}</span>}
       </span>
       <span className="h-px flex-1 bg-border" />
+    </p>
+  )
+}
+
+/** An agent as the page names it. */
+const agentName = (harness: string) =>
+  harness in harnessLabels ? harnessLabels[harness as Harness] : harness
+
+/** Says, before the first message to another agent, where the conversation goes with it. */
+function MovedNotice({ teammate, chat }: { teammate: Teammate; chat: Chat }) {
+  const providers = $api.useQuery("get", "/api/environments/{env}/providers", {
+    params: { path: { env: teammate.environmentId } },
+  }).data
+  const on = runsOn(teammate).find((h) => h.id === (chat.harnessId ?? ""))
+  if (on?.harness !== chat.harness) return null
+  const provider = providers?.find((p) => p.id === on.providerId)?.name
+  return (
+    <p role="status" className="text-center text-caption text-muted-foreground">
+      Your next message goes to {agentName(chat.harness)}
+      {provider && ` on ${provider}`}, which gets the conversation so far.
     </p>
   )
 }
@@ -732,6 +781,7 @@ function ChatComposer({
   history,
   queued,
   context,
+  moved,
   teammateName,
   onSending,
   onSent,
@@ -743,6 +793,8 @@ function ChatComposer({
   queued: QueuedPrompt[]
   /** How full the agent's context is, once it said. */
   context?: ContextUse
+  /** Whether the next message goes to another agent than the last turn's. */
+  moved: boolean
   teammateName: string
   /** The message being sent, or undefined when it didn't go. */
   onSending: (p: Prompt | undefined) => void
@@ -895,6 +947,9 @@ function ChatComposer({
           onEdit={(q) => setInsert({ id: q.id, text: q.text })}
         />
       </OfflineOff>
+      {moved && !running && teammate && (
+        <MovedNotice teammate={teammate} chat={chat} />
+      )}
       <Composer
         onSend={send}
         onStop={stop}
@@ -918,7 +973,8 @@ function ChatComposer({
                       model: chat.model ?? "",
                     }
                   }
-                  only={chat.harness}
+                  // The one just picked, until the chat's own catches up.
+                  harness={model ? undefined : chat.harness}
                   onChange={(m) => void pickModel(m)}
                   effort={effort ?? chat.effort ?? ""}
                   onEffort={(e) => void pickEffort(e)}

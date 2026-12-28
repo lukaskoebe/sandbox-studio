@@ -51,6 +51,8 @@ To use the same teammate in another environment, choose **Copy to another enviro
 
 A teammate can run on more than one agent at the same time, such as Claude Code with an Anthropic key and Codex with a ChatGPT subscription. In its settings, open **Model** and choose **Add another agent** under **Also runs on**: pick the agent and provider, its model, and other models to offer. The model menu under a thread's box then lists the models by agent, and two threads can work on the same computer with different agents.
 
+An open thread can change its agent too: pick a model of another agent in the same menu, while the thread isn't working. A line above the box says where your next message goes. With that message the new agent gets the conversation so far, condensed, with the last plan and the state of your git repositories, so its AI provider sees them too. The thread marks where it changed, such as *Now on Codex*. When you go back, the first agent continues where it was and hears what happened since. While an agent still runs something in the background, end that first; jobs that Studio runs go on.
+
 The agent at the top stays the default. The terminal, check-ins, scheduled tasks, questions from other teammates and the [fallback](#fallback) use only that one. A Claude subscription signs in inside the computer and runs no chats, so it can't be added here.
 
 ### The Studio repository
@@ -202,7 +204,7 @@ A teammate can propose a schedule for one of its tasks, for example when you ask
 
 ### Fallback
 
-**Fallback** in a teammate's settings names the model its chats go on with while its own provider is at its rate or usage limit, or down: another model of that provider, or one of another provider that runs the same agent (Claude Code, Codex or OpenCode). A chat can't change its agent.
+**Fallback** in a teammate's settings names the model its chats go on with while its own provider is at its rate or usage limit, or down: another model of that provider, or one of another provider that runs the same agent (Claude Code, Codex or OpenCode). The fallback never changes a chat's agent; you can, in [its model menu](#several-agents).
 
 The turn that failed goes on by itself, and a line in the chat says why, with what and until when. Until then the teammate's other chats use the fallback too. **Use its own model** in the settings goes back at once. Other failures, such as a wrong key, don't switch.
 

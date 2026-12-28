@@ -75,6 +75,7 @@ type ChatTurn struct {
 	Changes    json.RawMessage `json:"-"`
 	Origin     string          `json:"origin" enum:"chat,terminal"`
 	Model      string          `json:"model,omitempty" doc:"The model the turn was sent with; empty when Studio doesn't know it, such as in the terminal"`
+	Harness    string          `json:"harness,omitempty" doc:"The harness the turn ran on"`
 	UndoneAt   *time.Time      `json:"undoneAt,omitempty"`
 	StartedAt  time.Time       `json:"startedAt"`
 	EndedAt    *time.Time      `json:"endedAt,omitempty"`
@@ -112,14 +113,14 @@ func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
 	return c, err
 }
 
-const chatTurnCols = "id, chat_id, seq, snapshot, stop_reason, usage, changes, origin, undone_at, started_at, ended_at, rev, model, alone"
+const chatTurnCols = "id, chat_id, seq, snapshot, stop_reason, usage, changes, origin, undone_at, started_at, ended_at, rev, model, alone, harness"
 
 func scanChatTurn(row interface{ Scan(...any) error }) (ChatTurn, error) {
 	var t ChatTurn
 	var usage, changes []byte
 	var undone, ended sql.NullInt64
 	var started int64
-	err := row.Scan(&t.ID, &t.ChatID, &t.Seq, &t.Snapshot, &t.StopReason, &usage, &changes, &t.Origin, &undone, &started, &ended, &t.Rev, &t.Model, &t.Alone)
+	err := row.Scan(&t.ID, &t.ChatID, &t.Seq, &t.Snapshot, &t.StopReason, &usage, &changes, &t.Origin, &undone, &started, &ended, &t.Rev, &t.Model, &t.Alone, &t.Harness)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -289,9 +290,10 @@ func (s *Store) ChatItemsAfter(ctx context.Context, chatID string, seq, limit in
 	return s.chatItems(ctx, "SELECT "+chatItemCols+" FROM (SELECT * FROM chat_items WHERE chat_id = ? AND seq > ? ORDER BY seq DESC LIMIT ?) ORDER BY seq", chatID, seq, limit)
 }
 
-// ChatBySession finds a sandbox's chat by its harness session ID.
+// ChatBySession finds a sandbox's chat by its harness session ID, also of a harness it left.
 func (s *Store) ChatBySession(ctx context.Context, sandboxID, sessionID string) (Chat, error) {
-	return scanChat(s.db.QueryRowContext(ctx, "SELECT "+chatCols+" FROM chats WHERE sandbox_id = ? AND acp_session_id = ?", sandboxID, sessionID))
+	return scanChat(s.db.QueryRowContext(ctx, "SELECT "+chatCols+` FROM chats WHERE sandbox_id = ?
+		AND (acp_session_id = ? OR id IN (SELECT chat_id FROM chat_sessions WHERE session_id = ?))`, sandboxID, sessionID, sessionID))
 }
 
 func (s *Store) chats(ctx context.Context, query string, args ...any) ([]Chat, error) {
@@ -347,10 +349,7 @@ func (s *Store) setChatState(ctx context.Context, in func(context.Context, strin
 
 // SetChatSession records the harness's session ID.
 func (s *Store) SetChatSession(ctx context.Context, chatID, sessionID string) error {
-	return s.inChatTx(ctx, chatID, func(tx *sql.Tx, _ int64) error {
-		_, err := tx.ExecContext(ctx, "UPDATE chats SET acp_session_id = ? WHERE id = ?", sessionID, chatID)
-		return err
-	})
+	return s.StartChatSession(ctx, chatID, sessionID, false)
 }
 
 // SetChatTitle names a chat after its prompt or the agent's title, unless the user named it.
@@ -466,9 +465,9 @@ func (s *Store) startChatTurn(ctx context.Context, chatID, origin, snapshot, mod
 	var t ChatTurn
 	err := s.inChatTx(ctx, chatID, func(tx *sql.Tx, rev int64) error {
 		var err error
-		t, err = scanChatTurn(tx.QueryRowContext(ctx, `INSERT INTO chat_turns (id, chat_id, seq, snapshot, origin, model, started_at, rev, alone)
-			VALUES (?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM chat_turns WHERE chat_id = ?), ?, ?, ?, ?, ?, ?) RETURNING `+chatTurnCols,
-			NewID(), chatID, chatID, snapshot, origin, model, now(), rev, alone))
+		t, err = scanChatTurn(tx.QueryRowContext(ctx, `INSERT INTO chat_turns (id, chat_id, seq, snapshot, origin, model, started_at, rev, alone, harness)
+			VALUES (?, ?, (SELECT IFNULL(MAX(seq), 0) + 1 FROM chat_turns WHERE chat_id = ?), ?, ?, ?, ?, ?, ?, (SELECT harness FROM chats WHERE id = ?)) RETURNING `+chatTurnCols,
+			NewID(), chatID, chatID, snapshot, origin, model, now(), rev, alone, chatID))
 		return err
 	})
 	return t, err
@@ -627,10 +626,12 @@ func (s *Store) LastChatItemOfTurn(ctx context.Context, chatID, kind string, seq
 }
 
 // LastChatTurnWithUsage returns a chat's latest turn whose usage names how full the context
-// was (usage.contextSize); ErrNotFound when none does.
+// was (usage.contextSize), of those its agent now ran: one it was moved from had a context of its
+// own. ErrNotFound when none does.
 func (s *Store) LastChatTurnWithUsage(ctx context.Context, chatID string) (ChatTurn, error) {
 	return scanChatTurn(s.db.QueryRowContext(ctx, "SELECT "+chatTurnCols+` FROM chat_turns WHERE chat_id = ? AND usage IS NOT NULL
-		AND json_valid(CAST(usage AS TEXT)) AND json_extract(CAST(usage AS TEXT), '$.contextSize') > 0 ORDER BY seq DESC LIMIT 1`, chatID))
+		AND json_valid(CAST(usage AS TEXT)) AND json_extract(CAST(usage AS TEXT), '$.contextSize') > 0
+		AND harness = (SELECT harness FROM chats WHERE id = ?) ORDER BY seq DESC LIMIT 1`, chatID, chatID))
 }
 
 // ChatItemByApproval returns the item an approval belongs to.

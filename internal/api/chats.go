@@ -241,8 +241,9 @@ func (s *Server) registerChats(api huma.API) {
 		OperationID: "setChatModel", Method: http.MethodPut, Path: "/api/environments/{env}/chats/{chat}/model", Tags: []string{"chats"},
 		Description: "Sets the model the chat runs on from its next message: its teammate's default or one of the models it " +
 			"also offers. The agent switches its session when that message goes; an agent that can't refuses the message " +
-			"with 409. harnessId moves the chat to another of its teammate's harnesses; 409 for one of another agent, " +
-			"which doesn't know the chat's session. The terminal, check-ins and scheduled runs keep the default.",
+			"with 409. harnessId moves the chat to another of its teammate's harnesses: one of another agent " +
+			"gets a session of its own, and the next message tells it the conversation so far, condensed; going back resumes the old one. " +
+			"409 while a turn runs, or background tasks of the agent it leaves. The terminal, check-ins and scheduled runs keep the default.",
 	}, func(ctx context.Context, in *modelIn) (*struct{ Body store.Chat }, error) {
 		chats, err := s.chats()
 		if err != nil {
@@ -259,6 +260,8 @@ func (s *Server) registerChats(api huma.API) {
 		id := c.HarnessID
 		if in.Body.HarnessID != nil {
 			id = *in.Body.HarnessID
+		} else if _, ok := p.On(id); !ok {
+			id = "" // it is gone, and the default takes its chats
 		}
 		on, err := chatOn(p, id)
 		if err != nil {
@@ -268,7 +271,7 @@ func (s *Server) registerChats(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		if id == c.HarnessID {
+		if id == c.HarnessID && on.Harness == c.Harness {
 			c, err = chats.SetModel(ctx, in.Env, in.Chat, m)
 		} else {
 			c, err = chats.SetHarness(ctx, in.Env, in.Chat, id, on.Harness, m)

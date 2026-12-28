@@ -60,7 +60,7 @@ export function ModelPicker({
   teammate,
   value,
   onChange,
-  only,
+  harness,
   effort,
   onEffort,
   disabled,
@@ -68,8 +68,8 @@ export function ModelPicker({
   teammate: Teammate
   value: ModelChoice
   onChange: (choice: ModelChoice) => void
-  /** Offers the models of this agent alone, for a thread that can't change its. */
-  only?: string
+  /** The agent the thread is on. One its teammate no longer runs waits for another to be picked. */
+  harness?: string
   effort: Effort | ""
   onEffort: (effort: Effort | "") => void
   disabled?: boolean
@@ -81,15 +81,15 @@ export function ModelPicker({
     { enabled: (teammate.harnesses?.length ?? 0) > 0 }
   ).data
   const all = runsOn(teammate)
-  const groups = all.filter((g) => !only || g.harness === only)
-  const on = groups.find((g) => g.id === value.harnessId) ?? groups.at(0)
+  const picked = all.find((g) => g.id === value.harnessId) ?? all[0]
+  const on = !harness || picked.harness === harness ? picked : undefined
   const current = on?.models.includes(value.model) ? value.model : ""
   // An account is named where the agent alone doesn't tell the groups apart.
   const nameOf = (g: (typeof all)[number]) =>
     all.filter((x) => x.harness === g.harness).length > 1
       ? `${harnessLabels[g.harness]} · ${providers?.find((p) => p.id === g.providerId)?.name ?? "…"}`
       : harnessLabels[g.harness]
-  const label = current || on?.model || "Default model"
+  const label = on ? current || on.model || "Default model" : "Pick a model"
   const agent = all.length > 1 && on ? nameOf(on) : ""
   const thinking = effort || teammate.effort
   return (
@@ -122,7 +122,7 @@ export function ModelPicker({
               onChange({ harnessId: v.slice(0, at), model: v.slice(at + 1) })
             }}
           >
-            {groups.map((g) => (
+            {all.map((g) => (
               <div key={g.id} role="group" aria-label={nameOf(g)}>
                 {all.length > 1 && (
                   <div className="truncate px-2 pt-1.5 pb-0.5 text-caption text-muted-foreground">

@@ -210,7 +210,7 @@ func allowedTranscript(home string, stateDirs []string, path string) (string, er
 }
 
 // injected matches the context Studio added, so it is not extracted again.
-var injected = regexp.MustCompile(`(?s)<studio-memory>.*?</studio-memory>`)
+var injected = regexp.MustCompile(`(?s)<studio-(memory|handoff)>.*?</studio-(memory|handoff)>`)
 
 // harnessNoise are messages the harnesses add themselves: Codex's environment and
 // instruction messages in rollouts, and Claude Code's records of slash commands such as

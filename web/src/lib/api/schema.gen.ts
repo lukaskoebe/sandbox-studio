@@ -635,7 +635,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets the model the chat runs on from its next message: its teammate's default or one of the models it also offers. The agent switches its session when that message goes; an agent that can't refuses the message with 409. harnessId moves the chat to another of its teammate's harnesses; 409 for one of another agent, which doesn't know the chat's session. The terminal, check-ins and scheduled runs keep the default. */
+        /** @description Sets the model the chat runs on from its next message: its teammate's default or one of the models it also offers. The agent switches its session when that message goes; an agent that can't refuses the message with 409. harnessId moves the chat to another of its teammate's harnesses: one of another agent gets a session of its own, and the next message tells it the conversation so far, condensed; going back resumes the old one. 409 while a turn runs, or background tasks of the agent it leaves. The terminal, check-ins and scheduled runs keep the default. */
         put: operations["setChatModel"];
         post?: never;
         delete?: never;
@@ -15206,6 +15206,8 @@ export interface components {
             chatId: string;
             /** Format: date-time */
             endedAt?: string;
+            /** @description The harness the turn ran on */
+            harness?: string;
             id: string;
             /** @description The model the turn was sent with; empty when Studio doesn't know it, such as in the terminal */
             model?: string;

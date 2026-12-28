@@ -15,6 +15,10 @@ import (
 	"unicode/utf8"
 )
 
+// handoff is what Studio tells an agent a chat was moved to of the conversation so far: not what the
+// user asks, which memory is recalled for.
+var handoff = regexp.MustCompile(`(?s)<studio-handoff>.*?</studio-handoff>`)
+
 // The harness-neutral hook events, as `studio-agent hook <event>` takes them.
 const (
 	SessionStart = "session-start" // also on resume, clear and after compaction (Source)
@@ -179,7 +183,7 @@ func parseClaudeStyle(harness, event string, stdin []byte) (Event, error) {
 		ev.TranscriptPath = *in.TranscriptPath
 	}
 	if event == UserPrompt {
-		ev.Prompt = in.Prompt
+		ev.Prompt = strings.TrimSpace(handoff.ReplaceAllString(in.Prompt, ""))
 		ev.Pictures = promptPictures(in.Prompt, in.Attachments)
 	}
 	if IsTool(event) {
@@ -268,7 +272,7 @@ func parseOpenCode(event string, stdin []byte) (Event, error) {
 	}
 	ev := Event{Harness: "opencode", Event: event, SessionID: in.SessionID, Source: in.Source, Cwd: in.Cwd}
 	if event == UserPrompt {
-		ev.Prompt = in.Prompt
+		ev.Prompt = strings.TrimSpace(handoff.ReplaceAllString(in.Prompt, ""))
 	}
 	if Extracts(event) {
 		ev.Transcript, ev.TranscriptOffset = in.Transcript, in.TranscriptOffset

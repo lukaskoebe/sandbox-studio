@@ -56,6 +56,9 @@ type fakeGuest struct {
 	// newAgent, when set, serves each stream with an agent of its own, for chats that run
 	// side by side; an acptest.Agent serves one stream at a time.
 	newAgent func() *acptest.Agent
+	// agentFor, when set, picks the agent of a stream, such as by its harness.
+	agentFor func(agentproto.StartACP) *acptest.Agent
+	repos    []agentproto.GitRepo // what FilesGit lists
 	// pics are files anywhere on the computer by absolute path, read through the root "fs";
 	// older answers their range reads as a guest from before them does.
 	pics  map[string][]byte
@@ -148,6 +151,9 @@ func (g *fakeGuest) Files(_ context.Context, _ string, req agentproto.FilesReque
 	defer g.mu.Unlock()
 	if req.Root == agentproto.FilesRootFS {
 		return g.fsFiles(req)
+	}
+	if req.Op == agentproto.FilesGit {
+		return agentproto.FilesReply{Repos: g.repos}, nil
 	}
 	if req.Op == agentproto.FilesRead {
 		if c, ok := g.ws[req.Path]; ok {
@@ -257,6 +263,9 @@ func (g *fakeGuest) OpenACP(_ context.Context, _ string, req agentproto.StartACP
 	agent := g.agent
 	if g.newAgent != nil {
 		agent = g.newAgent()
+	}
+	if g.agentFor != nil {
+		agent = g.agentFor(req)
 	}
 	c := &slotConn{Conn: agent.Pipe(), g: g, chat: req.Chat}
 	g.conns = append(g.conns, c)

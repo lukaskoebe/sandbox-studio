@@ -476,7 +476,8 @@ Stop does nothing without a running turn. Jobs run on; they have their own Stop.
 message starts the agent again. No other harness reports background tasks, so the
 instructions tell agents to start servers as jobs instead. The next
 message to a stopped chat starts its agent again and resumes the session. A session the
-agent no longer finds ends the chat (orphaned), unless the agent never answered in it, as
+agent no longer finds ends the chat (orphaned), unless the chat was
+[on another harness](teammates.md#switching-a-chats-agent) meanwhile, or the agent never answered in it, as
 when its first message was stopped: then the chat starts a new one. "No longer finds" is
 ACP's resource not found (-32002), which Claude's adapter and Codex answer, or OpenCode's
 invalid params "session not found" (or "does not belong to cwd"). Any other error, such as
