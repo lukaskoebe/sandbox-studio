@@ -17,8 +17,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { $api } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
 import { effortLabels, type Effort } from "@/lib/effort"
+import { harnessLabels } from "@/lib/teammates"
 
 type Teammate = components["schemas"]["Teammate"]
 
@@ -32,36 +34,77 @@ export function modelLabel(t: Teammate, model: string): string {
   return model || t.model || "Default model"
 }
 
+/** What a thread runs on: one of the teammate's harnesses, "" for its default, and a model of it. */
+export type ModelChoice = { harnessId: string; model: string }
+
+/** The teammate's default and what it also runs on, alike; the default's id is "". */
+export function runsOn(t: Teammate) {
+  return [
+    {
+      id: "",
+      harness: t.harness,
+      providerId: t.providerId,
+      model: t.model,
+      models: t.models ?? [],
+    },
+    ...(t.harnesses ?? []).map((h) => ({ ...h, models: h.models ?? [] })),
+  ]
+}
+
 /**
- * Picks a thread's model among the teammate's default and the ones it also offers, and how long
- * it thinks. "" is the teammate's choice for both; a switch applies from the next message.
+ * Picks a thread's model among the teammate's default and the ones it also offers, grouped by
+ * agent when it runs on several, and how long it thinks. "" is the teammate's choice for both; a
+ * switch applies from the next message.
  */
 export function ModelPicker({
   teammate,
   value,
   onChange,
+  only,
   effort,
   onEffort,
   disabled,
 }: {
   teammate: Teammate
-  value: string
-  onChange: (model: string) => void
+  value: ModelChoice
+  onChange: (choice: ModelChoice) => void
+  /** Offers the models of this agent alone, for a thread that can't change its. */
+  only?: string
   effort: Effort | ""
   onEffort: (effort: Effort | "") => void
   disabled?: boolean
 }) {
-  const current = value && teammate.models?.includes(value) ? value : ""
-  const label = modelLabel(teammate, current)
+  const providers = $api.useQuery(
+    "get",
+    "/api/environments/{env}/providers",
+    { params: { path: { env: teammate.environmentId } } },
+    { enabled: (teammate.harnesses?.length ?? 0) > 0 }
+  ).data
+  const all = runsOn(teammate)
+  const groups = all.filter((g) => !only || g.harness === only)
+  const on = groups.find((g) => g.id === value.harnessId) ?? groups.at(0)
+  const current = on?.models.includes(value.model) ? value.model : ""
+  // An account is named where the agent alone doesn't tell the groups apart.
+  const nameOf = (g: (typeof all)[number]) =>
+    all.filter((x) => x.harness === g.harness).length > 1
+      ? `${harnessLabels[g.harness]} · ${providers?.find((p) => p.id === g.providerId)?.name ?? "…"}`
+      : harnessLabels[g.harness]
+  const label = current || on?.model || "Default model"
+  const agent = all.length > 1 && on ? nameOf(on) : ""
   const thinking = effort || teammate.effort
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
-        aria-label={`Model: ${label}${thinking ? `, thinking ${effortLabels[thinking].toLowerCase()}` : ""}`}
+        aria-label={`Model: ${label}${agent && ` on ${agent}`}${thinking ? `, thinking ${effortLabels[thinking].toLowerCase()}` : ""}`}
         disabled={disabled}
         className="inline-flex h-6 max-w-48 min-w-0 shrink items-center gap-1 rounded-md px-1.5 text-foreground hover:bg-muted disabled:opacity-50 data-popup-open:bg-muted"
       >
         <span className="truncate font-mono text-caption">{label}</span>
+        {on?.id && (
+          <span className="max-w-24 shrink-0 truncate text-caption text-muted-foreground">
+            {harnessLabels[on.harness]}
+          </span>
+        )}
         {thinking && (
           <span className="shrink-0 text-caption text-muted-foreground">
             {effortLabels[thinking]}
@@ -73,20 +116,32 @@ export function ModelPicker({
         <DropdownMenuGroup>
           <DropdownMenuLabel>Model for this thread</DropdownMenuLabel>
           <DropdownMenuRadioGroup
-            value={current}
-            onValueChange={(v: string) => onChange(v)}
+            value={on ? `${on.id}/${current}` : ""}
+            onValueChange={(v: string) => {
+              const at = v.indexOf("/")
+              onChange({ harnessId: v.slice(0, at), model: v.slice(at + 1) })
+            }}
           >
-            {["", ...(teammate.models ?? [])].map((m) => (
-              <DropdownMenuRadioItem
-                key={m || "default"}
-                value={m}
-                closeOnClick
-              >
-                <span className="min-w-0 flex-1 truncate font-mono">
-                  {modelLabel(teammate, m)}
-                </span>
-                {m === "" && <DefaultMark />}
-              </DropdownMenuRadioItem>
+            {groups.map((g) => (
+              <div key={g.id} role="group" aria-label={nameOf(g)}>
+                {all.length > 1 && (
+                  <div className="truncate px-2 pt-1.5 pb-0.5 text-caption text-muted-foreground">
+                    {nameOf(g)}
+                  </div>
+                )}
+                {["", ...g.models].map((m) => (
+                  <DropdownMenuRadioItem
+                    key={m || "default"}
+                    value={`${g.id}/${m}`}
+                    closeOnClick
+                  >
+                    <span className="min-w-0 flex-1 truncate font-mono">
+                      {m || g.model || "Default model"}
+                    </span>
+                    {m === "" && g.id === "" && <DefaultMark />}
+                  </DropdownMenuRadioItem>
+                ))}
+              </div>
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>

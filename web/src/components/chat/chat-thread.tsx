@@ -23,7 +23,7 @@ import {
 import { BackgroundWork } from "@/components/chat/background-work"
 import { Composer, type Prompt } from "@/components/chat/composer"
 import { OpenWorkspaceFile, PreviewSandbox } from "@/components/chat/markdown"
-import { ModelPicker } from "@/components/chat/model-picker"
+import { ModelPicker, type ModelChoice } from "@/components/chat/model-picker"
 import type { Effort } from "@/lib/effort"
 import {
   ContextMeter,
@@ -767,12 +767,12 @@ function ChatComposer({
   })
   const teammate = teammates.data?.find((t) => t.id === chat.teammateId)
   // The model picked here until the chat's own catches up.
-  const [model, setModel] = useState<string>()
-  const pickModel = async (m: string) => {
+  const [model, setModel] = useState<ModelChoice>()
+  const pickModel = async (m: ModelChoice) => {
     setModel(m)
     const res = await fetchClient.PUT(
       "/api/environments/{env}/chats/{chat}/model",
-      { params: { path }, body: { model: m } }
+      { params: { path }, body: m }
     )
     if (res.error) {
       setModel(undefined)
@@ -912,7 +912,13 @@ function ChatComposer({
               {teammate && (
                 <ModelPicker
                   teammate={teammate}
-                  value={model ?? chat.model ?? ""}
+                  value={
+                    model ?? {
+                      harnessId: chat.harnessId ?? "",
+                      model: chat.model ?? "",
+                    }
+                  }
+                  only={chat.harness}
                   onChange={(m) => void pickModel(m)}
                   effort={effort ?? chat.effort ?? ""}
                   onEffort={(e) => void pickEffort(e)}
