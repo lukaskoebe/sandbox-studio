@@ -50,6 +50,9 @@ var (
 	// ErrNotAsked is ErrUndecided in an environment that asks nobody (approvals.Asks): the
 	// request is recorded, and wasn't held.
 	ErrNotAsked = fmt.Errorf("%w, and this environment asks nobody", ErrUndecided)
+	// ErrUpdating is ErrUndecided for a connection made while Studio updates a coding agent in the
+	// sandbox by itself (Request.Unasked).
+	ErrUpdating = fmt.Errorf("%w, and Studio asks nothing while it updates a coding agent", ErrUndecided)
 	// ErrAlone is ErrNotAsked for a teammate that works on its own with nobody there.
 	ErrAlone        = fmt.Errorf("%w: the teammate works on its own", ErrNotAsked)
 	ErrDismissed    = errors.New("the request was dismissed")
@@ -94,6 +97,9 @@ type Request struct {
 	// RulesOnly decides by the rules alone: nothing is asked, and ErrUndecided means no rule
 	// covers the request.
 	RulesOnly bool
+	// Unasked is set while Studio updates a coding agent in the sandbox by itself (gateway.Updating):
+	// what only the user could decide is refused with ErrUpdating, and no card is made.
+	Unasked bool
 	// Placeholder is set for a request on a terminated connection that carries the placeholder of
 	// a secret the host isn't bound to. No security level allows such a request (see level.go).
 	Placeholder bool
@@ -322,6 +328,9 @@ func (e *Engine) decide(ctx context.Context, req Request, teammate string) (r st
 		} else if ok {
 			return r, false, nil
 		}
+	}
+	if req.Unasked {
+		return store.Rule{}, false, ErrUpdating
 	}
 	if addr, ok := scanAddr(req, host); ok {
 		if err := e.joinScan(ctx, req, addr); err != nil {

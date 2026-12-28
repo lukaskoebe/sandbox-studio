@@ -111,6 +111,10 @@ type Gateway struct {
 	// ClaudeInstalling, if set, reports whether Claude Code's install runs in computer id: npm's
 	// registry is reached without asking only then, for its chat adapter.
 	ClaudeInstalling func(id string) bool
+	// Updating, if set, names the coding agent Studio updates by itself in computer id now, "" for
+	// none: the computer then reaches that one's download hosts without asking, and what it would
+	// otherwise ask the user is refused instead (policy.HarnessHosts, policy.Request.Unasked).
+	Updating func(id string) string
 	// ClaudeGuard, when set, is the format guard on each request a terminal-only computer makes
 	// on a connection the gateway terminates: what to refuse the request with, or "".
 	ClaudeGuard func(r *http.Request, sb store.Sandbox, host string) string
@@ -343,6 +347,7 @@ func (g *Gateway) handle(c net.Conn) {
 		// A template build's VM reaches what its own steps download without asking, and so
 		// does a computer Claude Code's install and sign-in.
 		Preapproved: g.preapproved(sb, terminal),
+		Unasked:     g.updating(sb) != "",
 	}))
 	ruleID = rule.ID
 	// Without a rule, a browser VM's HTTPS is not held here: its requests are decided one by one
@@ -351,6 +356,10 @@ func (g *Gateway) handle(c net.Conn) {
 		err = nil
 	}
 	switch {
+	case errors.Is(err, policy.ErrUpdating):
+		verdict, problem = VerdictUndecided, "Studio was updating a coding agent, and asks nothing meanwhile"
+		g.refuse(c, br, sb.EnvironmentID, host, proto, fmt.Sprintf("Sandbox Studio is updating a coding agent in this computer and doesn't ask about connections to %s:%d meanwhile. Try again in a few minutes.", host, port))
+		return
 	case errors.Is(err, policy.ErrNotAsked):
 		verdict = VerdictUndecided
 		g.refuse(c, br, sb.EnvironmentID, host, proto, notAsked(err).Refusal(fmt.Sprintf("A connection to %s:%d", host, port))+".")
@@ -541,13 +550,25 @@ func (g *Gateway) preapproved(sb store.Sandbox, terminal bool) []string {
 	if hosts := policy.BuildHosts(sb); hosts != nil {
 		return hosts
 	}
+	var hosts []string
+	if h := g.updating(sb); h != "" {
+		hosts = policy.HarnessHosts(h)
+	}
 	if g.ClaudeCode == nil || sb.Kind != "" {
-		return nil
+		return hosts
 	}
 	if runs, _ := g.ClaudeCode(context.Background(), sb); !runs && !terminal {
-		return nil
+		return hosts
 	}
-	return policy.ClaudeCodeHosts(terminal, g.ClaudeInstalling != nil && g.ClaudeInstalling(sb.ID))
+	return append(hosts, policy.ClaudeCodeHosts(terminal, g.ClaudeInstalling != nil && g.ClaudeInstalling(sb.ID))...)
+}
+
+// updating is the coding agent Studio updates by itself in computer sb now, or "" (Updating).
+func (g *Gateway) updating(sb store.Sandbox) string {
+	if g.Updating == nil || sb.Kind != "" {
+		return ""
+	}
+	return g.Updating(sb.ID)
 }
 
 // brokerRequest adds to req what an MCP broker VM's connections are decided with: no security

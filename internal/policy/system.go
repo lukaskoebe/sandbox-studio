@@ -88,6 +88,18 @@ func ClaudeCodeHosts(terminal, installing bool) []string {
 	return hosts
 }
 
+// harnessHosts are where a computer downloads a coding agent from, by harness (guest.updateHarness).
+var harnessHosts = map[string][]string{
+	"claude":   claudeInstallHosts,
+	"codex":    {"registry.npmjs.org"},
+	"opencode": {"github.com", "release-assets.githubusercontent.com"},
+}
+
+// HarnessHosts are the hosts a computer reaches on ports 80 and 443 without asking while Studio
+// updates harness in it by itself (internal/harnessupdates): nobody is there to allow them. Deny
+// rules still win.
+func HarnessHosts(harness string) []string { return slices.Clone(harnessHosts[harness]) }
+
 // ClaudeTunnelled reports whether a terminal-only teammate's computer reaches host, once
 // allowed, through a tunnel the gateway never opens.
 func ClaudeTunnelled(host string) bool { return slices.Contains(claudeTunnelHosts, Normalize(host)) }

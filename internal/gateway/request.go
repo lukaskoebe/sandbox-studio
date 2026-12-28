@@ -114,7 +114,7 @@ func (g *Gateway) ruleRequest(r *http.Request, decider store.Sandbox, host strin
 	info := requestInfo(r, host)
 	rule, err := g.Policy.Decide(r.Context(), policy.Request{
 		EnvironmentID: decider.EnvironmentID, SandboxID: decider.ID, SandboxName: decider.Name,
-		Host: host, Port: port, HTTP: info, RulesOnly: true, Curated: curated,
+		Host: host, Port: port, HTTP: info, RulesOnly: true, Curated: curated, Unasked: g.updating(decider) != "",
 	})
 	what := fmt.Sprintf("%s %s on %s", info.Method, info.Path, host)
 	switch {
@@ -122,6 +122,8 @@ func (g *Gateway) ruleRequest(r *http.Request, decider store.Sandbox, host strin
 		return fmt.Sprintf("A Sandbox Studio network rule blocks %s.", what)
 	case err == nil:
 		return ""
+	case errors.Is(err, policy.ErrUpdating):
+		return fmt.Sprintf("Sandbox Studio is updating a coding agent in this computer and doesn't ask about %s meanwhile. Try again in a few minutes.", what)
 	case errors.Is(err, policy.ErrUndecided) && curated:
 		return fmt.Sprintf("Sandbox Studio allows only reads on %s without asking. %s is waiting for approval: retry once the user has answered.", host, what) + retryHint(err)
 	case errors.Is(err, policy.ErrUndecided):
