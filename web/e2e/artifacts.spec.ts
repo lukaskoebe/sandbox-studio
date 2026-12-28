@@ -242,8 +242,8 @@ test("a chat's artifacts show as cards, open in the Artifacts tab, and compare",
   ).toBeVisible()
   // Beside the chat the two flip; the full view has them side by side, the versions beside.
   await p.getByRole("button", { name: "Compare" }).click()
-  const v1 = p.getByRole("region", { name: "v1" })
-  const v2 = p.getByRole("region", { name: "v2" })
+  const v1 = p.getByRole("region", { name: "v1", exact: true })
+  const v2 = p.getByRole("region", { name: "v2", exact: true })
   await expect(v2).toBeVisible()
   await expect(v1).toBeHidden()
   await p
