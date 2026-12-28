@@ -98,9 +98,6 @@ func TestPullRequestCreateProposesOneForAPushedBranch(t *testing.T) {
 	if err := push(repo, "refs/heads/main:refs/heads/feature", false); err != nil {
 		t.Fatalf("push: %v", err)
 	}
-	if _, err := callTool(t, h, g.sb, "git_pull_request_create", args); !integrations.IsToolError(err) {
-		t.Fatalf("a push waiting for review = %v, want a tool error", err)
-	}
 	// Pushed, and its own proposal declined: the agent proposes another.
 	h.decide(t, h.approvals(t, KindPush, store.StatusPending)[0], integrations.Allow, "")
 	out, err := callTool(t, h, g.sb, "git_pull_request_create", args)

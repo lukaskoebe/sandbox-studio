@@ -64,6 +64,9 @@ type Manager struct {
 	// Forget removes host-side state kept for a sandbox elsewhere (git staging repos) once
 	// it is deleted; nil keeps none.
 	Forget func(envID, id string) error
+	// KilledForMemory, if set, reports whether an out-of-memory killer of the host ended the VM
+	// vm since then.
+	KilledForMemory func(ctx context.Context, vm string, since time.Time) bool
 	// VMsChanged, if set, is called after a rebase, a disk resize or a repair gave a sandbox a
 	// new VM record, for a backup of msb's catalog with it.
 	VMsChanged func()
@@ -187,6 +190,7 @@ type View struct {
 	Repairable                 bool              `json:"repairable,omitempty" doc:"With status absent: microsandbox lost the record of the sandbox's VM but its disks are still on hand, so repairSandboxVM can give it a new record and start it"`
 	OldDiskLayout              bool              `json:"oldDiskLayout,omitempty" doc:"microsandbox keeps the sandbox's disks in its layout from before 0.7.12 and won't start or copy the sandbox until moveSandboxDisks moves them; a running one runs as the older microsandbox started it"`
 	MemoryWarning              string            `json:"memoryWarning,omitempty" doc:"Set in the answer to a start, create or fork that takes the running VMs past 90% of the host's memory: how much they take. Studio starts it anyway"`
+	StopReason                 string            `json:"stopReason,omitempty" enum:"unexpected,memory" doc:"Why a stopped sandbox stopped, when neither the user nor Studio stopped it: unexpectedly, or memory: the machine Studio runs on ran out of memory and its out-of-memory killer ended the VM. Absent once it runs again, or after a restart of Studio"`
 	LocalNamesRefused          bool              `json:"localNamesRefused,omitempty" doc:"The environment's local network list has a name under .local, and the sandbox's VM can't look such names up: it was made by Studio 0.38 or older, or forked or restored from one that was. A rebase or a disk resize gives it a VM that can"`
 }
 
@@ -1027,6 +1031,9 @@ func (m *Manager) withAgent(v View) View {
 	v = m.withProgress(v)
 	v.Repairable = m.repairable(v)
 	v.OldDiskLayout = m.oldDiskLayout(VMName(v.Sandbox))
+	if v.Status == runtime.StatusStopped || v.Status == runtime.StatusCrashed {
+		v.StopReason = m.stopReason(v.ID)
+	}
 	v.LocalNamesRefused = v.Status != runtime.StatusAbsent && m.localNamesRefused(v.Sandbox)
 	return v
 }

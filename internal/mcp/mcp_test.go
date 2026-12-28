@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -316,6 +317,28 @@ func TestGate(t *testing.T) {
 		res := <-done
 		if !res.IsError || !strings.Contains(text(res), "not this one") {
 			t.Fatalf("denied call answered %v %q", res.IsError, text(res))
+		}
+	})
+
+	t.Run("em dashes", func(t *testing.T) {
+		// The card shows, and the server gets, the text with its em dashes replaced.
+		f.svc.Hold = 5 * time.Second
+		f.svc.PlainDashes = func(context.Context) bool { return true }
+		defer func() { f.svc.PlainDashes = nil }()
+		done := make(chan *sdk.CallToolResult)
+		go func() {
+			res, _ := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "create_issue", Arguments: map[string]any{"text": "one — two"}})
+			done <- res
+		}()
+		a := f.pending(KindCall)
+		var p CallPayload
+		_ = json.Unmarshal(a.Payload, &p)
+		if string(p.Arguments) != `{"text":"one - two"}` {
+			t.Errorf("card has %s", p.Arguments)
+		}
+		f.decide(KindCall, a, Decision{Action: Allow})
+		if got := text(<-done); got != "created: one - two" {
+			t.Errorf("call answered %q", got)
 		}
 	})
 

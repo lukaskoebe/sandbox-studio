@@ -958,6 +958,64 @@ test("a chat says when its sandbox is suspended or stopped, and starts it", asyn
   await expect(header).not.toContainText("offline", { timeout: 20_000 })
 })
 
+// A computer the machine ended for want of memory says so above the composer, on its screen and
+// on the teammate's home, and starts again like any other.
+test("a computer ended because the machine ran out of memory says so", async ({
+  page,
+  api,
+  env,
+}) => {
+  const teammate = await addTeammate(
+    api,
+    env,
+    `Short ${Math.random().toString(36).slice(2, 6)}`
+  )
+  const sbName = sandboxName("short")
+  const id = await api.createSandbox(sbName, teammate)
+  await api.guestReady(id)
+  const chat = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/sandboxes/${id}/chats`
+  ))!
+  await api.json("POST", `/api/environments/${env}/sandboxes/${id}/stop`)
+
+  // No out-of-memory killer runs in the tests: the stopped computer's answers get its reason.
+  type Sb = { id: string; status: string; stopReason?: string }
+  const ended = (sb: Sb) =>
+    sb.id === id && sb.status === "stopped"
+      ? { ...sb, stopReason: "memory" }
+      : sb
+  await page.route(/\/sandboxes(\/[^/?]+)?(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    const body = (await response.json()) as Sb | Sb[]
+    await route.fulfill({
+      response,
+      json: Array.isArray(body) ? body.map(ended) : ended(body),
+    })
+  })
+
+  await page.goto(`/e/${env}/chats/${chat.id}`)
+  const main = page.getByRole("main")
+  const banner = main.getByRole("status").filter({ hasText: sbName })
+  await expect(banner).toContainText(
+    `${sbName} was ended: this machine ran out of memory.`
+  )
+  await page.goto(`/e/${env}/teammates/${teammate}`)
+  await expect(
+    main.getByTestId("computer-card").filter({ hasText: sbName })
+  ).toContainText("Ended: this machine ran out of memory")
+  await page.goto(`/e/${env}/teammates/${teammate}?tab=terminal`)
+  const screen = main.getByRole("region", { name: `${sbName}'s screen` })
+  await expect(screen).toContainText(`${sbName} was ended`)
+  await expect(screen).toContainText("ran out of memory and ended it")
+  await screen.getByRole("button", { name: "Start", exact: true }).click()
+  await expect(screen).not.toContainText("ran out of memory", {
+    timeout: 20_000,
+  })
+})
+
 // Each thing shows once on the home: the status in the top bar, what waits under Needs you and
 // in words on its thread's row, and the computer card only the computer.
 test("a teammate's home says each thing once while a thread waits", async ({

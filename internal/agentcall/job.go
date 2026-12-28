@@ -259,6 +259,10 @@ func jobStart(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 		fmt.Fprintf(env.Stderr, "studio job start: %v\n", err)
 		return ExitFailed
 	}
+	if port, ok := params["port"].(int); ok {
+		// The preview's name until the agent gives one; without it the port alone does.
+		_ = changePortNames(env.Home, func(n *agentproto.PortNames) { n.Jobs[port] = j.Name })
+	}
 	return jobStarted(ctx, c, j, env)
 }
 
@@ -392,6 +396,8 @@ func jobEnded(j jobView) string {
 		end = "ended as the computer stopped"
 	case "unexpected":
 		end = "ended because the computer stopped unexpectedly"
+	case "memory":
+		end = "ended because the machine Studio runs on ran out of memory and ended this computer"
 	}
 	return end
 }

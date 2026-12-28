@@ -750,7 +750,8 @@ function Off({ env, sandbox: sb }: { env: string; sandbox: Sandbox }) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .at(0)
   const lost = sb.status === "absent"
-  const crashed = p === "failed"
+  const crashed = p === "failed" || (p === "stopped" && !!sb.stopReason)
+  const memory = p === "stopped" && sb.stopReason === "memory"
   // microsandbox won't start it until its disks move to the new layout.
   const moveFirst = !lost && !!sb.oldDiskLayout && p !== "booting"
   const mutation = p === "suspended" ? resume : start
@@ -773,9 +774,11 @@ function Off({ env, sandbox: sb }: { env: string; sandbox: Sandbox }) {
             ? "is suspended"
             : lost
               ? "can't start"
-              : crashed
-                ? "stopped unexpectedly"
-                : "is off"}
+              : memory
+                ? "was ended"
+                : crashed
+                  ? "stopped unexpectedly"
+                  : "is off"}
       </b>
       <p className="text-xs text-(--glass-dim)">
         {lost
@@ -786,7 +789,9 @@ function Off({ env, sandbox: sb }: { env: string; sandbox: Sandbox }) {
               ? "Its terminals open once it is up."
               : p === "suspended"
                 ? "Resume it to continue where it left off."
-                : "Its workspace, home directory and Docker images are kept."}
+                : memory
+                  ? "The machine Studio runs on ran out of memory and ended it. What ran in it is gone; its workspace, home directory and Docker images are kept. Close other programs, stop computers you don't need, or give this one less memory, or it can happen again."
+                  : "Its workspace, home directory and Docker images are kept."}
         {latest && !lost && p !== "booting" && (
           <>
             {" "}

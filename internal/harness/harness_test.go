@@ -459,11 +459,13 @@ func TestInstructionsServersAreJobs(t *testing.T) {
 // chat (the rest is in studio mcp --help); 8500 since studio chats, as two chats of a teammate
 // each wrote the same message to the same person; 8950 since tools of their own, as agents worked
 // out the same steps anew in each session; 9200 since what an artifact is, as agents made theirs
-// with other tools, out of the user's sight, and served pages to show them.
+// with other tools, out of the user's sight, and served pages to show them; 9350 since the pull
+// request of a pushed branch, as agents left it for the user to ask for after the push; 9430 since
+// naming the ports of previews.
 // The Studio repository's section, for teammates that have one, may add up to 1200: agents with
 // a repository put everything in /workspace and never read it unless told where things go.
 func TestInstructionsStayShort(t *testing.T) {
-	const max, repo = 9200, 1300
+	const max, repo = 9430, 1300
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {

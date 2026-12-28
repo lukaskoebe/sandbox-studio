@@ -15,8 +15,9 @@ import (
 // (tool results) and result (the end of a turn). Text and thinking stream as deltas and
 // become chunks; the complete messages repeat them, so they are only shown where they didn't
 // stream. A tool call is shown pending as its tool_use block starts, as the model may take a
-// while to write its input; the complete block gives it its title and input, and its
-// tool_result completes it. TodoWrite is shown as the plan instead of a tool call.
+// while to write its input, and named as soon as the input written so far says what it does
+// (partialInput); the complete block gives it its title and input, and its tool_result
+// completes it. TodoWrite is shown as the plan instead of a tool call.
 // Messages of subagents aren't shown.
 
 // streamMessage is one line of Claude Code's stream-json output. Fields that vary by message
@@ -51,6 +52,11 @@ type streamMessage struct {
 	} `json:"mcp_servers"`
 	// Tasks are a background_tasks_changed's: every background task that runs.
 	Tasks []backgroundTask `json:"tasks"`
+	// TaskID, ToolUseID and Prompt are a task_started's: the task, the call that started it and
+	// what a subagent was asked.
+	TaskID    string `json:"task_id"`
+	ToolUseID string `json:"tool_use_id"`
+	Prompt    string `json:"prompt"`
 	// Response is a control_response's answer.
 	Response json.RawMessage `json:"response"`
 }
@@ -83,27 +89,40 @@ type contentBlock struct {
 // what it showed: text that streamed isn't shown again from the complete message, and a
 // tool result completes only a tool call that was shown.
 type mapper struct {
-	message  string          // the API message the stream events belong to
-	streamed map[string]bool // "<message id>/text" and "<message id>/thinking" that streamed
-	tools    map[string]bool // the tool calls shown
-	started  map[string]bool // the tool calls shown as their block started, still without input
+	message  string            // the API message the stream events belong to
+	streamed map[string]bool   // "<message id>/text" and "<message id>/thinking" that streamed
+	tools    map[string]bool   // the tool calls shown
+	started  map[string]bool   // the tool calls shown as their block started, still without input
+	writing  map[int]*writing  // the tool calls whose input streams, by their block's index
+	runs     map[string]string // the commands of the latest calls, by the call (note)
 }
 
+// writing is a tool call whose input the model writes, until it has a title that says something.
+type writing struct {
+	id, name string
+	input    strings.Builder
+}
+
+// maxPartial bounds how much of an input is looked at for a title before it is complete.
+const maxPartial = 8 << 10
+
 func newMapper() *mapper {
-	return &mapper{streamed: map[string]bool{}, tools: map[string]bool{}, started: map[string]bool{}}
+	return &mapper{streamed: map[string]bool{}, tools: map[string]bool{}, started: map[string]bool{}, writing: map[int]*writing{}, runs: map[string]string{}}
 }
 
 // stream maps one raw API stream event.
 func (m *mapper) stream(event json.RawMessage) []acp.SessionUpdate {
 	var e struct {
 		Type    string `json:"type"`
+		Index   int    `json:"index"`
 		Message struct {
 			ID string `json:"id"`
 		} `json:"message"`
 		Delta struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Thinking string `json:"thinking"`
+			Type        string `json:"type"`
+			Text        string `json:"text"`
+			Thinking    string `json:"thinking"`
+			PartialJSON string `json:"partial_json"`
 		} `json:"delta"`
 		ContentBlock contentBlock `json:"content_block"`
 	}
@@ -114,10 +133,16 @@ func (m *mapper) stream(event json.RawMessage) []acp.SessionUpdate {
 	switch {
 	case e.Type == "message_start":
 		m.message = e.Message.ID
+		clear(m.writing)
 	case e.Type == "content_block_start" && b.Type == "tool_use" && b.ID != "" && b.Name != "TodoWrite" && !m.tools[b.ID]:
 		m.tools[b.ID], m.started[b.ID] = true, true
+		m.writing[e.Index] = &writing{id: b.ID, name: b.Name}
 		title, kind, _ := toolCall(b.Name, nil)
 		return []acp.SessionUpdate{{Kind: acp.UpdateToolCall, ToolCallID: b.ID, Title: &title, ToolKind: kind, Status: "pending"}}
+	case e.Type == "content_block_delta" && e.Delta.Type == "input_json_delta":
+		return m.write(e.Index, e.Delta.PartialJSON)
+	case e.Type == "content_block_stop":
+		delete(m.writing, e.Index)
 	case e.Type == "content_block_delta" && e.Delta.Type == "text_delta" && e.Delta.Text != "":
 		m.streamed[m.message+"/text"] = true
 		return []acp.SessionUpdate{chunk(acp.UpdateAgentMessageChunk, e.Delta.Text)}
@@ -128,6 +153,108 @@ func (m *mapper) stream(event json.RawMessage) []acp.SessionUpdate {
 	return nil
 }
 
+// write adds to the input of the tool call at index, and names the call once that says what it does.
+func (m *mapper) write(index int, partial string) []acp.SessionUpdate {
+	w := m.writing[index]
+	if w == nil {
+		return nil
+	}
+	w.input.WriteString(partial)
+	// A field or a first line ends with one of these.
+	if !strings.ContainsAny(partial, `"\\`) {
+		return nil
+	}
+	bare, _, _ := toolCall(w.name, nil)
+	title, _, locations := toolCall(w.name, partialInput(w.input.String()))
+	if title == bare {
+		if w.input.Len() > maxPartial {
+			delete(m.writing, index)
+		}
+		return nil
+	}
+	delete(m.writing, index)
+	return []acp.SessionUpdate{{Kind: acp.UpdateToolCallUpdate, ToolCallID: w.id, Title: &title, Locations: locations}}
+}
+
+// partialInput is what a tool's input, a JSON object cut off anywhere, says so far: its complete
+// fields and, of a text still being written, the lines before the last.
+func partialInput(s string) json.RawMessage {
+	out := map[string]json.RawMessage{}
+	dec := json.NewDecoder(strings.NewReader(s))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil
+	}
+	for {
+		t, err := dec.Token()
+		key, ok := t.(string)
+		if err != nil || !ok {
+			break
+		}
+		rest := s[dec.InputOffset():]
+		var v json.RawMessage
+		if dec.Decode(&v) == nil {
+			out[key] = v
+			continue
+		}
+		if i := strings.IndexByte(rest, '"'); i >= 0 && strings.Trim(rest[:i], ": \t\r\n") == "" {
+			if lines, ok := wholeLines(rest[i:]); ok {
+				out[key] = lines
+			}
+		}
+		break
+	}
+	b, _ := json.Marshal(out)
+	return b
+}
+
+// wholeLines is the JSON string that starts s, cut before its last line break. It is false for
+// one without a break after some text.
+func wholeLines(s string) (json.RawMessage, bool) {
+	end := 0
+	for i := 1; i+1 < len(s); i++ {
+		if s[i] != '\\' {
+			continue
+		}
+		if s[i+1] == 'n' {
+			end = i
+		}
+		i++
+	}
+	if end == 0 {
+		return nil, false
+	}
+	var text string
+	raw := s[:end] + `"`
+	if json.Unmarshal([]byte(raw), &text) != nil || strings.TrimSpace(text) == "" {
+		return nil, false
+	}
+	return json.RawMessage(raw), true
+}
+
+// note keeps the commands a message runs, for the tasks they become (session.taskStarted).
+func (m *mapper) note(raw json.RawMessage) {
+	var msg struct {
+		Content []contentBlock `json:"content"`
+	}
+	if json.Unmarshal(raw, &msg) != nil {
+		return
+	}
+	for _, b := range msg.Content {
+		var in struct {
+			Command string `json:"command"`
+		}
+		if b.Type == "tool_use" && json.Unmarshal(b.Input, &in) == nil && in.Command != "" {
+			if len(m.runs) >= maxRuns {
+				clear(m.runs)
+			}
+			m.runs[b.ID] = clip(in.Command, 2000)
+		}
+	}
+}
+
+// maxRuns bounds the commands kept for the tasks that start right after them.
+const maxRuns = 200
+
 // assistant maps a complete message, which holds one content block.
 func (m *mapper) assistant(raw json.RawMessage) []acp.SessionUpdate {
 	var msg struct {
@@ -137,6 +264,7 @@ func (m *mapper) assistant(raw json.RawMessage) []acp.SessionUpdate {
 	if json.Unmarshal(raw, &msg) != nil {
 		return nil
 	}
+	m.note(raw)
 	var out []acp.SessionUpdate
 	for _, b := range msg.Content {
 		switch b.Type {
@@ -260,27 +388,39 @@ func toolCall(name string, input json.RawMessage) (title, kind string, locations
 	}
 	switch name {
 	case "Bash":
-		return titled("Run", firstNonEmpty(in.Description, in.Command)), "execute", nil
+		return titled("Run", firstNonEmpty(in.Description, in.Command), "Run a command"), "execute", nil
 	case "Read":
-		return titled("Read", path), "read", locations
+		return titled("Read", path, "Read a file"), "read", locations
 	case "Edit", "MultiEdit", "NotebookEdit":
-		return titled("Edit", path), "edit", locations
+		return titled("Edit", path, "Edit a file"), "edit", locations
 	case "Write":
-		return titled("Write", path), "edit", locations
+		return titled("Write", path, "Write a file"), "edit", locations
 	case "Glob", "Grep":
-		return titled("Search", in.Pattern), "search", locations
+		return titled("Search", in.Pattern, "Search"), "search", locations
 	case "WebFetch":
-		return titled("Fetch", in.URL), "fetch", nil
+		return titled("Fetch", in.URL, "Fetch a page"), "fetch", nil
 	case "WebSearch":
-		return titled("Search the web for", in.Query), "fetch", nil
+		return titled("Search the web for", in.Query, "Search the web"), "fetch", nil
 	case "Task", "Agent":
-		return titled("Agent:", firstNonEmpty(in.Description, in.Prompt)), "think", nil
+		return titled("Agent:", firstNonEmpty(in.Description, in.Prompt), "Start a subagent"), "think", nil
 	}
 	return name, "other", locations
 }
 
-func titled(verb, arg string) string {
-	return strings.TrimSpace(verb + " " + clip(arg, 200))
+// titled is what a call does with arg, by its first line, or bare for a call that says nothing
+// yet.
+func titled(verb, arg, bare string) string {
+	line, rest, _ := strings.Cut(strings.TrimSpace(arg), "\n")
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return bare
+	}
+	if short := clip(line, 200); short != line {
+		line = short
+	} else if strings.TrimSpace(rest) != "" {
+		line += " …"
+	}
+	return verb + " " + line
 }
 
 // claudeContent turns a prompt's ACP content into the content of a Claude Code user message.

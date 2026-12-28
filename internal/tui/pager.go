@@ -610,6 +610,9 @@ func (m *app) approvePush(a api.ApprovalView, openPR bool) tea.Cmd {
 	if a.Git.Review != nil && a.Git.Review.PullRequest != nil {
 		d.PullRequest = &PullRequestChoice{Open: openPR}
 		if openPR {
+			// As it is shown: the agent may propose other words meanwhile.
+			pr := *a.Git.Review.PullRequest
+			d.PullRequest.Title, d.PullRequest.Body, d.PullRequest.Base = pr.Title, &pr.Body, pr.Base
 			what += " with its pull request"
 		}
 	}
@@ -737,9 +740,10 @@ func isGit(a api.ApprovalView) bool {
 }
 
 // defaultOpenPR is whether approving a push opens its pull request unless p says otherwise:
-// for a new branch, as the web's review has it.
+// for a new branch or when the agent wrote one, as the web's review has it.
 func defaultOpenPR(a api.ApprovalView) bool {
-	return a.Git != nil && a.Git.Review != nil && a.Git.Review.PullRequest != nil && a.Git.Review.Old == ""
+	return a.Git != nil && a.Git.Review != nil && a.Git.Review.PullRequest != nil &&
+		(a.Git.Review.Old == "" || a.Git.Review.PullRequestWritten)
 }
 
 // canOpenLater reports whether a decided push can still have its pull request opened: it was
@@ -770,8 +774,14 @@ func (m *app) pullRequestLines(a api.ApprovalView) []string {
 		if m.pager.openPR {
 			box, how = "[x]", styleDim.Render("approving opens it · p only pushes")
 		}
-		return []string{"", styleBold.Render("Pull request"),
+		lines := []string{"", styleBold.Render("Pull request"),
 			"  " + box + " into " + rv.PullRequest.Base + ": " + rv.PullRequest.Title, "      " + how}
+		if m.pager.openPR && rv.PullRequestWritten && rv.PullRequest.Body != "" {
+			for _, l := range wrapText(rv.PullRequest.Body, max(20, m.width-8)) {
+				lines = append(lines, "      "+l)
+			}
+		}
+		return lines
 	case canOpenLater(a):
 		why := "pushed without it"
 		if p.PRResult != "" {

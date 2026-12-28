@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -136,11 +137,11 @@ func (m *app) portLines(id string, ready bool) []string {
 			label = "Ports"
 		}
 		if !p.previews {
-			lines = append(lines, fact(label, fmt.Sprintf(":%d", port.Port)))
+			lines = append(lines, fact(label, strings.TrimSpace(fmt.Sprintf(":%d", port.Port)+"  "+port.Name)))
 			continue
 		}
 		link := lipgloss.NewStyle().Hyperlink(port.URL).Render(port.URL)
-		lines = append(lines, fact(label, fit(fmt.Sprintf(":%d", port.Port), 7)+link))
+		lines = append(lines, fact(label, fit(fmt.Sprintf(":%d", port.Port), 7)+link+strings.TrimRight("  "+port.Name, " ")))
 	}
 	return lines
 }

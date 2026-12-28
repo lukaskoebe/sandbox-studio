@@ -8,6 +8,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -203,7 +204,16 @@ func Artifacts(repo *git.Repository) (out []ArtifactEntry, truncated bool, err e
 		if !onMain[p] && !wipHas[p] {
 			continue
 		}
-		sort.SliceStable(e.Versions, func(i, j int) bool { return e.Versions[i].When.Before(e.Versions[j].When) })
+		// Oldest first. Git's times are whole seconds: versions of one second stay as the walk
+		// had them, which went from each commit to its parents.
+		slices.Reverse(e.Versions)
+		sort.SliceStable(e.Versions, func(i, j int) bool {
+			a, b := e.Versions[i], e.Versions[j]
+			if a.When.Equal(b.When) {
+				return a.Branch == "" && b.Branch != "" // wip/ goes on from main
+			}
+			return a.When.Before(b.When)
+		})
 		for i := range e.Versions {
 			v := &e.Versions[i]
 			v.N = i + 1
@@ -212,9 +222,7 @@ func Artifacts(repo *git.Repository) (out []ArtifactEntry, truncated bool, err e
 		}
 		e.Wip = !onMain[p]
 		// Newest first.
-		for i, j := 0, len(e.Versions)-1; i < j; i, j = i+1, j-1 {
-			e.Versions[i], e.Versions[j] = e.Versions[j], e.Versions[i]
-		}
+		slices.Reverse(e.Versions)
 		latest := e.Versions[0]
 		e.When = latest.When
 		e.Title = artifactTitle(repo, p, e.Kind, latest.blob)

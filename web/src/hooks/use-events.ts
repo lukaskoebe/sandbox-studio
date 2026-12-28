@@ -129,6 +129,7 @@ const stale: Record<string, string[]> = {
   // A job started or ended, or a chat's harness reported its background tasks.
   jobs: [
     "/api/environments/{env}/chats/{chat}/background",
+    "/api/environments/{env}/chats/{chat}/background/{task}/output",
     "/api/environments/{env}/jobs",
     "/api/environments/{env}/jobs/{id}/log",
   ],

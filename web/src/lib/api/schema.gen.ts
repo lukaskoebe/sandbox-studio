@@ -576,6 +576,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/chats/{chat}/background/{task}/output": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The output so far of a background task the chat's harness reports, from its computer: what a command wrote, or a subagent's messages and the tools it ran. A note says why there is none. 404 once the agent that ran it stopped. */
+        get: operations["getChatTaskOutput"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/chats/{chat}/cancel": {
         parameters: {
             query?: never;
@@ -6413,6 +6430,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/writing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWritingSetting"];
+        /** Replace em dashes in what teammates write, or leave them */
+        put: operations["setWritingSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/template-spec/vocabulary": {
         parameters: {
             query?: never;
@@ -9636,6 +9670,8 @@ export interface components {
             id: string;
             /** @description The harness's description of it */
             name: string;
+            /** @description What it runs, when the harness says: a command, or what a subagent was asked */
+            runs?: string;
             /** Format: date-time */
             since: string;
         };
@@ -10013,10 +10049,10 @@ export interface components {
              */
             code: number;
             /**
-             * @description Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), its guest agent no longer knew it, or (a harness's task) its agent stopped
+             * @description Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, its guest agent no longer knew it, or (a harness's task) its agent stopped
              * @enum {string}
              */
-            endReason?: "computer" | "unexpected" | "gone" | "agent";
+            endReason?: "computer" | "unexpected" | "memory" | "gone" | "agent";
             harness?: string;
             id?: string;
             /** @description The job's name, or the harness's description of its task */
@@ -10052,10 +10088,10 @@ export interface components {
             /** @description The directory it started in */
             dir?: string;
             /**
-             * @description Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), or its guest agent no longer knew it
+             * @description Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, or its guest agent no longer knew it
              * @enum {string}
              */
-            endReason?: "computer" | "unexpected" | "gone";
+            endReason?: "computer" | "unexpected" | "memory" | "gone";
             /** Format: date-time */
             endedAt?: string;
             environmentId: string;
@@ -12214,6 +12250,8 @@ export interface components {
             url: string;
         };
         PreviewPort: {
+            /** @description What the teammate calls what runs there, or the job that serves it */
+            name?: string;
             /** Format: int64 */
             port: number;
             url: string;
@@ -12525,6 +12563,10 @@ export interface components {
         PullRequestChoice: {
             /** @description End the pull request's description with its attribution line, which names the teammate and sandbox the push came from */
             attribution?: boolean;
+            /** @description For a push: the branch the shown pull request merges into. The decision is refused if the agent proposed another since */
+            base?: string;
+            /** @description The pull request's description, as shown or edited; omitted keeps the proposed one */
+            body?: string;
             /** @description Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it */
             open: boolean;
             /** @description The pull request's title; empty keeps the proposed one */
@@ -12634,6 +12676,8 @@ export interface components {
             owner: string;
             /** @description The pull request the push can open: set for a branch other than the repository's default, on a forge with an API, when none is open from it */
             pullRequest?: components["schemas"]["PullRequest"];
+            /** @description The agent wrote the pull request's title and description; otherwise they come from the commits */
+            pullRequestWritten?: boolean;
             repo: string;
             /** @description The sandbox's name */
             sandbox: string;
@@ -13150,6 +13194,11 @@ export interface components {
              * @enum {string}
              */
             status: "absent" | "created" | "starting" | "running" | "draining" | "suspended" | "stopped" | "crashed" | "creating" | "failed";
+            /**
+             * @description Why a stopped sandbox stopped, when neither the user nor Studio stopped it: unexpectedly, or memory: the machine Studio runs on ran out of memory and its out-of-memory killer ended the VM. Absent once it runs again, or after a restart of Studio
+             * @enum {string}
+             */
+            stopReason?: "unexpected" | "memory";
             /** @description The teammate that owns the sandbox; empty for unowned sandboxes */
             teammateId?: string;
             templateId?: string;
@@ -14698,6 +14747,19 @@ export interface components {
             at: string;
             text: string;
         };
+        TaskOutput: {
+            /** @description Output leaves out what came before */
+            cut: boolean;
+            /** @description Why there is no output to show */
+            note?: string;
+            /** @description The end of its output, up to 64 KB of plain text: what a command wrote, or a subagent's messages and the tools it ran */
+            output: string;
+            /** @description It still runs, so more may come */
+            running: boolean;
+            /** @description The task is a subagent */
+            subagent: boolean;
+            task: components["schemas"]["HarnessTask"];
+        };
         TaskRun: {
             /** Format: date-time */
             at: string;
@@ -15642,6 +15704,11 @@ export interface components {
              * @enum {string}
              */
             status: "absent" | "created" | "starting" | "running" | "draining" | "suspended" | "stopped" | "crashed" | "creating" | "failed";
+            /**
+             * @description Why a stopped sandbox stopped, when neither the user nor Studio stopped it: unexpectedly, or memory: the machine Studio runs on ran out of memory and its out-of-memory killer ended the VM. Absent once it runs again, or after a restart of Studio
+             * @enum {string}
+             */
+            stopReason?: "unexpected" | "memory";
             /** @description The teammate that owns the sandbox; empty for unowned sandboxes */
             teammateId?: string;
             templateId?: string;
@@ -15781,6 +15848,10 @@ export interface components {
              * @description 1-based rank among vector matches; absent when it did not match
              */
             vectorRank?: number;
+        };
+        WritingSetting: {
+            /** @description Replace the em dashes in what agents newly write with hyphens: files, commit messages, pull requests, comments, tasks and MCP tool calls */
+            plainDashes: boolean;
         };
     };
     responses: never;
@@ -17054,6 +17125,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getChatTaskOutput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Chat ID */
+                chat: string;
+                /** @description The background task's ID, as the harness names it */
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOutput"];
+                };
             };
             /** @description Error */
             default: {
@@ -31142,6 +31249,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWritingSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingSetting"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setWritingSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WritingSetting"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingSetting"];
                 };
             };
             /** @description Error */

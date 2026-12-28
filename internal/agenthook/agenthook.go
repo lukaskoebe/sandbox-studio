@@ -28,6 +28,10 @@ const (
 	// tool ran (internal/hostsleep).
 	ToolEnd   = "tool-end"
 	ToolError = "tool-error"
+	// ToolStart is a tool call about to run (Claude Code's and Codex's PreToolUse, OpenCode's
+	// tool.execute.before). A harness sends it only while the user has Studio replace em dashes,
+	// and studio-agent answers it alone, without asking Studio (agentcall.RunToolStart).
+	ToolStart = "tool-start"
 )
 
 // Events lists the hook events of memory, which every harness runs.
@@ -156,6 +160,7 @@ var VendorEvents = map[string]string{
 	SessionEnd:   "SessionEnd",
 	ToolEnd:      "PostToolUse",
 	ToolError:    "PostToolUseFailure",
+	ToolStart:    "PreToolUse",
 }
 
 func parseClaudeStyle(harness, event string, stdin []byte) (Event, error) {

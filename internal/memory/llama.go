@@ -24,10 +24,19 @@ type llamaModel struct {
 	lctx  llama.Context
 	vocab llama.Vocab
 	dims  int32
+	most  int // the tokens of the longest text the context embedded
 }
 
-// nCtx is embeddinggemma's context length; longer input is truncated.
-const nCtx = 2048
+const (
+	// nCtx is embeddinggemma's context length; longer input is truncated.
+	nCtx = 2048
+	// maxQueryTokens truncates a query. What it is compared with are chunks of at most
+	// maxChunkRunes, and a whole context of tokens takes over 10 s on a small CPU, longer than
+	// an agent waits for what it recalls.
+	maxQueryTokens = 512
+	// keepTokens is the longest text whose context is kept (trim).
+	keepTokens = 256
+)
 
 // llamaLibs loads llama.cpp's libraries once a process: a library that doesn't load won't
 // load later in it either.
@@ -50,16 +59,40 @@ func loadLlama(libDir, modelPath string, logTo io.Writer) (*llamaModel, error) {
 	if m == 0 {
 		return nil, errors.New("load embedding model: no model")
 	}
-	params := llama.ContextDefaultParams()
-	params.NCtx, params.NBatch, params.NUbatch = nCtx, nCtx, nCtx
-	params.Embeddings = 1
-	params.PoolingType = llama.PoolingTypeMean
-	c, err := llama.InitFromModel(m, params)
+	c, err := newContext(m)
 	if err != nil {
 		_ = llama.ModelFree(m) // it fails only on a zero handle
 		return nil, err
 	}
 	return &llamaModel{model: m, lctx: c, vocab: llama.ModelGetVocab(m), dims: llama.ModelNEmbd(m)}, nil
+}
+
+func newContext(m llama.Model) (llama.Context, error) {
+	params := llama.ContextDefaultParams()
+	params.NCtx, params.NBatch, params.NUbatch = nCtx, nCtx, nCtx
+	params.Embeddings = 1
+	params.PoolingType = llama.PoolingTypeMean
+	return llama.InitFromModel(m, params)
+}
+
+// trim gives back the memory a long text took. For each token of a text, llama.cpp reserves
+// and zeroes a score for each of the vocabulary's 262,144 entries (1 MB a token), which
+// embedding never reads, and a context keeps the most it ever reserved: one text of 2048
+// tokens left 2.2 GB in use for good. A new context takes about 0.2 s; the model stays loaded.
+func (l *llamaModel) trim() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.most <= keepTokens {
+		return nil
+	}
+	_ = llama.Free(l.lctx) // it fails only on a zero handle
+	l.lctx, l.most = 0, 0
+	c, err := newContext(l.model)
+	if err != nil {
+		return err
+	}
+	l.lctx = c
+	return nil
 }
 
 func loadLlamaLibs(libDir string, logTo io.Writer) error {
@@ -172,8 +205,8 @@ func documentPrompt(title, text string) string {
 // queryPrompt is embeddinggemma's retrieval-query prompt.
 func queryPrompt(text string) string { return "task: search result | query: " + text }
 
-// embed returns the unit vector of text, a prompt.
-func (l *llamaModel) embed(text string) ([]float32, error) {
+// embed returns the unit vector of the first limit tokens of text, a prompt.
+func (l *llamaModel) embed(text string, limit int) ([]float32, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	mem, err := llama.GetMemory(l.lctx)
@@ -188,12 +221,13 @@ func (l *llamaModel) embed(text string) ([]float32, error) {
 		}
 	}
 	tokens := llama.Tokenize(l.vocab, text, true, true)
-	if len(tokens) > nCtx {
-		tokens = tokens[:nCtx]
+	if len(tokens) > limit {
+		tokens = tokens[:limit]
 	}
 	if len(tokens) == 0 {
 		return nil, errors.New("the text has no tokens")
 	}
+	l.most = max(l.most, len(tokens))
 	_, err = llama.Decode(l.lctx, llama.BatchGetOne(tokens))
 	// The batch points at tokens, a pointer C wrote into Go memory where the garbage
 	// collector doesn't see it: tokens must live until llama.cpp read them.

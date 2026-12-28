@@ -229,6 +229,11 @@ function ClosePreview({
   )
 }
 
+/** A port in a list: what the teammate calls it, and the port, which a name never stands in for. */
+function portTitle(p: PreviewPort) {
+  return p.name ? `${p.name} · :${p.port}` : `Port ${p.port}`
+}
+
 /** The fixed part of the preview's address: localhost and the port, which picks another. */
 function PortPicker({
   ports,
@@ -239,12 +244,13 @@ function PortPicker({
   port: number
   onPort: (port: number) => void
 }) {
+  const name = ports.find((p) => p.port === port)?.name
   return (
     <Select
       value={String(port)}
       onValueChange={(v) => v && onPort(Number(v))}
       items={Object.fromEntries(
-        ports.map((p) => [String(p.port), `Port ${p.port}`])
+        ports.map((p) => [String(p.port), portTitle(p)])
       )}
     >
       <SelectTrigger
@@ -256,8 +262,15 @@ function PortPicker({
         <LockSimpleIcon className="size-3" />
         <SelectValue>
           {() => (
-            <span>
-              <span className="hidden @md:inline">localhost</span>:{port}
+            <span className="flex min-w-0 items-center gap-1.5">
+              {name && (
+                <span className="max-w-32 truncate font-sans font-medium text-foreground @md:max-w-48">
+                  {name}
+                </span>
+              )}
+              <span>
+                <span className="hidden @md:inline">localhost</span>:{port}
+              </span>
             </span>
           )}
         </SelectValue>
@@ -265,7 +278,7 @@ function PortPicker({
       <SelectContent alignItemWithTrigger={false} align="start">
         {ports.map((p) => (
           <SelectItem key={p.port} value={String(p.port)}>
-            Port {p.port}
+            {portTitle(p)}
           </SelectItem>
         ))}
       </SelectContent>

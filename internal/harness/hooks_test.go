@@ -190,7 +190,7 @@ func TestParseHookRefuses(t *testing.T) {
 // to config.toml when its TUI was told to trust these hooks (S7): the hooks.json of the
 // recording, whose commands ran a recorder instead of studio-agent.
 func TestCodexHookTrust(t *testing.T) {
-	hooks := claudeStyleHooks(teammates.HarnessCodex)
+	hooks := claudeStyleHooks(teammates.HarnessCodex, false)
 	for _, groups := range hooks {
 		handler := groups.([]any)[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)
 		handler["command"] = strings.Replace(handler["command"].(string), AgentPath+" hook ", "/home/agent/s7/rec.sh ", 1)
@@ -213,7 +213,7 @@ func TestCodexHookTrust(t *testing.T) {
 	}
 	// The hooks as Studio writes them: the currentHash Codex 0.162.1's app-server reported in
 	// hooks/list for a hooks.json of these two entries (2026-12-05).
-	got, err = codexHookTrust(claudeStyleHooks(teammates.HarnessCodex))
+	got, err = codexHookTrust(claudeStyleHooks(teammates.HarnessCodex, false))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,5 +225,47 @@ func TestCodexHookTrust(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s: no %q in\n%s", event, want, got)
 		}
+	}
+}
+
+// TestPlainDashesHook: the tool-start hook is there only while the setting is on, for the tools
+// that write, and Codex trusts it: its hash covers the matcher too.
+func TestPlainDashesHook(t *testing.T) {
+	provider := map[string]Provider{
+		"claude":   {Kind: teammates.KindAnthropicAPI, EnvVar: "ANTHROPIC_API_KEY", Placeholder: "sk-ant-placeholder-0000000000"},
+		"codex":    {Kind: teammates.KindOpenAIAPI, EnvVar: "OPENAI_API_KEY", Placeholder: "sk-placeholder", Model: "m"},
+		"opencode": {Kind: teammates.KindOpenAIAPI, EnvVar: "OPENAI_API_KEY", Placeholder: "sk-placeholder", Model: "m"},
+	}
+	for _, h := range all {
+		for _, on := range []bool{false, true} {
+			files, err := h.Render(Teammate{Name: "Iris"}, Sandbox{Name: "api", PlainDashes: on}, provider[h.Name()])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var all strings.Builder
+			for _, f := range files {
+				all.WriteString(f.Content)
+			}
+			want := map[string][]string{
+				"claude":   {`"PreToolUse"`, `"Write|Edit|NotebookEdit|Bash"`, "hook tool-start --harness claude"},
+				"codex":    {`"PreToolUse"`, `"apply_patch|Bash"`, "hook tool-start --harness codex", "hooks.json:pre_tool_use:0:0"},
+				"opencode": {"const PLAIN_DASHES = true\n"},
+			}[h.Name()]
+			for _, w := range want {
+				if strings.Contains(all.String(), w) != on {
+					t.Errorf("%s, on %v: %q", h.Name(), on, w)
+				}
+			}
+		}
+	}
+	hooks := claudeStyleHooks(teammates.HarnessCodex, true)
+	with, err := codexHookTrust(hooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(hooks["PreToolUse"].([]any)[0].(map[string]any), "matcher")
+	without, err := codexHookTrust(hooks)
+	if err != nil || with == without {
+		t.Errorf("the matcher isn't in the hash (%v)", err)
 	}
 }

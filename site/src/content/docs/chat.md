@@ -78,7 +78,7 @@ A thread whose reply is done while something it started still runs reads **in th
 Your teammate starts a dev server, a watcher or anything else that must keep running after its reply as a **job**: Studio runs it in the computer apart from the agent, keeps its output, and shows it to you. While something runs, a line above the message box says so, such as **2 running in the background**; choose **Show** to see what:
 
 - A job shows its name, its command, since when it runs and its port. **Logs** shows what it printed, as it prints it, and **Stop** ends it, with everything it started.
-- Claude Code's own background tasks, such as a sub-agent or a command it moved to the background, show too, marked **Claude Code's** and **Read only**: Claude Code runs them, and they end with the agent.
+- Claude Code's own background tasks, such as a sub-agent or a command it moved to the background, show too, marked **Claude Code's**, with what they run. **Output** shows what a command printed so far, or a sub-agent's messages and the tools it used, as it goes. Claude Code runs them, so they have no **Stop** of their own, and they end with the agent.
 - **End background work** shuts the agent down while it isn't working, which ends Claude Code's tasks and frees its place on the computer; **Stop** next to the message box does nothing then. Jobs keep running. Your next message starts the agent again.
 - **All on** followed by the computer's name opens its **Details**, which list every job of the computer.
 

@@ -38,7 +38,7 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 		"skipDangerousModePermissionPrompt": true,
 		"env":                               claudeEnv(provider),
 		// Memory: every hook forwards to Studio through the guest agent.
-		"hooks": claudeStyleHooks(teammates.HarnessClaude),
+		"hooks": claudeStyleHooks(teammates.HarnessClaude, s.PlainDashes),
 	}
 	if m := model(p, provider); m != "" {
 		settings["model"] = m

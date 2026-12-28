@@ -260,8 +260,13 @@ func (s *Service) checkComputer(ctx context.Context, envID, sandboxID string) {
 		return
 	}
 	why := store.JobEndComputer
-	if s.StopCause != nil && s.StopCause(ctx, sandboxID, stopCauseWait) == "unexpected" {
-		why = store.JobEndUnexpected
+	if s.StopCause != nil {
+		switch s.StopCause(ctx, sandboxID, stopCauseWait) {
+		case "unexpected":
+			why = store.JobEndUnexpected
+		case "memory":
+			why = store.JobEndMemory
+		}
 	}
 	for _, j := range running {
 		s.finish(ctx, j, store.JobEnd{State: store.JobEnded, EndReason: why, News: store.JobNewsNone, At: time.Now()}, true)
