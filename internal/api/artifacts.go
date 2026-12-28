@@ -311,7 +311,7 @@ func (s *Server) serveArtifact(w http.ResponseWriter, r *http.Request) {
 	p := r.PathValue("path")
 	h := w.Header()
 	base := ArtifactsPrefix + token + "/"
-	h.Set("Content-Security-Policy", artifacts.Policy(requestOrigin(r), base))
+	h.Set("Content-Security-Policy", artifacts.Policy(requestOrigin(r), base, inner.Around(r)...))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	// The page's own origin is opaque: its fetch() of a file beside it is a cross-origin

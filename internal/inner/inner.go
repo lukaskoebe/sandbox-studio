@@ -10,6 +10,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -45,6 +46,20 @@ type originKey struct{}
 func Origin(r *http.Request) string {
 	o, _ := r.Context().Value(originKey{}).(string)
 	return o
+}
+
+// Around are the addresses of the outer Studio's own pages when r came through its preview: its
+// preview panel shows this Studio in a frame, and so whatever this one shows in a frame.
+func Around(r *http.Request) []string {
+	u, err := url.Parse(Origin(r))
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	port := ""
+	if p := u.Port(); p != "" {
+		port = ":" + p
+	}
+	return []string{"http://127.0.0.1" + port, "http://localhost" + port}
 }
 
 // Through reports whether a request came through the outer Studio's preview.

@@ -126,3 +126,23 @@ func TestLoginThroughAPreview(t *testing.T) {
 		t.Fatalf("a preview of the inner Studio's own computer: %d %q", code, body)
 	}
 }
+
+// What the inner Studio shows in a frame may be in the outer Studio's preview panel too, at any
+// address of that one, and only when the request came through its preview.
+func TestAround(t *testing.T) {
+	var got []string
+	h := inner.Handler("127.0.0.1:7979", func(context.Context, string) bool { return false },
+		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = inner.Around(r) }))
+	for host, want := range map[string]string{
+		"7979-outerbox.localhost:7878": "http://127.0.0.1:7878 http://localhost:7878",
+		"127.0.0.1:7979":               "",
+		"3000-outerbox.localhost:7878": "",
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host = host
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("%s: %q, want %q", host, s, want)
+		}
+	}
+}
