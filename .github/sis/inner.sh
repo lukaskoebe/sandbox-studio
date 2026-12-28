@@ -17,10 +17,13 @@ step 'make web' 'make web'
 step 'make e2e-bin' 'make e2e-bin'
 show disks 'df -h /workspace /home/agent / /tmp; git status --short'
 step 'make check' 'make check'
+if ! grep -q '^## ok.*make check$' /tmp/inner.log; then
 make -n check >/tmp/steps/check.txt
 # What make check runs, line by line, past the first failure.
 while IFS= read -r line; do step "check: $line" "$line"; done < <(grep -v '^make' /tmp/steps/check.txt)
+fi
 step 'one e2e spec as documented' 'cd web && pnpm e2e e2e/studio-in-studio.spec.ts'
+[ "$MODE" = old ] && { echo '## done'; exit; }
 step 'make e2e' 'make e2e'
 show 'a build to look at' '(setsid bin/studio-e2e -addr 127.0.0.1:7979 >/tmp/steps/studio-e2e.log 2>&1 &); sleep 8; bin/studio-e2e -addr 127.0.0.1:7979 login-url | sed "s/login=.*/login=…/"; curl -sS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:7979/; tail -5 /tmp/steps/studio-e2e.log | sed "s/login=.*/login=…/"'
 show 'the dev server' 'cd web; (STUDIO_URL=http://127.0.0.1:7979 setsid pnpm dev >/tmp/steps/dev.log 2>&1 &); sleep 12; curl -sS -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3000/; curl -sS -w "%{http_code}\n" http://127.0.0.1:3000/api/auth/status; tail -8 /tmp/steps/dev.log'

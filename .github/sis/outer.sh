@@ -4,14 +4,17 @@
 set -uo pipefail
 out=$RUNNER_TEMP/sis; mkdir -p "$out"
 export SANDBOX_STUDIO_HOME=$RUNNER_TEMP/studio-home; mkdir -p "$SANDBOX_STUDIO_HOME"
-SANDBOX_STUDIO_VERSION=v0.56.0 SANDBOX_STUDIO_INSTALL_DIR=$RUNNER_TEMP/bin sh install.sh
 st=$RUNNER_TEMP/bin/studio
+jar=$out/../jar; base=http://127.0.0.1:7878
+api() { local m=$1 p=$2; shift 2; curl -fsS -b "$jar" -X "$m" "$@" "$base$p"; }
+guest() { ssh -o BatchMode=yes -o ConnectTimeout=60 dev.studio "$@"; }
+case $1 in
+template)
+SANDBOX_STUDIO_VERSION=v0.56.0 SANDBOX_STUDIO_INSTALL_DIR=$RUNNER_TEMP/bin sh install.sh
 "$st" >"$out/studio.log" 2>&1 &
 for _ in $(seq 600); do grep -q 'sandbox studio listening' "$out/studio.log" && break; sleep 1; done
-jar=$out/../jar; base=http://127.0.0.1:7878
 link=$("$st" login-url)
 curl -fsS -c "$jar" -H 'Content-Type: application/json' -d "{\"token\":\"${link##*#studio-login=}\"}" $base/api/auth/exchange
-api() { local m=$1 p=$2; shift 2; curl -fsS -b "$jar" -X "$m" "$@" "$base$p"; }
 env=$(api GET /api/environments | jq -r '.[0].id')
 api GET /api/environments | jq -c '.[0]'
 echo "nested: $(api GET /api/system/nested-virt)"
@@ -21,13 +24,13 @@ echo "nested: $(api GET /api/system/nested-virt)"
       echo "ASKED $kind $subject" | tee -a "$out/asked.txt"
       "$st" approve "$id" 2>&1 | tail -1
     done
-  done ) &
-asker=$!
+  done ) >>"$out/asker.log" 2>&1 &
+if [ "$MODE" = old ]; then git show d0fb74fb:web/src/lib/studio-dev-template.yaml; else cat web/src/lib/studio-dev-template.yaml; fi >"$out/template.yaml"
 echo "== template"
-job=$(jq -n --rawfile s web/src/lib/studio-dev-template.yaml '{source:$s}' | api POST "/api/environments/$env/builds" -H 'Content-Type: application/json' -d @- | jq -r .id)
+job=$(jq -n --rawfile s "$out/template.yaml" '{source:$s}' | api POST "/api/environments/$env/builds" -H 'Content-Type: application/json' -d @- | jq -r .id)
 t0=$SECONDS
 while :; do
-  state=$(api GET "/api/environments/$env/builds/$job" | jq -r .state)
+  state=$(api GET "/api/environments/$env/builds/$job" | jq -r .status)
   case $state in ready|failed|cancelled) break;; esac
   sleep 5
 done
@@ -41,10 +44,11 @@ api POST "/api/environments/$env/templates/$tpl/sandboxes" -H 'Content-Type: app
 for _ in $(seq 120); do [ "$("$st" show dev --json | jq -r .status)" = running ] && break; sleep 3; done
 "$st" show dev
 "$st" ssh enable
-guest() { ssh -o BatchMode=yes -o ConnectTimeout=60 dev.studio "$@"; }
+;;
+steps)
 for _ in $(seq 60); do guest true && break; sleep 3; done
 guest 'cat >/tmp/inner.sh' <.github/sis/inner.sh
-guest "setsid nohup env BRANCH=$GITHUB_REF_NAME bash -l /tmp/inner.sh >/tmp/inner.log 2>&1 </dev/null &"
+guest "setsid nohup env MODE=$MODE BRANCH=$GITHUB_REF_NAME bash -l /tmp/inner.sh >/tmp/inner.log 2>&1 </dev/null &"
 seen=0
 while sleep 20; do
   guest cat /tmp/inner.log </dev/null >"$out/inner.log.new" 2>/dev/null && mv "$out/inner.log.new" "$out/inner.log"
@@ -52,6 +56,9 @@ while sleep 20; do
   grep -q '^## done' "$out/inner.log" && break
   "$st" show dev --json | jq -e '.status=="running"' >/dev/null || { echo "the computer isn't running"; "$st" show dev; break; }
 done
+;;
+last)
+env=$(api GET /api/environments | jq -r '.[0].id')
 guest 'tar -C /tmp/steps -cz .' </dev/null >"$out/steps.tgz"
 echo "== the inner Studio, connected over the computer's SSH"
 api POST /api/studios -H 'Content-Type: application/json' -d '{"name":"dev","host":"dev.studio","port":7979,"program":"/workspace/sandbox-studio/bin/studio-e2e"}' | jq -c . || curl -sS -b "$jar" -X POST $base/api/studios -H 'Content-Type: application/json' -d '{"name":"dev","host":"dev.studio","port":7979,"program":"/workspace/sandbox-studio/bin/studio-e2e"}'
@@ -62,7 +69,8 @@ sleep 12; api GET /api/studios | jq -c .
 id=$("$st" show dev --json | jq -r .id)
 api GET "/api/environments/$env/sandboxes/$id/connections" >"$out/connections.json"
 jq -r '.[] | [.host,.port,.verdict//.decision//.action,.reason] | @tsv' "$out/connections.json" | sort | uniq -c | sort -rn | head -60
-kill $asker
 echo "== asked"; sort "$out/asked.txt" 2>/dev/null | uniq -c
 df -h /; free -m
 "$st" quit
+;;
+esac
