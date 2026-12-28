@@ -184,6 +184,28 @@ func TestPagerTogglesThePullRequest(t *testing.T) {
 	}
 }
 
+// A pull request the agent wrote for its push is ticked and shown in full, also for a branch that
+// was on the forge before.
+func TestPagerShowsThePullRequestTheAgentWrote(t *testing.T) {
+	m := sampleApp()
+	a := samplePush(m)
+	a.Git.Review.Old = "1111111111111111111111111111111111111111"
+	a.Git.Review.PullRequest = &gitreview.PullRequest{Head: "fix-login", Base: "main", Title: "Submit on enter", Body: "Fixes the sign-in button."}
+	if defaultOpenPR(a) {
+		t.Fatal("one from the commits is ticked for a branch pushed before")
+	}
+	a.Git.Review.PullRequestWritten = true
+	if !defaultOpenPR(a) {
+		t.Fatal("the agent's isn't ticked")
+	}
+	m.approvals = []api.ApprovalView{a}
+	m = press(onCard(m, 0), "enter")
+	out := strings.Join(m.pagerLines(80, false), "\n")
+	if !strings.Contains(out, "[x] into main: Submit on enter") || !strings.Contains(out, "Fixes the sign-in button.") {
+		t.Fatalf("lines:\n%s", out)
+	}
+}
+
 func TestPagerOpensAPullRequestLater(t *testing.T) {
 	m := sampleApp()
 	a := samplePush(m)

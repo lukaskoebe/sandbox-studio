@@ -160,7 +160,11 @@ instead, which has its git name the chat to Studio's git remote
   `internal/guest/tmux.conf`: the mouse wheel scrolls its history in copy mode, where Ctrl-L
   leaves copy mode and reaches the shell. A mouse selection stays in copy mode so that it
   stays in view, and the agent sends a key tmux binds to leaving it ahead of the keys typed
-  after a click (`internal/guest/clicks.go`), so typing reaches the shell. A tmux server
+  after a click (`internal/guest/clicks.go`), so typing reaches the shell. tmux sizes a session
+  to the client used last, and even a focus event in another window counts as use: the UI sends
+  its size when its socket opens and again when the user comes back to the terminal, and the
+  agent has the tmux client report it also when it is the same (`resizeClient`). A finger's
+  slide goes in as turns of the wheel (`web/src/lib/touch-scroll.ts`). A tmux server
   reads the config when it starts, so a running sandbox gets a change at its next start.
 - Previews: `http://<port>-<sandbox-id>.localhost:<studio-port>/` is proxied to that guest
   loopback port over a `tcp` stream (`internal/preview`). The guest dials `127.0.0.1`,

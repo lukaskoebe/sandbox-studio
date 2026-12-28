@@ -101,7 +101,7 @@ func HostDiskFree() (uint64, bool) {
 //	GET  /api/e2e/sandboxes/{id}          the guest's recorded State
 //	POST /api/e2e/sandboxes/{id}/connect  {"host": "example.com", "port": 80}: an HTTP request
 //	                                    through the gateway, in the background
-//	PUT  /api/e2e/sandboxes/{id}/ports    {"ports": [3000]}: the listening ports
+//	PUT  /api/e2e/sandboxes/{id}/ports    {"ports": [3000], "names": {"3000": "Shop"}}: the listening ports
 //	PUT  /api/e2e/sandboxes/{id}/forward  {"port": 7878}: the port is what this machine serves on it
 //	PUT  /api/e2e/sandboxes/{id}/disks    {"disks": [{"name": "home", "free": 1, "total": 4}]}: how
 //	                                    full its disks are, in bytes; null is plenty of room
@@ -684,6 +684,21 @@ func (r *Runtime) Control() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// What a background task of a chat's harness has written so far (jobs.go).
+	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/tasks/{task}", func(w http.ResponseWriter, req *http.Request) {
+		g, ok := r.Guest(req.PathValue("id"))
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		var body agentproto.TaskLog
+		if err := json.NewDecoder(io.LimitReader(req.Body, 64<<10)).Decode(&body); err != nil {
+			http.Error(w, "want {output, subagent, cut}", http.StatusBadRequest)
+			return
+		}
+		g.SetTask(req.PathValue("task"), body)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	// A chat's scripted agent sends a session update on its own, such as a background task's.
 	mux.HandleFunc("POST /api/e2e/sandboxes/{id}/acp/{chat}/update", func(w http.ResponseWriter, req *http.Request) {
 		g, ok := r.Guest(req.PathValue("id"))
@@ -709,13 +724,15 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		var body struct {
-			Ports []int `json:"ports"`
+			Ports []int          `json:"ports"`
+			Names map[int]string `json:"names"`
 		}
 		if err := json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&body); err != nil {
 			http.Error(w, "want {ports}", http.StatusBadRequest)
 			return
 		}
 		g.SetPorts(body.Ports)
+		g.SetPortNames(body.Names)
 		writeJSON(w, http.StatusOK, g.State())
 	})
 	mux.HandleFunc("PUT /api/e2e/sandboxes/{id}/forward", func(w http.ResponseWriter, req *http.Request) {

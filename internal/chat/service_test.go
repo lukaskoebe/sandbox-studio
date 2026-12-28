@@ -63,6 +63,17 @@ type fakeGuest struct {
 	// older answers their range reads as a guest from before them does.
 	pics  map[string][]byte
 	older bool
+	// taskLog and taskLogErr answer TaskLog, whose requests taskLogs keeps.
+	taskLog    agentproto.TaskLog
+	taskLogErr error
+	taskLogs   []agentproto.TaskLogRequest
+}
+
+func (g *fakeGuest) TaskLog(_ context.Context, _ string, req agentproto.TaskLogRequest) (agentproto.TaskLog, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.taskLogs = append(g.taskLogs, req)
+	return g.taskLog, g.taskLogErr
 }
 
 func (g *fakeGuest) Disks(context.Context, string) ([]agentproto.Disk, error) {
@@ -667,7 +678,7 @@ func TestChatAuthRequired(t *testing.T) {
 
 // A restart marks running turns interrupted and their chats idle.
 func TestRecoverInterruptsRunningTurns(t *testing.T) {
-	f := newFixture(t, &acptest.Agent{})
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{}}})
 	ctx := context.Background()
 	turn, err := f.s.Store.StartChatTurn(ctx, f.chat.ID, store.OriginChat, "")
 	if err != nil {
@@ -731,7 +742,7 @@ func TestChatDelete(t *testing.T) {
 
 // An integration's note starts the next prompt only, and is marked given once that prompt went out.
 func TestPromptNoteGoesWithTheNextPromptOnce(t *testing.T) {
-	f := newFixture(t, &acptest.Agent{})
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{}}})
 	pending, told := 1, 0
 	f.s.PromptNote = func(_ context.Context, envID, sandboxID, _ string) (string, func(), error) {
 		if envID != f.sb.EnvironmentID || sandboxID != f.sb.ID {
@@ -1109,7 +1120,7 @@ func TestQueuedPromptThatFailsStaysWithItsReason(t *testing.T) {
 
 // A chat deleted while its agent starts doesn't keep the agent.
 func TestDeleteWhileTheAgentStarts(t *testing.T) {
-	f := newFixture(t, &acptest.Agent{})
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{}}})
 	ctx := context.Background()
 	c, err := f.s.Store.Chat(ctx, f.sb.EnvironmentID, f.chat.ID)
 	if err != nil {
@@ -1133,7 +1144,7 @@ func TestDeleteWhileTheAgentStarts(t *testing.T) {
 
 // Stop while the agent starts stops the message before it goes: no turn, the chat idle again.
 func TestStopWhileTheAgentStarts(t *testing.T) {
-	f := newFixture(t, &acptest.Agent{})
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{}}})
 	ctx := context.Background()
 	env := f.sb.EnvironmentID
 	hold := make(chan struct{})
@@ -1682,10 +1693,84 @@ func TestEndBackground(t *testing.T) {
 	f.wait(t, f.send(t, "again").ID)
 }
 
+// A background task's output is read from its computer by the IDs the agent gave, while the agent
+// runs, also once the task ended; where there is none, a note says why.
+func TestTaskOutput(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{}}})
+	ctx, env := context.Background(), f.sb.EnvironmentID
+	f.wait(t, f.send(t, "hi").ID)
+	l := f.s.get(f.chat.ID)
+	update := func(kind, state, runs string) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.backgroundTask(acp.SessionUpdate{Kind: kind, AsyncTaskID: "b1", Name: "Serve the app", State: state, Description: runs})
+	}
+	l.mu.Lock()
+	l.harness = "claude"
+	l.mu.Unlock()
+	update(acp.UpdateAsyncTaskSpawned, "", "")
+	update(acp.UpdateAsyncTaskState, acp.TaskRunning, "npm run dev")
+
+	f.g.mu.Lock()
+	f.g.taskLog = agentproto.TaskLog{Output: "Ready\n", Cut: true}
+	f.g.mu.Unlock()
+	out, err := f.s.TaskOutput(ctx, env, f.chat.ID, "b1")
+	if err != nil || !out.Running || out.Output != "Ready\n" || !out.Cut || out.Note != "" || out.Task.Runs != "npm run dev" || out.Task.Name != "Serve the app" {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if got := f.g.taskLogs; len(got) != 1 || got[0] != (agentproto.TaskLogRequest{Harness: "claude", Session: l.session, Task: "b1"}) {
+		t.Fatalf("asked %+v", got)
+	}
+
+	update(acp.UpdateAsyncTaskState, acp.TaskCompleted, "")
+	if out, err := f.s.TaskOutput(ctx, env, f.chat.ID, "b1"); err != nil || out.Running || out.Output != "Ready\n" {
+		t.Fatalf("ended: %+v %v", out, err)
+	}
+	f.g.mu.Lock()
+	f.g.taskLog = agentproto.TaskLog{Missing: true}
+	f.g.mu.Unlock()
+	if out, err := f.s.TaskOutput(ctx, env, f.chat.ID, "b1"); err != nil || out.Note != "Claude Code keeps no output of this task." {
+		t.Fatalf("missing: %+v %v", out, err)
+	}
+	f.g.mu.Lock()
+	f.g.taskLogErr = errors.New(`unknown stream kind "task-log"`)
+	f.g.mu.Unlock()
+	if out, err := f.s.TaskOutput(ctx, env, f.chat.ID, "b1"); err != nil || !strings.Contains(out.Note, "Restart the computer") {
+		t.Fatalf("an older guest: %+v %v", out, err)
+	}
+	// One the agent never named, another environment's chat, and any once the agent is gone.
+	if _, err := f.s.TaskOutput(ctx, env, f.chat.ID, "../b1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("an unknown task: %v", err)
+	}
+	if _, err := f.s.TaskOutput(ctx, "other", f.chat.ID, "b1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("another environment: %v", err)
+	}
+	if err := f.s.EndBackground(ctx, env, f.chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.TaskOutput(ctx, env, f.chat.ID, "b1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("without its agent: %v", err)
+	}
+}
+
+// Another harness's tasks are only named.
+func TestTaskOutputOfAnotherHarness(t *testing.T) {
+	f := newFixture(t, &acptest.Agent{Turns: []acptest.Turn{{}}})
+	f.wait(t, f.send(t, "hi").ID)
+	l := f.s.get(f.chat.ID)
+	l.mu.Lock()
+	l.backgroundTask(acp.SessionUpdate{Kind: acp.UpdateAsyncTaskSpawned, AsyncTaskID: "b1", Name: "watch"})
+	l.mu.Unlock()
+	out, err := f.s.TaskOutput(context.Background(), f.sb.EnvironmentID, f.chat.ID, "b1")
+	if err != nil || out.Note != "OpenCode doesn't show Studio what its background tasks write." || len(f.g.taskLogs) != 0 {
+		t.Fatalf("%+v %v", out, err)
+	}
+}
+
 // A harness's tasks that end with their agent say whether its computer stopped, and how; so do
 // jobs.
 func TestEndsWithTheComputer(t *testing.T) {
-	for cause, want := range map[string]string{"studio": store.JobEndComputer, "unexpected": store.JobEndUnexpected, "": EndAgent} {
+	for cause, want := range map[string]string{"studio": store.JobEndComputer, "unexpected": store.JobEndUnexpected, "memory": store.JobEndMemory, "": EndAgent} {
 		s := &Service{StopCause: func(context.Context, string, time.Duration) string { return cause }}
 		if got := s.agentEnd("sb1"); got != want {
 			t.Errorf("cause %q: %q, want %q", cause, got, want)
@@ -1698,6 +1783,8 @@ func TestEndsWithTheComputer(t *testing.T) {
 		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndUnexpected, Seconds: 60}: `Claude Code's task "npm run dev" ended because its computer stopped unexpectedly, after 1 min`,
 		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndComputer, Seconds: 60}:   `Claude Code's task "npm run dev" ended as its computer stopped, after 1 min`,
 		{Name: "web", State: store.JobEnded, EndReason: store.JobEndUnexpected, Seconds: 60}:                     "Job web ended because its computer stopped unexpectedly, after 1 min",
+		{Name: "npm run dev", Harness: "claude", State: "ended", EndReason: store.JobEndMemory, Seconds: 60}:     `Claude Code's task "npm run dev" ended because this machine ran out of memory and ended its computer, after 1 min`,
+		{Name: "web", State: store.JobEnded, EndReason: store.JobEndMemory, Seconds: 60}:                         "Job web ended because this machine ran out of memory and ended its computer, after 1 min",
 	} {
 		if got := m.Text(); got != want {
 			t.Errorf("%+v: %q", m, got)

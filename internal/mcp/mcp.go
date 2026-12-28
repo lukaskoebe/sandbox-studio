@@ -87,6 +87,9 @@ type Service struct {
 	Waiters *approvals.Waiters
 	// Presence tells whether the user is there while a teammate works on its own (approvals.Asks).
 	Presence *approvals.Presence
+	// PlainDashes tells whether Studio replaces the em dashes in the calls that write
+	// (package dashes). Nil never does.
+	PlainDashes func(ctx context.Context) bool
 	// Registry searches the MCP Registry; nil has no registry.
 	Registry *Registry
 	// Index reads npm and PyPI releases and GitHub repositories: a release's requirements, and

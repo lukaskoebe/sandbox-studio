@@ -45,13 +45,13 @@ var tierLists = map[remote.Tier][]string{
 		"getMemoryUsage", "lintMemory", "listMemoryRemovals",
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listModelPrices", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
-		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "listJobs", "getJobLog", "listApps", "getApp", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
+		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "getChatTaskOutput", "listJobs", "getJobLog", "listApps", "getApp", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
 		"listForges", "listForgeRepositories",
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserCursors", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
 		// settings and system, as shown
 		"getDoctor", "getHostDisk", "getImageUsage", "getAutostart", "getSSHAccess", "getSSHAgent", "getGitSigning", "getHostGitIdentity", "getTrackers", "getUpdates", "getCurated",
-		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getPreviewSetting", "getNotifyElsewhere",
+		"getOnboarding", "getSetup", "getChatStepsSetting", "getTerminalSetting", "getWritingSetting", "getPreviewSetting", "getNotifyElsewhere",
 		// remote access
 		"getRemoteAccess", "getRemoteUnticked", "listRemoteDevices", "listRemoteLog",
 	},
@@ -99,7 +99,7 @@ var tierLists = map[remote.Tier][]string{
 		// the copy of the Studio repositories, where the user sent it
 		"pushRepositoryCopy",
 		// the UI's own state
-		"setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setPreviewSetting", "checkUpdates",
+		"setOnboarding", "setSetup", "setChatStepsSetting", "setTerminalSetting", "setWritingSetting", "setPreviewSetting", "checkUpdates",
 		// remote access: a device may revoke devices, itself included. Removing a passkey asks
 		// for a passkey check in the handler, unless a device removes its own last one.
 		"revokeRemoteDevice", "revokeAllRemoteDevices", "deleteRemotePasskey",

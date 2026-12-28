@@ -270,7 +270,7 @@ export function CandidateRow({
       }}
       onMouseMove={onHover}
       className={cn(
-        "flex h-7 cursor-default items-center gap-2 px-2.5 font-mono text-caption",
+        "flex h-7 cursor-default items-center gap-2 px-2.5 font-mono text-caption pointer-coarse:h-11",
         active && "bg-muted shadow-[inset_2px_0_0_var(--primary)]"
       )}
     >

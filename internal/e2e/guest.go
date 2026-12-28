@@ -48,20 +48,21 @@ type Guest struct {
 	id  string
 	log *slog.Logger
 
-	mu       sync.Mutex
-	stop     chan struct{} // closed when the current boot ends
-	sess     *yamux.Session
-	egress   runtime.Egress
-	config   *agentproto.Config
-	configs  int
-	home     []string
-	live     map[string]string // the files under ~/studio/live/, as Studio last wrote them
-	sessions map[string]*session
-	buffers  map[string]string // tmux paste buffers, see runTmux
-	clones   []string          // the folders repositories were cloned to, see runGit
-	ports    []int
-	disks    []agentproto.Disk
-	tools    *agentproto.Tools // what it has installed; nil is defaultTools
+	mu        sync.Mutex
+	stop      chan struct{} // closed when the current boot ends
+	sess      *yamux.Session
+	egress    runtime.Egress
+	config    *agentproto.Config
+	configs   int
+	home      []string
+	live      map[string]string // the files under ~/studio/live/, as Studio last wrote them
+	sessions  map[string]*session
+	buffers   map[string]string // tmux paste buffers, see runTmux
+	clones    []string          // the folders repositories were cloned to, see runGit
+	ports     []int
+	portNames map[int]string
+	disks     []agentproto.Disk
+	tools     *agentproto.Tools // what it has installed; nil is defaultTools
 	// claudeAuth is what `claude auth status --text` prints, and claudeOut whether it exits 1
 	// (not signed in); claudeLogouts counts `claude auth logout` runs, signOuts the deletes of
 	// a fork's copy (SetClaudeAuth).
@@ -103,6 +104,8 @@ type Guest struct {
 	// jobs are the agents' jobs of this boot, and jobWatches wake their watch streams (jobs.go).
 	jobs       []*fakeJob
 	jobWatches []chan struct{}
+	// tasks are the outputs of the harnesses' background tasks, by task ID (SetTask).
+	tasks map[string]agentproto.TaskLog
 }
 
 type session struct {
@@ -272,7 +275,7 @@ func (g *Guest) handle(st net.Conn) {
 		g.mu.Lock()
 		ports := make([]agentproto.Port, 0, len(g.ports))
 		for _, p := range g.ports {
-			ports = append(ports, agentproto.Port{Port: p})
+			ports = append(ports, agentproto.Port{Port: p, Name: g.portNames[p]})
 		}
 		for _, j := range g.jobs {
 			if j.State == agentproto.JobRunning && j.port > 0 && !slices.Contains(g.ports, j.port) {
@@ -307,7 +310,7 @@ func (g *Guest) handle(st net.Conn) {
 	case agentproto.KindTools, agentproto.KindHarnessUpdate:
 		err = g.serveTools(st, br, h.Kind)
 	case agentproto.KindPTY:
-		err = g.servePTY(st, br, h.Session)
+		err = g.servePTY(st, br, h)
 	case agentproto.KindTCP:
 		if b, t := g.screencastTab(h.Port); t != nil {
 			err = g.serveScreencast(st, br, b, t)
@@ -348,6 +351,8 @@ func (g *Guest) handle(st net.Conn) {
 		err = g.serveJobStop(st, br)
 	case agentproto.KindJobLog:
 		err = g.serveJobLog(st, br)
+	case agentproto.KindTaskLog:
+		err = g.serveTaskLog(st, br)
 	case agentproto.KindJobWatch:
 		err = g.serveJobWatch(st, br)
 	case agentproto.KindFiles:
@@ -539,9 +544,10 @@ func (p *ptyStream) exit() {
 const prompt = "agent@sandbox:/workspace$ "
 
 // servePTY runs a line-based fake shell: it echoes input, and answers echo, printf, printenv,
-// sleep and exit. Secret placeholders from the last config are its environment, as with the real
+// sleep, stty size and exit. Secret placeholders from the last config are its environment, as with the real
 // agent's profile hook.
-func (g *Guest) servePTY(st net.Conn, br *bufio.Reader, name string) error {
+func (g *Guest) servePTY(st net.Conn, br *bufio.Reader, h agentproto.Header) error {
+	name, size := h.Session, agentproto.Resize{Cols: h.Cols, Rows: h.Rows}
 	if name == "" {
 		name = "main"
 	}
@@ -562,11 +568,17 @@ func (g *Guest) servePTY(st net.Conn, br *bufio.Reader, name string) error {
 		if err != nil {
 			return err
 		}
+		if typ == agentproto.FrameResize {
+			_ = json.Unmarshal(payload, &size)
+		}
 		if typ != agentproto.FrameData {
 			continue
 		}
 		for _, b := range payload {
 			switch {
+			case (b == '\r' || b == '\n') && string(line) == "stty size":
+				line = line[:0]
+				p.write(fmt.Sprintf("\r\n%d %d\r\n%s", size.Rows, size.Cols, prompt))
 			case b == '\r' || b == '\n':
 				p.write("\r\n")
 				out, exit := g.shell(string(line))
@@ -891,6 +903,13 @@ func (g *Guest) Forward(port int, addr string) {
 	if !slices.Contains(g.ports, port) {
 		g.ports = append(g.ports, port)
 	}
+}
+
+// SetPortNames sets what the teammate calls its ports, as studio preview name does.
+func (g *Guest) SetPortNames(names map[int]string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.portNames = names
 }
 
 // SetPorts replaces the ports the guest reports as listening.

@@ -684,10 +684,14 @@ function ComputerCard({
         <span className="min-w-0 truncate text-xs text-muted-foreground">
           {starting ? (
             "Its terminals open once it is up"
-          ) : forkOf ? (
+          ) : forkOf && !c.stopReason ? (
             <>
               A fork of <span className="font-mono">{forkOf}</span>
             </>
+          ) : c.stopReason === "memory" ? (
+            "Ended: this machine ran out of memory"
+          ) : c.stopReason ? (
+            "Stopped unexpectedly"
           ) : (
             "Its workspace, home and Docker images are kept"
           )}

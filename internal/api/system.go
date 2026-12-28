@@ -258,6 +258,7 @@ func (s *Server) registerSystem(api huma.API) {
 	s.registerImages(api)
 	s.registerPreviewSetting(api)
 	s.registerChatStepsSetting(api)
+	s.registerWritingSetting(api)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "shutdown", Method: http.MethodPost, Path: "/api/system/shutdown", Tags: []string{"system"}, DefaultStatus: http.StatusAccepted,
@@ -383,6 +384,22 @@ func (s *Server) registerChatStepsSetting(api huma.API) {
 			err = s.Store.SetSetting(ctx, settingChatSteps, raw)
 		}
 		return &struct{ Body ChatStepsSetting }{in.Body}, apiError(err)
+	})
+}
+
+func (s *Server) registerWritingSetting(api huma.API) {
+	huma.Register(api, huma.Operation{
+		OperationID: "getWritingSetting", Method: http.MethodGet, Path: "/api/system/writing", Tags: []string{"system"},
+	}, func(ctx context.Context, _ *struct{}) (*struct{ Body sandboxes.WritingSetting }, error) {
+		ws, err := sandboxes.ReadWritingSetting(ctx, s.Store)
+		return &struct{ Body sandboxes.WritingSetting }{ws}, apiError(err)
+	})
+	huma.Register(api, huma.Operation{
+		OperationID: "setWritingSetting", Method: http.MethodPut, Path: "/api/system/writing", Tags: []string{"system"},
+		Summary: "Replace em dashes in what teammates write, or leave them",
+	}, func(ctx context.Context, in *struct{ Body sandboxes.WritingSetting }) (*struct{ Body sandboxes.WritingSetting }, error) {
+		err := s.Sandboxes.SetWritingSetting(ctx, in.Body)
+		return &struct{ Body sandboxes.WritingSetting }{in.Body}, apiError(err)
 	})
 }
 

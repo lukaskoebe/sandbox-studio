@@ -87,6 +87,7 @@ const (
 	// with its process.
 	TaskBackground = "background"
 
+	TaskRunning   = "running"
 	TaskCompleted = "completed"
 	TaskFailed    = "failed"
 	TaskStopped   = "stopped"

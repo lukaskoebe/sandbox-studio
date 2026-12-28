@@ -149,6 +149,7 @@ func (s *Service) notifyApprovals(envID string) {
 // approval, and waits until the user decides or the turn ends. There is no timeout: the
 // agent is blocked, not a client that gives up.
 func (l *live) RequestPermission(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	req.ToolCall.Title = callTitle(req.ToolCall.Title, req.ToolCall.Kind, req.ToolCall.RawInput, req.ToolCall.Locations, true)
 	tc := req.ToolCall
 	input, clipped := permissionInput(tc)
 	tc.RawInput = nil

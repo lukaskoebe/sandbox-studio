@@ -261,7 +261,10 @@ type Decision struct {
 
 // PullRequestChoice is whether approving a push opens its pull request too.
 type PullRequestChoice struct {
-	Open bool `json:"open"`
+	Open  bool    `json:"open"`
+	Title string  `json:"title,omitempty"`
+	Body  *string `json:"body,omitempty"`
+	Base  string  `json:"base,omitempty"`
 }
 
 // decisionFor is the decide call a key of a network card makes, with the card's choice. A

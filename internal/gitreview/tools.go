@@ -132,12 +132,17 @@ func (s *Service) toolPullRequestStatus(ctx context.Context, sb store.Sandbox, p
 			s.Told(ctx, proposed.PRApprovalID)
 		}
 	}
+	// One the agent wrote for its newest push is on that push's card.
+	if waits := s.writtenWaits(ctx, *newest); waits != nil {
+		pr = waits
+	}
 	return map[string]any{"branch": branch, "forge": newest.ForgeName, "repository": repoPath(*newest),
 		"pushState": newest.State, "pullRequest": pr}, nil
 }
 
-// toolPullRequestCreate proposes the pull request of the newest push of a branch, which went
-// to the forge, as a git.pr approval: the card a push's pull request is proposed on.
+// toolPullRequestCreate proposes the pull request of the newest push of a branch: on the push's
+// own card while that waits (proposeWithPush), and once the push went to the forge as a git.pr
+// approval.
 func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, params json.RawMessage) (any, error) {
 	s.httpClient()
 	var in struct {
@@ -188,7 +193,14 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 	}
 	switch p.State {
 	case store.PushPending:
-		return nil, integrations.ToolError("your push of %s waits for the user's review; the reviewer can open its pull request while approving it, or ask again once `studio git pushes` says pushed", branch)
+		if len(files) > 0 {
+			return nil, integrations.ToolError("your push of %s waits for the user's review: propose its pull request without pictures, or with them once `studio git pushes` says pushed", branch)
+		}
+		pr, err := s.proposeWithPush(ctx, sb, p, PullRequest{Head: branch, Base: strings.TrimSpace(in.Base), Title: truncate(title, 200), Body: body})
+		if err != nil {
+			return nil, err
+		}
+		return answer(pr), nil
 	case store.PushPushed:
 	default:
 		return nil, integrations.ToolError("your newest push of %s is %s, not on the forge; push it again first", branch, p.State)

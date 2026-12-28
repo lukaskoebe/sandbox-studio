@@ -167,6 +167,27 @@ func (s *Server) registerJobs(api huma.API) {
 		return nil, apiError(chats.EndBackground(ctx, in.Env, in.Chat))
 	})
 
+	type taskIn struct {
+		Env  string `path:"env" doc:"Environment ID"`
+		Chat string `path:"chat" doc:"Chat ID"`
+		Task string `path:"task" doc:"The background task's ID, as the harness names it"`
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "getChatTaskOutput", Method: http.MethodGet, Path: "/api/environments/{env}/chats/{chat}/background/{task}/output", Tags: tags,
+		Description: "The output so far of a background task the chat's harness reports, from its computer: what a command wrote, or a " +
+			"subagent's messages and the tools it ran. A note says why there is none. 404 once the agent that ran it stopped.",
+	}, func(ctx context.Context, in *taskIn) (*struct{ Body chat.TaskOutput }, error) {
+		chats, err := s.chats()
+		if err != nil {
+			return nil, err
+		}
+		out, err := chats.TaskOutput(ctx, in.Env, in.Chat, in.Task)
+		if err != nil {
+			return nil, apiError(err)
+		}
+		return &struct{ Body chat.TaskOutput }{out}, nil
+	})
+
 	type listIn struct {
 		Env       string `path:"env" doc:"Environment ID"`
 		SandboxID string `query:"sandboxId" doc:"Only this computer's"`
