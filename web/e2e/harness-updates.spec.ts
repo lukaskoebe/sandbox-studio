@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test"
+
 import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
 
 // The fake upstream stands in for npm and GitHub: Claude Code 2.1.340 and OpenCode 2.5.0 came out
@@ -7,6 +9,33 @@ const updates = "/api/system/harness-updates"
 
 const setMode = (api: Api, mode: "off" | "tell" | "install") =>
   api.json("PUT", updates, { mode })
+
+/** Pictures of the page wide in light and dark, and on a phone, where nothing overflows. */
+async function look(page: Page, name: string, phone = true) {
+  for (const [width, scheme] of [
+    [390, "dark"],
+    [1280, "dark"],
+    [1280, "light"],
+  ] as const) {
+    // A phone's layout takes the place of the page, and of a dialog on it.
+    if (width === 390 && !phone) continue
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width, height: 800 })
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      )
+      .toBeLessThanOrEqual(0)
+    await page.screenshot({
+      path: test.info().outputPath(`${name}-${width}-${scheme}.png`),
+      animations: "disabled",
+    })
+  }
+}
 
 /** A teammate on an Anthropic key, whose provider is named as other specs name theirs. */
 async function agent(api: Api, env: string, harness: string) {
@@ -49,11 +78,15 @@ test("coding agents: Studio tells of a new version, keeps one, and installs it w
   const line = row.getByRole("listitem").filter({ hasText: name })
   await expect(line).toContainText("Claude Code 2.1.325", { timeout: 15_000 })
 
+  await line.scrollIntoViewIfNeeded()
+  await look(page, "updates-settings")
+
   // Home has a line about it until it's dismissed.
   await page.goto(`/e/${env}`)
   const release = page.getByRole("region", { name: "Claude Code release" })
   await expect(release).toContainText("2.1.340 is out")
   await expect(release.getByRole("link", { name })).toBeVisible()
+  await look(page, "updates-home")
   await release.getByRole("button", { name: "Dismiss" }).click()
   await expect(release).toBeHidden()
 
@@ -70,6 +103,7 @@ test("coding agents: Studio tells of a new version, keeps one, and installs it w
   const keep = dialog.getByRole("switch", { name: "Keep this version" })
   await keep.click()
   await expect(keep).toBeChecked()
+  await look(page, "updates-dialog", false)
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(harnesses).toContainText("This computer keeps its version.")
   await setMode(api, "install")
@@ -120,6 +154,7 @@ test("coding agents: a version that doesn't work is put back, and Home says so",
     `OpenCode 2.5.0 didn't work on ${name}, so Studio put 2.4.5 back and skips this version.`,
     { timeout: 45_000 }
   )
+  await look(page, "updates-failed")
   const tools = (await api.json<{
     harnesses: { harness: string; version: string }[]
   }>("GET", `/api/environments/${env}/sandboxes/${id}/tools`))!
