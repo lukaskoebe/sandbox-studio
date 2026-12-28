@@ -77,8 +77,8 @@ type Service struct {
 	Releases  Releases
 	Computers Computers
 	Chats     Chats
-	// Launch plans a chat's agent in a computer (api.Server.ChatLaunch).
-	Launch func(ctx context.Context, sb store.Sandbox) (chat.Launch, error)
+	// Launch plans the agent of a chat on harness in a computer (api.Server.HarnessLaunch).
+	Launch func(ctx context.Context, sb store.Sandbox, harness string) (chat.Launch, error)
 	Bus    *events.Bus
 	Log    *slog.Logger
 	Pace   Pace             // DefaultPace when zero
@@ -218,14 +218,14 @@ func (s *Service) Connected(id string) {
 	s.wake()
 }
 
-// agents are the harnesses Studio updates in computer sb: its teammate's. Others in the computer
+// agents are the harnesses Studio updates in computer sb: those its teammate runs on. Others in the computer
 // can't be tried, as they aren't set up. A terminal-only teammate's Claude Code updates itself.
 func (s *Service) agents(ctx context.Context, sb store.Sandbox) []string {
 	if !sandboxes.Public(sb) || sb.TeammateID == "" {
 		return nil
 	}
 	t, err := s.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
-	if err != nil || !slices.Contains(agentproto.UpdatableHarnesses, t.Harness) {
+	if err != nil {
 		return nil
 	}
 	if t.ProviderID != "" {
@@ -233,7 +233,11 @@ func (s *Service) agents(ctx context.Context, sb store.Sandbox) []string {
 			return nil
 		}
 	}
-	return []string{t.Harness}
+	runs := []string{t.Harness}
+	for _, h := range t.Harnesses {
+		runs = append(runs, h.Harness)
+	}
+	return slices.DeleteFunc(slices.Clone(agentproto.UpdatableHarnesses), func(h string) bool { return !slices.Contains(runs, h) })
 }
 
 // Pass looks for releases when that is due and at each running computer, and updates at most one.
@@ -610,10 +614,10 @@ func (s *Service) busy(ctx context.Context, sb store.Sandbox, harness string) (s
 // launch plans the chat agent that tries harness in sb. ok is false, with why, when none can start,
 // as while the provider needs a sign-in or the teammate runs on its fallback.
 func (s *Service) launch(ctx context.Context, sb store.Sandbox, harness string) (l chat.Launch, ok bool, why string) {
-	if len(s.agents(ctx, sb)) == 0 {
-		return l, false, "the computer has no teammate that chats."
+	if !slices.Contains(s.agents(ctx, sb), harness) {
+		return l, false, "the computer's teammate has no chats on it."
 	}
-	l, err := s.Launch(ctx, sb)
+	l, err := s.Launch(ctx, sb, harness)
 	switch {
 	case err != nil:
 		return l, false, err.Error()

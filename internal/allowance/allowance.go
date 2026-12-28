@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,9 @@ type Watch struct {
 	Store *store.Store
 	Log   *slog.Logger
 	Now   func() time.Time // nil means time.Now
+	// Running lists the providers of a sandbox's running chat agents, the last used first
+	// (chat.Service.Providers): whose answer it is when its teammate has several of one host.
+	Running func(sandboxID string) []string
 
 	mu   sync.Mutex
 	seen map[string]time.Time // each provider's last answer since Studio started
@@ -63,15 +67,12 @@ func (w *Watch) Answered(sb store.Sandbox, host string, h http.Header) {
 
 func (w *Watch) count(ctx context.Context, sb store.Sandbox, host string, used float64, resets time.Time) error {
 	tm, err := w.Store.Teammate(ctx, sb.EnvironmentID, sb.TeammateID)
-	if err != nil || tm.ProviderID == "" {
-		return err
-	}
-	p, err := w.Store.Provider(ctx, sb.EnvironmentID, tm.ProviderID)
 	if err != nil {
 		return err
 	}
-	if !Subscription(p.Kind) || teammates.HostOf(p.Kind) != host {
-		return nil // its fallback's, say
+	p, ok, err := w.answers(ctx, sb, tm, host)
+	if err != nil || !ok {
+		return err // its fallback's, say
 	}
 	now := time.Now()
 	if w.Now != nil {
@@ -129,6 +130,31 @@ func (w *Watch) count(ctx context.Context, sb store.Sandbox, host string, used f
 		part = used // the first of a new week
 	}
 	return w.Store.SetProviderWeek(ctx, p.ID, week, tm.ID, part)
+}
+
+// answers is the subscription of tm's that host answers for in sb.
+func (w *Watch) answers(ctx context.Context, sb store.Sandbox, tm store.Teammate, host string) (store.Provider, bool, error) {
+	var mine []store.Provider
+	for _, id := range tm.Providers() {
+		p, err := w.Store.Provider(ctx, sb.EnvironmentID, id)
+		if err != nil {
+			return p, false, err
+		}
+		if Subscription(p.Kind) && teammates.HostOf(p.Kind) == host {
+			mine = append(mine, p)
+		}
+	}
+	if len(mine) == 0 {
+		return store.Provider{}, false, nil
+	}
+	if len(mine) > 1 && w.Running != nil {
+		for _, id := range w.Running(sb.ID) {
+			if i := slices.IndexFunc(mine, func(p store.Provider) bool { return p.ID == id }); i >= 0 {
+				return mine[i], true, nil
+			}
+		}
+	}
+	return mine[0], true, nil
 }
 
 // Subscription reports whether a provider of kind is a subscription whose answers say how much

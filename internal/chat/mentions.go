@@ -157,7 +157,7 @@ func (s *Service) mentionedChat(ctx context.Context, from, c store.Chat, m Menti
 }
 
 // injectedContext is what Studio added to a message, not what the user wrote.
-var injectedContext = regexp.MustCompile(`(?s)<studio-(memory|chat)>.*?</studio-(memory|chat)>`)
+var injectedContext = regexp.MustCompile(`(?s)<studio-(memory|chat|handoff)>.*?</studio-(memory|chat|handoff)>`)
 
 // chatDigest condenses a chat's items as "user:" and "assistant:" lines, continuation lines
 // indented: the messages in full, each tool call, question and ask as one line, thoughts and

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Teammates run on several agents.** A teammate can also run on other agents, such as Codex beside
+  Claude Code, each with its own provider and models (**Settings → Model → Also runs on**). A thread
+  picks one in its model menu. An open thread can move to another agent and back: the next message
+  brings along what the new agent missed, and the thread shows where it moved. Check-ins, scheduled
+  tasks and the terminal stay on the teammate's own agent.
 - **Files on a phone.** The folders fill the screen, in rows large enough to tap, and an open file has
   a way back to them. Long lines wrap; **Wrap long lines** turns that on or off on any screen.
 - **Terminals on a phone.** A finger scrolls them. A terminal open on several screens takes the size of
@@ -28,6 +33,8 @@
 - **Updating Claude Code, Codex or OpenCode in a computer reaches its running chats**, each once its turn
   has ended. Codex's background server no longer stays on the old version, and **Tools** says which
   older version still runs.
+- **Fixed:** after a teammate changed its agent but kept its provider, an open thread could go on with the
+  old one. Memory sessions name the agent they really ran on.
 - **Fixed:** opening another version of an artifact could keep showing the notice that the version
   before had left its page. Versions made within the same second are in their order.
 - **The desktop app says when Studio was updated** and offers to reload, as the browser does, instead of

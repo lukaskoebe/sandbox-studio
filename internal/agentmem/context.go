@@ -14,6 +14,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/memory"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 	"github.com/lukaskoebe/sandbox-studio/internal/untrusted"
 )
 
@@ -43,6 +44,14 @@ const (
 	closeTag = "</studio-memory>"
 )
 
+// hookHarness is the harness whose hook ev is. The guest names it, so only a known one counts.
+func hookHarness(c caller, ev agenthook.Event) string {
+	if slices.Contains([]string{teammates.HarnessOpenCode, teammates.HarnessClaude, teammates.HarnessCodex}, ev.Harness) {
+		return ev.Harness
+	}
+	return c.teammate.Harness
+}
+
 func (s *Service) hook(ctx context.Context, c caller, ev agenthook.Event) (agenthook.Result, error) {
 	res := agenthook.Result{Event: ev.Event}
 	if strings.HasPrefix(ev.Chat, agentproto.CheckChat) {
@@ -55,7 +64,7 @@ func (s *Service) hook(ctx context.Context, c caller, ev agenthook.Event) (agent
 	if ev.Event == agenthook.SessionStart {
 		remote = agenthook.NormalizeRemote("https://" + ev.GitRemote) // re-normalized: the guest is not trusted
 	}
-	se, err := s.session(ctx, c, ev.SessionID, remote)
+	se, err := s.session(ctx, c, hookHarness(c, ev), ev.SessionID, remote)
 	if err != nil {
 		return res, err
 	}

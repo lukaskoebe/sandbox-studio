@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/acp"
@@ -167,7 +168,7 @@ func withoutImages(blocks []acp.ContentBlock) []acp.ContentBlock {
 	return out
 }
 
-// Stalled ends the turns of a sandbox's chats whose agent said nothing for at least quiet,
+// Stalled ends the turns of a sandbox's chats on their teammate's default whose agent said nothing for at least quiet,
 // though it goes on trying its model: they go on with the fallback. text says what failed.
 func (s *Service) Stalled(sandboxID string, quiet time.Duration, text string) {
 	s.mu.Lock()
@@ -181,7 +182,7 @@ func (s *Service) Stalled(sandboxID string, quiet time.Duration, text string) {
 	for _, l := range list {
 		l.mu.Lock()
 		r := l.turn
-		waits := r != nil && !r.ended && !r.settled && !r.cancelled && !r.own && !l.fallback && r.stall == "" &&
+		waits := r != nil && !r.ended && !r.settled && !r.cancelled && !r.own && !l.fallback && l.launched.HarnessID == "" && r.stall == "" &&
 			!r.f.busy() && len(l.asks) == 0 && time.Since(r.updated) >= quiet
 		if waits {
 			r.stall = text
@@ -206,13 +207,59 @@ func (s *Service) Stalled(sandboxID string, quiet time.Duration, text string) {
 	}
 }
 
-// onProvider makes the chat's running agent one of the launch's provider: another provider's is
+// sameAgent says whether an agent started with a can go on with b: a session only changes its model
+// and thinking level in place.
+func sameAgent(a, b Launch) bool {
+	name := func(l Launch) string {
+		if l.Harness == nil {
+			return ""
+		}
+		return l.Harness.Name()
+	}
+	return a.Provider == b.Provider && a.HarnessID == b.HarnessID && name(a) == name(b)
+}
+
+// Providers lists the providers of the sandbox's running agents, the last used first.
+func (s *Service) Providers(sandboxID string) []string {
+	type agent struct {
+		provider string
+		used     time.Time
+	}
+	s.mu.Lock()
+	var all []*live
+	for _, l := range s.live {
+		if l.sandboxID == sandboxID {
+			all = append(all, l)
+		}
+	}
+	s.mu.Unlock()
+	agents := make([]agent, 0, len(all))
+	for _, l := range all {
+		l.mu.Lock()
+		a := agent{l.provider, l.used}
+		if l.turn != nil {
+			a.used = l.turn.updated
+		}
+		l.mu.Unlock()
+		agents = append(agents, a)
+	}
+	slices.SortFunc(agents, func(a, b agent) int { return b.used.Compare(a.used) })
+	out := []string{}
+	for _, a := range agents {
+		if !slices.Contains(out, a.provider) {
+			out = append(out, a.provider)
+		}
+	}
+	return out
+}
+
+// onLaunch makes the chat's running agent one of the launch's harness and provider: another's is
 // stopped, and the next start resumes the session. One whose own background tasks still run
 // stays as it is until they ended, as they would end with it; what it was launched with is
 // returned then.
-func (s *Service) onProvider(ctx context.Context, c store.Chat, launch Launch) Launch {
+func (s *Service) onLaunch(ctx context.Context, c store.Chat, launch Launch) Launch {
 	l := s.get(c.ID)
-	if l == nil || isClosed(l.conn) || l.provider == launch.Provider {
+	if l == nil || isClosed(l.conn) || l.provider == launch.Provider && l.harness == launch.Harness.Name() {
 		if l != nil {
 			l.mu.Lock()
 			l.fallback = launch.Fallback
@@ -221,7 +268,7 @@ func (s *Service) onProvider(ctx context.Context, c store.Chat, launch Launch) L
 		return launch
 	}
 	l.mu.Lock()
-	keep := len(l.background) > 0 && !launch.Fallback
+	keep := len(l.background) > 0 && !launch.Fallback && l.harness == launch.Harness.Name()
 	l.mu.Unlock()
 	if keep {
 		return l.launched

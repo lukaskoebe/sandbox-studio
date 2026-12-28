@@ -613,7 +613,14 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	integs = append(integs, mcpServers)
 	answers := &fallback.Watch{}                   // which AI providers are at a limit or down, by what they answer
 	weeks := &allowance.Watch{Store: st, Log: log} // how much of their week the subscriptions used
-	transfers := &sandboxes.Transfers{}            // archives source VMs upload when a copy moves their disks
+	var chatting atomic.Pointer[chat.Service]      // the chats, which come later
+	weeks.Running = func(sandboxID string) []string {
+		if chats := chatting.Load(); chats != nil {
+			return chats.Providers(sandboxID)
+		}
+		return nil
+	}
+	transfers := &sandboxes.Transfers{} // archives source VMs upload when a copy moves their disks
 	gw := &gateway.Gateway{
 		Addr: gatewayAddr, Key: key, Policy: engine, Sandbox: st.LookupSandbox,
 		Resolvers: resolvers, Conns: conns, Records: records, Log: log, CA: authority, Secrets: vault, Caddy: caddy,
@@ -973,6 +980,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 		bus.Publish(events.Event{Topic: events.TopicTeammates, EnvironmentID: envID})
 		bus.Publish(events.Event{Topic: events.TopicSecrets, EnvironmentID: envID})
 	}
+	logins.Running = chats.Providers
+	chatting.Store(chats)
 	go logins.Run(ctx)
 	// Automatic updates restart Studio: run ends, and main starts the new binary.
 	var restarting atomic.Bool
@@ -1039,9 +1048,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	chats.Fallback, chats.Relaunch = apiServer.FallBack, apiServer.ChatRelaunch
 	go beats.Run(ctx)
 	harnessUpdater.Chats = chats
-	harnessUpdater.Launch = func(ctx context.Context, sb store.Sandbox) (chat.Launch, error) {
-		return apiServer.ChatLaunch(ctx, sb, "")
-	}
+	harnessUpdater.Launch = apiServer.HarnessLaunch
 	go harnessUpdater.Run(ctx)
 	// Lead writes each environment's day at its time, from what Studio records (docs/lead.md).
 	apiServer.Lead = &lead.Service{Store: st, AgentMem: agentMem, Keys: vault, Utility: leadUtility(agentMem.Utility), Bus: bus,

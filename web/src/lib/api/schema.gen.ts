@@ -652,7 +652,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets the model the chat runs on from its next message: its teammate's default or one of the models it also offers. The agent switches its session when that message goes; an agent that can't refuses the message with 409. The terminal, check-ins and scheduled runs keep the default. */
+        /** @description Sets the model the chat runs on from its next message: its teammate's default or one of the models it also offers. The agent switches its session when that message goes; an agent that can't refuses the message with 409. harnessId moves the chat to another of its teammate's harnesses: one of another agent gets a session of its own, and the next message tells it the conversation so far, condensed; going back resumes the old one. 409 while a turn runs, or background tasks of the agent it leaves. The terminal, check-ins and scheduled runs keep the default. */
         put: operations["setChatModel"];
         post?: never;
         delete?: never;
@@ -4255,7 +4255,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied. */
+        /** @description Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen, and what it also runs on is left out. Sandboxes, chats, memory, secrets and provider keys are not copied. */
         post: operations["copyTeammate"];
         delete?: never;
         options?: never;
@@ -7475,6 +7475,8 @@ export interface components {
             effort?: "low" | "medium" | "high" | "xhigh" | "max";
             environmentId: string;
             harness: string;
+            /** @description Which of the teammate's harnesses the chat runs on; absent for its default */
+            harnessId?: string;
             heartbeat: boolean;
             id: string;
             /** @description The model the chat runs on from its next message; empty is the teammate's default */
@@ -9027,6 +9029,14 @@ export interface components {
             /** @enum {string} */
             type: "file" | "dir" | "symlink" | "other";
         };
+        FileHarness: {
+            /** @enum {string} */
+            harness: "opencode" | "claude" | "codex";
+            model?: string;
+            /** @description Models also offered in chats on it */
+            models?: string[] | null;
+            provider: string;
+        };
         FileIndex: {
             /** @description Those git reports changed or untracked */
             changed: string[] | null;
@@ -9116,6 +9126,8 @@ export interface components {
             gitName?: string;
             /** @enum {string} */
             harness: "opencode" | "claude" | "codex";
+            /** @description What it also runs on, which a chat picks */
+            harnesses?: components["schemas"]["FileHarness"][] | null;
             model?: string;
             /** @description Models also offered in chats */
             models?: string[] | null;
@@ -11514,7 +11526,9 @@ export interface components {
             want: string;
         };
         ModelInBody: {
-            /** @description One of the models the chat's teammate offers; empty for its default */
+            /** @description Which of the teammate's harnesses the chat runs on, empty for its default; omitted, it stays on the one it is on */
+            harnessId?: string;
+            /** @description One of the models the chat's teammate offers on that harness; empty for its default */
             model: string;
         };
         ModelPrice: {
@@ -11618,9 +11632,11 @@ export interface components {
             effort?: "low" | "medium" | "high" | "xhigh" | "max";
             /** @description The approval of a git push, pull request or review in the chat's sandbox the text tells the agent about, as from POST …/approvals/{id}/feedback with preview: once it went, that push isn't told again */
             feedbackFor?: string;
+            /** @description Which of the teammate's harnesses the chat runs on, whose models model picks from; omitted for its default */
+            harnessId?: string;
             /** @description Files of the workspace the text names as @path, and other chats of the environment it names as @"title" (at most 5); the agent gets a link to each file and each chat's conversation, condensed */
             mentions?: components["schemas"]["Mention"][] | null;
-            /** @description One of the models the sandbox's teammate offers; omitted for its default */
+            /** @description One of the models the sandbox's teammate offers on that harness; omitted for its default */
             model?: string;
             text?: string;
         };
@@ -11641,6 +11657,8 @@ export interface components {
             gitName?: string;
             /** @enum {string} */
             harness: "opencode" | "claude" | "codex";
+            /** @description What the teammate also runs on, which a chat picks; omitted, an update keeps them. A provider that signs in inside the computer's terminal can't be one, and its teammates have none */
+            harnesses?: components["schemas"]["TeammateHarnessInput"][] | null;
             /** @description The default model. Required for API-key providers; defaults to the model of an OpenAI-compatible provider */
             model?: string;
             /** @description Models also offered in chats besides the default; each chat picks one */
@@ -14872,6 +14890,8 @@ export interface components {
             gitName: string;
             /** @enum {string} */
             harness: "opencode" | "claude" | "codex";
+            /** @description What the teammate also runs on: each an agent with its provider and models, which a chat picks. Its own harness, provider and model stay the default, which the terminal, check-ins, scheduled runs and other teammates' questions use */
+            harnesses: components["schemas"]["TeammateHarness"][] | null;
             heartbeat?: components["schemas"]["Heartbeat"];
             id: string;
             /** @description The teammate's memory is consolidated every night and after 25 new facts; Dream now works either way */
@@ -14946,6 +14966,27 @@ export interface components {
             text: string;
             tier: string;
         };
+        TeammateHarness: {
+            /** @enum {string} */
+            harness: "opencode" | "claude" | "codex";
+            id: string;
+            /** @description The model a chat on it starts with; empty lets the harness pick */
+            model: string;
+            /** @description The models also offered in chats on it */
+            models: string[] | null;
+            providerId: string;
+        };
+        TeammateHarnessInput: {
+            /** @enum {string} */
+            harness: "opencode" | "claude" | "codex";
+            /** @description The one to change, whose chats stay on it; omitted, the one of that harness and provider, or a new one */
+            id?: string;
+            /** @description The model its chats start on, as the teammate's */
+            model?: string;
+            /** @description Models also offered in chats on it */
+            models?: string[] | null;
+            providerId: string;
+        };
         TeammateInput: {
             /**
              * @description The scope the approval cards for this teammate's sandboxes preselect for new rules
@@ -14961,6 +15002,8 @@ export interface components {
             gitName?: string;
             /** @enum {string} */
             harness: "opencode" | "claude" | "codex";
+            /** @description What the teammate also runs on, which a chat picks; omitted, an update keeps them. A provider that signs in inside the computer's terminal can't be one, and its teammates have none */
+            harnesses?: components["schemas"]["TeammateHarnessInput"][] | null;
             /** @description The default model. Required for API-key providers; defaults to the model of an OpenAI-compatible provider */
             model?: string;
             /** @description Models also offered in chats besides the default; each chat picks one */
@@ -15335,6 +15378,8 @@ export interface components {
             chatId: string;
             /** Format: date-time */
             endedAt?: string;
+            /** @description The harness the turn ran on */
+            harness?: string;
             id: string;
             /** @description The model the turn was sent with; empty when Studio doesn't know it, such as in the terminal */
             model?: string;

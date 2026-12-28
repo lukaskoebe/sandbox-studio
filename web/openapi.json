@@ -2689,6 +2689,10 @@
           "harness": {
             "type": "string"
           },
+          "harnessId": {
+            "description": "Which of the teammate's harnesses the chat runs on; absent for its default",
+            "type": "string"
+          },
           "heartbeat": {
             "type": "boolean"
           },
@@ -6796,6 +6800,44 @@
         ],
         "type": "object"
       },
+      "FileHarness": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "enum": [
+              "opencode",
+              "claude",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "models": {
+            "description": "Models also offered in chats on it",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "provider": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "provider"
+        ],
+        "type": "object"
+      },
       "FileIndex": {
         "additionalProperties": false,
         "properties": {
@@ -7122,6 +7164,17 @@
               "codex"
             ],
             "type": "string"
+          },
+          "harnesses": {
+            "description": "What it also runs on, which a chat picks",
+            "items": {
+              "$ref": "#/components/schemas/FileHarness"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "model": {
             "maxLength": 128,
@@ -13646,8 +13699,13 @@
       "ModelInBody": {
         "additionalProperties": false,
         "properties": {
+          "harnessId": {
+            "description": "Which of the teammate's harnesses the chat runs on, empty for its default; omitted, it stays on the one it is on",
+            "maxLength": 64,
+            "type": "string"
+          },
           "model": {
-            "description": "One of the models the chat's teammate offers; empty for its default",
+            "description": "One of the models the chat's teammate offers on that harness; empty for its default",
             "maxLength": 128,
             "type": "string"
           }
@@ -13951,6 +14009,11 @@
             "maxLength": 64,
             "type": "string"
           },
+          "harnessId": {
+            "description": "Which of the teammate's harnesses the chat runs on, whose models model picks from; omitted for its default",
+            "maxLength": 64,
+            "type": "string"
+          },
           "mentions": {
             "description": "Files of the workspace the text names as @path, and other chats of the environment it names as @\"title\" (at most 5); the agent gets a link to each file and each chat's conversation, condensed",
             "items": {
@@ -13963,7 +14026,7 @@
             ]
           },
           "model": {
-            "description": "One of the models the sandbox's teammate offers; omitted for its default",
+            "description": "One of the models the sandbox's teammate offers on that harness; omitted for its default",
             "maxLength": 128,
             "type": "string"
           },
@@ -14013,6 +14076,17 @@
               "codex"
             ],
             "type": "string"
+          },
+          "harnesses": {
+            "description": "What the teammate also runs on, which a chat picks; omitted, an update keeps them. A provider that signs in inside the computer's terminal can't be one, and its teammates have none",
+            "items": {
+              "$ref": "#/components/schemas/TeammateHarnessInput"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "model": {
             "description": "The default model. Required for API-key providers; defaults to the model of an OpenAI-compatible provider",
@@ -22833,6 +22907,16 @@
             ],
             "type": "string"
           },
+          "harnesses": {
+            "description": "What the teammate also runs on: each an agent with its provider and models, which a chat picks. Its own harness, provider and model stay the default, which the terminal, check-ins, scheduled runs and other teammates' questions use",
+            "items": {
+              "$ref": "#/components/schemas/TeammateHarness"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "heartbeat": {
             "$ref": "#/components/schemas/Heartbeat"
           },
@@ -22941,6 +23025,7 @@
           "providerId",
           "model",
           "models",
+          "harnesses",
           "effort",
           "gitName",
           "gitEmail",
@@ -23054,6 +23139,90 @@
         ],
         "type": "object"
       },
+      "TeammateHarness": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "enum": [
+              "opencode",
+              "claude",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "description": "The model a chat on it starts with; empty lets the harness pick",
+            "type": "string"
+          },
+          "models": {
+            "description": "The models also offered in chats on it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "providerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "harness",
+          "providerId",
+          "model",
+          "models"
+        ],
+        "type": "object"
+      },
+      "TeammateHarnessInput": {
+        "additionalProperties": false,
+        "properties": {
+          "harness": {
+            "enum": [
+              "opencode",
+              "claude",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "The one to change, whose chats stay on it; omitted, the one of that harness and provider, or a new one",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "model": {
+            "description": "The model its chats start on, as the teammate's",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "models": {
+            "description": "Models also offered in chats on it",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "providerId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "harness",
+          "providerId"
+        ],
+        "type": "object"
+      },
       "TeammateInput": {
         "additionalProperties": false,
         "properties": {
@@ -23089,6 +23258,17 @@
               "codex"
             ],
             "type": "string"
+          },
+          "harnesses": {
+            "description": "What the teammate also runs on, which a chat picks; omitted, an update keeps them. A provider that signs in inside the computer's terminal can't be one, and its teammates have none",
+            "items": {
+              "$ref": "#/components/schemas/TeammateHarnessInput"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "model": {
             "description": "The default model. Required for API-key providers; defaults to the model of an OpenAI-compatible provider",
@@ -24177,6 +24357,10 @@
           },
           "endedAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "harness": {
+            "description": "The harness the turn ran on",
             "type": "string"
           },
           "id": {
@@ -27771,7 +27955,7 @@
     },
     "/api/environments/{env}/chats/{chat}/model": {
       "put": {
-        "description": "Sets the model the chat runs on from its next message: its teammate's default or one of the models it also offers. The agent switches its session when that message goes; an agent that can't refuses the message with 409. The terminal, check-ins and scheduled runs keep the default.",
+        "description": "Sets the model the chat runs on from its next message: its teammate's default or one of the models it also offers. The agent switches its session when that message goes; an agent that can't refuses the message with 409. harnessId moves the chat to another of its teammate's harnesses: one of another agent gets a session of its own, and the next message tells it the conversation so far, condensed; going back resumes the old one. 409 while a turn runs, or background tasks of the agent it leaves. The terminal, check-ins and scheduled runs keep the default.",
         "operationId": "setChatModel",
         "parameters": [
           {
@@ -42592,7 +42776,7 @@
     },
     "/api/environments/{env}/teammates/{id}/copy": {
       "post": {
-        "description": "Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen. Sandboxes, chats, memory, secrets and provider keys are not copied.",
+        "description": "Creates a copy of the teammate in another environment, with its name (a number is added if taken), role, avatar, soul, harness, model, git identity and approval scope. How far it goes without the user comes along up to suggests: a teammate that acts on its own only suggests in the copy, until the user turns acts on there. The copy uses the target environment's provider of the same kind, preferring one with the same name; without one it has no provider until one is chosen, and what it also runs on is left out. Sandboxes, chats, memory, secrets and provider keys are not copied.",
         "operationId": "copyTeammate",
         "parameters": [
           {

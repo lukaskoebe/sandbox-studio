@@ -60,7 +60,7 @@ func (s *Service) NewSession(ctx context.Context, envID, chatID string) error {
 		}
 		l.shutdown(ctx)
 	}
-	return s.Store.SetChatSession(ctx, chatID, "")
+	return s.Store.ForgetChatSession(ctx, chatID)
 }
 
 // MarkRuns marks the runs that went into a chat quiet, or not, with their messages and the

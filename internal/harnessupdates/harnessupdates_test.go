@@ -77,8 +77,9 @@ func newWorld(t *testing.T) *world {
 func (w *world) restart(st *store.Store) {
 	w.s = &Service{Store: st, Releases: w, Computers: w, Chats: w, Bus: &events.Bus{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now: func() time.Time { return w.now }, Pace: Pace{Every: time.Minute, Delay: 30 * time.Minute}, Rand: func(d time.Duration) time.Duration { return d / 2 },
-		Launch: func(context.Context, store.Sandbox) (chat.Launch, error) {
-			return chat.Launch{Harness: harness.Codex{}}, nil
+		Launch: func(_ context.Context, _ store.Sandbox, name string) (chat.Launch, error) {
+			h, _ := harness.Lookup(name)
+			return chat.Launch{Harness: h}, nil
 		}}
 }
 
@@ -312,6 +313,36 @@ func TestLooksOnceADay(t *testing.T) {
 	w.pass(time.Hour)
 	if w.looks != 3 {
 		t.Fatalf("%d looks after a day", w.looks)
+	}
+}
+
+// A teammate that runs on several agents has each of them looked after, once per agent.
+func TestEveryAgentOfATeammate(t *testing.T) {
+	w := newWorld(t)
+	b := w.add("ada")
+	ctx := context.Background()
+	tm, err := w.s.Store.Teammate(ctx, w.env.ID, b.sb.TeammateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.s.agents(ctx, b.sb); !slices.Equal(got, []string{"codex"}) {
+		t.Fatalf("one agent: %v", got)
+	}
+	p, err := w.s.Store.CreateProvider(ctx, store.Provider{ID: store.NewID(), EnvironmentID: w.env.ID, Name: "p", Kind: "anthropic_api"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm.Harnesses = []store.TeammateHarness{{ID: "a", Harness: "opencode", ProviderID: p.ID, Models: []string{}},
+		{ID: "b", Harness: "claude", ProviderID: p.ID, Models: []string{}}, {ID: "c", Harness: "opencode", ProviderID: p.ID, Model: "m", Models: []string{}}}
+	if _, err := w.s.Store.UpdateTeammate(ctx, tm); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.s.agents(ctx, b.sb); !slices.Equal(got, []string{"claude", "codex", "opencode"}) {
+		t.Fatalf("several agents: %v", got)
+	}
+	w.pass(0)
+	if st := w.state(); w.looks != 3 || len(st.Computers) != 3 {
+		t.Fatalf("%d looks: %+v", w.looks, st.Computers)
 	}
 }
 

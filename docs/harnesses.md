@@ -51,7 +51,9 @@ connects or its environment's secrets or teammates change, so edits made in the 
 lost. Writing them on connect sets the harness up in a plain terminal too: `opencode` or
 `claude` started by hand finds the owner's config, and new shells get the provider's
 placeholder variable (`sandboxes.Manager.SetHarnessConfig`). A teammate that can't run yet,
-without a provider or a sign-in, leaves the home as it is. The instructions files hold a managed block between
+without a provider or a sign-in, leaves the home as it is. What the teammate
+[also runs on](teammates.md#also-runs-on) has its files written with them, without its variable, so
+a chat's running agent gets a change there too. The instructions files hold a managed block between
 `<!-- sandbox-studio:begin -->` and `<!-- sandbox-studio:end -->`: Studio replaces only the
 block, or puts it first, and keeps text outside it. The block has the teammate's name,
 role and soul, says where it works (this sandbox, the names of its other sandboxes, and that
@@ -495,8 +497,9 @@ its guest agent doesn't know the request; the tab says so.
   computers are behind.
 - **Install when idle** also installs them.
 
-It covers the harness of each computer's teammate. Another harness in the computer isn't set up, so
-nothing could try a new version of it, and a terminal-only teammate's Claude Code updates itself.
+It covers the harnesses each computer's teammate runs on, its default and the others. Another
+harness in the computer isn't set up, so nothing could try a new version of it, and a terminal-only
+teammate's Claude Code updates itself.
 
 **Which version.** The newest stable release that has been out for a day (`npmrelease.Finder.Aged`):
 for Claude Code the one npm's `stable` tag names, for Codex the newest at or below `latest` that
@@ -592,7 +595,8 @@ Stop does nothing without a running turn. Jobs run on; they have their own Stop.
 message starts the agent again. No other harness reports background tasks, so the
 instructions tell agents to start servers as jobs instead. The next
 message to a stopped chat starts its agent again and resumes the session. A session the
-agent no longer finds ends the chat (orphaned), unless the agent never answered in it, as
+agent no longer finds ends the chat (orphaned), unless the chat was
+[on another harness](teammates.md#switching-a-chats-agent) meanwhile, or the agent never answered in it, as
 when its first message was stopped: then the chat starts a new one. "No longer finds" is
 ACP's resource not found (-32002), which Claude's adapter and Codex answer, or OpenCode's
 invalid params "session not found" (or "does not belong to cwd"). Any other error, such as

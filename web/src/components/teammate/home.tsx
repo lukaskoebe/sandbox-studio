@@ -35,7 +35,11 @@ import { isGitApproval } from "@/components/git-review"
 import { ComposerDock } from "@/components/chat/chat-thread"
 import { Composer, type Prompt } from "@/components/chat/composer"
 import { handFirstMessage } from "@/lib/first-message"
-import { ModelPicker } from "@/components/chat/model-picker"
+import {
+  ModelPicker,
+  runsOn,
+  type ModelChoice,
+} from "@/components/chat/model-picker"
 import type { Effort } from "@/lib/effort"
 import {
   activityDetail,
@@ -1140,8 +1144,8 @@ function NewThread({
   const [problem, setProblem] = useState<string>()
   // The provider the problem asks to sign in to, or add a key to.
   const [fix, setFix] = useState<string>()
-  // The model a new thread starts on: "" for the teammate's default.
-  const [model, setModel] = useState("")
+  // What a new thread starts on: "" for the teammate's default.
+  const [model, setModel] = useState<ModelChoice>({ harnessId: "", model: "" })
   const [effort, setEffort] = useState<Effort | "">("")
 
   const refresh = () => {
@@ -1161,12 +1165,15 @@ function NewThread({
       throw new Error(
         `${teammate.name} has no computer yet: give it one on the right.`
       )
+    // The settings may have changed since it was picked.
+    const on = runsOn(teammate).find((h) => h.id === model.harnessId)
     const { data, error } = await fetchClient.POST(
       "/api/environments/{env}/sandboxes/{id}/chats",
       {
         params: { path: { env, id: computer.id } },
         body: {
-          model: teammate.models?.includes(model) ? model : undefined,
+          harnessId: on?.id || undefined,
+          model: on?.models.includes(model.model) ? model.model : undefined,
           effort: effort || undefined,
         },
       }

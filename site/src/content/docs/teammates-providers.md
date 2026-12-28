@@ -3,7 +3,7 @@ title: Teammates and providers
 description: Configure an agent identity and connect it to an API key or a subscription.
 ---
 
-A teammate is an agent identity in one environment. It has a name, role, avatar (a drawn pixel sprite, which a new teammate gets from its name until you pick another, or the initials, a shape or an emoji), optional Markdown **Instructions**, the agent it runs (Claude Code, Codex or OpenCode), provider, and a Git name and email under **Commits as**, or **Use my git identity** to commit as you do on the Studio machine. Its **Default model** is the one its terminal sessions use, and its check-ins and scheduled tasks unless you pick another for them; **Also offered in chats** lists other models of its provider that a chat, the check-ins or a task's schedule can pick instead. **Thinking level** sets how long its agents think before they answer; a thread can have its own, in the same menu as its model. **New rules cover** sets the scope its approval cards preselect: only the computer that asked, all its computers, or every computer in the environment.
+A teammate is an agent identity in one environment. It has a name, role, avatar (a drawn pixel sprite, which a new teammate gets from its name until you pick another, or the initials, a shape or an emoji), optional Markdown **Instructions**, the agent it runs (Claude Code, Codex or OpenCode), provider, and a Git name and email under **Commits as**, or **Use my git identity** to commit as you do on the Studio machine. Its **Default model** is the one its terminal sessions use, and its check-ins and scheduled tasks unless you pick another for them; **Also offered in chats** lists other models of its provider that a chat, the check-ins or a task's schedule can pick instead. **Also runs on** adds [other agents](#several-agents) for its chats. **Thinking level** sets how long its agents think before they answer; a thread can have its own, in the same menu as its model. **New rules cover** sets the scope its approval cards preselect: only the computer that asked, all its computers, or every computer in the environment.
 
 One teammate can own several computers. A computer's teammate is picked when it is created or forked, and changes later in the computer's **Details** tab: choose **Change…** in its **Teammate** row while the computer is stopped. The new teammate's rules, secrets and harness settings apply from its next start, while its home, with the harness history and logins in it, stays as it is.
 
@@ -22,7 +22,7 @@ The teammate's page starts on its desk. The bar at the top says what it does aft
 - Its computers, each with **Terminal**, **Browser** and **Files**, and **Another computer**. A computer that is off says **Off** and has **Start** (**Resume** for a suspended one); its **Terminal** and **Files** start it too and open once it is up. On a phone they are a line of names above the threads.
 - **Lately**: what it learned, with **Forget**, its tasks added and done, and its work in terminals, each in a short row.
 
-The box at the bottom sends a **Thread**, a message that starts a thread on the computer named under it; a **Task**, which goes on its task list and which it starts on right away; or **Teach**, a fact for its memory without a thread. The three sit side by side under the box, and the button says what happens: **Send**, **Add task** or **Remember**. After a Teach the box goes back to Thread. When the teammate offers more than one model, the box also picks the thread's model.
+The box at the bottom sends a **Thread**, a message that starts a thread on the computer named under it; a **Task**, which goes on its task list and which it starts on right away; or **Teach**, a fact for its memory without a thread. The three sit side by side under the box, and the button says what happens: **Send**, **Add task** or **Remember**. After a Teach the box goes back to Thread. When the teammate offers more than one model, or runs on several agents, the box also picks what the thread runs on.
 
 Open one of its computers and it shows beside the desk, with its terminal, its browser, a preview of what it serves, its files, its changes and its details (see [the computer's screen](../sandboxes/#the-computers-screen)). The layout switch at the right of the top bar gives the page to the desk (**Desk only**), to both, or to the computer (**Computer only**). Open a thread to go on with it; the chat takes the desk's place, and the teammate's name in the bar at the top, or Esc, returns to the desk. With the computer's screen folded to a strip, a computer that is off has a power button at the top of the strip that starts it without unfolding.
 
@@ -46,6 +46,14 @@ A teammate can propose new **Instructions** for itself when it learns something 
 Task notes and facts about a project don't go into the instructions: Iris keeps those in [memory](../memory/).
 
 To use the same teammate in another environment, choose **Copy to another environment**. The copy keeps its name, role, avatar, instructions, agent, model, git identity and approval setting; its computers, chats, memory, secrets and keys stay behind.
+
+### Several agents
+
+A teammate can run on more than one agent at the same time, such as Claude Code with an Anthropic key and Codex with a ChatGPT subscription. In its settings, open **Model** and choose **Add another agent** under **Also runs on**: pick the agent and provider, its model, and other models to offer. The model menu under a thread's box then lists the models by agent, and two threads can work on the same computer with different agents.
+
+An open thread can change its agent too: pick a model of another agent in the same menu, while the thread isn't working. A line above the box says where your next message goes. With that message the new agent gets the conversation so far, condensed, with the last plan and the state of your git repositories, so its AI provider sees them too. The thread marks where it changed, such as *Now on Codex*. When you go back, the first agent continues where it was and hears what happened since. While an agent still runs something in the background, end that first; jobs that Studio runs go on.
+
+The agent at the top stays the default. The terminal, check-ins, scheduled tasks, questions from other teammates and the [fallback](#fallback) use only that one. A Claude subscription signs in inside the computer and runs no chats, so it can't be added here.
 
 ### The Studio repository
 
@@ -196,7 +204,7 @@ A teammate can propose a schedule for one of its tasks, for example when you ask
 
 ### Fallback
 
-**Fallback** in a teammate's settings names the model its chats go on with while its own provider is at its rate or usage limit, or down: another model of that provider, or one of another provider that runs the same agent (Claude Code, Codex or OpenCode). A chat can't change its agent.
+**Fallback** in a teammate's settings names the model its chats go on with while its own provider is at its rate or usage limit, or down: another model of that provider, or one of another provider that runs the same agent (Claude Code, Codex or OpenCode). The fallback never changes a chat's agent; you can, in [its model menu](#several-agents).
 
 The turn that failed goes on by itself, and a line in the chat says why, with what and until when. Until then the teammate's other chats use the fallback too. **Use its own model** in the settings goes back at once. Other failures, such as a wrong key, don't switch.
 

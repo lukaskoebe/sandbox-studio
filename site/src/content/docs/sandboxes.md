@@ -78,7 +78,7 @@ A file opens its diff, **Stacked** or **Split**, with **Open in Files**. In a re
 - **Install when idle**: Studio also installs them. It only touches a running computer in which no chat and no agent in a terminal works, one computer at a time, and never starts one for it.
 - **Off**: Studio doesn't look.
 
-Studio waits until a release has been out for a day. After an install it checks that the new version runs and that a chat can start with it, without calling a model. If not, it puts the old version back, skips that version on every computer, and says so on Home. Each computer gets updates for the agent its teammate runs; Claude Code that you signed in to in the terminal updates itself.
+Studio waits until a release has been out for a day. After an install it checks that the new version runs and that a chat can start with it, without calling a model. If not, it puts the old version back, skips that version on every computer, and says so on Home. Each computer gets updates for every agent its teammate runs on; Claude Code that you signed in to in the terminal updates itself.
 
 While Studio updates a computer, it doesn't ask you about the computer's connections: the download is let through unless one of your rules denies it, and a connection that would need your answer is refused, to be tried again a few minutes later.
 

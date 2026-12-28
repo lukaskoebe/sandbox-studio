@@ -37,6 +37,7 @@ var rangeFiles = map[string][]byte{
 type chatGuest struct {
 	fakeGuest
 	agent    *acptest.Agent
+	agentFor func(req agentproto.StartACP) *acptest.Agent // each stream's own agent, when set
 	acp      []agentproto.StartACP
 	snaps    []agentproto.SnapshotRequest
 	uploads  []agentproto.UploadRequest
@@ -52,7 +53,11 @@ func (g *chatGuest) OpenACP(_ context.Context, _ string, req agentproto.StartACP
 		return nil, g.openErr
 	}
 	g.acp = append(g.acp, req)
-	c := g.agent.Pipe()
+	agent := g.agent
+	if g.agentFor != nil {
+		agent = g.agentFor(req)
+	}
+	c := agent.Pipe()
 	g.conns = append(g.conns, c)
 	return c, nil
 }

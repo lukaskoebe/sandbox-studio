@@ -815,3 +815,22 @@ func TestSessionStartNamesTheTaskNotes(t *testing.T) {
 		t.Fatalf("title: %s", got)
 	}
 }
+
+// A session is its hook's harness's, whatever its teammate runs by default.
+func TestSessionIsOfItsHarness(t *testing.T) {
+	f := newFixture(t)
+	for ref, named := range map[string]string{"one": "codex", "two": "", "three": "made-up"} {
+		f.hook(f.sbAda.ID, map[string]any{"event": agenthook.SessionStart, "sessionId": ref, "harness": named})
+	}
+	ss, err := f.svc.Sessions(f.ctx, f.env, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range ss {
+		got[s.SessionRef] = s.Harness
+	}
+	if got["one"] != "codex" || got["two"] != "claude" || got["three"] != "claude" {
+		t.Fatalf("sessions are of %v", got)
+	}
+}

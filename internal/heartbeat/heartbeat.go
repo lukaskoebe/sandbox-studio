@@ -324,7 +324,7 @@ func (s *Service) decide(ctx context.Context, t store.Teammate, id string, now t
 	if err != nil {
 		return skip("%v", err), nil
 	}
-	if working.ID != "" && working.Harness != launch.Harness.Name() {
+	if working.ID != "" && (working.Harness != launch.Harness.Name() || working.HarnessID != "") {
 		return quiet, nil // the thread works on another harness: it is replaced once it is done
 	}
 	due := now

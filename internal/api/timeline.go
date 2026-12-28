@@ -168,6 +168,13 @@ func (s *Server) timeline(ctx context.Context, env, teammate string, since time.
 		for _, c := range chats {
 			inChat[c.ACPSessionID], inChat["chat-"+c.ID] = true, true
 		}
+		others, err := s.Store.OtherChatSessions(ctx, env)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range others {
+			inChat[id] = true
+		}
 		sessions, err := s.AgentMem.Sessions(ctx, env, teammate, 100)
 		if err != nil {
 			return nil, err

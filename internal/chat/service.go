@@ -118,6 +118,9 @@ type Launch struct {
 	Effort string
 	// Asked is the model a scheduled run or check-in asked for, when that isn't its chat's.
 	Asked string
+	// HarnessID is which of the things its teammate also runs on the agent is of
+	// (store.Chat.HarnessID); "" is the teammate's default, which alone has a fallback.
+	HarnessID string
 	// Provider is the provider's ID: a running agent of another one starts again. Fallback says
 	// that it is the teammate's fallback, which has none of its own.
 	Provider string
@@ -260,6 +263,12 @@ func (s *Service) Watch(chatID string) (<-chan struct{}, func()) {
 		}
 		s.mu.Unlock()
 	}
+}
+
+// CreateOn adds an idle chat with the sandbox's owner teammate on what launch runs, one of the
+// things the teammate also runs on, say.
+func (s *Service) CreateOn(ctx context.Context, sb store.Sandbox, launch Launch) (store.Chat, error) {
+	return s.create(ctx, store.Chat{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, TeammateID: sb.TeammateID, Harness: launch.Harness.Name(), HarnessID: launch.HarnessID})
 }
 
 // Create adds an idle chat with the sandbox's owner teammate.
@@ -566,6 +575,11 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 	if p.chats, err = s.chatMentions(ctx, c, p.Mentions); err != nil {
 		return store.ChatTurn{}, err
 	}
+	// Also when its agent runs on from before the teammate changed: it knows neither the new
+	// harness's model nor its other options.
+	if err := runsOn(c, launch); err != nil {
+		return store.ChatTurn{}, err
+	}
 	if c, err = s.lock(ctx, c, store.ChatRunning); err != nil {
 		return store.ChatTurn{}, err
 	}
@@ -575,7 +589,7 @@ func (s *Service) Send(ctx context.Context, envID, chatID string, launch Launch,
 	}
 	s.stops[c.ID] = false
 	s.mu.Unlock()
-	launch = s.onProvider(ctx, c, launch)
+	launch = s.onLaunch(ctx, c, launch)
 	l, err := s.ensure(ctx, c, launch)
 	if err == nil {
 		l, err = s.plainEffort(ctx, c, l, launch)
@@ -1129,7 +1143,7 @@ func (s *Service) sendNext(chatID string) {
 	s.mu.Unlock()
 	if s.Relaunch != nil {
 		launch, err := s.Relaunch(context.Background(), q.envID, chatID, q.launch.Asked)
-		if err == nil && (launch.Fallback || q.launch.Fallback || launch.Provider != q.launch.Provider) {
+		if err == nil && (launch.Fallback || q.launch.Fallback || !sameAgent(launch, q.launch)) {
 			q.launch = launch
 		}
 	}
@@ -1272,6 +1286,8 @@ type run struct {
 
 	blocks []acp.ContentBlock // the prompt, with the messages steered in
 	stall  string             // what failed, when Studio stops it to go on with the fallback
+	// handoff says that the prompt tells the agent what it missed (Service.handoff).
+	handoff bool
 
 	// A turn the agent started on its own, with no message (see claim), ends with the async
 	// task that stands for it.
@@ -1307,12 +1323,25 @@ func (s *Service) ensure(ctx context.Context, c store.Chat, launch Launch) (*liv
 	return l, err
 }
 
+// runsOn refuses a launch of another harness than the chat's, whose session only its own knows.
+func runsOn(c store.Chat, launch Launch) error {
+	if launch.Harness == nil || launch.Harness.Name() != c.Harness {
+		return ErrOtherHarness(c.Harness)
+	}
+	return nil
+}
+
+// ErrOtherHarness refuses a chat whose teammate no longer runs its harness.
+func ErrOtherHarness(harness string) error {
+	return Conflict(fmt.Sprintf("the teammate no longer runs %s; pick another model for this chat, or start a new one", titleOfHarness(harness)))
+}
+
 // startAgent starts the chat's agent and creates or reattaches its session. With reload,
 // an existing session is reattached with session/load where the agent can, and the
 // replay comes back folded (nil otherwise).
 func (s *Service) startAgent(ctx context.Context, c store.Chat, launch Launch, reload bool) (*live, *folder, error) {
-	if launch.Harness == nil || launch.Harness.Name() != c.Harness {
-		return nil, nil, Conflict(fmt.Sprintf("the teammate no longer runs %s; start a new chat", c.Harness))
+	if err := runsOn(c, launch); err != nil {
+		return nil, nil, err
 	}
 	if launch.Alone { // its time to start begins after the wait
 		done, err := s.startAlone(ctx, c.SandboxID)
@@ -1699,7 +1728,7 @@ func (s *Service) AddRetryMarker(ctx context.Context, envID, chatID, text string
 	return nil
 }
 
-// harnessTitles name the harnesses in a job marker's text.
+// harnessTitles name the harnesses in what the user reads.
 var harnessTitles = map[string]string{"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
 
 // stopped says the job didn't end by itself: the user or its agent stopped it, or it went with its
@@ -1712,7 +1741,7 @@ func (m JobMarker) stopped() bool {
 func (m JobMarker) Text() string {
 	ran := agentcall.Spell(time.Duration(m.Seconds) * time.Second)
 	if m.Harness != "" {
-		who := cmp.Or(harnessTitles[m.Harness], m.Harness)
+		who := titleOfHarness(m.Harness)
 		switch m.EndReason {
 		case EndAgent:
 			return fmt.Sprintf("%s's task %q ended with the agent, after %s", who, m.Name, ran)
@@ -1890,7 +1919,7 @@ func (l *live) open(ctx context.Context, c store.Chat, servers []acp.MCPServer, 
 		}
 		l.session = id
 		l.model, l.modelSet = l.launched.DefaultModel, true // from the settings it just read
-		return nil, l.s.Store.SetChatSession(ctx, c.ID, id)
+		return nil, l.s.Store.StartChatSession(ctx, c.ID, id, c.ACPSessionID != "")
 	}
 	if c.ACPSessionID == "" {
 		return newSession()
@@ -1923,6 +1952,11 @@ func (l *live) open(ctx context.Context, c store.Chat, servers []acp.MCPServer, 
 		replay, err = reopen()
 	}
 	if errors.As(err, &ae) && sessionGone(ae) {
+		// A chat that went to another harness and back starts a session that is told the whole
+		// conversation. In one that never did, the user hasn't chosen that.
+		if _, moved, merr := l.s.Store.ChatSession(ctx, c.ID, c.Harness); merr == nil && moved && !reload {
+			return newSession()
+		}
 		l.s.orphan(c)
 		return nil, Conflict("the agent's session of this chat is gone (" + ae.Message + "); start a new chat")
 	}
@@ -1967,19 +2001,23 @@ func (l *live) load(ctx context.Context, servers []acp.MCPServer) (*folder, erro
 	return f, err
 }
 
-// answered says whether the agent wrote anything in the chat, which its session would hold:
+// answered says whether the agent wrote anything in its session of the chat, which would hold it:
 // an answer, or a turn in the terminal. It errs towards yes.
 func (s *Service) answered(ctx context.Context, c store.Chat) bool {
-	turns, err := s.Store.ChatTurns(ctx, c.ID)
+	turns, err := s.ownTurns(ctx, c)
 	if err != nil || slices.ContainsFunc(turns, func(t store.ChatTurn) bool { return t.Origin == store.OriginTerminal }) {
 		return true
+	}
+	own := map[string]bool{}
+	for _, t := range turns {
+		own[t.ID] = true
 	}
 	items, err := s.Store.ChatItems(ctx, c.ID, "")
 	if err != nil {
 		return true
 	}
 	return slices.ContainsFunc(items, func(it store.ChatItem) bool {
-		return it.Kind == KindAgent || it.Kind == KindThought || it.Kind == KindTool || it.Kind == KindPlan
+		return own[it.TurnID] && (it.Kind == KindAgent || it.Kind == KindThought || it.Kind == KindTool || it.Kind == KindPlan)
 	})
 }
 
@@ -2223,10 +2261,10 @@ const afterFailure = "This note is from Studio, not the user: your last turn in 
 	"The user didn't stop it and refused nothing. Where a tool result of that turn says that the user doesn't want to take an action, or tells you to stop and wait for the user, " +
 	"that call was only cut short. Don't wait for the user because of it: go on with the message that follows, and run the call again if it is still needed."
 
-// failedNote is afterFailure when the chat's last turn ended with its model's error, else empty.
+// failedNote is afterFailure when the chat's last turn was this agent's and ended with its model's error, else empty.
 func (s *Service) failedNote(ctx context.Context, c store.Chat) (string, error) {
 	last, err := s.Store.LastChatTurn(ctx, c.ID)
-	if errors.Is(err, store.ErrNotFound) || err == nil && (last.StopReason != StopInterrupted || last.UndoneAt != nil) {
+	if errors.Is(err, store.ErrNotFound) || err == nil && (last.StopReason != StopInterrupted || last.UndoneAt != nil || last.Harness != c.Harness) {
 		return "", nil
 	}
 	if err != nil {
@@ -2283,6 +2321,7 @@ func isCommand(text string) bool { return strings.HasPrefix(strings.TrimSpace(te
 // start opens a turn with the user's item and runs the prompt in the background.
 func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []acp.ContentBlock, model string, alone bool) (store.ChatTurn, error) {
 	sent := func() {}
+	handoff := false // a command leaves it to the next message
 	if !isCommand(user.Text) {
 		note, s, err := l.s.promptNotes(ctx, c)
 		if err != nil {
@@ -2293,6 +2332,13 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 		}
 		blocks = studioNotes(&user, blocks)
 		sent = s
+		told, err := l.s.handoff(ctx, c)
+		if err != nil {
+			return store.ChatTurn{}, err
+		}
+		if handoff = told != ""; handoff {
+			blocks = append([]acp.ContentBlock{{Type: "text", Text: told}}, blocks...)
+		}
 	}
 	start := l.s.Store.StartChatTurnOn
 	if alone {
@@ -2303,7 +2349,7 @@ func (l *live) start(ctx context.Context, c store.Chat, user UserBody, blocks []
 		return t, err
 	}
 	t = l.s.snapshot(ctx, c, t)
-	r := &run{turn: t, blocks: blocks, f: newFolder(store.NewID), promptSent: make(chan struct{}), answered: make(chan struct{}), done: make(chan struct{}), woken: make(chan struct{}, 1), updated: time.Now()}
+	r := &run{turn: t, blocks: blocks, handoff: handoff, f: newFolder(store.NewID), promptSent: make(chan struct{}), answered: make(chan struct{}), done: make(chan struct{}), woken: make(chan struct{}, 1), updated: time.Now()}
 	l.mu.Lock()
 	l.turn = r
 	l.used = time.Now()
@@ -2512,6 +2558,7 @@ func (l *live) end(r *run, resp acp.PromptResponse, err error) {
 		raw, _ = json.Marshal(usage)
 	}
 	title := r.f.title
+	l.told(ctx, r, reason, err)
 	l.turn = nil
 	l.rest()
 	l.mu.Unlock()
@@ -2532,7 +2579,7 @@ func (l *live) end(r *run, resp acp.PromptResponse, err error) {
 	if l.s.OnTurnEnd != nil && eerr == nil {
 		l.s.OnTurnEnd(c, ended, changed)
 	}
-	l.s.retitle(c, title)
+	l.s.agentTitle(ctx, c, title)
 	l.s.unlock(c, store.ChatRunning)
 	close(r.done)
 }
