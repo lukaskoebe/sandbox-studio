@@ -4,15 +4,16 @@
 set -uo pipefail
 out=$RUNNER_TEMP/sis; mkdir -p "$out"
 export SANDBOX_STUDIO_HOME=$RUNNER_TEMP/studio-home; mkdir -p "$SANDBOX_STUDIO_HOME"
-st=$RUNNER_TEMP/bin/studio
+st=$PWD/bin/studio
 jar=$out/../jar; base=http://127.0.0.1:7878
 api() { local m=$1 p=$2; shift 2; curl -fsS -b "$jar" -X "$m" "$@" "$base$p"; }
 guest() { ssh -o BatchMode=yes -o ConnectTimeout=60 dev.studio "$@"; }
 case $1 in
-template)
-SANDBOX_STUDIO_VERSION=v0.56.0 SANDBOX_STUDIO_INSTALL_DIR=$RUNNER_TEMP/bin sh install.sh
-"$st" >"$out/studio.log" 2>&1 &
+start)
+"$st" -image ghcr.io/lukaskoebe/sandbox-studio-base@sha256:32bf955da41a4e84eee60bfe965cdb13ba46938dcc28317e0c6cc2e59bc38803 >"$out/studio.log" 2>&1 &
 for _ in $(seq 600); do grep -q 'sandbox studio listening' "$out/studio.log" && break; sleep 1; done
+;;
+template)
 link=$("$st" login-url)
 curl -fsS -c "$jar" -H 'Content-Type: application/json' -d "{\"token\":\"${link##*#studio-login=}\"}" $base/api/auth/exchange
 env=$(api GET /api/environments | jq -r '.[0].id')
@@ -37,7 +38,7 @@ done
 echo "template: $state after $((SECONDS-t0)) s"
 api GET "/api/environments/$env/builds/$job" | jq 'del(.source)'
 api GET "/api/environments/$env/builds/$job/log" | jq -r .text >"$out/template.log"; tail -n 60 "$out/template.log"
-[ "$state" = ready ] || exit 1
+[ "$state" = ready ] || { "$st" create plain --cpus 1 --memory 1; "$st" ssh enable; sleep 5; ssh -o BatchMode=yes plain.studio 'cat /proc/1/mountinfo | cut -c1-600; ls -la /.msb /.msb/rootfs; cat /.msb/root-disk.json; ls -l /dev/vd*; sudo ls -l /proc/1/fd' </dev/null; exit 1; }
 tpl=$(api GET "/api/environments/$env/templates" | jq -r '.[0].id')
 nested=$(api GET /api/system/nested-virt | jq .supported)
 api POST "/api/environments/$env/templates/$tpl/sandboxes" -H 'Content-Type: application/json' -d "{\"name\":\"dev\",\"nestedVirt\":$nested}" | jq -c '{id,status}'

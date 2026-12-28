@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [old, new]
+        mode: [old, new, live]
     env:
       GH_TOKEN: ${{ github.token }}
       MODE: ${{ matrix.mode }}
@@ -28,15 +28,34 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - run: make web build
+      - name: Start Studio
+        run: bash .github/sis/outer.sh start
+      - name: The live template test
+        if: matrix.mode == 'live'
+        working-directory: web
+        env:
+          SANDBOX_STUDIO_HOME: ${{ runner.temp }}/studio-home
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          STUDIO_LOGIN_URL="$(../bin/studio login-url)" pnpm exec playwright test -c e2e-live/playwright.config.ts -g "a template builds"
       - name: Template and computer
+        if: matrix.mode != 'live'
         timeout-minutes: 30
         run: bash .github/sis/outer.sh template
       - name: The documented steps
+        if: matrix.mode != 'live'
         timeout-minutes: 120
         run: bash .github/sis/outer.sh steps
       - name: Through the outer Studio
-        if: always()
-        timeout-minutes: 15
+        if: matrix.mode != 'live'
+        timeout-minutes: 25
         run: bash .github/sis/outer.sh last
       - uses: actions/upload-artifact@v7
         if: always()
