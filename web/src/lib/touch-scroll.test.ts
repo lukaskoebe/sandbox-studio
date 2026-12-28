@@ -13,21 +13,22 @@ test("a finger moving down scrolls up by whole lines, and the rest adds up", () 
 
 test("only a quick finger's scroll goes on, and it ends", () => {
   const s = new TouchScroll()
+  const going = () => s.going
   s.down(1, 0, 0)
   s.move(1, 50, 20, 10)
   s.move(1, 100, 40, 10)
   s.up(1, 45)
-  assert.equal(s.going, true)
+  assert.equal(going(), true)
   let lines = 0
   let time = 45
-  for (; s.going && time < 5000; time += 16) lines += s.glide(time, 10)
-  assert.equal(s.going, false)
+  for (; going() && time < 5000; time += 16) lines += s.glide(time, 10)
+  assert.equal(going(), false)
   assert.ok(lines < -20 && lines > -100, String(lines))
 
   s.down(1, 0, 6000)
   s.move(1, 100, 6040, 10)
   s.up(1, 6400) // it rested first
-  assert.equal(s.going, false)
+  assert.equal(going(), false)
 })
 
 test("a tap, a second finger and a new touch scroll nothing", () => {
