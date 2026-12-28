@@ -220,6 +220,27 @@ Scheduled runs, reminders the teammate sets itself, messages from its watches an
 
 For a teammate on a Claude or ChatGPT subscription the same setting takes a **share of the subscription's week**, in percent. Once the teammate has used about that much of the weekly allowance, its agent starts nothing more without you until the week ends, and a card asks whether it may go on. The provider says how much of the week the whole subscription has used; what it rises by while the teammate works counts as the teammate's, so the figure is an estimate and includes what you use at the same moment.
 
+## Replace em dashes
+
+If you don't like the em dashes (—) agents write, turn on **Replace em dashes in what teammates write** under **Settings → General**. It is off by default and applies to every teammate of this Studio. New text then gets a plain hyphen instead: "fast — and small" becomes "fast - and small", and "10—20" becomes "10-20".
+
+It covers:
+
+- files a teammate writes or edits with its own tools
+- the message of a plain `git commit -m`, and the title and text of `gh pr` and `gh issue`
+- pull requests, comments, reviews and tasks it makes through Studio, facts it remembers, and its questions to other teammates
+- calls to [MCP servers](../mcp-servers/) that write something. If such a call waits for you, its card shows the changed text, so you approve what is sent.
+
+Studio changes the call instead of refusing it, and tells the teammate when it changed a file or a command. Text that was there before stays as it is, and so do searches, paths and links, and an em dash alone in quotes, such as `"—"` in code.
+
+It doesn't cover:
+
+- what a teammate says in a chat
+- other shell commands, and files that commands or scripts write
+- memory pages, and instructions a teammate proposes for itself
+
+It works with Claude Code, Codex and OpenCode. Claude Code takes a change of the setting while it runs. Codex and OpenCode take it when they next start; a new terminal session or a restart of the computer does that.
+
 ## Questions between teammates
 
 A teammate can ask another one with `studio ask`: "Ask Nova whether staging is migrated." The

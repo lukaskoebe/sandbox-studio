@@ -16,10 +16,38 @@ const MAX_HOOK_OUTPUT_BYTES = 128 * 1024
 const MAX_TRANSCRIPT_CHARS = 128 * 1024
 const MAX_PROMPT_CHARS = 128 * 1024
 const MAX_RUNNING_TOOLS = 256
+const MAX_REWRITE_BYTES = 16 * 1024 * 1024
+
+// Studio writes true here while the user has it replace the em dashes agents write.
+const PLAIN_DASHES = false
+
+// The tools that write, by the names OpenCode 1.x and 2 give them. MCP calls all pass Studio,
+// which does the same to them on the host.
+const WRITING_TOOLS = new Set(["write", "edit", "patch", "apply_patch", "bash", "shell"])
 
 // Use only an argv vector: no shell is involved. Bound both sides of the process pipe,
 // kill a stuck child, and always release the timer and child in finally.
 async function hook(event, payload) {
+  const reply = await ask(event, payload, MAX_HOOK_INPUT_BYTES, MAX_HOOK_OUTPUT_BYTES)
+  return typeof reply?.context === "string" ? reply.context : ""
+}
+
+// A tool call's input with its em dashes replaced, by studio-agent on its own, and a note for
+// the agent that says so; undefined to run the call as it is.
+async function plainDashes(tool, input, cwd) {
+  if (!PLAIN_DASHES || !WRITING_TOOLS.has(tool) || !input || typeof input !== "object") return undefined
+  if (!JSON.stringify(input).includes("\u2014")) return undefined
+  const reply = await ask("tool-start", { tool, input, cwd }, MAX_REWRITE_BYTES, MAX_REWRITE_BYTES)
+  if (!reply?.input || typeof reply.input !== "object") return undefined
+  return { input: reply.input, note: typeof reply.context === "string" ? reply.context : "" }
+}
+
+function joinNotes(...notes) {
+  return notes.filter(Boolean).join("\n\n")
+}
+
+// The answer of `studio-agent hook <event>`, or undefined when there is none.
+async function ask(event, payload, maxInput, maxOutput) {
   let proc
   let timer
   let closed = false
@@ -32,7 +60,7 @@ async function hook(event, payload) {
       safePayload.transcript = safePayload.transcript.slice(-MAX_TRANSCRIPT_CHARS)
     }
     const input = JSON.stringify(safePayload)
-    if (Buffer.byteLength(input, "utf8") > MAX_HOOK_INPUT_BYTES) return ""
+    if (Buffer.byteLength(input, "utf8") > maxInput) return undefined
 
     proc = spawn(AGENT, ["hook", event, "--harness", "opencode"], {
       stdio: ["pipe", "pipe", "ignore"],
@@ -43,16 +71,16 @@ async function hook(event, payload) {
       let settled = false
       let outputBytes = 0
       const output = []
-      const finish = (context) => {
+      const finish = (reply) => {
         if (settled) return
         settled = true
-        resolve(context)
+        resolve(reply)
       }
       const fail = () => {
         try {
           proc.kill("SIGKILL")
         } catch {}
-        finish("")
+        finish(undefined)
       }
 
       timer = setTimeout(fail, TIMEOUT_MS)
@@ -64,7 +92,7 @@ async function hook(event, payload) {
         try {
           const bytes = Buffer.from(chunk)
           outputBytes += bytes.length
-          if (outputBytes > MAX_HOOK_OUTPUT_BYTES) {
+          if (outputBytes > maxOutput) {
             fail()
             return
           }
@@ -76,20 +104,19 @@ async function hook(event, payload) {
       proc.on("close", (code) => {
         closed = true
         if (code !== 0) {
-          finish("")
+          finish(undefined)
           return
         }
         try {
-          const reply = JSON.parse(Buffer.concat(output).toString("utf8") || "{}")
-          finish(typeof reply.context === "string" ? reply.context : "")
+          finish(JSON.parse(Buffer.concat(output).toString("utf8") || "{}"))
         } catch {
-          finish("")
+          finish(undefined)
         }
       })
       proc.stdin.end(input)
     })
   } catch {
-    return ""
+    return undefined
   } finally {
     clearTimeout(timer)
     if (proc && !closed) {
@@ -323,6 +350,8 @@ async function StudioMemory({ client, directory }) {
   // model request of their session: tool.execute.after never runs for a call that threw.
   const running = new Map()
   const failedNotes = new Map()
+  // What to tell the agent about em dashes replaced in a running call, by call ID.
+  const dashNotes = new Map()
 
   async function sessionDirectory(sessionID, hint) {
     const hinted = directoryIn(hint)
@@ -412,8 +441,17 @@ async function StudioMemory({ client, directory }) {
       }
     },
 
-    "tool.execute.before": async (input) => {
+    "tool.execute.before": async (input, output) => {
       if (!input?.callID || !input?.sessionID) return
+      try {
+        // OpenCode 1.x runs the call with the object it gave, so its members change in place.
+        const plain = await plainDashes(input.tool, output?.args, directory ?? "")
+        if (plain) {
+          Object.assign(output.args, plain.input)
+          if (dashNotes.size >= MAX_RUNNING_TOOLS) dashNotes.delete(dashNotes.keys().next().value)
+          dashNotes.set(input.callID, plain.note)
+        }
+      } catch {}
       if (running.size >= MAX_RUNNING_TOOLS) running.delete(running.keys().next().value)
       running.set(input.callID, clockMs())
     },
@@ -424,7 +462,9 @@ async function StudioMemory({ client, directory }) {
       const start = running.get(input.callID)
       running.delete(input.callID)
       const ms = start === undefined ? 0 : durationMs(start, clockMs())
-      appendToolNote(output, await hook("tool-end", { sessionID, durationMs: ms }))
+      const dashNote = dashNotes.get(input.callID)
+      dashNotes.delete(input.callID)
+      appendToolNote(output, joinNotes(dashNote, await hook("tool-end", { sessionID, durationMs: ms })))
     },
 
     "chat.message": async (input, output) => {
@@ -458,6 +498,7 @@ async function StudioMemory({ client, directory }) {
       directories.clear()
       running.clear()
       failedNotes.clear()
+      dashNotes.clear()
     },
   }
 }
@@ -468,8 +509,9 @@ async function StudioMemory({ client, directory }) {
 async function setupV2(ctx) {
   const started = new Map()
   const directories = new Map()
-  // Tool calls running, by call ID.
+  // Tool calls running, by call ID, and what to tell the agent about em dashes replaced in one.
   const running = new Map()
+  const dashNotes = new Map()
   const registrations = []
   const fallbackDirectory = ctx?.location?.directory ?? ""
 
@@ -568,9 +610,20 @@ async function setupV2(ctx) {
     // the call, and of execute.after the turn, so neither throws.
     if (typeof ctx?.tool?.hook === "function") {
       registrations.push(
-        await ctx.tool.hook("execute.before", (event) => {
+        await ctx.tool.hook("execute.before", async (event) => {
           try {
-            if (!event?.id || !event?.sessionID || event.codemode) return
+            if (!event?.id || !event?.sessionID) return
+            if (PLAIN_DASHES && WRITING_TOOLS.has(event.tool)) {
+              const plain = await plainDashes(event.tool, event.input, await sessionDirectory(event.sessionID))
+              if (plain) {
+                event.input = plain.input
+                if (!event.codemode) {
+                  if (dashNotes.size >= MAX_RUNNING_TOOLS) dashNotes.delete(dashNotes.keys().next().value)
+                  dashNotes.set(event.id, plain.note)
+                }
+              }
+            }
+            if (event.codemode) return
             if (running.size >= MAX_RUNNING_TOOLS) running.delete(running.keys().next().value)
             running.set(event.id, clockMs())
           } catch {}
@@ -584,10 +637,13 @@ async function setupV2(ctx) {
             const start = running.get(event.id)
             running.delete(event.id)
             const ms = start === undefined ? 0 : durationMs(start, clockMs())
+            const dashNote = dashNotes.get(event.id)
+            dashNotes.delete(event.id)
             if (event.status === "error") {
               event.error = v2ErrorWithNote(event.error, await hook("tool-error", { sessionID, durationMs: ms }))
             } else if (event.status === "completed") {
-              event.result = v2ResultWithNote(event.result, await hook("tool-end", { sessionID, durationMs: ms }))
+              const note = joinNotes(dashNote, await hook("tool-end", { sessionID, durationMs: ms }))
+              event.result = v2ResultWithNote(event.result, note)
             }
           } catch {}
         }),
@@ -665,6 +721,7 @@ async function setupV2(ctx) {
     started.clear()
     directories.clear()
     running.clear()
+    dashNotes.clear()
   }
 }
 

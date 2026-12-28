@@ -24,6 +24,7 @@ const (
 	HookSessionEnd   = agenthook.SessionEnd
 	HookToolEnd      = agenthook.ToolEnd
 	HookToolError    = agenthook.ToolError
+	HookToolStart    = agenthook.ToolStart
 )
 
 // hookCommand is the shell command line a hook config runs.
@@ -36,13 +37,26 @@ func hookCommand(harness, event string) string {
 // which run after every tool call). Codex caps SessionEnd at 3.
 var hookTimeouts = map[string]int{
 	HookSessionStart: 15, HookUserPrompt: 10, HookPreCompact: 15, HookStop: 15, HookSessionEnd: 3,
-	HookToolEnd: 5, HookToolError: 5,
+	HookToolEnd: 5, HookToolError: 5, HookToolStart: 5,
+}
+
+// writingTools are the tools whose calls the tool-start hook rewrites, as each harness's hook
+// matcher names them. MCP calls all pass Studio, which does the same to them on the host.
+var writingTools = map[string]string{
+	"claude": "Write|Edit|NotebookEdit|Bash",
+	"codex":  "apply_patch|Bash",
 }
 
 // claudeStyleHooks is the "hooks" object of Claude Code's settings and Codex's hooks.json:
-// one matcher-less group per event (no matcher matches every source, or every tool).
-func claudeStyleHooks(harness string) map[string]any {
+// one matcher-less group per event (no matcher matches every source, or every tool), and with
+// plainDashes one for the tools that write (Sandbox.PlainDashes).
+func claudeStyleHooks(harness string, plainDashes bool) map[string]any {
 	hooks := map[string]any{}
+	if plainDashes {
+		hooks[agenthook.VendorEvents[HookToolStart]] = []any{map[string]any{"matcher": writingTools[harness], "hooks": []any{
+			map[string]any{"type": "command", "command": hookCommand(harness, HookToolStart), "timeout": hookTimeouts[HookToolStart]},
+		}}}
+	}
 	for _, event := range agenthook.HarnessEvents(harness) {
 		handler := map[string]any{"type": "command", "command": hookCommand(harness, event), "timeout": hookTimeouts[event]}
 		if harness == "claude" && event == HookSessionEnd {

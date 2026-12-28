@@ -7,8 +7,9 @@ import vm from "node:vm"
 
 const source = await readFile(new URL("./opencode-plugin.js", import.meta.url), "utf8")
 
-function loadPlugin(spawn, timers = { setTimeout, clearTimeout }) {
+function loadPlugin(spawn, timers = { setTimeout, clearTimeout }, plainDashes = false) {
   const script = source
+    .replace("const PLAIN_DASHES = false\n", `const PLAIN_DASHES = ${plainDashes}\n`)
     .replace('import { spawn } from "node:child_process"', "const spawn = injectedSpawn")
     .replace('import { Buffer } from "node:buffer"', "const Buffer = injectedBuffer")
     .replace("export default {", "globalThis.pluginDefinition = {")
@@ -936,4 +937,68 @@ test("hook subprocess failures release the timer and return no context", async (
       if (mode === "timeout" || mode === "oversized") assert.ok(kills.includes("SIGKILL"))
     })
   }
+})
+
+// With the user's setting on, studio-agent rewrites the calls that write, and the agent hears it
+// with the result. Other calls, calls without an em dash and failures run as they are.
+test("em dashes in what a call writes are replaced only while the setting is on", async () => {
+  const answer = (event, payload) =>
+    event === "tool-start"
+      ? { input: { ...payload.input, content: "a - b" }, context: "replaced" }
+      : {}
+  const setup = async (spawn, on) => {
+    const plugin = loadPlugin(spawn, undefined, on)
+    const tools = new Map()
+    const cleanup = await plugin.setup({
+      location: { directory: "/plugin-root" },
+      session: {
+        hook: async () => ({ dispose() {} }),
+        get: async ({ sessionID }) => v2SessionInfo(sessionID, "/workspace"),
+        context: async () => [],
+      },
+      tool: { hook: async (name, callback) => (tools.set(name, callback), { dispose() {} }) },
+      event: { subscribe: () => createEventQueue().subscribe({ signal: new AbortController().signal }) },
+    })
+    const v1 = await plugin.server({ client: {}, directory: "/workspace" })
+    return { tools, v1, cleanup }
+  }
+  const call = (tool, input) => ({ id: `call_${tool}`, sessionID: "ses_d", tool, input, codemode: false })
+
+  const records = []
+  const { tools, v1, cleanup } = await setup(fakeSpawn(answer, records), true)
+  const write = call("write", { path: "x", content: "a \u2014 b" })
+  await tools.get("execute.before")(write)
+  assert.deepEqual(plain(write.input), { path: "x", content: "a - b" })
+  assert.deepEqual(plain(records[0].payload), { tool: "write", input: { path: "x", content: "a \u2014 b" }, cwd: "/workspace" })
+  const after = { ...write, status: "completed", result: { output: "Wrote it" } }
+  await tools.get("execute.after")(after)
+  assert.deepEqual(plain(after.result.content.map((part) => part.text)), ["Wrote it", "replaced"])
+
+  const args = { filePath: "x", content: "a \u2014 b" }
+  await v1["tool.execute.before"]({ tool: "write", callID: "c1", sessionID: "ses_d" }, { args })
+  assert.deepEqual(plain(args), { filePath: "x", content: "a - b" }) // the object OpenCode 1.x runs with
+  const output = { output: "Wrote it" }
+  await v1["tool.execute.after"]({ tool: "write", callID: "c1", sessionID: "ses_d" }, output)
+  assert.equal(output.output, "Wrote it\n\nreplaced")
+
+  const asked = () => records.filter((record) => record.args[1] === "tool-start").length
+  assert.equal(asked(), 2)
+  await tools.get("execute.before")(call("grep", { pattern: "\u2014" }))
+  await tools.get("execute.before")(call("write", { path: "x", content: "plain" }))
+  assert.equal(asked(), 2)
+  await cleanup()
+
+  const off = []
+  const without = await setup(fakeSpawn(answer, off), false)
+  const same = call("write", { path: "x", content: "a \u2014 b" })
+  await without.tools.get("execute.before")(same)
+  assert.equal(same.input.content, "a \u2014 b")
+  assert.equal(off.length, 0)
+  await without.cleanup()
+
+  const failing = await setup(fakeSpawn(() => { throw new Error("no agent") }, []), true)
+  const kept = call("write", { path: "x", content: "a \u2014 b" })
+  await failing.tools.get("execute.before")(kept)
+  assert.equal(kept.input.content, "a \u2014 b")
+  await failing.cleanup()
 })

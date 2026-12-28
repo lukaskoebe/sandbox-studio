@@ -974,6 +974,10 @@ person writes one, in three ways, which `noteSource` says:
 
 ## The gate
 
+With **Replace em dashes in what teammates write** on, a call that writes has its texts changed
+before anything else sees it ([harnesses.md](harnesses.md#em-dashes)): the card, the log and the
+server all have the same arguments.
+
 A call to a tool at `review` raises an `mcp.call` approval through
 `Store.RequestExactApproval`. Its subject is `<slug>/<tool>/<hash>`, where the hash is 16 hex
 digits of the SHA-256 of the canonical arguments, so the same call made twice waits on one

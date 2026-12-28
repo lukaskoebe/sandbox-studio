@@ -185,9 +185,13 @@ func (s *Server) planSessionOf(ctx context.Context, sb store.Sandbox, p store.Te
 	}
 	hp := harness.Provider{Kind: prov.Kind, BaseURL: baseURL, Model: prov.Model, Images: teammates.TakesImages(prov.Kind, prov.Images),
 		Context: prov.ContextWindow, EnvVar: view.EnvVar, Placeholder: placeholder}
+	writing, err := sandboxes.ReadWritingSetting(ctx, s.Store)
+	if err != nil {
+		return sessionPlan{}, apiError(err)
+	}
 	files, err := harness.Files(h,
 		s.harnessTeammate(ctx, p),
-		harness.Sandbox{Name: sb.Name, GitRewrites: rewrites, Others: s.otherSandboxes(ctx, sb)}, hp)
+		harness.Sandbox{Name: sb.Name, GitRewrites: rewrites, Others: s.otherSandboxes(ctx, sb), PlainDashes: writing.PlainDashes}, hp)
 	if err != nil {
 		return sessionPlan{}, huma.Error409Conflict(err.Error())
 	}
