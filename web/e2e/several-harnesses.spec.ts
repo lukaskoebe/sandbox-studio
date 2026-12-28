@@ -8,20 +8,26 @@ import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
 const phone = { width: 390, height: 800 }
 const wide = { width: 1280, height: 800 }
 
-/** The environment's OpenAI provider, which runs Codex; added once. */
-async function openai(api: Api, env: string) {
-  const providers = (await api.json<
-    { id: string; name: string; kind: string }[]
-  >("GET", `/api/environments/${env}/providers`))!
-  const name = "Zed OpenAI"
-  return (
-    providers.find((p) => p.name === name) ??
-    (await api.json<{ id: string; name: string }>(
-      "POST",
-      `/api/environments/${env}/providers`,
-      { name, kind: "openai_api", apiKey: "sk-openai-e2e-fake" }
-    ))!
-  )
+/**
+ * The environment's Anthropic provider, for the default, and its OpenAI one, which runs Codex; each
+ * added once. Anthropic comes first, so other specs' teammates (addTeammate) don't land on OpenAI.
+ */
+async function providers(api: Api, env: string) {
+  const path = `/api/environments/${env}/providers`
+  const all = (await api.json<{ id: string; name: string; kind: string }[]>(
+    "GET",
+    path
+  ))!
+  const add = async (name: string, kind: string, apiKey: string) =>
+    all.find((p) => p.kind === kind && p.name === name) ??
+    (await api.json<{ id: string; name: string }>("POST", path, {
+      name,
+      kind,
+      apiKey,
+    }))!
+  const claude = await add("Anthropic", "anthropic_api", "sk-ant-e2e-fake")
+  const codex = await add("Zed OpenAI", "openai_api", "sk-openai-e2e-fake")
+  return { codex, onClaude: { harness: "claude", providerId: claude.id } }
 }
 
 /** Nothing is wider than the page. */
@@ -40,8 +46,8 @@ test("a teammate's settings list what it also runs on", async ({
   api,
   env,
 }, testInfo) => {
-  const provider = await openai(api, env)
-  const teammate = await addTeammate(api, env, sandboxName("Several"))
+  const { codex: provider, onClaude } = await providers(api, env)
+  const teammate = await addTeammate(api, env, sandboxName("Several"), onClaude)
   const saved = async () =>
     (await api.json<{
       harnesses: {
@@ -95,8 +101,9 @@ test("a new thread runs on the agent picked for it, beside one on the default", 
   api,
   env,
 }, testInfo) => {
-  const provider = await openai(api, env)
+  const { codex: provider, onClaude } = await providers(api, env)
   const teammate = await addTeammate(api, env, sandboxName("Both"), {
+    ...onClaude,
     harnesses: [
       {
         harness: "codex",
@@ -135,7 +142,7 @@ test("a new thread runs on the agent picked for it, beside one on the default", 
   await expect(picker).toHaveAccessibleName("Model: gpt-6-luna on Codex")
   await expectFits(page)
   await send("On the other agent")
-  await expect(page).toHaveURL(/\/chats\//)
+  await expect(page).toHaveURL(/[?&]thread=/)
   await expect(picker).toHaveAccessibleName("Model: gpt-6-luna on Codex")
   await expectFits(page)
   await page.screenshot({ path: testInfo.outputPath("thread-phone.png") })
@@ -150,8 +157,9 @@ test("an open thread goes on with another agent, which gets the conversation, an
   api,
   env,
 }, testInfo) => {
-  const provider = await openai(api, env)
+  const { codex: provider, onClaude } = await providers(api, env)
   const teammate = await addTeammate(api, env, sandboxName("Mover"), {
+    ...onClaude,
     harnesses: [
       { harness: "codex", providerId: provider.id, model: "gpt-6.1-sol" },
     ],
