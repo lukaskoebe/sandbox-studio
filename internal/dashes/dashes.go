@@ -118,8 +118,9 @@ func replace(text string, kept func(left, right string) bool) string {
 			b.WriteByte('-')
 			return
 		}
-		lineStart := strings.TrimRightFunc(text[:start], space)
-		if !(lineStart == "" || strings.HasSuffix(lineStart, "\n") || strings.HasSuffix(lineStart, "\r")) && !space(prev) {
+		before := strings.TrimRightFunc(text[:start], space)
+		startsLine := before == "" || strings.HasSuffix(before, "\n") || strings.HasSuffix(before, "\r")
+		if !startsLine && !space(prev) {
 			b.WriteByte(' ')
 		}
 		b.WriteByte('-')
