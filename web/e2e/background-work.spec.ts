@@ -318,11 +318,13 @@ test("a Claude Code background task opens with what it runs and its output as it
     await update({
       sessionUpdate: "async_task_state_update",
       asyncTaskId,
+      taskType: "background",
       state: "completed",
     })
-  await expect(strip).toHaveCount(0)
   await expect(dialog).toContainText("Ended")
   await expect(log).toContainText("Built in 3 s")
+  await dialog.getByRole("button", { name: "Close" }).click()
+  await expect(strip).toHaveCount(0)
 })
 
 test("a command's row says what it runs, whatever its harness calls it", async ({
