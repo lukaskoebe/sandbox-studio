@@ -319,6 +319,34 @@ test("this browser's text size scales the whole page", async ({
   ).toBeNull()
 })
 
+test("em dashes in what teammates write are replaced once that is on", async ({
+  page,
+  env,
+  api,
+}) => {
+  await page.goto(`/e/${env}/settings/general`)
+  const replace = page.getByRole("switch", {
+    name: "Replace em dashes in what teammates write",
+  })
+  await expect(replace).not.toBeChecked()
+  try {
+    await replace.click()
+    await expect(replace).toBeChecked()
+    await expect
+      .poll(() => api.json("GET", "/api/system/writing"))
+      .toMatchObject({ plainDashes: true })
+    await page.reload()
+    await expect(replace).toBeChecked()
+    await replace.click()
+    await expect(replace).not.toBeChecked()
+    await expect
+      .poll(() => api.json("GET", "/api/system/writing"))
+      .toMatchObject({ plainDashes: false })
+  } finally {
+    await api.json("PUT", "/api/system/writing", { plainDashes: false })
+  }
+})
+
 test("the terminal shell is bash until zsh is picked, for every browser", async ({
   page,
   env,

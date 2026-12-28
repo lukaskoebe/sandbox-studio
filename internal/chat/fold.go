@@ -77,6 +77,9 @@ func (f *folder) finish() []change {
 	out := make([]change, 0, len(f.entries))
 	for _, e := range f.entries {
 		if b, ok := e.body.(*ToolBody); ok && toolOpen(b.Status) {
+			if b.unwritten() {
+				b.Title = titleUnwritten
+			}
 			b.Status, e.status, e.dirty = ToolStopped, ToolStopped, true
 		}
 		out = append(out, change{e: e, ended: true})
@@ -225,11 +228,12 @@ func (f *folder) tool(u acp.SessionUpdate) []change {
 		f.tools[u.ToolCallID] = e
 	}
 	b := e.body.(*ToolBody)
-	if u.Title != nil {
-		b.Title = *u.Title
-	}
 	if u.ToolKind != "" {
 		b.Kind = u.ToolKind
+	}
+	// A title that names the tool alone, as Codex's asks have, doesn't replace one that says more.
+	if u.Title != nil && (b.Title == "" || !bareTitle(*u.Title, b.Kind)) {
+		b.Title = *u.Title
 	}
 	if u.Status != "" {
 		b.Status = u.Status
@@ -243,6 +247,7 @@ func (f *folder) tool(u acp.SessionUpdate) []change {
 	if len(u.RawInput) > 0 {
 		b.Input = u.RawInput
 	}
+	b.Title = callTitle(b.Title, b.Kind, b.Input, b.Locations, false)
 	e.status = b.Status
 	e.dirty = true
 	ended := b.Status == "completed" || b.Status == "failed"

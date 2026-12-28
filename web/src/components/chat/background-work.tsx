@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
   CaretDownIcon,
+  FileTextIcon,
   PowerIcon,
   RobotIcon,
   TerminalWindowIcon,
@@ -11,6 +12,7 @@ import {
 import {
   JobLogButton,
   StopJobButton,
+  TaskOutputDialog,
   commandLine,
   jobWhen,
   restartPolicy,
@@ -31,6 +33,7 @@ import { $api, errorMessage } from "@/lib/api/client"
 import type { Chat } from "@/lib/chats"
 import { dated } from "@/lib/time"
 import { harnessLabels } from "@/lib/teammates"
+import { cn } from "@/lib/utils"
 
 const harnessName = (h: string): string =>
   h in harnessLabels ? harnessLabels[h as keyof typeof harnessLabels] : h
@@ -42,8 +45,8 @@ function plural(n: number, one: string, many = `${one}s`) {
 /**
  * What runs in the background for a chat, above its composer: the jobs its agent started
  * (docs/agent-cli.md#jobs) and the background tasks its harness reports. Folded to a line;
- * open, a job has Logs and Stop, a harness's task is read only, and End background work shuts
- * the idle agent down, ending the harness's tasks. Nothing shows while nothing runs.
+ * open, a job has Logs and Stop, a harness's task its output, and End background work shuts the
+ * idle agent down, ending the harness's tasks. Nothing shows while nothing runs.
  */
 export function BackgroundWork({
   env,
@@ -56,13 +59,24 @@ export function BackgroundWork({
   computer?: string
 }) {
   const [open, setOpen] = useState(false)
+  // The task whose output is open, which stays so when the task ends.
+  const [shown, setShown] = useState<HarnessTask>()
   const work = $api.useQuery(
     "get",
     "/api/environments/{env}/chats/{chat}/background",
     { params: { path: { env, chat: chat.id } } }
   )
   const data = work.data
-  if (!data || data.running === 0) return null
+  const output = shown && (
+    <TaskOutputDialog
+      env={env}
+      chat={chat.id}
+      task={shown}
+      who={harnessName(shown.harness)}
+      onClose={() => setShown(undefined)}
+    />
+  )
+  if (!data || data.running === 0) return <>{output}</>
   const jobs = (data.jobs ?? []).filter(
     (j) => j.state === "running" || j.waits === "retry"
   )
@@ -74,37 +88,40 @@ export function BackgroundWork({
       : "",
   ].filter(Boolean)
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      render={<section aria-label="Background work" />}
-      className="group/bg grid rounded-lg border bg-card text-xs"
-    >
-      <CollapsibleTrigger className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-1.5 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/30">
-        <StatusDot status="running" compact label="Running" />
-        <span className="font-medium">
-          {data.running} running in the background
-        </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          · {parts.join(" · ")}
-        </span>
-        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
-          <CaretDownIcon className="size-3 transition-transform group-data-[open]/bg:rotate-180" />
-          {open ? "Hide" : "Show"}
-        </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul className="grid divide-y border-t">
-          {jobs.map((j) => (
-            <JobItem key={j.id} env={env} job={j} />
-          ))}
-          {tasks.map((t) => (
-            <TaskItem key={t.id} task={t} />
-          ))}
-        </ul>
-        <Footer env={env} chat={chat} computer={computer} tasks={tasks} />
-      </CollapsibleContent>
-    </Collapsible>
+    <>
+      {output}
+      <Collapsible
+        open={open}
+        onOpenChange={setOpen}
+        render={<section aria-label="Background work" />}
+        className="group/bg grid rounded-lg border bg-card text-xs"
+      >
+        <CollapsibleTrigger className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-1.5 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/30">
+          <StatusDot status="running" compact label="Running" />
+          <span className="font-medium">
+            {data.running} running in the background
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            · {parts.join(" · ")}
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+            <CaretDownIcon className="size-3 transition-transform group-data-[open]/bg:rotate-180" />
+            {open ? "Hide" : "Show"}
+          </span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul className="grid divide-y border-t">
+            {jobs.map((j) => (
+              <JobItem key={j.id} env={env} job={j} />
+            ))}
+            {tasks.map((t) => (
+              <TaskItem key={t.id} task={t} onOutput={() => setShown(t)} />
+            ))}
+          </ul>
+          <Footer env={env} chat={chat} computer={computer} tasks={tasks} />
+        </CollapsibleContent>
+      </Collapsible>
+    </>
   )
 }
 
@@ -139,7 +156,13 @@ function JobItem({ env, job: j }: { env: string; job: Job }) {
   )
 }
 
-function TaskItem({ task: t }: { task: HarnessTask }) {
+function TaskItem({
+  task: t,
+  onOutput,
+}: {
+  task: HarnessTask
+  onOutput: () => void
+}) {
   const who = harnessName(t.harness)
   return (
     <li
@@ -151,20 +174,39 @@ function TaskItem({ task: t }: { task: HarnessTask }) {
         aria-hidden
       />
       <span className="grid min-w-0 flex-1 gap-0.5 leading-snug">
-        <span className="min-w-0 truncate" title={t.name}>
-          {t.name}
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span
+            className={cn(
+              "truncate",
+              t.runs ? "max-w-[60%] shrink-0" : "min-w-0"
+            )}
+            title={t.name}
+          >
+            {t.name}
+          </span>
+          {t.runs && (
+            <span
+              className="min-w-0 truncate font-mono text-muted-foreground"
+              title={t.runs}
+            >
+              {t.runs}
+            </span>
+          )}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
           <Badge variant="outline">{who}'s</Badge>
           since {dated(t.since)}
         </span>
       </span>
-      <span
-        className="shrink-0 text-meta text-muted-foreground"
-        title={`${who} runs it and reports it to Studio; it ends with the agent.`}
+      <Button
+        size="xs"
+        variant="ghost"
+        aria-label={`Output of the task ${t.name}`}
+        onClick={onOutput}
       >
-        Read only
-      </span>
+        <FileTextIcon />
+        Output
+      </Button>
     </li>
   )
 }

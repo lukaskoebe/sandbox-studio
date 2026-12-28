@@ -42,11 +42,11 @@ var attachPictures = map[string]any{"type": "array", "maxItems": 10, "items": st
 
 // GitPullRequestCreateTool proposes a pull request for a pushed branch.
 var GitPullRequestCreateTool = Tool{agentproto.MethodGitPullRequestCreate,
-	"Proposes a pull request (a merge request on GitLab) for a branch you pushed and Studio pushed to the forge. Nothing is opened yet: " +
+	"Proposes a pull request (a merge request on GitLab) for a branch you pushed. Right after the push, it goes on the push's card, " +
+		"and the user decides on both together; later, on a card of its own. Nothing is opened yet: " +
 		"the user sees the title and description, can edit them, and opens or declines it. The call answers at once with " +
 		"\"awaiting approval\"; `studio pr status` says what became of it. If a pull request from the branch is open " +
-		"already, it says so instead; one waiting for approval is replaced when the title, description or base differs. A push still waiting for review can't have one yet: the " +
-		"reviewer can open its pull request while approving it.",
+		"already, it says so instead; one waiting for approval is replaced when the title, description or base differs. Pictures need the push approved first.",
 	obj([]string{"branch", "title"}, map[string]any{
 		"branch":     str("The branch you pushed", "maxLength", 255),
 		"title":      str("The pull request's title", "maxLength", 200),

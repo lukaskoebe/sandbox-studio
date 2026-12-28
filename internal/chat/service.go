@@ -43,6 +43,7 @@ var (
 	startTimeout = 90 * time.Second       // starting the agent and its session
 	idleTimeout  = 30 * time.Minute       // how long an agent runs on with no turn
 	runIdle      = time.Minute            // how long a scheduled run's or check-in's agent runs on after its turn
+	updateIdle   = 5 * time.Second        // how long the agent of an updated harness runs on after its turn
 	quietAfter   = 30 * time.Second       // how long a turn without an answer to wait for may be quiet before it ends
 	steerTimeout = 30 * time.Second       // how long the agent may take to answer _session/steering
 	slotRetry    = 250 * time.Millisecond // how often a start looks for a free slot
@@ -90,6 +91,7 @@ type Guest interface {
 	Files(ctx context.Context, id string, req agentproto.FilesRequest) (agentproto.FilesReply, error)
 	Upload(ctx context.Context, id string, req agentproto.UploadRequest, body io.Reader) (agentproto.UploadReply, error)
 	Disks(ctx context.Context, id string) ([]agentproto.Disk, error)
+	TaskLog(ctx context.Context, id string, req agentproto.TaskLogRequest) (agentproto.TaskLog, error)
 }
 
 // Launch is how to start a chat's agent, planned like an agent session: the harness,
@@ -147,7 +149,7 @@ type Service struct {
 	// have. A checkpoint schedule that runs after every task takes one then.
 	OnTaskDone func(sandboxID string)
 	// StopCause says why a sandbox's computer stopped, waiting up to wait to know
-	// (sandboxes.Manager): "studio", "unexpected", or "" while it runs or nothing is known. The
+	// (sandboxes.Manager): "studio", "unexpected", "memory", or "" while it runs or nothing is known. The
 	// end of a harness's background tasks says it. Nil: they end with their agent.
 	StopCause func(ctx context.Context, sandboxID string, wait time.Duration) string
 	// OnTurnEnd, when set, is told that a turn of a chat ended, before the chat is idle again,
@@ -1230,6 +1232,9 @@ type live struct {
 	// scheduled run's or check-in's message (UserBody.Run) makes the agent unattended, also in a
 	// thread that had other turns; a message of the user's first leaves it a chat's.
 	unattended, prompted bool
+	// outdated is the agent of a harness that was updated since it started (HarnessUpdated).
+	// Guarded by mu.
+	outdated bool
 
 	mu     sync.Mutex
 	turn   *run    // the running turn
@@ -1240,8 +1245,9 @@ type live struct {
 	// background are the agent's background tasks that run (acp.TaskBackground): a server
 	// or a background agent, which would end with it, so the agent isn't retired meanwhile.
 	background map[string]HarnessTask
-	spawned    uint64      // background tasks spawned so far, for their order
-	idle       *time.Timer // retires the agent after idleTimeout without a turn
+	ended      []HarnessTask // the latest background tasks that ended, whose output may still be read
+	spawned    uint64        // background tasks spawned so far, for their order
+	idle       *time.Timer   // retires the agent after idleTimeout without a turn
 }
 
 // run is a running turn.
@@ -1288,7 +1294,13 @@ func (s *Service) ensure(ctx context.Context, c store.Chat, launch Launch) (*liv
 		select {
 		case <-l.conn.Done():
 		default:
-			return l, nil
+			l.mu.Lock()
+			outdated := l.outdated
+			l.mu.Unlock()
+			if !outdated || !l.resting() {
+				return l, nil
+			}
+			l.shutdown(ctx) // the next runs the harness's new version, on the same session
 		}
 	}
 	l, _, err := s.startAgent(ctx, c, launch, false)
@@ -1484,14 +1496,21 @@ func (l *live) backgroundTask(u acp.SessionUpdate) {
 		name := cmp.Or(u.Name, u.Description, "A background task")
 		l.spawned++
 		l.background[u.AsyncTaskID] = HarnessTask{ID: u.AsyncTaskID, Harness: l.harness, Name: clip(name, 500), Since: time.Now().UTC(), seq: l.spawned}
+		l.taskRuns(u)
 		l.s.backgroundChanged(l)
 		return
 	}
 	t, ok := l.background[u.AsyncTaskID]
-	if !ok || u.State == "" || u.State == "running" {
+	if ok && u.State == acp.TaskRunning && l.taskRuns(u) {
+		l.s.backgroundChanged(l)
+	}
+	if !ok || u.State == "" || u.State == acp.TaskRunning {
 		return
 	}
 	delete(l.background, u.AsyncTaskID)
+	if l.ended = append(l.ended, t); len(l.ended) > maxEndedTasks {
+		l.ended = slices.Delete(l.ended, 0, 1)
+	}
 	if l.turn == nil {
 		// One that ends between turns gets a line; in a turn, the agent's own items show it.
 		go l.s.taskEnded(l, t, "")
@@ -1503,6 +1522,22 @@ func (l *live) backgroundTask(u acp.SessionUpdate) {
 	}
 }
 
+// maxEndedTasks is how many ended background tasks of an agent can still be looked at.
+const maxEndedTasks = 20
+
+// taskRuns notes what a background task runs, which the update's description says when the task
+// has a name besides, and reports whether that is news. l.mu is held.
+func (l *live) taskRuns(u acp.SessionUpdate) bool {
+	t := l.background[u.AsyncTaskID]
+	runs := clip(strings.TrimSpace(u.Description), 2000)
+	if runs == "" || runs == t.Runs || runs == t.Name {
+		return false
+	}
+	t.Runs = runs
+	l.background[u.AsyncTaskID] = t
+	return true
+}
+
 // HarnessTask is a background task a chat's harness reports itself, such as a command or a
 // sub-agent Claude Code runs in the background. Studio knows it only while the chat's agent
 // runs: it ends with it, and Studio's restart forgets it.
@@ -1510,6 +1545,7 @@ type HarnessTask struct {
 	ID      string    `json:"id"`
 	Harness string    `json:"harness" doc:"The harness that runs it, such as claude"`
 	Name    string    `json:"name" doc:"The harness's description of it"`
+	Runs    string    `json:"runs,omitempty" doc:"What it runs, when the harness says: a command, or what a subagent was asked"`
 	Since   time.Time `json:"since"`
 	// seq orders tasks spawned in the same clock tick, which Windows' coarse clock makes common.
 	seq uint64
@@ -1522,8 +1558,8 @@ const EndAgent = "agent"
 const stopCauseWait = 5 * time.Second
 
 // agentEnd is why the agent of a chat in sandboxID ended, for its harness's tasks: its computer
-// stopped, by Studio (store.JobEndComputer) or unexpectedly (store.JobEndUnexpected), or the
-// agent alone (EndAgent).
+// stopped, by Studio (store.JobEndComputer), unexpectedly (store.JobEndUnexpected) or for want of
+// memory (store.JobEndMemory), or the agent alone (EndAgent).
 func (s *Service) agentEnd(sandboxID string) string {
 	if s.StopCause == nil {
 		return EndAgent
@@ -1535,6 +1571,8 @@ func (s *Service) agentEnd(sandboxID string) string {
 		return store.JobEndComputer
 	case "unexpected":
 		return store.JobEndUnexpected
+	case "memory":
+		return store.JobEndMemory
 	}
 	return EndAgent
 }
@@ -1553,6 +1591,61 @@ func (s *Service) BackgroundTasks(chatID string) []HarnessTask {
 	l.mu.Unlock()
 	slices.SortFunc(out, func(a, b HarnessTask) int { return cmp.Compare(a.seq, b.seq) })
 	return out
+}
+
+// TaskOutput is the output so far of a harness's background task.
+type TaskOutput struct {
+	Task     HarnessTask `json:"task"`
+	Running  bool        `json:"running" doc:"It still runs, so more may come"`
+	Output   string      `json:"output" doc:"The end of its output, up to 64 KB of plain text: what a command wrote, or a subagent's messages and the tools it ran"`
+	Subagent bool        `json:"subagent" doc:"The task is a subagent"`
+	Cut      bool        `json:"cut" doc:"Output leaves out what came before"`
+	Note     string      `json:"note,omitempty" doc:"Why there is no output to show"`
+}
+
+// TaskOutput reads the output of a background task of the chat's harness from its computer: one
+// that runs, or one of the latest that ended, while the agent runs. The guest finds the file by
+// the session's and the task's IDs, which Studio has from the agent.
+func (s *Service) TaskOutput(ctx context.Context, envID, chatID, taskID string) (TaskOutput, error) {
+	var out TaskOutput
+	c, err := s.Store.Chat(ctx, envID, chatID)
+	if err != nil {
+		return out, err
+	}
+	l := s.get(c.ID)
+	if l == nil {
+		return out, store.ErrNotFound
+	}
+	l.mu.Lock()
+	t, running := l.background[taskID]
+	if !running {
+		if i := slices.IndexFunc(l.ended, func(t HarnessTask) bool { return t.ID == taskID }); i >= 0 {
+			t = l.ended[i]
+		}
+	}
+	session := l.session
+	l.mu.Unlock()
+	if t.ID == "" {
+		return out, store.ErrNotFound
+	}
+	out.Task, out.Running = t, running
+	who := cmp.Or(harnessTitles[t.Harness], t.Harness)
+	if t.Harness != "claude" {
+		out.Note = who + " doesn't show Studio what its background tasks write."
+		return out, nil
+	}
+	log, err := s.Guest.TaskLog(ctx, l.sandboxID, agentproto.TaskLogRequest{Harness: t.Harness, Session: session, Task: t.ID})
+	switch {
+	case err != nil && strings.Contains(err.Error(), "unknown stream kind"):
+		out.Note = "The computer started before Studio could read this. Restart the computer to see the output of later tasks."
+	case err != nil:
+		return out, err
+	case log.Missing:
+		out.Note = who + " keeps no output of this task."
+	default:
+		out.Output, out.Subagent, out.Cut = log.Output, log.Subagent, log.Cut
+	}
+	return out, nil
 }
 
 // backgroundChanged tells the chat's tabs that its background work changed.
@@ -1627,6 +1720,8 @@ func (m JobMarker) Text() string {
 			return fmt.Sprintf("%s's task %q ended as its computer stopped, after %s", who, m.Name, ran)
 		case store.JobEndUnexpected:
 			return fmt.Sprintf("%s's task %q ended because its computer stopped unexpectedly, after %s", who, m.Name, ran)
+		case store.JobEndMemory:
+			return fmt.Sprintf("%s's task %q ended because this machine ran out of memory and ended its computer, after %s", who, m.Name, ran)
 		}
 		return fmt.Sprintf("%s's task %q ended, after %s", who, m.Name, ran)
 	}
@@ -1653,6 +1748,8 @@ func (m JobMarker) Text() string {
 		text = fmt.Sprintf("Job %s ended as its computer stopped, after %s", m.Name, ran)
 	case store.JobEndUnexpected:
 		text = fmt.Sprintf("Job %s ended because its computer stopped unexpectedly, after %s", m.Name, ran)
+	case store.JobEndMemory:
+		text = fmt.Sprintf("Job %s ended because this machine ran out of memory and ended its computer, after %s", m.Name, ran)
 	}
 	if m.Again {
 		text += "; it starts again with the computer"
@@ -1715,7 +1812,51 @@ func (l *live) rest() {
 	if l.unattended && l.prompted {
 		after, why = runIdle, "its scheduled run or check-in ended"
 	}
-	l.idle = time.AfterFunc(after, func() { l.s.retire(l, why) })
+	if l.outdated {
+		after, why = updateIdle, "its harness was updated"
+	}
+	l.idle = time.AfterFunc(after, func() {
+		if l.s.retire(l, why) || !l.resting() {
+			return
+		}
+		// Its chat wasn't free that moment, as right after a turn.
+		l.mu.Lock()
+		if l.outdated && !isClosed(l.conn) {
+			l.rest()
+		}
+		l.mu.Unlock()
+	})
+}
+
+// HarnessUpdated is told that a sandbox's harness was updated. Its chats' agents go on running the
+// version they started with, so each is stopped and starts again on the new one with the chat's
+// next message, on the same session: at once when it rests, else once its turn and its background
+// tasks ended. It says whether it stopped any at once.
+func (s *Service) HarnessUpdated(sandboxID, harness string) bool {
+	s.mu.Lock()
+	var list []*live
+	for _, l := range s.live {
+		if l.sandboxID == sandboxID && l.harness == harness {
+			list = append(list, l)
+		}
+	}
+	s.mu.Unlock()
+	stopped := false
+	for _, l := range list {
+		l.mu.Lock()
+		l.outdated = true
+		l.mu.Unlock()
+		if s.retire(l, "its harness was updated") {
+			stopped = true
+			continue
+		}
+		if l.resting() { // its chat was held that moment, as at a turn's end
+			l.mu.Lock()
+			l.rest()
+			l.mu.Unlock()
+		}
+	}
+	return stopped
 }
 
 // prompt turns p into the agent's content (promptBlocks). A model that reads text only is
@@ -2075,12 +2216,46 @@ func (l *live) flush(r *run) {
 	}
 }
 
-// promptNotes is the text a chat's next prompt starts with: the undo note and the notes of the
-// integrations, one per line. sent tells the integrations the prompt went out with theirs.
+// afterFailure tells the agent that its last turn ended for its model, not for the user: a harness
+// may have told it otherwise. Claude Code writes that the user doesn't want to take the action, and
+// to wait for them, for a call that a message cut off, and a retry or a reminder isn't the user's.
+const afterFailure = "This note is from Studio, not the user: your last turn in this chat ended because a request to your model failed, as at a usage limit or an outage. " +
+	"The user didn't stop it and refused nothing. Where a tool result of that turn says that the user doesn't want to take an action, or tells you to stop and wait for the user, " +
+	"that call was only cut short. Don't wait for the user because of it: go on with the message that follows, and run the call again if it is still needed."
+
+// failedNote is afterFailure when the chat's last turn ended with its model's error, else empty.
+func (s *Service) failedNote(ctx context.Context, c store.Chat) (string, error) {
+	last, err := s.Store.LastChatTurn(ctx, c.ID)
+	if errors.Is(err, store.ErrNotFound) || err == nil && (last.StopReason != StopInterrupted || last.UndoneAt != nil) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	items, err := s.Store.ChatItems(ctx, c.ID, last.ID)
+	if err != nil {
+		return "", err
+	}
+	// Other lines may follow the failure's, such as when Studio tries again.
+	for _, it := range items {
+		if m := ItemView(it).Marker; m != nil && m.Kind == MarkerError {
+			return afterFailure, nil
+		}
+	}
+	return "", nil
+}
+
+// promptNotes is the text a chat's next prompt starts with: the undo note, the note on a turn whose
+// model failed and the notes of the integrations, one per line. sent tells the integrations the prompt went out with theirs.
 func (s *Service) promptNotes(ctx context.Context, c store.Chat) (string, func(), error) {
 	note, err := s.undoNote(ctx, c)
 	if err != nil {
 		return "", nil, err
+	}
+	if failed, err := s.failedNote(ctx, c); err != nil {
+		return "", nil, err
+	} else if failed != "" {
+		note = strings.TrimPrefix(note+"\n"+failed, "\n")
 	}
 	if s.PromptNote == nil {
 		return note, func() {}, nil

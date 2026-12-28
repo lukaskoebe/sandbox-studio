@@ -52,6 +52,7 @@ func (a *Agent) replyTools(st net.Conn) error {
 func (a *Agent) installedTools(ctx context.Context) agentproto.Tools {
 	t := agentproto.Tools{Harnesses: withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), Mise: []agentproto.MiseTool{},
 		ClaudeACP: packageVersion(harnessModules, agentproto.ClaudeACPPackage)}
+	t.Running = runningHarnesses(t.Harnesses)
 	out, err := a.miseList(ctx)
 	if err == nil {
 		t.Mise, err = parseMiseList(out)
@@ -194,8 +195,9 @@ func tail(s string, n int) string {
 }
 
 // updateHarness answers KindHarnessUpdate: it installs the version over the base image's, in
-// /usr/local as root (Claude Code in the home), and the reply lists the tools as they are then. Sessions already
-// running keep the version they started with.
+// /usr/local as root (Claude Code in the home), and the reply lists the tools as they are then.
+// Processes that run keep the version they started with: Studio starts the chats' agents again
+// (chat.Service.HarnessUpdated), and Codex's background server is stopped once it is free.
 func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	var req agentproto.HarnessUpdate
 	if err := readBody(br, 4<<10, &req); err != nil {
@@ -211,6 +213,7 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	defer harnessUpdating.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
 	defer cancel()
+	noteRunning(req.Harness, versionOf(withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), req.Harness))
 	if req.Harness == "claude" && claudeNative() {
 		// An image without Claude Code: its native build goes in the home, and its chat
 		// adapter, if missing, in /usr/local.
@@ -231,6 +234,9 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	}
 	if err != nil {
 		return replyError(st, err)
+	}
+	if req.Harness == "codex" {
+		go retireCodexDaemon()
 	}
 	tctx, tcancel := context.WithTimeout(context.Background(), toolsTimeout)
 	defer tcancel()

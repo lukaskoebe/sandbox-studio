@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -31,8 +32,25 @@ func TestLlamaEmbeds(t *testing.T) {
 	}
 	defer m.close()
 	checkEmbeds(t,
-		func(title, text string) ([]float32, error) { return m.embed(documentPrompt(title, text)) },
-		func(text string) ([]float32, error) { return m.embed(queryPrompt(text)) })
+		func(title, text string) ([]float32, error) { return m.embed(documentPrompt(title, text), nCtx) },
+		func(text string) ([]float32, error) { return m.embed(queryPrompt(text), maxQueryTokens) })
+	// A long text's context is replaced, and a short one's kept; both embed on.
+	short := m.lctx
+	if err := m.trim(); err != nil || m.lctx != short {
+		t.Fatalf("a short text's context was replaced: %v", err)
+	}
+	if _, err := m.embed(strings.Repeat("word ", 2*keepTokens), nCtx); err != nil {
+		t.Fatal(err)
+	}
+	if m.most <= keepTokens {
+		t.Fatalf("a text of %d tokens isn't long", m.most)
+	}
+	if err := m.trim(); err != nil || m.most != 0 {
+		t.Fatalf("trim: %v, most %d", err, m.most)
+	}
+	if v, err := m.embed("again", nCtx); err != nil || len(v) == 0 {
+		t.Fatalf("after trim: %v", err)
+	}
 }
 
 // TestLlamaEmbedsChild is TestLlamaEmbeds the way Studio embeds: with the model in a child

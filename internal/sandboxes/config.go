@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
+	"github.com/lukaskoebe/sandbox-studio/internal/dashes"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
@@ -245,4 +247,67 @@ func (m *Manager) SetTerminalSetting(ctx context.Context, ts TerminalSetting) er
 		m.configureAll(ctx, events.Event{})
 	}
 	return err
+}
+
+// settingWriting stores how Studio changes what agents write; absent means it doesn't.
+const settingWriting = "writing.v1"
+
+// WritingSetting is what Studio changes in what every teammate writes (Settings → General).
+type WritingSetting struct {
+	PlainDashes bool `json:"plainDashes" doc:"Replace the em dashes in what agents newly write with hyphens: files, commit messages, pull requests, comments, tasks and MCP tool calls"`
+}
+
+// ReadWritingSetting reads the stored setting.
+func ReadWritingSetting(ctx context.Context, st *store.Store) (WritingSetting, error) {
+	var ws WritingSetting
+	raw, err := st.Setting(ctx, settingWriting)
+	if errors.Is(err, store.ErrNotFound) {
+		return ws, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &ws)
+	}
+	return ws, err
+}
+
+// SetWritingSetting stores ws and writes the harnesses' config of the connected sandboxes
+// again, which holds the hook that does it.
+func (m *Manager) SetWritingSetting(ctx context.Context, ws WritingSetting) error {
+	raw, err := json.Marshal(ws)
+	if err == nil {
+		err = m.Store.SetSetting(ctx, settingWriting, raw)
+	}
+	if err == nil {
+		m.configureAll(ctx, events.Event{})
+	}
+	return err
+}
+
+// PlainDashes tells whether the user has Studio replace em dashes. A setting that can't be read
+// changes nothing.
+func (m *Manager) PlainDashes(ctx context.Context) bool {
+	ws, err := ReadWritingSetting(ctx, m.Store)
+	if err != nil && m.Log != nil {
+		m.Log.Warn("reading the writing setting", "err", err)
+	}
+	return err == nil && ws.PlainDashes
+}
+
+// writingCalls are the guest's calls whose arguments are text for people: pull requests,
+// comments, tasks, reports and questions. Memory pages and a teammate's instructions aren't
+// among them, since they carry over text that was there.
+var writingCalls = []string{
+	agentproto.MethodGitPullRequestCreate, agentproto.MethodGitPullRequestComment, agentproto.MethodGitPullRequestReview,
+	agentproto.MethodTaskCreate, agentproto.MethodTaskAddNote, agentproto.MethodTaskSchedule,
+	agentproto.MethodRemember, agentproto.MethodShare, agentproto.MethodCorrect,
+	agentproto.MethodAskTeammate, agentproto.MethodReportIssue,
+}
+
+// PlainDashesIn is a guest call's params with the em dashes of what it writes replaced, while
+// the user wants that. It runs before the call's handler, so an approval shows what is sent.
+func (m *Manager) PlainDashesIn(ctx context.Context, method string, params json.RawMessage) json.RawMessage {
+	if !slices.Contains(writingCalls, method) || !dashes.HasEm(params) || !m.PlainDashes(ctx) {
+		return params
+	}
+	return dashes.Args(params, nil)
 }

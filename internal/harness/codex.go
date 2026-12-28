@@ -74,12 +74,16 @@ func (Codex) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, erro
 		fmt.Fprintf(&b, "env_key = %s\n", tomlString(provider.EnvVar))
 		b.WriteString("wire_api = \"responses\"\n")
 	}
+	// A `codex` typed in a shell would start a background server from a copy of itself in the
+	// home, which outlives the terminal, stays on its version when Studio updates Codex and
+	// updates itself. Without it the terminal runs its own, as Studio's do.
+	b.WriteString("\n[features]\ndaemon_auto_start = false\n")
 	b.WriteString("\n[notice]\nhide_full_access_warning = true\n")
 	b.WriteString("\n[projects.\"/workspace\"]\ntrust_level = \"trusted\"\n")
 	// Memory tools.
 	fmt.Fprintf(&b, "\n[mcp_servers.%s]\ncommand = %s\nargs = [\"mcp\"]\n", mcpServerName, tomlString(AgentPath))
 
-	vendorHooks := claudeStyleHooks(teammates.HarnessCodex)
+	vendorHooks := claudeStyleHooks(teammates.HarnessCodex, s.PlainDashes)
 	trust, err := codexHookTrust(vendorHooks)
 	if err != nil {
 		return nil, err
@@ -109,6 +113,7 @@ const codexHooksPath = Home + "/.codex/hooks.json"
 var codexHookKeys = map[string]string{
 	HookSessionStart: "session_start", HookUserPrompt: "user_prompt_submit", HookPreCompact: "pre_compact",
 	HookStop: "stop", HookSessionEnd: "session_end", HookToolEnd: "post_tool_use",
+	HookToolStart: "pre_tool_use",
 }
 
 // codexHookTrust is the [hooks.state] tables that mark Studio's hooks as trusted. Codex runs a
@@ -120,12 +125,17 @@ var codexHookKeys = map[string]string{
 func codexHookTrust(hooks map[string]any) (string, error) {
 	var b strings.Builder
 	b.WriteString("\n[hooks.state]\n")
-	for _, event := range agenthook.HarnessEvents(teammates.HarnessCodex) {
+	events := agenthook.HarnessEvents(teammates.HarnessCodex)
+	if _, ok := hooks[agenthook.VendorEvents[HookToolStart]]; ok {
+		events = append(events, HookToolStart)
+	}
+	for _, event := range events {
 		groups, _ := hooks[agenthook.VendorEvents[event]].([]any)
 		if len(groups) != 1 {
 			return "", fmt.Errorf("codex hooks: %s has %d groups", event, len(groups))
 		}
-		handler := groups[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)
+		group := groups[0].(map[string]any)
+		handler := group["hooks"].([]any)[0].(map[string]any)
 		timeout := handler["timeout"].(int)
 		if event == HookSessionEnd {
 			timeout = min(max(timeout, 1), 3) // Codex clamps SessionEnd before hashing
@@ -133,6 +143,9 @@ func codexHookTrust(hooks map[string]any) (string, error) {
 		identity := map[string]any{"event_name": codexHookKeys[event], "hooks": []any{map[string]any{
 			"type": "command", "command": handler["command"], "timeout": timeout, "async": false,
 		}}}
+		if m, ok := group["matcher"]; ok {
+			identity["matcher"] = m
+		}
 		var j bytes.Buffer
 		enc := json.NewEncoder(&j)
 		enc.SetEscapeHTML(false) // serde_json escapes only quotes, backslashes and control characters

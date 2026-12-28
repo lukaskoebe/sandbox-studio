@@ -762,6 +762,20 @@ func (s *Store) DecideApprovalPayload(ctx context.Context, envID, id, status str
 	return decideApprovalPayloadTx(ctx, s.db, envID, id, status, payload)
 }
 
+// SetPendingApprovalPayload replaces the payload of an approval that still waits. It returns
+// ErrNotFound if the approval does not exist or was decided.
+func (s *Store) SetPendingApprovalPayload(ctx context.Context, envID, id string, payload []byte) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE approvals SET payload = ?, updated_at = ? WHERE environment_id = ? AND id = ? AND status = 'pending'",
+		string(payload), now(), envID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func decideApprovalPayloadTx(ctx context.Context, tx interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, envID, id, status string, payload []byte) error {

@@ -36,6 +36,7 @@
 //     (see companion.go).
 //   - KindJobStart, KindJobStop, KindJobLog (host → guest): one request line, one reply line.
 //     KindJobWatch: one request line, then a line on each change (see jobs.go).
+//   - KindTaskLog (host → guest): one request line, one reply line (see tasklog.go).
 package agentproto
 
 import (
@@ -542,6 +543,8 @@ type CallReply struct {
 // Port is a TCP port listening in the guest.
 type Port struct {
 	Port int `json:"port"`
+	// Name is what the agent calls what runs there (PortNames), text to show and nothing more.
+	Name string `json:"name,omitempty"`
 }
 
 // StoppedPort is what KindStopPort stopped: the names of the programs that listened.

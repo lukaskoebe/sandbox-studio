@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/childproc"
@@ -42,7 +43,14 @@ import (
 // fails with errInputCrashes, so the worker leaves that chunk to keyword search. Each crash is logged with
 // the child's exit status and the end of its stderr, where llama.cpp writes its errors.
 //
-// The model is loaded once, in the child: Studio's own process holds none of it.
+// The model is loaded in the child alone: Studio's own process holds none of it. A child that
+// embedded nothing for embedIdle is ended, which frees its memory; the next embedding starts
+// one again, which takes a second or two. After a long text the child gives back what that
+// took (llamaModel.trim).
+//
+// A host short of memory may end the child, as its out-of-memory killer does. That is no
+// crash: it counts neither toward crashLimit nor against the text it was embedding. A child
+// found gone before an embedding is just started again.
 
 // EmbedChildCommand is the hidden command of Studio's binary that runs the embedding model
 // (RunEmbedChild). Its arguments are the llama.cpp library directory and the model's path.
@@ -73,6 +81,8 @@ var (
 	// it doubles with each crash within crashWindow, up to maxBackoff.
 	restartBackoff = time.Second
 	maxBackoff     = 30 * time.Second
+	// embedIdle is how long a child stays without an embedding.
+	embedIdle = 5 * time.Minute
 )
 
 // errEmbedNotReady is a child that didn't say hello within embedSpawn. It isn't a crash.
@@ -151,22 +161,27 @@ func RunEmbedChild(in io.Reader, out io.Writer, args []string) int {
 		}
 		r := embedReply{ID: req.ID}
 		var prompt string
+		limit := nCtx
 		switch req.Kind {
 		case "document":
 			prompt = documentPrompt(req.Title, req.Text)
 		case "query":
-			prompt = queryPrompt(req.Text)
+			prompt, limit = queryPrompt(req.Text), maxQueryTokens
 		default:
 			r.Error = fmt.Sprintf("unknown kind %q", req.Kind)
 		}
 		if r.Error == "" {
-			if v, err := m.embed(prompt); err != nil {
+			if v, err := m.embed(prompt, limit); err != nil {
 				r.Error = err.Error()
 			} else {
 				r.Vector = v
 			}
 		}
 		if !say(r) {
+			return 1
+		}
+		if err := m.trim(); err != nil { // after the answer, which needn't wait for it
+			fmt.Fprintf(os.Stderr, "a new context: %v\n", err)
 			return 1
 		}
 	}
@@ -193,6 +208,8 @@ type Llama struct {
 	crashes           []crash         // within crashWindow
 	suspects          map[string]bool // the keys of texts that ended a child once
 	notBefore         time.Time       // no new child before
+	idle              *time.Timer     // ends the child embedIdle after used
+	used              time.Time       // when the child was last asked or started
 }
 
 func (l *Llama) Model() string { return ModelName }
@@ -261,10 +278,55 @@ func (l *Llama) Close() {
 	_ = l.acquire(context.Background())
 	defer l.release()
 	l.ready.Store(false)
+	if l.idle != nil {
+		l.idle.Stop()
+	}
 	if c := l.child; c != nil {
 		l.child = nil
 		c.close()
 	}
+}
+
+// keep notes that the child is in use, and has it ended embedIdle from now unless it is used
+// again. Called holding the slot.
+func (l *Llama) keep() {
+	l.used = time.Now()
+	if l.idle == nil {
+		l.idle = time.AfterFunc(embedIdle, l.unload)
+	} else {
+		l.idle.Reset(embedIdle)
+	}
+}
+
+// unload ends a child nothing used for embedIdle. The embedder stays ready: the next embedding
+// starts a child again.
+func (l *Llama) unload() {
+	_ = l.acquire(context.Background())
+	defer l.release()
+	if l.child == nil || time.Since(l.used) < embedIdle {
+		return // used meanwhile, which set the timer again
+	}
+	c := l.child
+	l.child = nil
+	c.close()
+	l.log().Debug("memory: ended the idle embedding process")
+}
+
+// reap forgets a child that ended since the last embedding, as when the host ran out of
+// memory: no text is to blame, and the next one starts at once. Called holding the slot.
+func (l *Llama) reap() {
+	if l.child == nil {
+		return
+	}
+	select {
+	case <-l.child.done:
+	default:
+		return
+	}
+	c := l.child
+	l.child = nil
+	c.kill() // frees what it held
+	l.log().Warn("memory: the embedding process ended while idle; starting it again", "status", exitStatus(c.exit), "stderr", c.errOut.tail())
 }
 
 // EmbedDocument uses embeddinggemma's document prompt.
@@ -288,6 +350,7 @@ func (l *Llama) call(ctx context.Context, req embedRequest) ([]float32, error) {
 	if !l.ready.Load() {
 		return nil, errors.New("embedding model not loaded")
 	}
+	l.reap()
 	if l.child == nil {
 		if wait := time.Until(l.notBefore); wait > 0 {
 			return nil, fmt.Errorf("the embedding process failed; it starts again in %s", max(wait.Round(time.Second), time.Second))
@@ -297,6 +360,12 @@ func (l *Llama) call(ctx context.Context, req embedRequest) ([]float32, error) {
 		}
 	}
 	c := l.child
+	l.keep()
+	defer func() {
+		if l.child != nil {
+			l.keep()
+		}
+	}()
 	l.nextID++
 	req.ID = l.nextID
 	b, err := json.Marshal(req)
@@ -393,6 +462,7 @@ func (l *Llama) start(ctx context.Context) error {
 		return err
 	}
 	l.child = c
+	l.keep()
 	return nil
 }
 
@@ -407,6 +477,11 @@ func (l *Llama) lost(c *embedChild, during, key string) error {
 	}
 	if l.child == c {
 		l.child = nil
+	}
+	if sig, ok := endedByHost(c.exit); ok && status != "ended by Studio" {
+		l.notBefore = time.Now().Add(restartBackoff)
+		l.log().Warn("memory: the embedding process was ended from outside, as when the host runs out of memory", "during", during, "signal", sig)
+		return fmt.Errorf("the embedding process was ended from outside %s (%s), as when the host runs out of memory; it starts again with the next embedding", during, sig)
 	}
 	l.log().Error("memory: the embedding process failed", "during", during, "status", status, "stderr", c.errOut.tail())
 	return l.crashed(during, status, key)
@@ -459,6 +534,21 @@ func (l *Llama) fail(u Unavailable) error {
 	l.broken.Store(&err)
 	l.ready.Store(false)
 	return err
+}
+
+// endedByHost reports whether a process ended by SIGTERM or SIGKILL, which out-of-memory
+// killers send and a fault of its own doesn't. Windows has no such signals.
+func endedByHost(err error) (syscall.Signal, bool) {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return 0, false
+	}
+	ws, ok := exit.Sys().(syscall.WaitStatus)
+	if !ok || !ws.Signaled() {
+		return 0, false
+	}
+	sig := ws.Signal()
+	return sig, sig == syscall.SIGTERM || sig == syscall.SIGKILL
 }
 
 // exitStatus says how a process ended: on Windows a crash's exit code is an NTSTATUS, such as

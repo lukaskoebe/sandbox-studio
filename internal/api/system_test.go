@@ -17,10 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/autostart"
 	"github.com/lukaskoebe/sandbox-studio/internal/diagnostics"
 	"github.com/lukaskoebe/sandbox-studio/internal/doctor"
 	"github.com/lukaskoebe/sandbox-studio/internal/reports"
+	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/sshconfig"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/updates"
@@ -201,6 +203,44 @@ func TestChatStepsSettingIsFoldedUntilChanged(t *testing.T) {
 	do(h, "PUT", "http://localhost:7878/api/system/chat-steps", `{"every":false}`)
 	if get().Every {
 		t.Fatal("folding again wasn't kept")
+	}
+}
+
+// Em dashes stay until someone has Studio replace them, and then the harness gets the hook.
+func TestWritingSettingIsOffUntilChanged(t *testing.T) {
+	h, s := newTestServer(t)
+	s.Sandboxes = &sandboxes.Manager{Store: s.Store, Log: s.Log}
+	const url = "http://localhost:7878/api/system/writing"
+	get := func() bool {
+		t.Helper()
+		var ws sandboxes.WritingSetting
+		rec := do(h, "GET", url, "")
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &ws) != nil {
+			t.Fatalf("get: %d %s", rec.Code, rec.Body)
+		}
+		return ws.PlainDashes
+	}
+	call := json.RawMessage(`{"title":"a — b","branch":"x — y"}`)
+	if in := s.Sandboxes.PlainDashesIn(t.Context(), agentproto.MethodGitPullRequestCreate, call); get() || string(in) != string(call) {
+		t.Fatalf("on before anyone chose it: %s", in)
+	}
+	if rec := do(h, "PUT", url, `{"plainDashes":true}`); rec.Code != 200 {
+		t.Fatalf("put: %d %s", rec.Code, rec.Body)
+	}
+	if !get() {
+		t.Fatal("the choice wasn't kept")
+	}
+	if in := s.Sandboxes.PlainDashesIn(t.Context(), agentproto.MethodGitPullRequestCreate, call); string(in) != `{"branch":"x — y","title":"a - b"}` {
+		t.Fatalf("a pull request's texts: %s", in)
+	}
+	// A search looks for what is there.
+	call = json.RawMessage(`{"query":"a — b","text":"a — b"}`)
+	if in := s.Sandboxes.PlainDashesIn(t.Context(), agentproto.MethodMemorySearch, call); string(in) != string(call) {
+		t.Fatalf("a search was changed: %s", in)
+	}
+	do(h, "PUT", url, `{"plainDashes":false}`)
+	if get() {
+		t.Fatal("off again wasn't kept")
 	}
 }
 

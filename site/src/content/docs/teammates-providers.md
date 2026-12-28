@@ -188,7 +188,7 @@ Turn on **Only tell me when something changed** for a schedule whose runs are of
 
 A scheduled run that couldn't start says why in its row, with what fixes it: **Sign in**, **Add key**, **Choose provider**, **Open computer** or **More turns**. Home shows it too, as one line with the fix and **Run now**, until a run starts or you close the line.
 
-A run that started and then failed because the AI provider was at a limit or down is tried again by itself: a minute after the limit resets, or a few minutes after an outage, up to six times. A line in the thread says when. The same goes for check-ins, reminders and the news of background jobs. Write in the thread or pause the schedule to call it off; if the next scheduled run comes first, that one does the work. Your own messages and **Run now** aren't tried again.
+A run that started and then failed because the AI provider was at a limit or down is tried again by itself: one to six minutes after the limit resets, or a few minutes after an outage, up to six times. Each chat picks its moment at random, so that they don't all start at once. A line in the thread says when. The same goes for check-ins, reminders and the news of background jobs. Write in the thread or pause the schedule to call it off; if the next scheduled run comes first, that one does the work. Your own messages and **Run now** aren't tried again.
 
 ### When a teammate proposes a schedule
 
@@ -219,6 +219,28 @@ Acting on its own gives a teammate no new access: your rules, reviews and propos
 Scheduled runs, reminders the teammate sets itself, messages from its watches and background jobs, [next steps](#on-its-own) it starts itself, and turns its agent starts on its own all start work without you. A teammate may start 48 such turns a day; your own messages, **Run now** and check-ins don't count. Past that, a card says *Iris has used its 48 turns of the day*: **Allow 24 more** lets it go on, **Not today** holds the rest until tomorrow. Until you answer, its runs (for up to an hour) and reminders wait; closing the card keeps them waiting for an hour, then it asks again. **Turns of the day** in its settings shows today's count and changes the number; 0 means no limit.
 
 For a teammate on a Claude or ChatGPT subscription the same setting takes a **share of the subscription's week**, in percent. Once the teammate has used about that much of the weekly allowance, its agent starts nothing more without you until the week ends, and a card asks whether it may go on. The provider says how much of the week the whole subscription has used; what it rises by while the teammate works counts as the teammate's, so the figure is an estimate and includes what you use at the same moment.
+
+## Replace em dashes
+
+If you don't like the em dashes (—) agents write, turn on **Replace em dashes in what teammates write** under **Settings → General**. It is off by default and applies to every teammate of this Studio. New text then gets a plain hyphen instead: "fast — and small" becomes "fast - and small", and "10—20" becomes "10-20".
+
+It covers:
+
+- files a teammate writes or edits with its own tools
+- the message of a plain `git commit -m`, and the title and text of `gh pr` and `gh issue`
+- pull requests, comments, reviews and tasks it makes through Studio, facts it remembers, and its questions to other teammates
+- calls to [MCP servers](../mcp-servers/) that write something. If such a call waits for you, its card shows the changed text, so you approve what is sent.
+
+Studio changes the call instead of refusing it, and tells the teammate when it changed a file or a command. Text that was there before stays as it is, and so do searches, web addresses, the names of the files it opens, and an em dash alone in quotes, such as `"—"` in code.
+
+It doesn't cover:
+
+- what a teammate says in a chat
+- other shell commands, and files that commands or scripts write
+- memory pages, and instructions a teammate proposes for itself
+- MCP servers set up inside a computer rather than in Studio
+
+It works with Claude Code, Codex and OpenCode. Claude Code takes a change of the setting while it runs. Codex and OpenCode take it when they next start; a new terminal session or a restart of the computer does that.
 
 ## Questions between teammates
 

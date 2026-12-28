@@ -26,9 +26,10 @@ type SandboxTools struct {
 
 // SandboxHarness is a harness's CLI in a computer.
 type SandboxHarness struct {
-	Harness   string `json:"harness" enum:"claude,codex,opencode"`
-	Version   string `json:"version"`
-	Updatable bool   `json:"updatable" doc:"Studio can install another version of it in the computer"`
+	Harness   string   `json:"harness" enum:"claude,codex,opencode"`
+	Version   string   `json:"version"`
+	Updatable bool     `json:"updatable" doc:"Studio can install another version of it in the computer"`
+	Running   []string `json:"running,omitempty" doc:"The versions its processes run now: after an update, those that started before it still run the old one. Absent when none runs"`
 }
 
 // SandboxTool is one version of a tool mise has.
@@ -64,9 +65,13 @@ type harnessUpdateIn struct {
 func toolsOut(t sandboxes.Tools) SandboxTools {
 	out := SandboxTools{Harnesses: []SandboxHarness{}, Mise: []SandboxTool{}, MiseError: t.MiseError}
 	for _, h := range t.Harnesses {
-		out.Harnesses = append(out.Harnesses, SandboxHarness{
-			Harness: h.Harness, Version: h.Version, Updatable: slices.Contains(agentproto.UpdatableHarnesses, h.Harness),
-		})
+		view := SandboxHarness{Harness: h.Harness, Version: h.Version, Updatable: slices.Contains(agentproto.UpdatableHarnesses, h.Harness)}
+		for _, r := range t.Running {
+			if r.Harness == h.Harness {
+				view.Running = append(view.Running, r.Version)
+			}
+		}
+		out.Harnesses = append(out.Harnesses, view)
 	}
 	for _, m := range t.Mise {
 		out.Mise = append(out.Mise, SandboxTool{
@@ -106,11 +111,17 @@ func (s *Server) registerTools(api huma.API) {
 		OperationID: "updateSandboxHarness", Method: http.MethodPost, Path: "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update", Tags: []string{"sandboxes"},
 		Summary: "Install another version of a harness's CLI in a running computer",
 		Description: "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. " +
-			"It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
+			"It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
 	}, func(ctx context.Context, in *harnessUpdateIn) (*struct{ Body SandboxTools }, error) {
 		t, err := s.Sandboxes.UpdateHarness(ctx, in.Env, in.ID, in.Harness, in.Body.Version)
 		if err != nil {
 			return nil, toolsError(err)
+		}
+		if s.Chats != nil && s.Chats.HarnessUpdated(in.ID, in.Harness) {
+			// The agents that stopped no longer run the old version.
+			if now, err := s.Sandboxes.Tools(ctx, in.Env, in.ID); err == nil {
+				t = now
+			}
 		}
 		return &struct{ Body SandboxTools }{toolsOut(t)}, nil
 	})

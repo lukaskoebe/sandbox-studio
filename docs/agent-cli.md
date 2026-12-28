@@ -168,7 +168,8 @@ as unknown. It's also an MCP tool, for agents without the command.
 
 Asking again, as after a timeout, doesn't make a second card:
 
-- `pr create` answers with the pushed branch's pull request once one is proposed.
+- `pr create` answers with the pushed branch's pull request once one is proposed, on the push's
+  own card while the push waits.
 - `pr review`, `pr comment` and `pr resolve` take `--idempotency-key <key>`. A call with a key this sandbox
   already asked with answers with what that call asked for instead of asking again, which
   for a review would replace the draft. The key is kept in the approval's payload as
@@ -483,8 +484,8 @@ again only when its [restart policy](#restarting) says so.
   the computer, name, command, directory, port, the chat and teammate that started it (the
   calling chat, as the guest reports it, when it is a chat of this computer), and its state:
   running, exited (with its code, or the signal that ended it), stopped (by the user or the
-  agent), or ended (its computer stopped, it stopped unexpectedly, or its guest agent no longer
-  knew it). Ended jobs are
+  agent), or ended (its computer stopped, it stopped unexpectedly, the machine ran out of
+  memory and ended it, or its guest agent no longer knew it). Ended jobs are
   kept a week, ones that start again until they do; of one that started again the lists show the
   newest run. `studio job list` shows the running ones and the ones that ended in the last day.
 - **The news.** A job whose program exits by itself, or that its guest agent no longer knows,
@@ -505,7 +506,8 @@ again only when its [restart policy](#restarting) says so.
 - **In the UI.** Above the composer, "2 running in the background" opens the chat's jobs (Logs,
   Stop) and its harness's background tasks ([harnesses.md](harnesses.md#chats-acp)),
   with **End background work**. A job's Logs shows its last 64 KB, read again every 2 s while
-  it runs. The computer's Details list all its jobs, with their chat, under Background work.
+  it runs; a background task's Output does the same where the harness keeps it. The computer's
+  Details list all its jobs, with their chat, under Background work.
 
 ### Restarting
 
@@ -546,11 +548,15 @@ kept then.
   didn't make (`internal/sandboxes/stops.go`): the guest agent disconnected on its own
   (`agentchan.Hub.OnDisconnect`) while no stop of Studio's (Stop, rebase, resize, a checkpoint
   restore, moving disks: `Manager.haltVM` marks the VM, a mutation holds the sandbox) was under
-  way, and the VM was then found stopped, as when the host's out-of-memory killer ends it. It
+  way, and the VM was then found stopped. It
   is logged as a warning with the sandbox, and its jobs end as "its computer stopped
   unexpectedly" (`endReason: unexpected`), as do the harness's background tasks that ended with
-  it; a stop of Studio's ends those as "its computer stopped". `studio doctor`'s `oom` check
-  warns about an earlyoom that would pick the VMs.
+  it; a stop of Studio's ends those as "its computer stopped". On Linux Studio then looks in
+  the system's journal for the out-of-memory killer that ended the VM, the kernel's or earlyoom
+  (`internal/oomkill`, read by users in the `adm`, `wheel` or `systemd-journal` group). When
+  the journal names it, the log, the jobs (`endReason: memory`) and the computer's page say that the
+  machine ran out of memory (`stopReason` of the sandbox, kept in memory until it runs again or
+  Studio restarts). `studio doctor`'s `oom` check warns about an earlyoom that would pick the VMs.
 - **The guest agent restarts** (an update, a crash). It kills the process groups of the jobs
   its earlier run left (their output had nowhere to go), and Studio ends their records as gone.
 - An older guest agent, from before jobs, answers that it doesn't know them: the command says
@@ -565,6 +571,19 @@ while a turn runs). `GET /api/environments/{env}/jobs?sandboxId=&chatId=&running
 `GET …/jobs/{id}/log?from=&max=` reads a job's output from its computer (409 when it doesn't
 run), and `POST …/jobs/{id}/stop` and `…/restart` stop and restart one. The `jobs` topic of
 `/api/events` announces each change, for a job and for a chat's harness tasks.
+
+## Preview names
+
+`studio preview name <port> <name>` says what runs on a port, such as "Shop" (`--clear` in its
+place takes it away). The user sees it beside the port where they open previews: in the Preview
+tab's port list, on Details and in the TUI. It opens nothing and tells nobody, and the port always
+shows with it, as a name is the agent's word.
+
+The command writes `~/.local/state/studio-agent/ports.json` (`agentproto.PortNames`) and doesn't
+call Studio: the guest agent adds the names to its list of listening ports (`Port.Name`, `name` in
+`GET …/sandboxes/{id}/ports`), cut to 40 visible characters in one line. `studio job start` with
+`--port` leaves the job's name there, for a port the agent didn't name. A name stays when its
+server stops, for its next start.
 
 ## Apps
 

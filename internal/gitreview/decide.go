@@ -69,6 +69,9 @@ func (s *Service) pushOutcome(ctx context.Context, a store.Approval) (map[string
 	if p.Note != "" {
 		v["note"] = p.Note
 	}
+	if p.PRApprovalID != "" || p.PRResult != "" {
+		v["pullRequest"] = pullRequestView(p)
+	}
 	return v, true, nil
 }
 
@@ -176,6 +179,9 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 	_ = json.Unmarshal(a.Payload, &rv)
 	if st == store.StatusApproved && !o.Force && rv.Forced {
 		return fmt.Errorf("%w: the push rewrites %s and drops %d commits; approve it with force", integrations.ErrAction, rv.Branch, len(rv.Dropped)+rv.MoreDropped)
+	}
+	if c := o.PullRequest; st == store.StatusApproved && c != nil && c.Open && c.Base != "" && rv.PullRequest != nil && c.Base != rv.PullRequest.Base {
+		return fmt.Errorf("%w: the pull request now merges into %s, not %s; look at it again", integrations.ErrAction, rv.PullRequest.Base, c.Base)
 	}
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, st, ""); err != nil {
 		return err
@@ -424,14 +430,14 @@ func (s *Service) pullRequestAfterPush(ctx context.Context, p store.GitPush, a s
 		}
 	case rv.PullRequest == nil:
 	case choice == nil:
-		// Studio's own wording: one the agent wrote, which waits for the branch already, stays.
-		s.proposePR(ctx, p, *rv.PullRequest, nil, true)
+		// With Studio's own wording, one the agent wrote, which waits for the branch already, stays.
+		s.proposePR(ctx, p, *rv.PullRequest, nil, !rv.PullRequestWritten)
 	case choice.Open:
-		pr := *rv.PullRequest
-		if t := strings.TrimSpace(choice.Title); t != "" {
-			pr.Title = truncate(t, 200)
+		_, _ = s.openPRNow(ctx, p, rv.PullRequest.chosen(choice).attributed(choice.Attribution))
+	case rv.PullRequestWritten:
+		if err := s.Store.SetGitPushPR(ctx, p.EnvironmentID, p.ID, "", "", notWithIt); err != nil {
+			s.Log.Error("git remote: record a pull request left out", "push", p.ID, "err", err)
 		}
-		_, _ = s.openPRNow(ctx, p, pr.attributed(choice.Attribution))
 	}
 }
 
@@ -609,10 +615,7 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 	defer cancel()
 	pr := pp.PullRequest.separated()
 	if c := o.PullRequest; c != nil {
-		if t := strings.TrimSpace(c.Title); t != "" {
-			pr.Title = truncate(t, 200)
-		}
-		pr = pr.attributed(c.Attribution)
+		pr = pr.chosen(c).attributed(c.Attribution)
 	} else {
 		pr = pr.attributed(false)
 	}

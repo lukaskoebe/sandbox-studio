@@ -54,7 +54,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	answers := &fallback.Watch{Now: func() time.Time { return f.now }}
-	f.s = &Service{Store: st, Now: func() time.Time { return f.now }}
+	f.s = &Service{Store: st, Now: func() time.Time { return f.now }, Random: func(time.Duration) time.Duration { return 0 }}
 	f.s.Use(f, func(_ context.Context, c store.Chat, text string) (fallback.Failure, bool) {
 		return answers.Why(c.SandboxID, "", text)
 	},
@@ -182,6 +182,37 @@ func TestALimitIsTriedAgainAtItsReset(t *testing.T) {
 	f.turn(c, run(f.now), true, 1, "")
 	if list := f.retries(c); len(list) != 0 {
 		t.Errorf("a retry after it went well: %+v", list)
+	}
+}
+
+// Chats that met the same limit come back apart from each other, never before the reset, and each
+// says its own time, which is the one it is kept with.
+func TestTriesSpreadOut(t *testing.T) {
+	f := newFixture(t)
+	f.s.Random = nil
+	day := f.now.AddDate(0, 0, 1)
+	f.now = time.Date(day.Year(), day.Month(), day.Day(), 9, 40, 0, 0, time.UTC)
+	reset := time.Date(day.Year(), day.Month(), day.Day(), 11, 10, 0, 0, time.UTC)
+	seen := map[time.Time]bool{}
+	for i := range 20 {
+		c := f.chat("")
+		f.turn(c, run(f.now), true, 0, limitText)
+		due := f.due(c)
+		if due.Before(reset.Add(margin)) || due.After(reset.Add(margin+spread)) {
+			t.Fatalf("due %v for a reset at %v", due, reset)
+		}
+		if !strings.Contains(f.markers[i], due.In(time.Local).Format("15:04")) {
+			t.Errorf("due %v, the chat says %q", due, f.markers[i])
+		}
+		seen[due] = true
+	}
+	if len(seen) < 2 {
+		t.Error("every chat comes back at the same time")
+	}
+	c := f.chat("")
+	f.turn(c, run(f.now), true, 0, "The request failed: 529 Overloaded")
+	if d := f.due(c).Sub(f.now); d < 5*time.Minute || d > 7*time.Minute+30*time.Second {
+		t.Errorf("after an outage in %v", d)
 	}
 }
 

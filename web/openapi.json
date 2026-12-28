@@ -8474,6 +8474,10 @@
             "description": "The harness's description of it",
             "type": "string"
           },
+          "runs": {
+            "description": "What it runs, when the harness says: a command, or what a subagent was asked",
+            "type": "string"
+          },
           "since": {
             "format": "date-time",
             "type": "string"
@@ -9434,10 +9438,11 @@
             "type": "integer"
           },
           "endReason": {
-            "description": "Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), its guest agent no longer knew it, or (a harness's task) its agent stopped",
+            "description": "Why it ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, its guest agent no longer knew it, or (a harness's task) its agent stopped",
             "enum": [
               "computer",
               "unexpected",
+              "memory",
               "gone",
               "agent"
             ],
@@ -9521,10 +9526,11 @@
             "type": "string"
           },
           "endReason": {
-            "description": "Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), or its guest agent no longer knew it",
+            "description": "Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, or its guest agent no longer knew it",
             "enum": [
               "computer",
               "unexpected",
+              "memory",
               "gone"
             ],
             "type": "string"
@@ -15566,6 +15572,10 @@
       "PreviewPort": {
         "additionalProperties": false,
         "properties": {
+          "name": {
+            "description": "What the teammate calls what runs there, or the job that serves it",
+            "type": "string"
+          },
           "port": {
             "format": "int64",
             "type": "integer"
@@ -16520,6 +16530,16 @@
             "description": "End the pull request's description with its attribution line, which names the teammate and sandbox the push came from",
             "type": "boolean"
           },
+          "base": {
+            "description": "For a push: the branch the shown pull request merges into. The decision is refused if the agent proposed another since",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "body": {
+            "description": "The pull request's description, as shown or edited; omitted keeps the proposed one",
+            "maxLength": 65536,
+            "type": "string"
+          },
           "open": {
             "description": "Open the review's pull request along with the push; false pushes without one. A git.pr approval ignores it",
             "type": "boolean"
@@ -16795,6 +16815,10 @@
           "pullRequest": {
             "$ref": "#/components/schemas/PullRequest",
             "description": "The pull request the push can open: set for a branch other than the repository's default, on a forge with an API, when none is open from it"
+          },
+          "pullRequestWritten": {
+            "description": "The agent wrote the pull request's title and description; otherwise they come from the commits",
+            "type": "boolean"
           },
           "repo": {
             "type": "string"
@@ -18183,6 +18207,14 @@
             ],
             "type": "string"
           },
+          "stopReason": {
+            "description": "Why a stopped sandbox stopped, when neither the user nor Studio stopped it: unexpectedly, or memory: the machine Studio runs on ran out of memory and its out-of-memory killer ended the VM. Absent once it runs again, or after a restart of Studio",
+            "enum": [
+              "unexpected",
+              "memory"
+            ],
+            "type": "string"
+          },
           "teammateId": {
             "description": "The teammate that owns the sandbox; empty for unowned sandboxes",
             "type": "string"
@@ -19335,6 +19367,16 @@
               "opencode"
             ],
             "type": "string"
+          },
+          "running": {
+            "description": "The versions its processes run now: after an update, those that started before it still run the old one. Absent when none runs",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "updatable": {
             "description": "Studio can install another version of it in the computer",
@@ -22289,6 +22331,42 @@
         ],
         "type": "object"
       },
+      "TaskOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "cut": {
+            "description": "Output leaves out what came before",
+            "type": "boolean"
+          },
+          "note": {
+            "description": "Why there is no output to show",
+            "type": "string"
+          },
+          "output": {
+            "description": "The end of its output, up to 64 KB of plain text: what a command wrote, or a subagent's messages and the tools it ran",
+            "type": "string"
+          },
+          "running": {
+            "description": "It still runs, so more may come",
+            "type": "boolean"
+          },
+          "subagent": {
+            "description": "The task is a subagent",
+            "type": "boolean"
+          },
+          "task": {
+            "$ref": "#/components/schemas/HarnessTask"
+          }
+        },
+        "required": [
+          "task",
+          "running",
+          "output",
+          "subagent",
+          "cut"
+        ],
+        "type": "object"
+      },
       "TaskRun": {
         "additionalProperties": false,
         "properties": {
@@ -24783,6 +24861,14 @@
             ],
             "type": "string"
           },
+          "stopReason": {
+            "description": "Why a stopped sandbox stopped, when neither the user nor Studio stopped it: unexpectedly, or memory: the machine Studio runs on ran out of memory and its out-of-memory killer ended the VM. Absent once it runs again, or after a restart of Studio",
+            "enum": [
+              "unexpected",
+              "memory"
+            ],
+            "type": "string"
+          },
           "teammateId": {
             "description": "The teammate that owns the sandbox; empty for unowned sandboxes",
             "type": "string"
@@ -25160,6 +25246,19 @@
           "halfLifeDays",
           "recencyBoost",
           "summary"
+        ],
+        "type": "object"
+      },
+      "WritingSetting": {
+        "additionalProperties": false,
+        "properties": {
+          "plainDashes": {
+            "description": "Replace the em dashes in what agents newly write with hyphens: files, commit messages, pull requests, comments, tasks and MCP tool calls",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plainDashes"
         ],
         "type": "object"
       }
@@ -27207,6 +27306,70 @@
           "jobs"
         ],
         "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/chats/{chat}/background/{task}/output": {
+      "get": {
+        "description": "The output so far of a background task the chat's harness reports, from its computer: what a command wrote, or a subagent's messages and the tools it ran. A note says why there is none. 404 once the agent that ran it stopped.",
+        "operationId": "getChatTaskOutput",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat ID",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "Chat ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The background task's ID, as the harness names it",
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "description": "The background task's ID, as the harness names it",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "jobs"
+        ],
+        "x-studio-tier": "read"
       }
     },
     "/api/environments/{env}/chats/{chat}/cancel": {
@@ -38188,7 +38351,7 @@
     },
     "/api/environments/{env}/sandboxes/{id}/harnesses/{harness}/update": {
       "post": {
-        "description": "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. Sessions already running keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
+        "description": "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode; Claude Code is in the home and stays. 502 when a computer started before v0.48.0 is asked for one of the other two.",
         "operationId": "updateSandboxHarness",
         "parameters": [
           {
@@ -49580,6 +49743,77 @@
           "system"
         ],
         "x-studio-tier": "step-up"
+      }
+    },
+    "/api/system/writing": {
+      "get": {
+        "operationId": "getWritingSetting",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingSetting"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "operationId": "setWritingSetting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritingSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingSetting"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace em dashes in what teammates write, or leave them",
+        "tags": [
+          "system"
+        ],
+        "x-studio-tier": "steer"
       }
     },
     "/api/template-spec/vocabulary": {

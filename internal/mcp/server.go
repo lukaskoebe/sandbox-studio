@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/dashes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/version"
 )
@@ -201,6 +202,10 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 		if t.Policy == store.MCPOff {
 			s.logCall(m, sb, t.Name, args, "policy", "off", 0)
 			return errorResult(fmt.Sprintf("The user turned %s off in Studio, so it can't be called.", t.Name)), nil, nil, nil
+		}
+		// Before the card, the log and the call, so that all three have what is sent.
+		if !countsAsRead(t) && dashes.HasEm(args) && s.PlainDashes != nil && s.PlainDashes(ctx) {
+			args = dashes.Args(args, t.Def)
 		}
 		if try == 0 {
 			g, err := s.checkLimits(ctx, sb, m, t)

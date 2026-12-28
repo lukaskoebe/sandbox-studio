@@ -139,6 +139,29 @@ func (g *Guest) serveJobLog(st net.Conn, br *bufio.Reader) error {
 	return agentproto.WriteJSONLine(st, agentproto.JobLog{Output: out[from:to], From: from, To: to, Running: running})
 }
 
+// SetTask sets what a background task of a chat's harness has written so far, or a subagent did
+// (POST /api/e2e/sandboxes/{id}/tasks/{task}).
+func (g *Guest) SetTask(task string, log agentproto.TaskLog) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.tasks == nil {
+		g.tasks = map[string]agentproto.TaskLog{}
+	}
+	g.tasks[task] = log
+}
+
+func (g *Guest) serveTaskLog(st net.Conn, br *bufio.Reader) error {
+	var req agentproto.TaskLogRequest
+	if err := agentproto.ReadJSONLineLimit(br, &req, 4<<10); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	log, ok := g.tasks[req.Task]
+	g.mu.Unlock()
+	log.Missing = !ok
+	return agentproto.WriteJSONLine(st, log)
+}
+
 func max64(a, b int64) int64 {
 	if a > b {
 		return a

@@ -358,6 +358,17 @@ test("a new version's card opens it while the old one is open", async ({
   await draft(1)
   await draft(2)
   await draft(3)
+  // A version that left its frame is stopped, and says so only for itself.
+  const leaving = await api.push(sb, {
+    url: remote,
+    file: `${dir}/report.html`,
+    content: `<!doctype html><title>Report</title><p>This is draft 4</p><script>addEventListener("load", () => setTimeout(() => (location.href = "https://example.com/"), 500))</script>`,
+    message: `Draft 4\n\nChat: ${chat}`,
+  })
+  expect(leaving.error, leaving.output).toBeUndefined()
+  await p.getByRole("combobox", { name: "Version" }).click()
+  await p.getByRole("option", { name: /v4/ }).click()
+  await expect(p.getByRole("button", { name: "Show it again" })).toBeVisible()
   // An older card still opens its own version.
   await cards.first().getByRole("button", { name: "Open Report" }).click()
   await expect(frame.contentFrame().getByText("This is draft 1")).toBeVisible()

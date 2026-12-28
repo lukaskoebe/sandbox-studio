@@ -48,6 +48,7 @@ const (
 // Tools is what a sandbox has installed.
 type Tools struct {
 	Harnesses []agentproto.HarnessVersion
+	Running   []agentproto.HarnessVersion // the versions processes run now, by harness and version
 	Mise      []Tool
 	MiseError string
 }
@@ -134,7 +135,7 @@ func (m *Manager) templatePins(ctx context.Context, sb store.Sandbox) map[string
 
 // withOrigins says where each of t's mise tools came from, given the template's pins.
 func withOrigins(t agentproto.Tools, pins map[string]string) Tools {
-	out := Tools{Harnesses: t.Harnesses, MiseError: t.MiseError, Mise: make([]Tool, 0, len(t.Mise))}
+	out := Tools{Harnesses: t.Harnesses, Running: t.Running, MiseError: t.MiseError, Mise: make([]Tool, 0, len(t.Mise))}
 	if out.Harnesses == nil {
 		out.Harnesses = []agentproto.HarnessVersion{}
 	}

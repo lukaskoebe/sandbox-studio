@@ -425,6 +425,8 @@ type session struct {
 	// run_in_background and background agents, from its background_tasks_changed. Ending the
 	// process ends them, so the shim only does that when asked to stop.
 	background map[string]string
+	// taskRuns is what each task that started runs, by its ID (taskStarted).
+	taskRuns map[string]string
 	// controls wait for the answers to the control requests sent, by request ID.
 	controls map[string]chan controlResponse
 	// context is what the conversation holds, as claude-agent-acp reports it: the tokens of the
@@ -883,11 +885,15 @@ func eachLine(r io.Reader, fn func(line []byte)) error {
 // Messages of subagents (parent_tool_use_id set) aren't shown.
 func (s *session) handle(p *process, m streamMessage) {
 	if m.ParentToolUseID != nil {
+		// What a subagent runs may go on in the background, though.
+		if m.Type == "assistant" {
+			p.mapper.note(m.Message)
+		}
 		return
 	}
 	switch m.Type {
 	case "system":
-		s.system(m)
+		s.system(p, m)
 	case "stream_event":
 		s.updates(p.mapper.stream(m.Event))
 	case "assistant":
@@ -902,7 +908,7 @@ func (s *session) handle(p *process, m streamMessage) {
 	}
 }
 
-func (s *session) system(m streamMessage) {
+func (s *session) system(p *process, m streamMessage) {
 	switch m.Subtype {
 	case "init":
 		for _, srv := range m.MCPServers {
@@ -921,6 +927,8 @@ func (s *session) system(m streamMessage) {
 		s.context.used = used
 		s.mu.Unlock()
 		s.updates([]acp.SessionUpdate{{Kind: acp.UpdateCompaction, Status: "completed"}})
+	case "task_started":
+		s.taskStarted(m.TaskID, firstNonEmpty(p.mapper.runs[m.ToolUseID], m.Prompt))
 	case "background_tasks_changed":
 		s.backgroundTasks(m.Tasks)
 	}
@@ -945,11 +953,20 @@ func (s *session) backgroundTasks(tasks []backgroundTask) {
 	s.mu.Lock()
 	before := s.background
 	s.background = now
+	runs := map[string]string{}
+	for id := range now {
+		runs[id] = s.taskRuns[id]
+	}
+	for id := range before {
+		if _, ok := now[id]; !ok {
+			delete(s.taskRuns, id)
+		}
+	}
 	s.mu.Unlock()
 	var out []acp.SessionUpdate
 	for id, name := range now {
 		if _, ok := before[id]; !ok {
-			out = append(out, acp.SessionUpdate{Kind: acp.UpdateAsyncTaskSpawned, AsyncTaskID: id, TaskType: acp.TaskBackground, Name: name})
+			out = append(out, acp.SessionUpdate{Kind: acp.UpdateAsyncTaskSpawned, AsyncTaskID: id, TaskType: acp.TaskBackground, Name: name, Description: runs[id]})
 		}
 	}
 	for id := range before {
@@ -958,6 +975,28 @@ func (s *session) backgroundTasks(tasks []backgroundTask) {
 		}
 	}
 	s.updates(out)
+}
+
+// maxTaskRuns bounds the tasks taskRuns holds: those in the foreground are never listed as ended.
+const maxTaskRuns = 500
+
+// taskStarted notes what the task id runs: a command, or what a subagent was asked. Claude Code
+// lists a background task before or after it says that it started.
+func (s *session) taskStarted(id, runs string) {
+	if id == "" || runs == "" {
+		return
+	}
+	runs = clip(runs, 2000)
+	s.mu.Lock()
+	if s.taskRuns == nil || len(s.taskRuns) >= maxTaskRuns {
+		s.taskRuns = map[string]string{}
+	}
+	s.taskRuns[id] = runs
+	_, listed := s.background[id]
+	s.mu.Unlock()
+	if listed {
+		s.updates([]acp.SessionUpdate{{Kind: acp.UpdateAsyncTaskState, AsyncTaskID: id, TaskType: acp.TaskBackground, State: acp.TaskRunning, Description: runs}})
+	}
 }
 
 // begin notes the init of a model cycle. One that starts while no turn runs and names no

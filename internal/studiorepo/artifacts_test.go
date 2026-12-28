@@ -154,6 +154,38 @@ func TestArtifacts(t *testing.T) {
 	}
 }
 
+// Versions committed within a second stay in the order they were made, the newest first, as an
+// Open shows it as the latest.
+func TestArtifactVersionsOfOneSecond(t *testing.T) {
+	tr := newRepo(t)
+	const page = "one-time/2026-12-12/report.html"
+	h := tr.tip
+	var want []string
+	for _, c := range []string{"one", "two", "three", "four"} {
+		var err error
+		if h, err = CommitFiles(tr.r.Storer, h, map[string][]byte{page: []byte("<p>" + c)}, iris, c); err != nil {
+			t.Fatal(err)
+		}
+		branch := "main"
+		if c == "four" {
+			branch = "wip/c-1"
+		}
+		if err := tr.r.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName(branch), h)); err != nil {
+			t.Fatal(err)
+		}
+		want = append([]string{h.String()}, want...)
+	}
+	list, _, err := Artifacts(tr.r)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("artifacts: %+v %v", list, err)
+	}
+	for i, v := range list[0].Versions {
+		if v.Hash != want[i] || v.N != len(want)-i {
+			t.Errorf("version %d: %s v%d, want %s", i, v.Subject, v.N, want[i])
+		}
+	}
+}
+
 func TestHTMLLinks(t *testing.T) {
 	tr := newRepo(t)
 	base := tr.commit(tr.tip, map[string]string{

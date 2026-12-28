@@ -286,12 +286,15 @@ func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *
 	statuses := make([]string, len(req.Commands))
 	var messages []string
 	for i, cmd := range req.Commands {
-		approvalID, err := s.stageCommand(ctx, t, repo, rm, upstream, cmd)
+		approvalID, hint, err := s.stageCommand(ctx, t, repo, rm, upstream, cmd)
 		if err != nil {
 			statuses[i] = err.Error()
 			continue
 		}
 		messages = append(messages, fmt.Sprintf("Sandbox Studio: %s queued for review (approval %s). It reaches the forge once the user approves it.", cmd.Name.Short(), approvalID))
+		if hint != "" {
+			messages = append(messages, hint)
+		}
 	}
 	s.reply(w, req, "ok", statuses, messages)
 }
@@ -364,46 +367,47 @@ func fastForwardOnly(branch, defaultBranch string) bool {
 }
 
 // stageCommand checks one ref update and stages it. Anything the sandbox sent is untrusted:
-// names, hashes and objects are all checked against what the host has.
-func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Repository, rm *remote, upstream map[plumbing.ReferenceName]plumbing.Hash, cmd *packp.Command) (string, error) {
+// names, hashes and objects are all checked against what the host has. It returns the push's
+// approval, and what else to tell the agent.
+func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Repository, rm *remote, upstream map[plumbing.ReferenceName]plumbing.Hash, cmd *packp.Command) (approval, hint string, err error) {
 	if !cmd.Name.IsBranch() || cmd.Name.Validate() != nil {
-		return "", refusal("only branches (refs/heads/...) can be pushed through Sandbox Studio")
+		return "", "", refusal("only branches (refs/heads/...) can be pushed through Sandbox Studio")
 	}
 	if cmd.New.IsZero() {
-		return "", refusal("deleting branches is not supported through Sandbox Studio")
+		return "", "", refusal("deleting branches is not supported through Sandbox Studio")
 	}
 	current := upstream[cmd.Name]
 	if cmd.Old != current {
-		return "", refusal("stale info: the branch changed on the forge; fetch first")
+		return "", "", refusal("stale info: the branch changed on the forge; fetch first")
 	}
 	newCommit, err := repo.CommitObject(cmd.New)
 	if err != nil {
-		return "", refusal("missing objects: the pushed commit was not received")
+		return "", "", refusal("missing objects: the pushed commit was not received")
 	}
 	objs, err := revlist.Objects(repo.Storer, []plumbing.Hash{cmd.New}, hashes(upstream))
 	if err != nil {
-		return "", refusal("missing objects: the push is incomplete")
+		return "", "", refusal("missing objects: the push is incomplete")
 	}
 	if carries, err := carriesClaudeSignIn(repo.Storer, objs); err != nil {
-		return "", refusal("missing objects: Sandbox Studio could not read the push")
+		return "", "", refusal("missing objects: Sandbox Studio could not read the push")
 	} else if carries {
-		return "", refusal("the push carries what looks like Claude Code's sign-in (sk-ant-o…), which stays in the computer; remove it from the commits and push again")
+		return "", "", refusal("the push carries what looks like Claude Code's sign-in (sk-ant-o…), which stays in the computer; remove it from the commits and push again")
 	}
 	forced := false
 	if !current.IsZero() {
 		oldCommit, err := repo.CommitObject(current)
 		if err != nil {
-			return "", refusal("internal error: the forge's commit is missing")
+			return "", "", refusal("internal error: the forge's commit is missing")
 		}
 		ok, err := oldCommit.IsAncestor(newCommit)
 		if err != nil {
-			return "", refusal("internal error: Sandbox Studio could not compare the push with the forge's branch")
+			return "", "", refusal("internal error: Sandbox Studio could not compare the push with the forge's branch")
 		}
 		forced = !ok
 	}
 	base := s.defaultBranch(ctx, t.forge, t.owner, t.repo)
 	if forced && fastForwardOnly(cmd.Name.Short(), base) {
-		return "", refusal("non-fast-forward: the default branch takes only fast-forward pushes through Sandbox Studio; fetch, rebase and push again, or push the new history to another branch")
+		return "", "", refusal("non-fast-forward: the default branch takes only fast-forward pushes through Sandbox Studio; fetch, rebase and push again, or push the new history to another branch")
 	}
 	// A rewritten branch's diff starts where its new history forks from the forge's, as a
 	// new branch's does.
@@ -417,7 +421,7 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	}
 	var control *controlNameError
 	if errors.As(err, &control) {
-		return "", refusal("the push names a file with a control character, such as a newline, which its review couldn't show: " +
+		return "", "", refusal("the push names a file with a control character, such as a newline, which its review couldn't show: " +
 			strconv.Quote(control.path) + "; rename it and push again")
 	}
 	var fetch *fetchError
@@ -425,11 +429,11 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 		// The forge didn't hand out the files the push changes: the next push asks again.
 		s.Log.Warn("git remote: fetch the changed files", "sandbox", t.sb.ID, "forge", t.forge.Name, "repo", t.path(), "err", rm.hide(fetch.err.Error()))
 		why := truncate(strings.Join(strings.Fields(rm.hide(fetch.err.Error())), " "), 300)
-		return "", refusal("Sandbox Studio could not fetch the files the push changes from the forge (" + why + "); push again")
+		return "", "", refusal("Sandbox Studio could not fetch the files the push changes from the forge (" + why + "); push again")
 	}
 	if err != nil {
 		s.Log.Error("git remote: review", "sandbox", t.sb.ID, "err", err)
-		return "", refusal("internal error: Sandbox Studio could not describe the push")
+		return "", "", refusal("internal error: Sandbox Studio could not describe the push")
 	}
 	// Name the branch the new history builds on: the default branch if it's its tip.
 	var tips []string
@@ -465,9 +469,10 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	// one moved the branch first.
 	pending, err := s.Store.PendingGitPushes(ctx, t.sb.EnvironmentID, t.sb.ID, t.forge.ID, t.owner, t.repo, cmd.Name.String())
 	if err != nil {
-		return "", refusal("internal error")
+		return "", "", refusal("internal error")
 	}
 	for _, p := range pending {
+		s.carryWritten(ctx, &rv, p)
 		switch err := s.Store.SupersedeGitPush(ctx, p.EnvironmentID, p.ID, p.ApprovalID); {
 		case err == nil:
 			s.publish(p.EnvironmentID, p.ApprovalID)
@@ -478,7 +483,7 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 
 	payload, err := json.Marshal(rv)
 	if err != nil {
-		return "", refusal("internal error")
+		return "", "", refusal("internal error")
 	}
 	// A card left pending by a crash or a lost connection has no push of its own, and an Allow
 	// on it mustn't ship what it doesn't show. This replaces it.
@@ -488,7 +493,7 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	})
 	if err != nil {
 		s.Log.Error("git remote: approval", "err", err)
-		return "", refusal("internal error: Sandbox Studio could not queue the push")
+		return "", "", refusal("internal error: Sandbox Studio could not queue the push")
 	}
 	// The client may be gone by now, which mustn't leave the card behind.
 	dismiss := func() {
@@ -499,7 +504,7 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	id := store.NewID()
 	if err := repo.Storer.SetReference(plumbing.NewHashReference(plumbing.ReferenceName("refs/studio/push/"+id), cmd.New)); err != nil {
 		dismiss()
-		return "", refusal("internal error: Sandbox Studio could not stage the push")
+		return "", "", refusal("internal error: Sandbox Studio could not stage the push")
 	}
 	_, err = s.Store.CreateGitPush(ctx, store.GitPush{
 		ID: id, EnvironmentID: t.sb.EnvironmentID, SandboxID: t.sb.ID, ChatID: s.pushChat(ctx, t), TeammateName: rv.Teammate,
@@ -509,10 +514,10 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	if err != nil {
 		s.Log.Error("git remote: record push", "err", err)
 		dismiss()
-		return "", refusal("internal error: Sandbox Studio could not record the push")
+		return "", "", refusal("internal error: Sandbox Studio could not record the push")
 	}
 	s.publish(t.sb.EnvironmentID, a.ID)
-	return a.ID, nil
+	return a.ID, proposeHint(rv), nil
 }
 
 // pushChat is the chat whose agent pushed: the one the push's git names (the guest agent has

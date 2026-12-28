@@ -285,9 +285,11 @@ export function SandboxStateBanner({
   const what =
     p === "suspended"
       ? "is suspended"
-      : p === "failed"
-        ? "stopped unexpectedly"
-        : "is stopped"
+      : sandbox.stopReason === "memory"
+        ? "was ended: this machine ran out of memory"
+        : p === "failed" || sandbox.stopReason
+          ? "stopped unexpectedly"
+          : "is stopped"
   return (
     <div
       role="status"

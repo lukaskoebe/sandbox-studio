@@ -120,11 +120,12 @@ func dumpACP(cmd []string, env map[string]string, servers []acp.MCPServer) strin
 // acpConstants are the only values besides placeholders an ACP agent's environment may
 // hold: paths and modes, nothing secret.
 var acpConstants = map[string]string{
-	"CLAUDE_CODE_EXECUTABLE": "/usr/local/bin/claude",
-	"CODEX_PATH":             "/usr/local/bin/codex",
-	"NO_BROWSER":             "1",
-	"INITIAL_AGENT_MODE":     "agent-full-access",
-	"MODEL_PROVIDER":         "studio",
+	"CLAUDE_CODE_EXECUTABLE":  "/usr/local/bin/claude",
+	"CLAUDE_CODE_FIZZY_GROVE": "1",
+	"CODEX_PATH":              "/usr/local/bin/codex",
+	"NO_BROWSER":              "1",
+	"INITIAL_AGENT_MODE":      "agent-full-access",
+	"MODEL_PROVIDER":          "studio",
 }
 
 // checkACPEnv: an ACP agent sees placeholders and acpConstants, never anything else.
@@ -458,11 +459,13 @@ func TestInstructionsServersAreJobs(t *testing.T) {
 // chat (the rest is in studio mcp --help); 8500 since studio chats, as two chats of a teammate
 // each wrote the same message to the same person; 8950 since tools of their own, as agents worked
 // out the same steps anew in each session; 9200 since what an artifact is, as agents made theirs
-// with other tools, out of the user's sight, and served pages to show them.
+// with other tools, out of the user's sight, and served pages to show them; 9350 since the pull
+// request of a pushed branch, as agents left it for the user to ask for after the push; 9430 since
+// naming the ports of previews.
 // The Studio repository's section, for teammates that have one, may add up to 1200: agents with
 // a repository put everything in /workspace and never read it unless told where things go.
 func TestInstructionsStayShort(t *testing.T) {
-	const max, repo = 9200, 1300
+	const max, repo = 9430, 1300
 	p := teammate
 	p.Soul = ""
 	if n := len(instructions(p, Sandbox{Name: "api"}).Content); n > max {

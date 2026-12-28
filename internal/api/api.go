@@ -19,6 +19,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentchan"
 	"github.com/lukaskoebe/sandbox-studio/internal/agentmem"
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/apps"
 	"github.com/lukaskoebe/sandbox-studio/internal/browser"
@@ -409,6 +410,7 @@ type sandboxOut struct{ Body sandboxes.View }
 type PreviewPort struct {
 	Port int    `json:"port"`
 	URL  string `json:"url"`
+	Name string `json:"name,omitempty" doc:"What the teammate calls what runs there, or the job that serves it"`
 }
 
 // StoppedPort names what stopping a port stopped.
@@ -630,7 +632,7 @@ func (s *Server) registerSandboxes(api huma.API) {
 		ports, err := s.Sandboxes.Ports(ctx, in.Env, in.ID)
 		out := make([]PreviewPort, 0, len(ports))
 		for _, p := range ports {
-			out = append(out, PreviewPort{Port: p.Port, URL: s.previewURLAt(in.ID, p.Port, in.ShownAt)})
+			out = append(out, PreviewPort{Port: p.Port, URL: s.previewURLAt(in.ID, p.Port, in.ShownAt), Name: agentproto.CleanPortName(p.Name)})
 		}
 		return &struct{ Body []PreviewPort }{out}, apiError(err)
 	})

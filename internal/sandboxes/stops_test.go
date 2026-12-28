@@ -1,6 +1,7 @@
 package sandboxes
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/runtime"
 )
 
@@ -63,6 +65,55 @@ func TestWhyAComputerStopped(t *testing.T) {
 	m.GuestDisconnected(sb.ID)
 	if got := m.StopCause(ctx, sb.ID, 0); got != "" {
 		t.Fatalf("a VM that runs on: %q", got)
+	}
+}
+
+// A VM the host's out-of-memory killer ended: the cause and the computer's view say so until it
+// runs again, and open tabs hear of it.
+func TestAComputerEndedForMemory(t *testing.T) {
+	shortWatch(t)
+	f := newCheckpointFixture(t)
+	m, sb, ctx := f.manager, f.sandbox, f.ctx
+	vm := VMName(sb)
+	m.Bus = &events.Bus{}
+	heard, cancel := m.Bus.Subscribe()
+	defer cancel()
+	killed := true
+	m.KilledForMemory = func(_ context.Context, name string, since time.Time) bool {
+		if name != vm || time.Since(since) < killLead || time.Since(since) > killLead+time.Minute {
+			t.Errorf("asked about %s since %s", name, since)
+		}
+		return killed
+	}
+	reason := func() string {
+		t.Helper()
+		v, err := m.Get(ctx, sb.EnvironmentID, sb.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.StopReason
+	}
+	f.runtime.setStatus(vm, runtime.StatusStopped)
+	m.GuestDisconnected(sb.ID)
+	if got := m.StopCause(ctx, sb.ID, 0); got != StopMemory || reason() != StopMemory {
+		t.Fatalf("cause %q, view %q", got, reason())
+	}
+	select {
+	case e := <-heard:
+		if e.Topic != events.TopicSandboxes || e.ID != sb.ID {
+			t.Fatalf("event %+v", e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no event")
+	}
+	m.GuestConnected(ctx, sb.ID)
+	if got := reason(); got != "" {
+		t.Fatalf("running again: %q", got)
+	}
+	killed = false
+	m.GuestDisconnected(sb.ID)
+	if got := reason(); got != StopUnexpected {
+		t.Fatalf("another stop: %q", got)
 	}
 }
 
