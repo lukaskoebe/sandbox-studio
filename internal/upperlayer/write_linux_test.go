@@ -306,6 +306,10 @@ func TestWriteRejectsOpaqueAncestorOfExcludedPath(t *testing.T) {
 	if !opaqueDeletesExcluded("var") || opaqueDeletesExcluded("tmp") || opaqueDeletesExcluded("var/log") {
 		t.Fatal("opaque ancestor detection did not distinguish strict ancestors from excluded paths")
 	}
+	// A package that brings D-Bus makes the directory, and OverlayFS marks it opaque.
+	if opaqueDeletesExcluded("var/lib/dbus") || !opaqueDeletesExcluded("var/lib") || !opaqueDeletesExcluded("etc") {
+		t.Fatal("only the directory of D-Bus's machine ID may be opaque")
+	}
 
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "var"), []byte("replacement"), 0o644); err != nil {
