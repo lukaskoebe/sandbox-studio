@@ -18,6 +18,31 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// upperDir is an empty directory on one filesystem, as an upper directory is. In a Studio
+// computer /tmp is on the root's overlay, where a file's device isn't its directory's: there it
+// is beside the tests.
+func upperDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	probe := filepath.Join(dir, "probe")
+	if err := os.WriteFile(probe, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var file, parent unix.Stat_t
+	if err := errors.Join(unix.Stat(probe, &file), unix.Stat(dir, &parent), os.Remove(probe)); err != nil {
+		t.Fatal(err)
+	}
+	if file.Dev == parent.Dev {
+		return dir
+	}
+	dir, err := os.MkdirTemp(".", ".upper-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func writeTestLayer(t *testing.T, root string, limits ocilayer.Limits) ([]byte, error) {
 	t.Helper()
 	upper, err := os.Open(root)
@@ -55,7 +80,7 @@ func requireNormalized(t *testing.T, data []byte) {
 }
 
 func TestWriteStreamsRegularSymlinkAndHardlink(t *testing.T) {
-	root := t.TempDir()
+	root := upperDir(t)
 	if err := os.Mkdir(filepath.Join(root, "etc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +130,7 @@ func TestWriteStreamsRegularSymlinkAndHardlink(t *testing.T) {
 }
 
 func TestWriteExcludesStaticRuntimePaths(t *testing.T) {
-	root := t.TempDir()
+	root := upperDir(t)
 	for _, dir := range []string{"workspace", "var/log", "var/lib/docker", "etc", "bin", "opt/studio", "tmp"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -152,7 +177,7 @@ func TestWriteExcludesStaticRuntimePaths(t *testing.T) {
 }
 
 func TestWriteEnforcesLimits(t *testing.T) {
-	root := t.TempDir()
+	root := upperDir(t)
 	if err := os.WriteFile(filepath.Join(root, "a"), []byte("four"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +203,7 @@ func TestWriteEnforcesLimits(t *testing.T) {
 }
 
 func TestWriteRejectsUnsupportedTypesAndAttributes(t *testing.T) {
-	root := t.TempDir()
+	root := upperDir(t)
 	if err := unix.Mkfifo(filepath.Join(root, "pipe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +221,7 @@ func TestWriteRejectsUnsupportedTypesAndAttributes(t *testing.T) {
 		t.Fatal("accepted unsupported overlay feature")
 	}
 
-	root = t.TempDir()
+	root = upperDir(t)
 	if err := os.WriteFile(filepath.Join(root, ".wh.old"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +336,7 @@ func TestWriteRejectsOpaqueAncestorOfExcludedPath(t *testing.T) {
 		t.Fatal("only the directory of D-Bus's machine ID may be opaque")
 	}
 
-	root := t.TempDir()
+	root := upperDir(t)
 	if err := os.WriteFile(filepath.Join(root, "var"), []byte("replacement"), 0o644); err != nil {
 		t.Fatal(err)
 	}
