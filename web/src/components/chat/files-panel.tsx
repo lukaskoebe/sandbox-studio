@@ -381,7 +381,7 @@ function useNarrow(el: RefObject<HTMLElement | null>) {
 
 /**
  * The path of the place shown, each folder a link to it and the place itself in bold. When
- * narrow, the place alone. Its root switches between /workspace, /tmp and the whole computer,
+ * narrow, a folder after the root, or a file alone. Its root switches between /workspace, /tmp and the whole computer,
  * and Go to a path takes any path typed.
  */
 function PathCrumbs({
@@ -428,7 +428,7 @@ function PathCrumbs({
       title={absolutePath(place)}
       className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden font-mono text-caption whitespace-nowrap"
     >
-      {(!short || last === 0) && (
+      {(!short || !file || last === 0) && (
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Root: ${abs ? "/" : "/workspace"}`}
@@ -467,9 +467,13 @@ function PathCrumbs({
       {parts.map((p, i) => {
         if (i === 0 || (short && i < last)) return null
         const sep = i > 1 || (i === 1 && !abs)
-        const slash = sep && !short && (
-          <span className="text-muted-foreground">/</span>
-        )
+        const slash = short
+          ? !file && (
+              <span className="text-muted-foreground">
+                {last > 1 ? "/…/" : sep && "/"}
+              </span>
+            )
+          : sep && <span className="text-muted-foreground">/</span>
         if (i === last)
           return (
             <span key={i} className="flex min-w-0 items-center gap-0.5">

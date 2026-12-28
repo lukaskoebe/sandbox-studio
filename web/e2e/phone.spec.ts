@@ -551,6 +551,9 @@ test("a phone shows a computer's files over its whole width, and a file with its
   await item("web").tap()
   await item("src").tap()
   await item("checkout").tap()
+  await expect(
+    screen.getByRole("button", { name: "Root: /workspace" })
+  ).toBeVisible()
   await fits(page)
   await picture(page, info, "files")
 
