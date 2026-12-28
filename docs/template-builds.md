@@ -50,16 +50,17 @@ setup: |
 
 The editor's **Insert example** menu also has **Studio dev**
 (`web/src/lib/studio-dev-template.yaml`), for working on Sandbox Studio itself: Go 1.26,
-Node.js 22 with pnpm 11, and Debian's `chromium` for the end-to-end tests, on 4 CPUs and
-8 GiB, with a 16 GiB home for Go's caches. A sandbox runs VMs of its own only with nested
+Node.js 22 with pnpm 11, Debian's `chromium` for the end-to-end tests (`PW_CHROMIUM` points at it
+in login shells), and GTK, WebKitGTK and shellcheck for `make check`, on 4 CPUs and 8 GiB, with a
+16 GiB home for Go's caches. A Go test compares it with what `ci.yml` and `go.mod` name. A sandbox runs VMs of its own only with nested
 virtualization, which the host may lack, so Studio runs there as its e2e build, with in-process
 fakes for the VMs and the guest agent ([end-to-end tests](frontend.md#end-to-end-tests)). In a
 sandbox from it, with the repository cloned:
 
 ```sh
-make test                                 # the Go tests
-make web e2e-bin                          # the web UI and bin/studio-e2e
-cd web && PW_CHROMIUM=/usr/bin/chromium pnpm e2e
+make web    # the web UI, which make check needs
+make check  # what CI checks
+make e2e    # the end-to-end tests
 ```
 
 A preview shows the UI of a Studio running there:
@@ -280,6 +281,12 @@ limit, or earlier if `export-layer` exits or dies, including after its stdout br
 publishes the derived image through the persistent authenticated registry, and marks the
 job ready. Cleanup can finish after that status transition.
 
+The export finds the root's upper directory by its overlay mount, `/dev/vdb` and what msb's init
+holds open on it. Up to 0.7.15 msb also gave the guest its journal of that disk,
+`/.msb/root-disk.json`; since then the journal stays on the host, and the export takes it as
+missing. An opaque directory that would hide a path a sandbox needs fails the export, but
+`/var/lib/dbus` may be one: every package that brings D-Bus, a browser's among them, makes it.
+
 The export is capped at its byte limit (8 GiB of tar by default), and it fails when a capture
 goes over. Its disk is guarded too: publishing
 copies the artifact, so the export checks the free space under its staging directory before it
@@ -352,11 +359,15 @@ UI validation used mocked desktop/mobile workflows and web checks; no live-worke
 build or workflow was run. Earlier Linux amd64 registry and exporter/source-import
 qualifications remain in the [spike report](spikes.md#persistent-registry-qualification-2026-10-09)
 and its [layer-transfer results](spikes.md#layer-transfer-and-capture-foundations).
-Still open: live qualification of the exec export path including apt/mise network
-installs, cold-cache base pulls, a template build on a release base, macOS and Windows host
-VM runs, arm64, and oversized or backpressured captures. Restore remains blocked by
-microsandbox [#1736](https://github.com/superradcompany/microsandbox/issues/1736).
-The [qualification runbook](#qualification-runbook) lists the steps for the first four.
+On 2026-12-28, Studio with msb 0.8.7 built the Studio dev template on a GitHub Linux amd64 runner:
+on the v0.56.0 release base from a cold cache, with apt, mise and `setup` over the network and the
+export over msb exec, and a computer started from it. The live test of the smoke workflow
+(`web/e2e-live`) now builds a small template and starts a computer from it on Linux and Windows,
+as the export had stopped working with msb 0.7.16 unnoticed.
+
+Still open: macOS host VM runs, arm64, and oversized or backpressured captures. Restore remains
+blocked by microsandbox [#1736](https://github.com/superradcompany/microsandbox/issues/1736).
+The [qualification runbook](#qualification-runbook) has the steps by hand.
 
 ## Qualification runbook
 
