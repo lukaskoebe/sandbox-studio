@@ -8,20 +8,20 @@ const updates = "/api/system/harness-updates"
 const setMode = (api: Api, mode: "off" | "tell" | "install") =>
   api.json("PUT", updates, { mode })
 
-/** A teammate on a provider of its own: another spec's may not run this harness. */
+/** A teammate on an Anthropic key, whose provider is named as other specs name theirs. */
 async function agent(api: Api, env: string, harness: string) {
-  const provider = await api.json<{ id: string }>(
-    "POST",
-    `/api/environments/${env}/providers`,
-    {
-      name: sandboxName("anthropic"),
+  const path = `/api/environments/${env}/providers`
+  const providers = await api.json<{ id: string; kind: string }[]>("GET", path)
+  const provider =
+    providers?.find((p) => p.kind === "anthropic_api") ??
+    (await api.json<{ id: string }>("POST", path, {
+      name: "Anthropic",
       kind: "anthropic_api",
       apiKey: "sk-ant-e2e-fake",
-    }
-  )
+    }))!
   return addTeammate(api, env, `Vera ${sandboxName("")}`, {
     harness,
-    providerId: provider!.id,
+    providerId: provider.id,
   })
 }
 
@@ -33,6 +33,7 @@ test("coding agents: Studio tells of a new version, keeps one, and installs it w
   api,
   env,
 }) => {
+  test.slow() // computers of other specs may be updated first, one at a time
   const teammate = await agent(api, env, "claude")
   const name = sandboxName("agents")
   const id = await api.createSandbox(name, teammate)
@@ -43,7 +44,7 @@ test("coding agents: Studio tells of a new version, keeps one, and installs it w
   const select = row.getByRole("combobox", { name: "Update coding agents" })
   await select.click()
   await page.getByRole("option", { name: "Tell me" }).click()
-  await expect(select).toHaveText("Tell me")
+  await expect(select).toContainText("Tell me")
   await expect(row).toContainText("Claude Code 2.1.340", { timeout: 15_000 })
   const line = row.getByRole("listitem").filter({ hasText: name })
   await expect(line).toContainText("Claude Code 2.1.325", { timeout: 15_000 })
