@@ -216,15 +216,16 @@ type session struct {
 	startedAt time.Time
 }
 
-// session returns the session of ref, creating it on its first hook.
-func (s *Service) session(ctx context.Context, c caller, ref, remote string) (session, error) {
+// session returns the session of ref, creating it on its first hook. harness is what it runs on,
+// as its hook or chat says: the teammate may run on several, or have changed since.
+func (s *Service) session(ctx context.Context, c caller, harness, ref, remote string) (session, error) {
 	now := s.now().Unix()
 	_, err := s.db.ExecContext(ctx, `INSERT INTO memory_agent_sessions
 		(id, environment_id, teammate_id, sandbox_id, sandbox_name, harness, session_ref, git_remote, started_at, last_event_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (environment_id, sandbox_id, harness, session_ref) DO UPDATE SET last_event_at = excluded.last_event_at,
 			git_remote = CASE WHEN excluded.git_remote != '' THEN excluded.git_remote ELSE git_remote END`,
-		store.NewID(), c.env, c.teammate.ID, c.sandbox.ID, c.sandbox.Name, c.teammate.Harness, ref, remote, now, now)
+		store.NewID(), c.env, c.teammate.ID, c.sandbox.ID, c.sandbox.Name, harness, ref, remote, now, now)
 	if err != nil {
 		return session{}, err
 	}
@@ -232,7 +233,7 @@ func (s *Service) session(ctx context.Context, c caller, ref, remote string) (se
 	var started int64
 	err = s.db.QueryRowContext(ctx, `SELECT id, session_ref, started_at FROM memory_agent_sessions
 		WHERE environment_id = ? AND sandbox_id = ? AND harness = ? AND session_ref = ?`,
-		c.env, c.sandbox.ID, c.teammate.Harness, ref).Scan(&se.id, &se.ref, &started)
+		c.env, c.sandbox.ID, harness, ref).Scan(&se.id, &se.ref, &started)
 	se.startedAt = time.Unix(started, 0).UTC()
 	return se, err
 }
@@ -250,7 +251,7 @@ func (s *Service) latestSession(ctx context.Context, c caller) (session, error) 
 		WHERE environment_id = ? AND sandbox_id = ? AND teammate_id = ? ORDER BY last_event_at DESC, started_at DESC LIMIT 1`,
 		c.env, c.sandbox.ID, c.teammate.ID).Scan(&se.id, &se.ref, &started)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s.session(ctx, c, toolSessionRef, "")
+		return s.session(ctx, c, c.teammate.Harness, toolSessionRef, "")
 	}
 	se.startedAt = time.Unix(started, 0).UTC()
 	return se, err

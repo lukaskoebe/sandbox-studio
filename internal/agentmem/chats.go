@@ -135,7 +135,7 @@ func (s *Service) extractChat(ctx context.Context, d chatDue) error {
 	}
 	if err == nil {
 		var se session
-		if se, err = s.session(ctx, cl, chatSessionRef(c), ""); err == nil {
+		if se, err = s.session(ctx, cl, c.Harness, chatSessionRef(c), ""); err == nil {
 			err = s.extract(ctx, extractJob{c: cl, se: se, ev: agenthook.Event{Event: eventChatIdle, SessionID: se.ref, Transcript: transcript}})
 		}
 	}
