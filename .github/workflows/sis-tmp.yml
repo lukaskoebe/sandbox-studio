@@ -1,0 +1,65 @@
+name: studio-in-studio (temporary)
+on:
+  push:
+    branches: [studio-in-studio-check]
+permissions:
+  contents: read
+jobs:
+  vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [new]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Room and KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/.ghcup &
+          sudo chmod 0666 /dev/kvm
+          cat /sys/module/kvm_*/parameters/nested || true
+          wait; df -h / /mnt; free -m; nproc
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - run: make web build
+      - name: Start Studio
+        run: bash .github/sis/outer.sh start
+      - name: The live template test
+        if: matrix.mode == 'live'
+        working-directory: web
+        env:
+          SANDBOX_STUDIO_HOME: ${{ runner.temp }}/studio-home
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          STUDIO_LOGIN_URL="$(../bin/studio login-url)" pnpm exec playwright test -c e2e-live/playwright.config.ts -g "a template builds"
+      - name: Template and computer
+        if: matrix.mode != 'live'
+        timeout-minutes: 30
+        run: bash .github/sis/outer.sh template
+      - name: The documented steps
+        if: matrix.mode != 'live'
+        timeout-minutes: 120
+        run: bash .github/sis/outer.sh steps
+      - name: Through the outer Studio
+        if: matrix.mode != 'live'
+        timeout-minutes: 25
+        run: bash .github/sis/outer.sh last
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sis-${{ matrix.mode }}
+          path: ${{ runner.temp }}/sis
+          retention-days: 3
