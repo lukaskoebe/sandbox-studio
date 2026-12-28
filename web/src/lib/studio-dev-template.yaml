@@ -1,7 +1,8 @@
-# Studio dev: work on Sandbox Studio itself. Go, Node.js with pnpm, and Chromium for the
-# end-to-end tests. Studio runs here as its e2e build (make e2e-bin), with in-process fakes for
-# the VMs and the guest agent, or for real if you tick Nested virtualization when you create the
-# computer. Its preview shows it. Go's caches need the larger home disk.
+# Studio dev: work on Sandbox Studio itself. Go, Node.js with pnpm, Chromium for the end-to-end
+# tests, and GTK with WebKitGTK and shellcheck for make check. Studio runs here as its e2e build
+# (make e2e-bin), with in-process fakes for the VMs and the guest agent, or for real if you tick
+# Nested virtualization when you create the computer. Its preview shows it. Go's caches need the
+# larger home disk.
 resources:
   cpus: 4
   memory: 8GiB
@@ -13,6 +14,13 @@ tools:
   node: "22"
 apt:
   - chromium
+  - libgtk-3-dev
+  - libwebkit2gtk-4.1-dev
+  - shellcheck
 setup: |
   corepack enable
   corepack install --global pnpm@11
+  # zsh finds pnpm by mise's shims.
+  mise reshim
+  # The end-to-end tests use the installed Chromium instead of Playwright's download.
+  echo 'export PW_CHROMIUM=/usr/bin/chromium' | sudo tee /etc/profile.d/studio-dev.sh
