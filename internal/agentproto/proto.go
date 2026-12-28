@@ -542,6 +542,8 @@ type CallReply struct {
 // Port is a TCP port listening in the guest.
 type Port struct {
 	Port int `json:"port"`
+	// Name is what the agent calls what runs there (PortNames), text to show and nothing more.
+	Name string `json:"name,omitempty"`
 }
 
 // StoppedPort is what KindStopPort stopped: the names of the programs that listened.

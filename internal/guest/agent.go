@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -215,7 +216,7 @@ func (a *Agent) handle(st net.Conn) {
 	case agentproto.KindSessions:
 		err = a.replySessions(st)
 	case agentproto.KindPorts:
-		err = replyPorts(st)
+		err = replyPorts(st, a.user.home)
 	case agentproto.KindStopPort:
 		err = stopPort(st, h.Port)
 	case agentproto.KindDisk:
@@ -584,12 +585,34 @@ func statDisk(name, dir string, asRoot bool) (agentproto.Disk, error) {
 	return agentproto.Disk{Name: name, Used: int64(fs.Blocks-fs.Bfree) * fs.Bsize, Free: int64(free) * fs.Bsize, Total: int64(fs.Blocks) * fs.Bsize}, nil
 }
 
-func replyPorts(st net.Conn) error {
+func replyPorts(st net.Conn, home string) error {
 	ports, err := listeningPorts()
 	if err != nil {
 		return agentproto.WriteJSONLine(st, agentproto.Error{Error: err.Error()})
 	}
+	names := portNames(home)
+	for i := range ports {
+		ports[i].Name = names.Of(ports[i].Port)
+	}
 	return agentproto.WriteJSONLine(st, ports)
+}
+
+// portNames reads what `studio preview name` wrote. The file is the agent user's, so only a
+// regular file of a sane size counts; none, or one that doesn't parse, is no names.
+func portNames(home string) agentproto.PortNames {
+	f, err := os.OpenFile(filepath.Join(home, agentproto.PortNamesFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return agentproto.PortNames{}
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() > agentproto.MaxPortNamesFile {
+		return agentproto.PortNames{}
+	}
+	var n agentproto.PortNames
+	if json.NewDecoder(io.LimitReader(f, agentproto.MaxPortNamesFile)).Decode(&n) != nil {
+		return agentproto.PortNames{}
+	}
+	return n
 }
 
 // listeningPorts parses /proc/net/tcp{,6} for sockets in LISTEN state.

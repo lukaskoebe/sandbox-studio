@@ -151,6 +151,8 @@ Service workers work in previews, module workers included, such as the one Vite'
 
 Each port keeps its own browser storage, so a service worker an app registered stays after the app stops, and may keep serving it to whatever runs on the port next. **Reload fresh** clears the preview's caches, storage and service workers before it opens again. Its cookies stay.
 
+Your teammate can name what it serves, such as **Shop** or **API docs**. You see the name beside the port when you open the preview, in the port list and under **Ports and previews**; a name never opens anything by itself. A server the teammate started as a job has the job's name until it gets another. A computer started before this version needs a restart for names.
+
 An agent can list the ports itself with `studio info` in a terminal, which also tells it the computer's security level and the network rules that cover it.
 
 ## Connect over SSH

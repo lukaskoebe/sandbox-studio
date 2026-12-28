@@ -48,20 +48,21 @@ type Guest struct {
 	id  string
 	log *slog.Logger
 
-	mu       sync.Mutex
-	stop     chan struct{} // closed when the current boot ends
-	sess     *yamux.Session
-	egress   runtime.Egress
-	config   *agentproto.Config
-	configs  int
-	home     []string
-	live     map[string]string // the files under ~/studio/live/, as Studio last wrote them
-	sessions map[string]*session
-	buffers  map[string]string // tmux paste buffers, see runTmux
-	clones   []string          // the folders repositories were cloned to, see runGit
-	ports    []int
-	disks    []agentproto.Disk
-	tools    *agentproto.Tools // what it has installed; nil is defaultTools
+	mu        sync.Mutex
+	stop      chan struct{} // closed when the current boot ends
+	sess      *yamux.Session
+	egress    runtime.Egress
+	config    *agentproto.Config
+	configs   int
+	home      []string
+	live      map[string]string // the files under ~/studio/live/, as Studio last wrote them
+	sessions  map[string]*session
+	buffers   map[string]string // tmux paste buffers, see runTmux
+	clones    []string          // the folders repositories were cloned to, see runGit
+	ports     []int
+	portNames map[int]string
+	disks     []agentproto.Disk
+	tools     *agentproto.Tools // what it has installed; nil is defaultTools
 	// claudeAuth is what `claude auth status --text` prints, and claudeOut whether it exits 1
 	// (not signed in); claudeLogouts counts `claude auth logout` runs, signOuts the deletes of
 	// a fork's copy (SetClaudeAuth).
@@ -272,7 +273,7 @@ func (g *Guest) handle(st net.Conn) {
 		g.mu.Lock()
 		ports := make([]agentproto.Port, 0, len(g.ports))
 		for _, p := range g.ports {
-			ports = append(ports, agentproto.Port{Port: p})
+			ports = append(ports, agentproto.Port{Port: p, Name: g.portNames[p]})
 		}
 		for _, j := range g.jobs {
 			if j.State == agentproto.JobRunning && j.port > 0 && !slices.Contains(g.ports, j.port) {
@@ -891,6 +892,13 @@ func (g *Guest) Forward(port int, addr string) {
 	if !slices.Contains(g.ports, port) {
 		g.ports = append(g.ports, port)
 	}
+}
+
+// SetPortNames sets what the teammate calls its ports, as studio preview name does.
+func (g *Guest) SetPortNames(names map[int]string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.portNames = names
 }
 
 // SetPorts replaces the ports the guest reports as listening.

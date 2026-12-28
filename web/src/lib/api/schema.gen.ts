@@ -12108,6 +12108,8 @@ export interface components {
             url: string;
         };
         PreviewPort: {
+            /** @description What the teammate calls what runs there, or the job that serves it */
+            name?: string;
             /** Format: int64 */
             port: number;
             url: string;

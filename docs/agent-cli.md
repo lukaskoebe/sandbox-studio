@@ -566,6 +566,19 @@ while a turn runs). `GET /api/environments/{env}/jobs?sandboxId=&chatId=&running
 run), and `POST …/jobs/{id}/stop` and `…/restart` stop and restart one. The `jobs` topic of
 `/api/events` announces each change, for a job and for a chat's harness tasks.
 
+## Preview names
+
+`studio preview name <port> <name>` says what runs on a port, such as "Shop" (`--clear` in its
+place takes it away). The user sees it beside the port where they open previews: in the Preview
+tab's port list, on Details and in the TUI. It opens nothing and tells nobody, and the port always
+shows with it, as a name is the agent's word.
+
+The command writes `~/.local/state/studio-agent/ports.json` (`agentproto.PortNames`) and doesn't
+call Studio: the guest agent adds the names to its list of listening ports (`Port.Name`, `name` in
+`GET …/sandboxes/{id}/ports`), cut to 40 visible characters in one line. `studio job start` with
+`--port` leaves the job's name there, for a port the agent didn't name. A name stays when its
+server stops, for its next start.
+
 ## Apps
 
 `studio app` is for the small tools a teammate keeps for the user, which open from Studio's Apps page
