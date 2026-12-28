@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -550,5 +551,38 @@ func readFrameTypes(t *testing.T, raw []byte) []byte {
 			t.Fatalf("read export frame: %v", err)
 		}
 		types = append(types, typ)
+	}
+}
+
+// msb keeps its root disk journal on the host since 0.7.16: the guest has none, or a notice for
+// older versions. A journal that is there has to name the managed layout.
+func TestRootDiskMetadataMayBeMissing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file, want string
+	}{
+		"none":         {"", ""},
+		"notice":       {`{"schema":"microsandbox.upgrade-required/protected-state"}` + "\n", ""},
+		"journal":      {`{"schema":"microsandbox.runtime-root-disk/1","layout":"managed-upper","device_id":"vdb"}`, ""},
+		"other layout": {`{"schema":"microsandbox.runtime-root-disk/1","layout":"flat-root","device_id":"vda"}`, "is not managed-upper"},
+		"other schema": {`{"schema":"microsandbox.runtime-root-disk/2"}`, "unsupported guest root metadata schema"},
+		"not JSON":     {"x", "parse guest root metadata"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.file != "" {
+				if err := os.WriteFile(filepath.Join(dir, "root-disk.json"), []byte(tc.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d, err := os.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			err = checkRootDiskMetadataAt(int(d.Fd()))
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

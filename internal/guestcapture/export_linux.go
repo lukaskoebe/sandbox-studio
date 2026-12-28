@@ -24,14 +24,16 @@ import (
 )
 
 const (
-	metadataPath       = "/.msb/root-disk.json"
-	metadataLimit      = 1 << 20
-	metadataSchema     = "microsandbox.runtime-root-disk/1"
-	metadataLayout     = "managed-upper"
-	metadataDeviceID   = "vdb"
-	lockName           = ".studio-agent-capture.lock"
-	lockWaitInterval   = 50 * time.Millisecond
-	rootMountInfoLimit = 8 << 20
+	metadataPath   = "/.msb/root-disk.json"
+	metadataLimit  = 1 << 20
+	metadataSchema = "microsandbox.runtime-root-disk/1"
+	metadataLayout = "managed-upper"
+	// metadataMovedSchema is what msb since 0.7.16 leaves in the file's place in older VMs.
+	metadataMovedSchema = "microsandbox.upgrade-required/protected-state"
+	metadataDeviceID    = "vdb"
+	lockName            = ".studio-agent-capture.lock"
+	lockWaitInterval    = 50 * time.Millisecond
+	rootMountInfoLimit  = 8 << 20
 )
 
 type rootDiskMetadata struct {
@@ -376,14 +378,13 @@ func verifyShmMountInfo() error {
 }
 
 func discoverCaptureFiles() (*captureFiles, error) {
-	metadata, err := readRootDiskMetadata()
-	if err != nil {
+	if err := checkRootDiskMetadata(); err != nil {
 		return nil, err
 	}
 	if err := verifyRootOverlay(); err != nil {
 		return nil, err
 	}
-	device, rdev, err := openExpectedBlockDevice(metadata.DeviceID)
+	device, rdev, err := openExpectedBlockDevice(metadataDeviceID)
 	if err != nil {
 		return nil, err
 	}
@@ -400,51 +401,66 @@ func discoverCaptureFiles() (*captureFiles, error) {
 	return files, nil
 }
 
-func readRootDiskMetadata() (rootDiskMetadata, error) {
-	var metadata rootDiskMetadata
+// checkRootDiskMetadata reads what msb says of the root disk, where it says so. Up to 0.7.15 the
+// guest has msb's journal, whose layout and device must be the expected ones. Later versions keep
+// it on the host: there is no file, or in a VM that an older one made, only a notice for old
+// versions. The checks that follow don't depend on it: the root's overlay, the device and the
+// directories pinned on it have to be the managed ones either way.
+func checkRootDiskMetadata() error {
 	rootfd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return metadata, fmt.Errorf("open guest root: %w", err)
+		return fmt.Errorf("open guest root: %w", err)
 	}
 	defer unix.Close(rootfd)
 	msbfd, err := unix.Openat(rootfd, ".msb", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return metadata, fmt.Errorf("open guest metadata directory: %w", err)
+		return fmt.Errorf("open guest metadata directory: %w", err)
 	}
 	defer unix.Close(msbfd)
+	return checkRootDiskMetadataAt(msbfd)
+}
+
+func checkRootDiskMetadataAt(msbfd int) error {
 	fd, err := unix.Openat(msbfd, "root-disk.json", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
 	if err != nil {
-		return metadata, fmt.Errorf("open guest root metadata: %w", err)
+		return fmt.Errorf("open guest root metadata: %w", err)
 	}
 	file := os.NewFile(uintptr(fd), metadataPath)
 	defer file.Close()
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
-		return metadata, fmt.Errorf("stat guest root metadata: %w", err)
+		return fmt.Errorf("stat guest root metadata: %w", err)
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
-		return metadata, errors.New("guest root metadata is not a regular file")
+		return errors.New("guest root metadata is not a regular file")
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, metadataLimit+1))
 	if err != nil {
-		return metadata, fmt.Errorf("read guest root metadata: %w", err)
+		return fmt.Errorf("read guest root metadata: %w", err)
 	}
 	if len(raw) == 0 || len(raw) > metadataLimit {
-		return metadata, errors.New("guest root metadata is empty or too large")
+		return errors.New("guest root metadata is empty or too large")
 	}
+	var metadata rootDiskMetadata
 	if err := validateMetadataJSON(raw, &metadata); err != nil {
-		return metadata, fmt.Errorf("parse guest root metadata: %w", err)
+		return fmt.Errorf("parse guest root metadata: %w", err)
+	}
+	if metadata.Schema == metadataMovedSchema {
+		return nil
 	}
 	if metadata.Schema != metadataSchema {
-		return metadata, fmt.Errorf("unsupported guest root metadata schema %q", metadata.Schema)
+		return fmt.Errorf("unsupported guest root metadata schema %q", metadata.Schema)
 	}
 	if metadata.Layout != metadataLayout {
-		return metadata, fmt.Errorf("guest root layout %q is not managed-upper", metadata.Layout)
+		return fmt.Errorf("guest root layout %q is not managed-upper", metadata.Layout)
 	}
 	if metadata.DeviceID != metadataDeviceID {
-		return metadata, fmt.Errorf("expected guest root device_id %q", metadataDeviceID)
+		return fmt.Errorf("expected guest root device_id %q", metadataDeviceID)
 	}
-	return metadata, nil
+	return nil
 }
 
 func openExpectedBlockDevice(deviceID string) (*os.File, uint64, error) {
