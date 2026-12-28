@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import {
   ForgeReview,
   ForgeReviewSummary,
@@ -549,15 +550,22 @@ function PushReview({
   // The note opens under the decision when asked, and by itself when it has text.
   const [noteOpen, setNoteOpen] = useState<boolean>()
   // The pull request's title and signature open the same way.
-  const [prOpen, setPROpen] = useState(false)
+  const [prOpen, setPROpen] = useState<boolean>()
   const switchId = useId()
   const setNote = (v: string) => saved.change({ note: v })
   const setComments = (v: LineComment[]) => saved.change({ comments: v })
   const setTarget = (v: FeedbackTarget) => saved.change({ target: v })
   // A new branch opens its pull request by default; a push to a branch that has been
-  // pushed before but has none doesn't.
-  const [openPR, setOpenPR] = useState(!!review?.pullRequest && !review.old)
-  const [prTitle, setPRTitle] = useState(proposal?.title ?? "")
+  // pushed before but has none doesn't, unless the agent wrote one.
+  const written = !!review?.pullRequestWritten
+  const [openChoice, setOpenPR] = useState<boolean>()
+  const openPR = openChoice ?? (!!proposal && (!review?.old || written))
+  // The agent may propose the title and description after the review opened: they show until
+  // the reader writes their own.
+  const [titleEdit, setPRTitle] = useState<string>()
+  const [bodyEdit, setPRBody] = useState<string>()
+  const prTitle = titleEdit ?? proposal?.title ?? ""
+  const prBody = bodyEdit ?? proposal?.body ?? ""
   // The line naming the teammate ends the pull request's description only when ticked: the
   // pull request goes up under the user's name.
   const who = git?.push.teammateName ?? ""
@@ -632,6 +640,9 @@ function PushReview({
               ? {
                   open: openPR,
                   title: openPR ? prTitle.trim() : undefined,
+                  // As shown: the agent may propose others meanwhile.
+                  body: openPR ? prBody : undefined,
+                  base: openPR ? proposal.base : undefined,
                   attribution: openPR && attribute ? true : undefined,
                 }
               : pr && action === "allow" && attribute
@@ -930,7 +941,8 @@ function PushReview({
   const panel =
     "grid gap-2.5 border-b bg-muted/30 px-3 py-2.5 @3xl:order-first @3xl:mb-1.5 @3xl:basis-full @3xl:bg-transparent @3xl:px-0"
   const more = "shrink-0 text-xs text-primary group-hover/line:underline"
-  const titleOpen = openPR && (prOpen || !prTitle.trim())
+  // One the agent wrote is read before it is opened.
+  const titleOpen = openPR && ((prOpen ?? written) || !prTitle.trim())
   const answer = "h-8 min-w-0 px-3 pointer-coarse:h-11"
   const yes = pr
     ? "Open pull request"
@@ -991,7 +1003,7 @@ function PushReview({
                 aria-label="Edit the pull request"
                 aria-expanded={titleOpen}
                 className="shrink-0 self-stretch px-1.5 text-xs text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-                onClick={() => setPROpen(!prOpen)}
+                onClick={() => setPROpen(!titleOpen)}
               >
                 {titleOpen ? "Close" : "Edit"}
               </button>
@@ -1014,6 +1026,18 @@ function PushReview({
                 maxLength={200}
                 onChange={(e) => setPRTitle(e.target.value)}
                 className="h-8 text-xs"
+              />
+            </label>
+            <label className="grid gap-1">
+              <span className="text-muted-foreground">
+                Description{written && ", written by the agent"}
+              </span>
+              <Textarea
+                aria-label="Pull request description"
+                value={prBody}
+                maxLength={65536}
+                onChange={(e) => setPRBody(e.target.value)}
+                className="max-h-48 text-xs"
               />
             </label>
             {attributionField}

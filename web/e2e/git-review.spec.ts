@@ -2148,3 +2148,84 @@ test("a teammate's pull request names who pushed it only when that is ticked", a
   ).toBeChecked()
   await pane.getByRole("button", { name: "Reject" }).click()
 })
+
+test("a pull request the agent proposes with its push is decided on the push's card", async ({
+  page,
+  api,
+  env,
+}) => {
+  await api.dismissApprovals()
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const forge = `fj-${suffix}`
+  const host = `forgejo-${suffix}.example.com`
+  await api.createUpstream(`${host}/acme/web`)
+  await api.json("POST", `/api/environments/${env}/forges`, {
+    name: forge,
+    kind: "forgejo",
+    baseUrl: `https://${host}`,
+    token: "e2e-forge-token",
+  })
+  const id = await api.createSandbox(sandboxName("propose"))
+  await api.guestReady(id)
+  const pushed = await api.push(id, {
+    url: `https://git.studio.internal/${forge}/acme/web.git`,
+    branch: "feature/greeting",
+    from: "main",
+    file: "greeting.txt",
+    content: "hello\n",
+    message: "Add a greeting",
+  })
+  expect(pushed.error, pushed.output).toBeUndefined()
+  // The push asks the agent for its pull request.
+  expect(pushed.output).toContain("studio pr create")
+
+  await page.goto(`/e/${env}`)
+  await approvals(page)
+    .getByTestId("approval-card")
+    .filter({ hasText: "feature/greeting" })
+    .getByRole("button", { name: "Review" })
+    .click()
+  const pane = page.getByTestId("git-review")
+  await expect(
+    pane.getByRole("button", { name: "Push and open PR" })
+  ).toBeVisible()
+
+  // It comes while the review is open, and shows there with its description.
+  const answer = await api.agentCall<{
+    pullRequest: { status: string; approval: string }
+  }>(id, "git_pull_request_create", {
+    branch: "feature/greeting",
+    title: "Greet visitors",
+    body: "Says hello on the first visit.",
+  })
+  expect(answer.pullRequest.status).toBe("awaiting approval")
+  const title = pane.getByRole("textbox", { name: "Pull request title" })
+  const body = pane.getByRole("textbox", { name: "Pull request description" })
+  await expect(title).toHaveValue("Greet visitors")
+  await expect(body).toHaveValue("Says hello on the first visit.")
+  await page.screenshot({ path: test.info().outputPath("push-with-pr.png") })
+  await body.fill("Says hello on the first visit, once.")
+  await pane.getByRole("button", { name: "Push and open PR" }).click()
+
+  type Opened = {
+    repo: string
+    body: { head: string; title: string; body: string }
+  }
+  await expect
+    .poll(async () =>
+      ((await api.json<Opened[]>("GET", "/api/e2e/pulls")) ?? [])
+        .filter((p) => p.repo === `${host}/acme/web`)
+        .map((p) => [p.body.head, p.body.title, p.body.body])
+    )
+    .toEqual([
+      [
+        "feature/greeting",
+        "Greet visitors",
+        "Says hello on the first visit, once.",
+      ],
+    ])
+  // One card for both: no other waits.
+  await expect(
+    approvals(page).getByTestId("approval-card").filter({ hasText: forge })
+  ).toHaveCount(0)
+})

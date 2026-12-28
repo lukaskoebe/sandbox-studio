@@ -483,13 +483,23 @@ it, so a client that doesn't know about rewrites can't approve one by accident.
   The review then carries either `openPullRequest`, the URL of the one the push updates, or
   `pullRequest`, a proposal `<branch> → <default>` with a title and body from the commits.
   The push records the default branch it saw.
-  - The decision says what to do with the proposal: `pullRequest: {open, title?}` on an
-    `allow`. `open: true` opens it right after the push, under `title` if given, by
+  - The agent is asked for its own words: for a branch new to the forge, git prints
+    `propose its pull request now …: studio pr create …` after "queued for review", and the
+    agents' instructions say the same. While the push waits, `git_pull_request_create` replaces
+    the proposal on the push's card (`pullRequestWritten` in the review,
+    `internal/gitreview/withpush.go`), so the user decides on both at once. A newer push of the
+    branch keeps those words. There is no such line for the default branch, a branch with an open
+    pull request, one that was on the forge before, or a forge without an API.
+  - The decision says what to do with the proposal: `pullRequest: {open, title?, body?, base?}` on
+    an `allow`. Clients send the title, description and base they showed, since the agent may
+    change them meanwhile; another `base` than the card's now is refused.
+    `open: true` opens it right after the push, under `title` if given, by
     `POST /api/v1/repos/<owner>/<repo>/pulls` (Forgejo, `Authorization: token <token>`),
     `POST /repos/<owner>/<repo>/pulls` (GitHub) or
     `POST /api/v4/projects/<owner>%2F<repo>/merge_requests` (GitLab, with the project path
     URL-encoded), and records the PR URL, or "failed: <reason>". `open: false` only pushes.
-    The web and the TUI tick it by default for a new branch.
+    The web and the TUI tick it by default for a new branch, and when the agent wrote it. One the
+    agent wrote and the user left out is recorded as "not opened".
   - A decision without `pullRequest`, from an older client, raises a `git.pr` approval for
     the proposal as before; approving it opens the pull request, rejecting it records
     "not opened".
@@ -899,14 +909,13 @@ sandbox's pushes, and the five of [pull request reviews](#pull-request-reviews).
   `failed` (with the reason). `forge` and `repository` pick one when the branch went to
   more than one repository.
 - `git_pull_request_create(branch, title, body?, base?, forge?, repository?)`: proposes the
-  pull request of the branch's newest push, once Studio pushed it to the forge, on the same
-  `git.pr` card a push's own proposal raises, and answers `awaiting approval`. `base` defaults
-  to the repository's default branch, and the body ends with who pushed it, as a proposal's
+  pull request of the branch's newest push: on the push's own card while that waits, without
+  pictures, and once Studio pushed it to the forge on a `git.pr` card. It answers
+  `awaiting approval`. `base` defaults to the repository's default branch, and the body ends with who pushed it, as a proposal's
   does. One open from the branch, which it asks the forge for, or one awaiting approval with the
   same title, text and base is answered instead; other words replace the card that waits. The
   decision settles every push of the branch that waits on the card, and `pr status` and
-  `studio wait` give the user's note. A push still waiting for review is refused, since its reviewer can open
-  the pull request while approving it.
+  `studio wait` give the user's note.
 
 ## Limits and open points
 
