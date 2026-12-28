@@ -92,7 +92,7 @@ export function AlsoRunsOn({
     free.find(
       (c) =>
         c.harness !== own.harness && !value.some((h) => h.harness === c.harness)
-    ) ?? free[0]
+    ) ?? free.at(0)
   const set = (i: number, h: HarnessDraft) =>
     onChange(value.map((x, j) => (j === i ? h : x)))
   return (
