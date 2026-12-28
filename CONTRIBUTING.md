@@ -97,7 +97,7 @@ others' files too. Allow only the proxy's, on your own computer:
 studio allow storage.googleapis.com --method GET --path '/proxy-golang-org-prod/*'
 ```
 
-`make e2e` asks for a few more, such as `example.com` and `api.anthropic.com`, which some tests
+`make e2e` asks for `example.com`, `llm.example.com` and `api.anthropic.com` too, which some tests
 try. At Locked, allow `github.com`, `proxy.golang.org`, `sum.golang.org` and `registry.npmjs.org` too.
 
 **Pushing.** Add your forge with a token under Settings → Git forges, for GitHub one that may
@@ -133,8 +133,9 @@ and give `<computer>.studio` as the SSH name, and under **It uses another port o
 For real computers inside, tick **Nested virtualization** when you create the computer, and give
 the host room: 8 GB of memory for it and about 30 GB of disk. `make build`, then start `bin/studio`
 with `-image` and a published base image, as a development build has none of its own. Keep its data
-(`SANDBOX_STUDIO_HOME`) and microsandbox's home (`MSB_HOME`) on `/workspace`. A Linux host has
-started a computer in a computer this way
+(`SANDBOX_STUDIO_HOME`) and microsandbox's home (`MSB_HOME`) on `/workspace`. Don't count
+on it yet: on GitHub's runners, themselves VMs, one start in five worked and the others timed out,
+and nobody has tried it on a computer of their own
 ([S12](docs/spikes.md#s12--studio-inside-a-studio-computer-2026-12-05)).
 
 ## Conventions
