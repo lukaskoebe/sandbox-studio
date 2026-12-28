@@ -45,7 +45,7 @@ type harnessProc struct {
 }
 
 // harnessOf is the harness a program at exe is, and its version when the path says it. replaced
-// is set for a program an update has taken away since it started.
+// is set for a program an update has taken away or put aside since it started.
 func harnessOf(exe string) (harness, version string, replaced bool) {
 	exe, replaced = strings.CutSuffix(exe, deletedExe)
 	if _, rest, ok := strings.Cut(exe, claudeVersions); ok {
@@ -55,8 +55,11 @@ func harnessOf(exe string) (harness, version string, replaced bool) {
 	if v := codexDaemonVersion(exe); v != "" {
 		return "codex", v, replaced
 	}
+	// A version an update keeps is moved there, with the processes that run it.
+	kept := strings.HasPrefix(exe, keptHarnesses+"/")
+	replaced = replaced || kept
 	switch {
-	case strings.Contains(exe, "/node_modules/@openai/") && filepath.Base(exe) == "codex":
+	case (kept || strings.Contains(exe, "/node_modules/@openai/")) && filepath.Base(exe) == "codex":
 		return "codex", "", replaced
 	case exe == "/usr/local/bin/opencode":
 		return "opencode", "", replaced

@@ -50,7 +50,7 @@ func (a *Agent) replyTools(st net.Conn) error {
 }
 
 func (a *Agent) installedTools(ctx context.Context) agentproto.Tools {
-	t := agentproto.Tools{Harnesses: withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), Mise: []agentproto.MiseTool{},
+	t := agentproto.Tools{Keeps: true, Harnesses: withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), Mise: []agentproto.MiseTool{},
 		ClaudeACP: packageVersion(harnessModules, agentproto.ClaudeACPPackage)}
 	t.Running = runningHarnesses(t.Harnesses)
 	out, err := a.miseList(ctx)
@@ -203,8 +203,7 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	if err := readBody(br, 4<<10, &req); err != nil {
 		return replyError(st, err)
 	}
-	spec, err := harnessSpec(req)
-	if err != nil {
+	if err := checkHarnessUpdate(req); err != nil {
 		return replyError(st, err)
 	}
 	if !harnessUpdating.TryLock() {
@@ -213,45 +212,65 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	defer harnessUpdating.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), updateTimeout)
 	defer cancel()
-	noteRunning(req.Harness, versionOf(withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), req.Harness))
-	if req.Harness == "claude" && claudeNative() {
-		// An image without Claude Code: its native build goes in the home, and its chat
-		// adapter, if missing, in /usr/local.
-		if err := a.installClaude(ctx, req.Version, req.Adapter); err != nil {
-			return replyError(st, err)
+	before := installedHarness(req.Harness)
+	noteRunning(req.Harness, before)
+	if err := a.installHarness(ctx, req); err != nil {
+		if req.Keep {
+			err = errors.Join(err, a.undoFailed(req.Harness, before))
 		}
-		tctx, tcancel := context.WithTimeout(context.Background(), toolsTimeout)
-		defer tcancel()
-		return agentproto.WriteJSONLine(st, a.installedTools(tctx))
-	}
-	if req.Harness == "opencode" {
-		err = installOpenCode(ctx, req.Version)
-	} else if err = npmInstall(ctx, spec); err == nil {
-		pkg := agentproto.HarnessPackages[req.Harness]
-		if got := packageVersion(harnessModules, pkg); got != req.Version {
-			err = fmt.Errorf("npm left %s at %q, not %s", pkg, got, req.Version)
-		}
-	}
-	if err != nil {
 		return replyError(st, err)
 	}
 	if req.Harness == "codex" {
 		go retireCodexDaemon()
 	}
+	broken := ""
+	if req.Keep {
+		broken = a.brokenHarness(ctx, req.Harness, req.Version)
+	}
 	tctx, tcancel := context.WithTimeout(context.Background(), toolsTimeout)
 	defer tcancel()
-	return agentproto.WriteJSONLine(st, a.installedTools(tctx))
+	t := a.installedTools(tctx)
+	t.Broken = broken
+	return agentproto.WriteJSONLine(st, t)
 }
 
-// harnessSpec is the npm package spec of an update: an updatable harness at an exact version.
-func harnessSpec(req agentproto.HarnessUpdate) (string, error) {
+// installHarness installs what req asks for.
+func (a *Agent) installHarness(ctx context.Context, req agentproto.HarnessUpdate) error {
+	switch {
+	case req.Harness == "claude" && claudeNative():
+		// An image without Claude Code: its native build goes in the home, and its chat
+		// adapter, if missing, in /usr/local.
+		if req.Keep {
+			if err := a.keepClaude(ctx); err != nil {
+				return err
+			}
+		}
+		return a.installClaude(ctx, req.Version, req.Adapter)
+	case req.Harness == "opencode":
+		if req.Keep {
+			if err := keepOpenCode(); err != nil {
+				return err
+			}
+		}
+		return installOpenCode(ctx, req.Version)
+	}
+	return installPackage(ctx, req.Harness, req.Version, req.Keep)
+}
+
+// installedHarness is the version of harness this computer has, or "".
+func installedHarness(harness string) string {
+	return versionOf(withHomeClaude(harnessVersions(harnessModules, harnessVersionFiles)), harness)
+}
+
+// checkHarnessUpdate checks that an update names an updatable harness and an exact version.
+func checkHarnessUpdate(req agentproto.HarnessUpdate) error {
 	if !slices.Contains(agentproto.UpdatableHarnesses, req.Harness) {
-		return "", fmt.Errorf("%q can't be updated here", req.Harness)
+		return fmt.Errorf("%q can't be updated here", req.Harness)
 	}
 	if !agentproto.HarnessVersionPattern.MatchString(req.Version) {
-		return "", fmt.Errorf("%q is not an exact version", req.Version)
+		return fmt.Errorf("%q is not an exact version", req.Version)
 	}
-	return agentproto.HarnessPackages[req.Harness] + "@" + req.Version, nil
+	return nil
 }
 
 // openCodeScript installs OpenCode $1 for platform $2 from its GitHub release as the base image

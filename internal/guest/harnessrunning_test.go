@@ -68,6 +68,12 @@ func TestRunningHarnesses(t *testing.T) {
 		t.Fatalf("after: %+v", got)
 	}
 
+	// While an update keeps the version it replaced, its files are elsewhere.
+	proc(10, "100", keptHarnesses+"/codex/package/vendor/x86_64-unknown-linux-musl/bin/codex")
+	if got := runningHarnesses(installed); !reflect.DeepEqual(got, want) {
+		t.Fatalf("while the old one is kept: %+v", got)
+	}
+
 	// A second update keeps the first's version for a process that is still there.
 	noteRunning("codex", "0.170.0")
 	if got := ran.m[harnessProc{10, "100", "codex"}]; got != "0.162.1" {

@@ -12,6 +12,11 @@ const KindTools = "tools"
 // an Error. A guest older than v0.48.0 updates only Claude Code.
 const KindHarnessUpdate = "harness-update"
 
+// KindHarnessKept (host → guest): the host writes a HarnessKept line; the guest puts back the
+// version an update with HarnessUpdate.Keep kept, or deletes it, and replies with the Tools it
+// then has, or an Error. Only a guest whose Tools say Keeps knows it.
+const KindHarnessKept = "harness-kept"
+
 // Limits of a tools reply.
 const (
 	MaxMiseTools    = 500
@@ -80,6 +85,12 @@ type Tools struct {
 	// ClaudeACP is the version of Claude's chat adapter (ClaudeACPPackage), or "" without one.
 	ClaudeACP string     `json:"claudeAcp,omitempty"`
 	Mise      []MiseTool `json:"mise"`
+	// Keeps says that the guest takes HarnessUpdate.Keep and KindHarnessKept. A guest from before
+	// v0.57 leaves it out, and would replace a harness without keeping it.
+	Keeps bool `json:"keeps,omitempty"`
+	// Broken says why the version an update with HarnessUpdate.Keep just installed doesn't run.
+	// Only that update's reply has it.
+	Broken string `json:"broken,omitempty"`
 	// MiseError says why mise didn't list its tools; the harnesses are still listed.
 	MiseError string `json:"miseError,omitempty"`
 }
@@ -111,4 +122,13 @@ type HarnessUpdate struct {
 	// Adapter, for Claude on an image without it, also installs Claude's chat adapter
 	// (ClaudeACPPackage) when the computer has none. A login VM, which runs no chats, leaves it.
 	Adapter bool `json:"adapter,omitempty"`
+	// Keep has the guest keep the version it replaces until KindHarnessKept, and run the new one
+	// for its version (Tools.Broken).
+	Keep bool `json:"keep,omitempty"`
+}
+
+// HarnessKept is the body of a KindHarnessKept stream.
+type HarnessKept struct {
+	Harness string `json:"harness"`
+	Restore bool   `json:"restore"` // put the kept version back; else it is deleted
 }

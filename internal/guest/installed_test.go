@@ -96,12 +96,11 @@ func TestHarnessVersions(t *testing.T) {
 	}
 }
 
-func TestHarnessSpecTakesAnExactVersion(t *testing.T) {
-	if spec, err := harnessSpec(agentproto.HarnessUpdate{Harness: "claude", Version: "2.1.340"}); err != nil || spec != "@anthropic-ai/claude-code@2.1.340" {
-		t.Fatalf("got %q, %v", spec, err)
-	}
-	if spec, err := harnessSpec(agentproto.HarnessUpdate{Harness: "codex", Version: "0.170.0"}); err != nil || spec != "@openai/codex@0.170.0" {
-		t.Fatalf("got %q, %v", spec, err)
+func TestHarnessUpdateTakesAnExactVersion(t *testing.T) {
+	for _, req := range []agentproto.HarnessUpdate{{Harness: "claude", Version: "2.1.340"}, {Harness: "codex", Version: "0.170.0"}, {Harness: "opencode", Version: "2.5.0"}} {
+		if err := checkHarnessUpdate(req); err != nil {
+			t.Errorf("%+v: %v", req, err)
+		}
 	}
 	for _, req := range []agentproto.HarnessUpdate{
 		{Harness: "left-pad", Version: "1.0.0"},
@@ -111,8 +110,8 @@ func TestHarnessSpecTakesAnExactVersion(t *testing.T) {
 		{Harness: "claude", Version: "file:/tmp/x"},
 		{Harness: "claude", Version: ""},
 	} {
-		if spec, err := harnessSpec(req); err == nil {
-			t.Errorf("%+v: got %q", req, spec)
+		if err := checkHarnessUpdate(req); err == nil {
+			t.Errorf("%+v passed", req)
 		}
 	}
 }

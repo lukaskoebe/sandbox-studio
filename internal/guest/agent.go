@@ -224,6 +224,8 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.replyTools(st)
 	case agentproto.KindHarnessUpdate:
 		err = a.updateHarness(st, br)
+	case agentproto.KindHarnessKept:
+		err = a.settleHarness(st, br)
 	case agentproto.KindClaudeSignOut:
 		err = forgetClaudeSignIn(st)
 	case agentproto.KindKill:

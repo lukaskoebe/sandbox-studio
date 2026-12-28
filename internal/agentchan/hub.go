@@ -798,6 +798,14 @@ func (h *Hub) UpdateHarness(ctx context.Context, id string, req agentproto.Harne
 	return out, err
 }
 
+// SettleHarness has the guest put back the version an update kept, or delete it, and returns its
+// tools after (agentproto.KindHarnessKept).
+func (h *Hub) SettleHarness(ctx context.Context, id string, req agentproto.HarnessKept) (agentproto.Tools, error) {
+	var out agentproto.Tools
+	err := h.requestLimit(ctx, id, agentproto.Header{Kind: agentproto.KindHarnessKept}, req, &out, agentproto.MaxToolsLine)
+	return out, err
+}
+
 // ClaudeSignOut has the guest delete its home's copy of Claude Code's sign-in, unread
 // (agentproto.KindClaudeSignOut): a fork starts signed out.
 func (h *Hub) ClaudeSignOut(ctx context.Context, id string) error {
