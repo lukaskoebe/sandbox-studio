@@ -10,12 +10,18 @@ import { addTeammate, expect, sandboxName, test, type Api } from "./fixtures"
 const done = "The tests passed."
 
 /** A computer with a teammate, and a chat whose scripted agent has answered once. */
-async function chatWithATurn(page: Page, api: Api, env: string) {
+async function chatWithATurn(
+  page: Page,
+  api: Api,
+  env: string,
+  more: Record<string, unknown> = {}
+) {
   await api.dismissApprovals()
   const teammate = await addTeammate(
     api,
     env,
-    `Jobs ${Math.random().toString(36).slice(2, 6)}`
+    `Jobs ${Math.random().toString(36).slice(2, 6)}`,
+    more
   )
   const name = sandboxName("jobs")
   const id = await api.createSandbox(name, teammate)
@@ -207,7 +213,7 @@ test("a job with a restart policy starts again with its computer, until it is st
   )
 })
 
-test("a harness's background tasks are read only, and End background work ends them", async ({
+test("a harness's background tasks have no Stop, and End background work ends them", async ({
   page,
   api,
   env,
@@ -226,8 +232,7 @@ test("a harness's background tasks are read only, and End background work ends t
   await strip.getByRole("button", { name: /Show/ }).click()
   const task = strip.locator('[data-task="bg-1"]')
   await expect(task).toContainText("Search the codebase for retries")
-  await expect(task).toContainText("Read only")
-  await expect(task.getByRole("button")).toHaveCount(0)
+  await expect(task.getByRole("button")).toHaveText(["Output"])
 
   // It shuts the idle agent down: the task ends with it, the job runs on.
   await strip.getByRole("button", { name: "End background work" }).click()
@@ -237,4 +242,118 @@ test("a harness's background tasks are read only, and End background work ends t
     /task “?"?Search the codebase for retries"?”? ended with the agent/
   )
   await expect(strip.locator('[data-job="dev"]')).toBeVisible()
+})
+
+test("a Claude Code background task opens with what it runs and its output as it grows", async ({
+  page,
+  api,
+  env,
+}) => {
+  const provider = (await api.json<{ id: string }>(
+    "POST",
+    `/api/environments/${env}/providers`,
+    { name: "Tasks", kind: "anthropic_api", apiKey: "sk-ant-e2e-fake" }
+  ))!
+  const { id, chat, main } = await chatWithATurn(page, api, env, {
+    harness: "claude",
+    providerId: provider.id,
+  })
+  const update = (body: Record<string, unknown>) =>
+    api.json("POST", `/api/e2e/sandboxes/${id}/acp/${chat}/update`, body)
+  const writes = (task: string, log: Record<string, unknown>) =>
+    api.json("POST", `/api/e2e/sandboxes/${id}/tasks/${task}`, log)
+  const spawn = (asyncTaskId: string, name: string, description?: string) =>
+    update({
+      sessionUpdate: "async_task_spawned",
+      asyncTaskId,
+      taskType: "background",
+      name,
+      description,
+    })
+  await writes("bg-1", { output: "Building\n" })
+  await spawn("bg-1", "Build the site", "npm run build -- --watch")
+  await writes("ag-1", {
+    output: "Looking for retries.\n→ Grep retry\n",
+    subagent: true,
+    cut: true,
+  })
+  await spawn("ag-1", "Search for retries")
+  await spawn("bg-2", "Watch the logs")
+
+  const strip = main.getByRole("region", { name: "Background work" })
+  await expect(strip).toContainText("3 running in the background")
+  await strip.getByRole("button", { name: /Show/ }).click()
+  await expect(strip.locator('[data-task="bg-1"]')).toContainText(
+    "npm run build -- --watch"
+  )
+  const output = (name: string) =>
+    strip.getByRole("button", { name: `Output of the task ${name}` }).click()
+  const dialog = page.getByRole("dialog")
+  const log = dialog.getByTestId("job-log")
+
+  // A subagent's messages and tools, of which only the end is kept.
+  await output("Search for retries")
+  await expect(log).toContainText("Grep retry")
+  await expect(dialog).toContainText("Claude Code's own subagent, since")
+  await expect(dialog).toContainText("Only the end of its output is shown.")
+  await dialog.getByRole("button", { name: "Close" }).click()
+
+  // One without output says so.
+  await output("Watch the logs")
+  await expect(dialog).toContainText(
+    "Claude Code keeps no output of this task."
+  )
+  await expect(log).toHaveCount(0)
+  await dialog.getByRole("button", { name: "Close" }).click()
+
+  // A command, whose output grows while it is open and stays when it ends.
+  await output("Build the site")
+  await expect(dialog).toContainText("npm run build -- --watch")
+  await expect(dialog).toContainText("Running")
+  await expect(log).toContainText("Building")
+  await writes("bg-1", { output: "Building\nBuilt in 3 s\n" })
+  await expect(log).toContainText("Built in 3 s")
+  await page.screenshot({ path: test.info().outputPath("task-output.png") })
+  for (const asyncTaskId of ["bg-1", "ag-1", "bg-2"])
+    await update({
+      sessionUpdate: "async_task_state_update",
+      asyncTaskId,
+      state: "completed",
+    })
+  await expect(strip).toHaveCount(0)
+  await expect(dialog).toContainText("Ended")
+  await expect(log).toContainText("Built in 3 s")
+})
+
+test("a command's row says what it runs, whatever its harness calls it", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { id, chat, main } = await chatWithATurn(page, api, env)
+  await main.getByRole("textbox", { name: "Message" }).fill("Once more")
+  await main.getByRole("button", { name: "Send" }).click()
+  const allow = main.getByRole("button", { name: "Allow once", exact: true })
+  await expect(allow).toBeVisible()
+  const call = (body: Record<string, unknown>) =>
+    api.json("POST", `/api/e2e/sandboxes/${id}/acp/${chat}/update`, {
+      sessionUpdate: "tool_call",
+      kind: "execute",
+      ...body,
+    })
+  // The tool's name alone, with the command in the input.
+  await call({
+    toolCallId: "named-1",
+    title: "bash",
+    status: "completed",
+    rawInput: { command: "pnpm build --filter web" },
+  })
+  // No input at all, and the turn ends before it comes.
+  await call({ toolCallId: "named-2", title: "Run", status: "pending" })
+  await allow.click()
+  await expect(main.getByRole("button", { name: "Send" })).toBeVisible()
+  const folds = main.getByRole("button", { name: /^Worked for/ })
+  await folds.last().click()
+  await expect(main).toContainText("Run pnpm build --filter web")
+  await expect(main).toContainText("A command it didn't finish writing")
 })

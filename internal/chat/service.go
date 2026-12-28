@@ -90,6 +90,7 @@ type Guest interface {
 	Files(ctx context.Context, id string, req agentproto.FilesRequest) (agentproto.FilesReply, error)
 	Upload(ctx context.Context, id string, req agentproto.UploadRequest, body io.Reader) (agentproto.UploadReply, error)
 	Disks(ctx context.Context, id string) ([]agentproto.Disk, error)
+	TaskLog(ctx context.Context, id string, req agentproto.TaskLogRequest) (agentproto.TaskLog, error)
 }
 
 // Launch is how to start a chat's agent, planned like an agent session: the harness,
@@ -1240,8 +1241,9 @@ type live struct {
 	// background are the agent's background tasks that run (acp.TaskBackground): a server
 	// or a background agent, which would end with it, so the agent isn't retired meanwhile.
 	background map[string]HarnessTask
-	spawned    uint64      // background tasks spawned so far, for their order
-	idle       *time.Timer // retires the agent after idleTimeout without a turn
+	ended      []HarnessTask // the latest background tasks that ended, whose output may still be read
+	spawned    uint64        // background tasks spawned so far, for their order
+	idle       *time.Timer   // retires the agent after idleTimeout without a turn
 }
 
 // run is a running turn.
@@ -1484,14 +1486,21 @@ func (l *live) backgroundTask(u acp.SessionUpdate) {
 		name := cmp.Or(u.Name, u.Description, "A background task")
 		l.spawned++
 		l.background[u.AsyncTaskID] = HarnessTask{ID: u.AsyncTaskID, Harness: l.harness, Name: clip(name, 500), Since: time.Now().UTC(), seq: l.spawned}
+		l.taskRuns(u)
 		l.s.backgroundChanged(l)
 		return
 	}
 	t, ok := l.background[u.AsyncTaskID]
-	if !ok || u.State == "" || u.State == "running" {
+	if ok && u.State == acp.TaskRunning && l.taskRuns(u) {
+		l.s.backgroundChanged(l)
+	}
+	if !ok || u.State == "" || u.State == acp.TaskRunning {
 		return
 	}
 	delete(l.background, u.AsyncTaskID)
+	if l.ended = append(l.ended, t); len(l.ended) > maxEndedTasks {
+		l.ended = slices.Delete(l.ended, 0, 1)
+	}
 	if l.turn == nil {
 		// One that ends between turns gets a line; in a turn, the agent's own items show it.
 		go l.s.taskEnded(l, t, "")
@@ -1503,6 +1512,22 @@ func (l *live) backgroundTask(u acp.SessionUpdate) {
 	}
 }
 
+// maxEndedTasks is how many ended background tasks of an agent can still be looked at.
+const maxEndedTasks = 20
+
+// taskRuns notes what a background task runs, which the update's description says when the task
+// has a name besides, and reports whether that is news. l.mu is held.
+func (l *live) taskRuns(u acp.SessionUpdate) bool {
+	t := l.background[u.AsyncTaskID]
+	runs := clip(strings.TrimSpace(u.Description), 2000)
+	if runs == "" || runs == t.Runs || runs == t.Name {
+		return false
+	}
+	t.Runs = runs
+	l.background[u.AsyncTaskID] = t
+	return true
+}
+
 // HarnessTask is a background task a chat's harness reports itself, such as a command or a
 // sub-agent Claude Code runs in the background. Studio knows it only while the chat's agent
 // runs: it ends with it, and Studio's restart forgets it.
@@ -1510,6 +1535,7 @@ type HarnessTask struct {
 	ID      string    `json:"id"`
 	Harness string    `json:"harness" doc:"The harness that runs it, such as claude"`
 	Name    string    `json:"name" doc:"The harness's description of it"`
+	Runs    string    `json:"runs,omitempty" doc:"What it runs, when the harness says: a command, or what a subagent was asked"`
 	Since   time.Time `json:"since"`
 	// seq orders tasks spawned in the same clock tick, which Windows' coarse clock makes common.
 	seq uint64
@@ -1553,6 +1579,61 @@ func (s *Service) BackgroundTasks(chatID string) []HarnessTask {
 	l.mu.Unlock()
 	slices.SortFunc(out, func(a, b HarnessTask) int { return cmp.Compare(a.seq, b.seq) })
 	return out
+}
+
+// TaskOutput is the output so far of a harness's background task.
+type TaskOutput struct {
+	Task     HarnessTask `json:"task"`
+	Running  bool        `json:"running" doc:"It still runs, so more may come"`
+	Output   string      `json:"output" doc:"The end of its output, up to 64 KB of plain text: what a command wrote, or a subagent's messages and the tools it ran"`
+	Subagent bool        `json:"subagent" doc:"The task is a subagent"`
+	Cut      bool        `json:"cut" doc:"Output leaves out what came before"`
+	Note     string      `json:"note,omitempty" doc:"Why there is no output to show"`
+}
+
+// TaskOutput reads the output of a background task of the chat's harness from its computer: one
+// that runs, or one of the latest that ended, while the agent runs. The guest finds the file by
+// the session's and the task's IDs, which Studio has from the agent.
+func (s *Service) TaskOutput(ctx context.Context, envID, chatID, taskID string) (TaskOutput, error) {
+	var out TaskOutput
+	c, err := s.Store.Chat(ctx, envID, chatID)
+	if err != nil {
+		return out, err
+	}
+	l := s.get(c.ID)
+	if l == nil {
+		return out, store.ErrNotFound
+	}
+	l.mu.Lock()
+	t, running := l.background[taskID]
+	if !running {
+		if i := slices.IndexFunc(l.ended, func(t HarnessTask) bool { return t.ID == taskID }); i >= 0 {
+			t = l.ended[i]
+		}
+	}
+	session := l.session
+	l.mu.Unlock()
+	if t.ID == "" {
+		return out, store.ErrNotFound
+	}
+	out.Task, out.Running = t, running
+	who := cmp.Or(harnessTitles[t.Harness], t.Harness)
+	if t.Harness != "claude" {
+		out.Note = who + " doesn't show Studio what its background tasks write."
+		return out, nil
+	}
+	log, err := s.Guest.TaskLog(ctx, l.sandboxID, agentproto.TaskLogRequest{Harness: t.Harness, Session: session, Task: t.ID})
+	switch {
+	case err != nil && strings.Contains(err.Error(), "unknown stream kind"):
+		out.Note = "The computer started before Studio could read this. Restart the computer to see the output of later tasks."
+	case err != nil:
+		return out, err
+	case log.Missing:
+		out.Note = who + " keeps no output of this task."
+	default:
+		out.Output, out.Subagent, out.Cut = log.Output, log.Subagent, log.Cut
+	}
+	return out, nil
 }
 
 // backgroundChanged tells the chat's tabs that its background work changed.

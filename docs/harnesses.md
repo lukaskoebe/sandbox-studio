@@ -446,8 +446,16 @@ Studio's Claude shim reports, as the task would end with the agent's process) is
 stopped; with four of those, the fifth chat is told to wait.
 
 The background tasks show above the chat's composer with its jobs
-([agent-cli.md](agent-cli.md#jobs)), marked as the harness's and read only: the harness's
-description and since when, which is all Studio knows. They are kept in memory: one that
+([agent-cli.md](agent-cli.md#jobs)), marked as the harness's: its description, what it runs where the
+harness says so, and since when. **Output** shows the last 64 KB of what one wrote, read again
+every 2 s while it runs (`GET …/chats/{chat}/background/{task}/output`). Studio asks the guest
+agent for it by the session's and the task's IDs (`task-log`, `internal/guest/tasklog.go`), and
+only for tasks the chat's agent reported: the guest looks in the folders Claude Code keeps such
+files in, `/tmp/claude-<uid>/<project>/<session>/tasks/<task>.output` for a command and the
+subagent's transcript under `~/.claude/projects` for a subagent, whose messages and tool calls
+it writes out as text. Where there is nothing to show, the view says why: the harness keeps no
+output, or the guest agent is older. Studio remembers the last 20 tasks that ended, whose output
+can be read as long as the agent runs. The tasks are kept in memory: one that
 ends between turns leaves a line in the chat ("Claude Code's task "…" ended, after 40 s"),
 without an exit code, which the shim doesn't have; one that ends during a turn leaves none.
 **End background work** (`POST …/chats/{chat}/background/end`) shuts the chat's agent down
@@ -570,13 +578,23 @@ Claude Code's output becomes ACP updates:
 | Claude Code | ACP |
 |---|---|
 | `stream_event` text and thinking deltas | `agent_message_chunk`, `agent_thought_chunk` |
-| `stream_event` `content_block_start` of a `tool_use` block | `tool_call`, `pending`, titled by the tool alone: the model may take a while to write the input (a long file) |
+| `stream_event` `content_block_start` of a `tool_use` block | `tool_call`, `pending`, titled by the tool alone ("Run a command"): the model may take a while to write the input (a long file) |
+| `stream_event` `input_json_delta` | `tool_call_update` with a title, once the input so far has one: a complete field, or the first line of a script |
 | `assistant` message with a `tool_use` block (complete input) | `tool_call_update` (or `tool_call` when its start didn't stream), `in_progress`; the title and kind come from the tool, with its input and the files it touches |
 | `user` message with a `tool_result` | `tool_call_update`, `completed` or `failed` (`is_error`), with the result's text |
 | `assistant` `TodoWrite` | `plan` |
 | `system` `compact_boundary` | `compaction_update`; its `post_tokens` are what the context holds now |
+| `system` `task_started` | what the task runs, for its `description`: the command of the `Bash` call it came from, or the subagent's prompt; an `async_task_state_update` `running` when the task is known already |
 | `system` `background_tasks_changed` (every background command and agent that runs) | `async_task_spawned` of the `background` type for each new task, `async_task_state_update` `completed` for each one gone, and for all when the process ends |
 | `result` | the prompt's response: `end_turn`, `max_tokens`, `refusal` or `max_turn_requests`; an error result fails the prompt; a `usage_update` with `total_cost_usd` as its cost and, once `modelUsage` names the model's `contextWindow`, `used` (the last top-level assistant message's input, output and cache tokens, as `claude-agent-acp` counts them) and `size` |
+
+**What a call's row says.** Chats show the harness's title, unless it names the tool alone
+(`callTitle` in `internal/chat/toolname.go`): `claude-agent-acp` says "Terminal" and OpenCode the
+tool's name while the input is on its way, OpenCode says "read" or "grep" for good, and
+`codex-acp` "Run command" when it asks. The row then says what the input holds, "Run" and the
+description or the command's first line, or "Run a command" while nothing is known. A command
+whose turn ended before the model finished writing it says "A command it didn't finish writing".
+Items stored before this are named the same way as they are read.
 
 Text that streamed as deltas isn't shown again from the complete message. Messages of
 subagents (`parent_tool_use_id` set) aren't shown.

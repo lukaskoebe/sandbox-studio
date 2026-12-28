@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import {
   CaretRightIcon,
   FileTextIcon,
+  RobotIcon,
   StopIcon,
   TerminalWindowIcon,
 } from "@phosphor-icons/react"
@@ -40,6 +41,7 @@ export type HarnessTask = components["schemas"]["HarnessTask"]
 
 const jobQueries = [
   "/api/environments/{env}/chats/{chat}/background",
+  "/api/environments/{env}/chats/{chat}/background/{task}/output",
   "/api/environments/{env}/jobs",
   "/api/environments/{env}/jobs/{id}/log",
 ] as const
@@ -207,9 +209,120 @@ export function JobLogButton({
   )
 }
 
+/** What a job or a background task wrote, kept at the end as it grows unless scrolled up. */
+function LogView({ children }: { children: string }) {
+  const pre = useRef<HTMLPreElement>(null)
+  const atEnd = useRef(true)
+  useEffect(() => {
+    const el = pre.current
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight
+  }, [children])
+  return (
+    <pre
+      ref={pre}
+      data-testid="job-log"
+      onScroll={(e) => {
+        const el = e.currentTarget
+        atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+      }}
+      className="max-h-[60dvh] min-h-32 overflow-auto rounded-(--radius) bg-muted/50 px-2.5 py-2 font-mono text-xs/relaxed break-all whitespace-pre-wrap"
+    >
+      {children}
+    </pre>
+  )
+}
+
+/**
+ * What a background task of a chat's harness runs and its output so far, read as a job's log is.
+ * The task may end while it is open; what it wrote stays, and Studio finds it as long as the
+ * agent runs.
+ */
+export function TaskOutputDialog({
+  env,
+  chat,
+  task: t,
+  who,
+  onClose,
+}: {
+  env: string
+  /** The chat's ID. */
+  chat: string
+  task: HarnessTask
+  /** The harness's name. */
+  who: string
+  onClose: () => void
+}) {
+  const out = $api.useQuery(
+    "get",
+    "/api/environments/{env}/chats/{chat}/background/{task}/output",
+    { params: { path: { env, chat, task: t.id } } },
+    {
+      retry: false,
+      refetchInterval: (q) =>
+        q.state.data?.running && q.state.status !== "error" ? 2000 : false,
+    }
+  )
+  const data = out.data
+  // The agent is gone, and the task with it.
+  const gone = errorStatus(out.error) === 404
+  const running = !gone && (data?.running ?? true)
+  const runs = data?.task.runs ?? t.runs
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle className="flex min-w-0 items-center gap-2">
+            <RobotIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 wrap-anywhere">{t.name}</span>
+            <span className="shrink-0 text-xs font-normal text-muted-foreground">
+              <StatusDot
+                status={running ? "running" : "stopped"}
+                label={running ? "Running" : "Ended"}
+              />
+            </span>
+          </DialogTitle>
+          <DialogDescription className="grid gap-0.5">
+            {runs && (
+              <span className="max-h-32 overflow-y-auto font-mono break-all whitespace-pre-wrap text-foreground">
+                {runs}
+              </span>
+            )}
+            <span>
+              {who}'s own {data?.subagent ? "subagent" : "background task"},
+              since {dated(t.since)}.
+              {data?.cut && " Only the end of its output is shown."}
+            </span>
+          </DialogDescription>
+        </DialogHeader>
+        {data ? (
+          data.note ? (
+            <p className="text-muted-foreground">{data.note}</p>
+          ) : (
+            <LogView>
+              {data.output ||
+                (running ? "No output yet." : "It wrote nothing.")}
+            </LogView>
+          )
+        ) : out.isPending ? (
+          <Spinner />
+        ) : gone ? (
+          <p className="text-muted-foreground">
+            It ended with its agent, so its output can't be read any more.
+          </p>
+        ) : null}
+        {out.isError && !gone && (
+          <p className="text-muted-foreground" role="alert">
+            Could not read the output: {errorMessage(out.error)}
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /**
  * A job's output, its last 64 KB, read from its computer: while it runs, again every two
- * seconds, kept at the end unless scrolled up. The computer keeps the whole of it in the job's
+ * seconds. The computer keeps the whole of it in the job's
  * log file, up to 8 MB.
  */
 export function JobLogDialog({
@@ -233,13 +346,6 @@ export function JobLogDialog({
       refetchInterval: (q) => (q.state.data?.running ? 2000 : false),
     }
   )
-  const pre = useRef<HTMLPreElement>(null)
-  const atEnd = useRef(true)
-  const output = log.data?.output
-  useEffect(() => {
-    const el = pre.current
-    if (el && atEnd.current) el.scrollTop = el.scrollHeight
-  }, [output])
   const j = log.data?.job
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -278,19 +384,10 @@ export function JobLogDialog({
               : `Could not read the log: ${errorMessage(log.error)}`}
           </p>
         ) : (
-          <pre
-            ref={pre}
-            data-testid="job-log"
-            onScroll={(e) => {
-              const el = e.currentTarget
-              atEnd.current =
-                el.scrollHeight - el.scrollTop - el.clientHeight < 24
-            }}
-            className="max-h-[60dvh] min-h-32 overflow-auto rounded-(--radius) bg-muted/50 px-2.5 py-2 font-mono text-xs/relaxed break-all whitespace-pre-wrap"
-          >
+          <LogView>
             {log.data.output ||
               (log.data.running ? "No output yet." : "It wrote nothing.")}
-          </pre>
+          </LogView>
         )}
         {j && (running(j) || waiting(j)) && (
           <div className="flex justify-end">

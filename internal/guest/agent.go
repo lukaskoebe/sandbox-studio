@@ -284,6 +284,8 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.jobLog(st, br)
 	case agentproto.KindJobWatch:
 		err = a.watchJobs(st, br)
+	case agentproto.KindTaskLog:
+		err = a.taskLog(st, br)
 	default:
 		err = agentproto.WriteJSONLine(st, agentproto.Error{Error: "unknown stream kind " + strconv.Quote(h.Kind)})
 	}

@@ -168,7 +168,8 @@ as unknown. It's also an MCP tool, for agents without the command.
 
 Asking again, as after a timeout, doesn't make a second card:
 
-- `pr create` answers with the pushed branch's pull request once one is proposed.
+- `pr create` answers with the pushed branch's pull request once one is proposed, on the push's
+  own card while the push waits.
 - `pr review`, `pr comment` and `pr resolve` take `--idempotency-key <key>`. A call with a key this sandbox
   already asked with answers with what that call asked for instead of asking again, which
   for a review would replace the draft. The key is kept in the approval's payload as
@@ -505,7 +506,8 @@ again only when its [restart policy](#restarting) says so.
 - **In the UI.** Above the composer, "2 running in the background" opens the chat's jobs (Logs,
   Stop) and its harness's background tasks ([harnesses.md](harnesses.md#chats-acp)),
   with **End background work**. A job's Logs shows its last 64 KB, read again every 2 s while
-  it runs. The computer's Details list all its jobs, with their chat, under Background work.
+  it runs; a background task's Output does the same where the harness keeps it. The computer's
+  Details list all its jobs, with their chat, under Background work.
 
 ### Restarting
 

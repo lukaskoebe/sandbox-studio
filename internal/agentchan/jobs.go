@@ -33,6 +33,13 @@ func (h *Hub) JobLog(ctx context.Context, id string, req agentproto.JobLogReques
 	return out, err
 }
 
+// TaskLog reads the output of a background task of a chat's harness in the guest of sandbox id.
+func (h *Hub) TaskLog(ctx context.Context, id string, req agentproto.TaskLogRequest) (agentproto.TaskLog, error) {
+	var out agentproto.TaskLog
+	err := h.requestLimit(ctx, id, agentproto.Header{Kind: agentproto.KindTaskLog}, req, &out, 2*agentproto.MaxJobLog+(4<<10))
+	return out, err
+}
+
 // WatchJobs calls each with the jobs the guest of sandbox id knows, at once and then on each
 // change, until ctx ends or the guest goes away. Times are in the host's clock.
 func (h *Hub) WatchJobs(ctx context.Context, id string, each func(agentproto.JobStates)) error {
