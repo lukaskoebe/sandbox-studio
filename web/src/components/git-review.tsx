@@ -557,9 +557,9 @@ function PushReview({
   const setTarget = (v: FeedbackTarget) => saved.change({ target: v })
   // A new branch opens its pull request by default; a push to a branch that has been
   // pushed before but has none doesn't, unless the agent wrote one.
-  const written = !!review?.pullRequestWritten
+  const agentWrote = !!review?.pullRequestWritten
   const [openChoice, setOpenPR] = useState<boolean>()
-  const openPR = openChoice ?? (!!proposal && (!review?.old || written))
+  const openPR = openChoice ?? (!!proposal && (!review?.old || agentWrote))
   // The agent may propose the title and description after the review opened: they show until
   // the reader writes their own.
   const [titleEdit, setPRTitle] = useState<string>()
@@ -942,7 +942,7 @@ function PushReview({
     "grid gap-2.5 border-b bg-muted/30 px-3 py-2.5 @3xl:order-first @3xl:mb-1.5 @3xl:basis-full @3xl:bg-transparent @3xl:px-0"
   const more = "shrink-0 text-xs text-primary group-hover/line:underline"
   // One the agent wrote is read before it is opened.
-  const titleOpen = openPR && ((prOpen ?? written) || !prTitle.trim())
+  const titleOpen = openPR && ((prOpen ?? agentWrote) || !prTitle.trim())
   const answer = "h-8 min-w-0 px-3 pointer-coarse:h-11"
   const yes = pr
     ? "Open pull request"
@@ -1030,7 +1030,7 @@ function PushReview({
             </label>
             <label className="grid gap-1">
               <span className="text-muted-foreground">
-                Description{written && ", written by the agent"}
+                Description{agentWrote && ", written by the agent"}
               </span>
               <Textarea
                 aria-label="Pull request description"
