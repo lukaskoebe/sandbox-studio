@@ -187,10 +187,14 @@ func (g *Gateway) intercept(c net.Conn, br *bufio.Reader, envID, host string, po
 			TLSClientConfig:     &tls.Config{ServerName: sni, RootCAs: roots},
 			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: 15 * time.Second,
-			IdleConnTimeout:     90 * time.Second,
+			// Shorter than the minute after which many servers hang up.
+			IdleConnTimeout: 50 * time.Second,
+			// An idle connection that died unnoticed, as when this computer slept, is found by a
+			// ping, not by the next request.
+			HTTP2: &http.HTTP2Config{SendPingTimeout: 20 * time.Second, PingTimeout: 10 * time.Second},
 		}
 		defer t.CloseIdleConnections()
-		transport = t
+		transport = resend{t}
 	} else {
 		ic.caddy, ic.unbound = true, all
 		values, err := caddySecrets(host, caddy, all)
