@@ -35,10 +35,16 @@ function watch() {
   addEventListener("pointerdown", () => (down = performance.now()), true)
   const tick = () => {
     requestAnimationFrame(tick)
-    const el = [...document.querySelectorAll<Seen>("canvas,video")].sort(
-      (a, b) => size(b)[0] * size(b)[1] - size(a)[0] * size(a)[1]
-    )[0]
-    if (!el || !size(el)[0]) return
+    // The largest, and of equal ones the last: Selkies' page has more than one.
+    let el: Seen | undefined
+    let most = 1
+    for (const c of document.querySelectorAll<Seen>("canvas,video")) {
+      const [cw, ch] = size(c)
+      if (cw * ch < most || c.getBoundingClientRect().width < 200) continue
+      el = c
+      most = cw * ch
+    }
+    if (!el) return
     s.size = size(el)
     small.drawImage(el, 0, 0, 512, 16, 0, 0, 512, 16)
     const d = small.getImageData(0, 8, 512, 1).data
@@ -142,7 +148,7 @@ test("the screen shows a graphical program", async ({ page }) => {
     (await p
       .locator('iframe[title="The computer\'s screen"]')
       .elementHandle()
-      .then((h) => h!.contentFrame()))!
+      .then((e) => e.contentFrame()))!
   await page.waitForTimeout(6000)
   await page.screenshot({ path: `${out}/2-desktop.png` })
   save()
@@ -170,10 +176,10 @@ test("the screen shows a graphical program", async ({ page }) => {
   await page.screenshot({ path: `${out}/3-editor.png` })
 
   // The time code over the whole screen.
-  const f = await frame()
-  await f.evaluate(watch)
+  const first = await frame()
+  await first.evaluate(watch)
   await page.waitForTimeout(500)
-  const [w, h] = (await read(f)).size
+  const [w, h] = (await read(first)).size
   report.size = `${w}x${h}`
   save()
   expect(w, "the screen shows a picture").toBeGreaterThan(1000)
@@ -195,9 +201,12 @@ test("the screen shows a graphical program", async ({ page }) => {
     await page.waitForTimeout(10_000)
     const s = await read(f)
     const u1 = await usage()
-    const box = (await element.boundingBox())!
+    const area = (await element.boundingBox())!
     for (let i = 0; i < 15; i++) {
-      await page.mouse.click(box.x + box.width / 2 + i, box.y + box.height / 2)
+      await page.mouse.click(
+        area.x + area.width / 2 + i,
+        area.y + area.height / 2
+      )
       await page.waitForTimeout(250 + Math.random() * 100)
     }
     const { clicks } = await read(f)
@@ -213,7 +222,7 @@ test("the screen shows a graphical program", async ({ page }) => {
         Object.entries(u1)
           .map(([k, [c, m]]): [string, [number, number]] => [
             k,
-            [Math.round((c - (u0[k]?.[0] ?? c)) * 10), Math.round(m)],
+            [Math.round((c - (k in u0 ? u0[k][0] : c)) * 10), Math.round(m)],
           ])
           .filter(([, [c, m]]) => c > 0 || m > 15)
       ),
