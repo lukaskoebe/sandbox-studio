@@ -5,6 +5,7 @@ package guest
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -26,6 +27,9 @@ const (
 	screenInstallLimit = 10 * time.Minute
 	// screenStartLimit is how long Selkies gets until its page answers.
 	screenStartLimit = 30 * time.Second
+	// screenSize is the display's until the tab opens, which then sizes it to itself.
+	screenSize       = "1440x900"
+	screenRuntimeDir = "/tmp/studio-screen"
 )
 
 // screenHost is the computer's screen: Selkies and the display it starts.
@@ -35,6 +39,10 @@ type screenHost struct {
 	err    string
 	cancel context.CancelFunc // ends the run that state is about
 	done   chan struct{}      // closed once that run has ended
+
+	url   string  // where Selkies answers
+	token string  // what its Computer Use asks for
+	scale float64 // the screen's pixels per pixel of the last screenshot
 }
 
 func (h *screenHost) now() agentproto.Screen {
@@ -118,13 +126,14 @@ func (h *screenHost) stop() {
 const screenScript = `set -eu
 d=$1; n=$2; shift 2
 export DISPLAY=":$n" PATH="$PATH:$d/bin:$d/libexec/selkies"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/studio-screen}"
 mkdir -p -m 700 "$XDG_RUNTIME_DIR"
 rm -f "/tmp/.X$n-lock" "/tmp/.X11-unix/X$n"
 "$d/libexec/selkies/Xvfb" ":$n" -screen 0 3840x2160x24 -nolisten tcp -s 0 -dpms \
   +extension RANDR +extension DAMAGE +extension XFIXES +extension XTEST +extension COMPOSITE &
 x=$!
 until [ -S "/tmp/.X11-unix/X$n" ]; do kill -0 $x; sleep 0.05; done
+"$d/bin/selkies" resize "$STUDIO_SCREEN_SIZE" || true
+unset STUDIO_SCREEN_SIZE
 exec "$d/bin/selkies" "$@"`
 
 // runScreen installs Selkies if the home has none, runs it, and returns once it has ended.
@@ -147,6 +156,12 @@ func (a *Agent) runScreen(ctx context.Context, state func(string)) error {
 		"--video-fullcolor=true", "--video-lossless-still=true",
 		"--audio-enabled=false", "--printing-enabled=false", "--gamepad-enabled=false",
 		"--second-screen=false", "--enable-sharing=false", "--ui-sidebar-show-apps=false")
+	token := rand.Text()
+	a.screen.mu.Lock()
+	a.screen.url, a.screen.token, a.screen.scale = "http://"+loopback(agentproto.ScreenPort), token, 1
+	a.screen.mu.Unlock()
+	// In the environment, where other users of the computer can't read it as they can arguments.
+	cmd.Env = append(cmd.Env, "SELKIES_COMPUTER_USE_TOKEN="+token, "XDG_RUNTIME_DIR="+screenRuntimeDir, "STUDIO_SCREEN_SIZE="+screenSize)
 	log, err := os.CreateTemp("/run/studio-agent", "screen-*.log")
 	if err != nil {
 		return err

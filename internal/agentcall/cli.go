@@ -215,6 +215,10 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 			fmt.Fprintln(env.Stdout, previewHelp)
 			return ExitOK
 		}
+		if len(args) > 1 && args[1] == "screen" {
+			fmt.Fprintln(env.Stdout, screenHelp)
+			return ExitOK
+		}
 		if len(args) > 1 && args[1] == "lint" {
 			fmt.Fprintln(env.Stdout, lintHelp)
 			return ExitOK
@@ -244,6 +248,9 @@ func RunCLI(ctx context.Context, c Caller, args []string, env CLIEnv) int {
 	}
 	if args[0] == "job" {
 		return runJob(ctx, c, args[1:], env)
+	}
+	if args[0] == "screen" {
+		return runScreen(ctx, c, args[1:], env)
 	}
 	if args[0] == "preview" {
 		return runPreview(args[1:], env)
@@ -1128,7 +1135,7 @@ Commands:
 	for _, c := range cmds {
 		width = max(width, len(usageLine(c)))
 	}
-	for _, l := range slices.Concat(mcpHelpLines, jobHelpLines, [][2]string{previewHelpLine, lintHelpLine}) {
+	for _, l := range slices.Concat(mcpHelpLines, jobHelpLines, screenHelpLines, [][2]string{previewHelpLine, lintHelpLine}) {
 		width = max(width, len(l[0]))
 	}
 	group := ""
@@ -1149,6 +1156,9 @@ Commands:
 	}
 	fmt.Fprintln(w)
 	for _, l := range jobHelpLines {
+		fmt.Fprintf(w, "  %-*s  %s\n", width, l[0], l[1])
+	}
+	for _, l := range screenHelpLines {
 		fmt.Fprintf(w, "  %-*s  %s\n", width, l[0], l[1])
 	}
 	fmt.Fprintf(w, "  %-*s  %s\n", width, previewHelpLine[0], previewHelpLine[1])

@@ -43,3 +43,38 @@ type Screen struct {
 	State string `json:"state"`
 	Error string `json:"message,omitempty"` // why it failed; "error" would read as an Error reply
 }
+
+// MethodScreen is the call of `studio screen`. The guest agent answers it itself, as the screen is
+// in the computer; Studio never sees it.
+const MethodScreen = "screen"
+
+// ScreenCall is the arguments of MethodScreen.
+type ScreenCall struct {
+	// Action is "start", "stop", "status", "run", or an action on the screen: "screenshot",
+	// "left_click", "right_click", "middle_click", "double_click", "triple_click", "mouse_move",
+	// "left_click_drag", "type", "key", "scroll" or "wait_for_change".
+	Action string `json:"action"`
+	// Args and Dir are the program that "run" starts, and where.
+	Args []string `json:"args,omitempty"`
+	Dir  string   `json:"dir,omitempty"`
+	// At and From are points of the last screenshot: where to act, and where a drag starts.
+	At   []int `json:"at,omitempty"`
+	From []int `json:"from,omitempty"`
+	// Region is the part of the last screenshot to look at in full detail: left, top, right, bottom.
+	Region []int `json:"region,omitempty"`
+	// Text is what to type, the key to press, or the keys held during a click or scroll.
+	Text      string  `json:"text,omitempty"`
+	Direction string  `json:"direction,omitempty"`
+	Amount    int     `json:"amount,omitempty"`
+	Seconds   float64 `json:"seconds,omitempty"`
+}
+
+// ScreenReply is what a ScreenCall gives.
+type ScreenReply struct {
+	Screen
+	Data   []byte `json:"data,omitempty"` // a screenshot
+	Type   string `json:"type,omitempty"` // its media type
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+	Change string `json:"change,omitempty"` // of wait_for_change: "changed", "continuous_change", "unchanged"
+}

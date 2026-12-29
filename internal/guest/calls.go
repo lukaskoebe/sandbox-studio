@@ -5,6 +5,7 @@ package guest
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -83,6 +84,22 @@ func (a *Agent) relayCall(c net.Conn) {
 	// Whatever the caller wrote there, the chat is what its process says.
 	call.Chat = a.callerChat(c)
 	call.MCP = a.callerMCP(c)
+	if call.Method == agentproto.MethodScreen && call.MCP == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), callRelayTimeout)
+		defer cancel()
+		v, err := a.screenCall(ctx, call.Params)
+		if err != nil {
+			reply(agentproto.CallReply{Error: err.Error()})
+			return
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			reply(agentproto.CallReply{Error: err.Error()})
+			return
+		}
+		reply(agentproto.CallReply{Result: raw})
+		return
+	}
 	sess := a.session()
 	if sess == nil || sess.IsClosed() {
 		reply(agentproto.CallReply{Error: "not connected to Studio"})
