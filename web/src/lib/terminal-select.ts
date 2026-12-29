@@ -33,6 +33,8 @@ export class FingerSelection {
   private timer: ReturnType<typeof setTimeout> | undefined
   private at = { x: 0, y: 0 }
   private quietUntil = 0
+  /** The finger that is down rested on a blank, which opened the menu. */
+  private rested = false
   private readonly sub: { dispose: () => void }
 
   constructor(
@@ -73,7 +75,10 @@ export class FingerSelection {
     this.timer = setTimeout(() => {
       const cell = this.cellAt(x, y)
       const word = cell && this.wordAt(cell)
-      if (!word) return blank()
+      if (!word) {
+        this.rested = true
+        return blank()
+      }
       this.word = word
       ;(navigator as Partial<Navigator>).vibrate?.(10)
       this.show(word)
@@ -90,8 +95,9 @@ export class FingerSelection {
 
   up() {
     clearTimeout(this.timer)
-    if (this.word) this.hush()
+    if (this.word || this.rested) this.hush()
     this.word = undefined
+    this.rested = false
   }
 
   /** Moves one end to the cell at x, y, and says which end that is now: they may pass each other. */

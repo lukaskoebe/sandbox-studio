@@ -685,16 +685,19 @@ device last saw it, read-only. Artifacts offline are left for later.
   cache with an index is whole. Left out are the syntax highlighter's grammars and the workers'
   own files, two thirds of the build: 350 files, 7 MB uncompressed, remain. A failed fill doesn't
   stop the worker, which notifications need; it tries again after a page loads.
-- **Nothing else is ever cached.** The worker answers page loads and the listed files; `/api`,
+- **Nothing else is ever cached**, but what another app shared (`studio-shared`): it waits for the page
+  at `/share`, is gone after an hour, and goes with the copies. The worker answers page loads and the listed files; `/api`,
   `/git`, artifacts (`/a/`), the CA's downloads and MCP callbacks go to the browser untouched.
   The index is safe to cache: it is the same embedded file for everyone, with no session in it,
   and the CSP on it has no nonce. It keeps its headers in the cache.
 - **Page loads** go to the network first, and open from the cache when it fails or hasn't
   answered after 3 seconds. Listed files come from the cache, as their names are their content.
 - **A new version** installs beside the old one and waits. The page says "Studio was updated.
-  Reload to use the new version." and reloads only on **Reload**; a page that came from Studio
+  Reload to use the new version." and reloads on **Reload**. It reloads by itself only as the one
+  page, out of view or untouched since it came back, with nothing half done; a page that came from Studio
   after the update already runs it, and lets it take over without a word. The old version's
-  cache goes when the new one takes over. The page asks for updates when its socket opens again.
+  cache goes when the new one takes over. The page asks for updates when its socket opens
+  again, when it comes back in view, and every hour.
 - **On loopback** the worker keeps the files too, 10 seconds after the page loaded, and nothing
   else: with Studio down, the page opens and says "Studio isn't running", and goes on by itself.
   Previews and DevTools are other origins (`*.localhost`), and so is the dev server, which

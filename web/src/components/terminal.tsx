@@ -648,6 +648,8 @@ export function Terminal({
     let attempts = 0
     let parked = false
     let started = false
+    // The shell ended: nothing is left to connect to.
+    let ended = false
     const check = new SocketCheck(
       () => send(JSON.stringify({ type: "ping" })),
       () => reconnect()
@@ -680,7 +682,7 @@ export function Terminal({
     // Puts another socket in the place of one that says nothing more. tmux draws the screen again
     // for it, so nothing is missing.
     const reconnect = () => {
-      if (disposed || parked || !started) return
+      if (disposed || parked || !started || ended) return
       const old = ws
       ws = null
       old?.close()
@@ -693,13 +695,14 @@ export function Terminal({
       () => {
         claim()
         if (ws?.readyState === WebSocket.OPEN) check.ask(wokeWait)
-        else if (started && !parked) {
+        else {
           attempts = 0
           reconnect()
         }
         // What was drawn may be gone too.
+        if (el.offsetWidth === 0) return
         loadWebgl()
-        if (el.offsetWidth > 0) term.refresh(0, term.rows - 1)
+        term.refresh(0, term.rows - 1)
       },
       () => {
         if (ws?.readyState === WebSocket.OPEN) check.ask(askWait)
@@ -741,6 +744,7 @@ export function Terminal({
         ctrlArmedRef.current = false
         setCtrlArmed(false)
         if (e.code === 1000 && e.reason === "exited") {
+          ended = true
           onExitRef.current()
           return
         }
