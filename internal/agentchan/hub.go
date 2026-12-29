@@ -776,6 +776,13 @@ func (h *Hub) StopPort(ctx context.Context, id string, port int) ([]string, erro
 	return out.Programs, err
 }
 
+// Screen starts or stops the guest's screen, or with an empty action asks how it is.
+func (h *Hub) Screen(ctx context.Context, id, action string) (agentproto.Screen, error) {
+	var out agentproto.Screen
+	err := h.request(ctx, id, agentproto.Header{Kind: agentproto.KindScreen}, agentproto.ScreenRequest{Action: action}, &out)
+	return out, err
+}
+
 // Disks says how full the guest's home and workspace disks are.
 func (h *Hub) Disks(ctx context.Context, id string) ([]agentproto.Disk, error) {
 	var out []agentproto.Disk

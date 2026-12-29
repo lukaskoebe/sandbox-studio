@@ -6,6 +6,7 @@
 export const screenTabs = [
   "terminal",
   "browser",
+  "screen",
   "preview",
   "files",
   "changes",

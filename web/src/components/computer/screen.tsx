@@ -14,6 +14,7 @@ import { ChangesView, FilesView } from "@/components/computer/changes"
 import { ComputerMenu } from "@/components/computer/computer-menu"
 import { ComputerDetails } from "@/components/computer/details"
 import { useScreenTabs } from "@/components/computer/use-screen-tabs"
+import { ScreenTab as DisplayTab } from "@/components/computer/screen-tab"
 import { Terminals } from "@/components/computer/terminals"
 import { PreviewPanel, PreviewsOff } from "@/components/chat/preview-panel"
 import { ArtifactsPanel } from "@/components/artifacts/panel"
@@ -400,6 +401,17 @@ export function ComputerScreen({
                     onReplay={setReplay}
                     openChat={thread?.chat.id}
                   />
+                </ErrorBoundary>
+              )}
+              {tab === "screen" && (
+                <ErrorBoundary label="the screen" resetKey={sb.id}>
+                  {previews ? (
+                    <DisplayTab key={sb.id} env={env} sandboxId={sb.id} />
+                  ) : (
+                    previewSetting.loaded && (
+                      <PreviewsOff env={env} sandboxId={sb.id} />
+                    )
+                  )}
                 </ErrorBoundary>
               )}
               {tab === "preview" && (

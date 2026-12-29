@@ -959,6 +959,14 @@ func (m *Manager) StopPort(ctx context.Context, envID, id string, port int) ([]s
 	return m.Hub.StopPort(ctx, id, port)
 }
 
+// Screen starts or stops a sandbox's screen for graphical programs, or asks how it is.
+func (m *Manager) Screen(ctx context.Context, envID, id, action string) (agentproto.Screen, error) {
+	if _, err := m.PublicSandbox(ctx, envID, id); err != nil {
+		return agentproto.Screen{}, err
+	}
+	return m.Hub.Screen(ctx, id, action)
+}
+
 // PublicSandbox returns one sandbox that belongs to envID unless it is reserved for a
 // private build job. Builder sandboxes are catalogued for the worker and gateway, but are
 // not part of the user-facing sandbox API.

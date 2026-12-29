@@ -36,6 +36,7 @@ export function useScreenTabs(
   const tabs: ScreenTab[] = [
     "terminal",
     ...(owner ? (["browser"] as const) : []),
+    "screen",
     ...(previewTab ? (["preview"] as const) : []),
     "files",
     "changes",

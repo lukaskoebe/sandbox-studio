@@ -661,6 +661,8 @@ func (s *Server) registerSandboxes(api huma.API) {
 		}
 	})
 
+	s.registerScreen(api)
+
 	huma.Register(api, huma.Operation{
 		OperationID: "getSandboxUsage", Method: http.MethodGet, Path: "/api/environments/{env}/sandboxes/{id}/usage", Tags: []string{"sandboxes"},
 		Summary:     "A running sandbox's CPU and memory use",

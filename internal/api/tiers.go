@@ -25,7 +25,7 @@ var tierLists = map[remote.Tier][]string{
 	remote.Read: {
 		// environments, computers and their files
 		"getHealth", "getSummary", "listEnvironments", "listSandboxes", "getSandbox", "getSandboxDisks", "getSandboxUsage", "getSandboxLineage", "getLineageTree",
-		"getSandboxImport", "getSandboxTools", "getClaudeSignIn", "getStudioModel", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "listFiles", "readFile", "downloadFile",
+		"getSandboxImport", "getSandboxTools", "getClaudeSignIn", "getStudioModel", "getSandboxMCP", "listDisksToMove", "getNestedVirt", "listPorts", "getScreen", "listFiles", "readFile", "downloadFile",
 		"indexFiles", "fileSpace", "gitStatus", "gitDiff", "gitBlob", "getTurnChanges", "getPushCommit", "getPushBlob", "getPushPullRequest", "getReviewHead", "listCheckpoints",
 		"getCheckpointSchedule", "listSessions", "sessionLines", "listTerminals", "listTerminalPictures", "listEnvironmentTerminals", "getHarnessRelease", "listMerges", "getMerge",
 		// templates and builds
@@ -85,7 +85,7 @@ var tierLists = map[remote.Tier][]string{
 		// computers
 		"createSandbox", "createTemplateSandbox", "startSandbox", "stopSandbox", "suspendSandbox", "resumeSandbox", "repairSandboxVM", "resizeSandbox",
 		"resizeSandboxDisks", "setSandboxBase", "clearSandboxBase", "forkSandbox", "rebaseSandbox", "createCheckpoint", "renameCheckpoint",
-		"setCheckpointSchedule", "cloneRepository", "uploadFile", "pasteFile", "updateSandboxHarness", "keepSandboxHarness", "stopPort", "dismissSandboxProgress",
+		"setCheckpointSchedule", "cloneRepository", "uploadFile", "pasteFile", "updateSandboxHarness", "keepSandboxHarness", "stopPort", "startScreen", "stopScreen", "dismissSandboxProgress",
 		"startSession", "stopSession", "closeTerminal", "renameTerminal", "cancelSandboxImport",
 		// builds
 		"validateBuildSource", "cancelBuildJob",

@@ -25,6 +25,7 @@ const shown = 3
 const tabNames: Record<ScreenTab, string> = {
   terminal: "Terminal",
   browser: "Browser",
+  screen: "Screen",
   preview: "Preview",
   files: "Files",
   changes: "Changes",

@@ -3605,6 +3605,40 @@
         ],
         "type": "object"
       },
+      "ComputerScreen": {
+        "additionalProperties": false,
+        "properties": {
+          "display": {
+            "description": "The DISPLAY of programs shown on it",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why it failed",
+            "type": "string"
+          },
+          "port": {
+            "description": "The preview port that shows it while it is on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "installing",
+              "starting",
+              "on",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "port",
+          "display"
+        ],
+        "type": "object"
+      },
       "Conflict": {
         "additionalProperties": false,
         "properties": {
@@ -40174,6 +40208,169 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "sandboxes"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/screen": {
+      "get": {
+        "operationId": "getScreen",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerScreen"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A computer's screen for graphical programs",
+        "tags": [
+          "sandboxes"
+        ],
+        "x-studio-tier": "read"
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/screen/start": {
+      "post": {
+        "description": "Answers at once. The first start downloads the screen into the computer's home; getScreen says when it is on.",
+        "operationId": "startScreen",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerScreen"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start a computer's screen",
+        "tags": [
+          "sandboxes"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
+    "/api/environments/{env}/sandboxes/{id}/screen/stop": {
+      "post": {
+        "operationId": "stopScreen",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sandbox ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Sandbox ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerScreen"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop a computer's screen and the programs on it",
         "tags": [
           "sandboxes"
         ],

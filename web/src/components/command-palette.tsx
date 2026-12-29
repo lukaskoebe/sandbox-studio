@@ -436,6 +436,7 @@ export function CommandPalette({
         "terminal",
         ...(p === "ready"
           ? ([
+              "screen",
               ...(previews ? (["preview"] as const) : []),
               "files",
               "changes",

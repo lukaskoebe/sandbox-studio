@@ -1,4 +1,5 @@
 import {
+  AppWindowIcon,
   BrowserIcon,
   FolderIcon,
   GitDiffIcon,
@@ -14,6 +15,7 @@ import type { ScreenTab } from "@/lib/computer"
 export const tabMeta: Record<ScreenTab, { label: string; icon: Icon }> = {
   terminal: { label: "Terminal", icon: TerminalWindowIcon },
   browser: { label: "Browser", icon: BrowserIcon },
+  screen: { label: "Screen", icon: AppWindowIcon },
   preview: { label: "Preview", icon: MonitorIcon },
   files: { label: "Files", icon: FolderIcon },
   changes: { label: "Changes", icon: GitDiffIcon },

@@ -17,6 +17,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -82,6 +83,8 @@ type Agent struct {
 
 	fwdOnce sync.Once
 	fwd     *forwarder // a browser VM's forwarded loopback ports
+
+	screen screenHost // the display of graphical programs (screen.go)
 }
 
 // New prepares an agent; it fails if the terminal user does not exist.
@@ -287,6 +290,8 @@ func (a *Agent) handle(st net.Conn) {
 		err = a.jobLog(st, br)
 	case agentproto.KindJobWatch:
 		err = a.watchJobs(st, br)
+	case agentproto.KindScreen:
+		err = a.screenRequest(st, br)
 	case agentproto.KindTaskLog:
 		err = a.taskLog(st, br)
 	default:
@@ -606,6 +611,7 @@ func replyPorts(st net.Conn, home string) error {
 	if err != nil {
 		return agentproto.WriteJSONLine(st, agentproto.Error{Error: err.Error()})
 	}
+	ports = slices.DeleteFunc(ports, func(p agentproto.Port) bool { return p.Port == agentproto.ScreenPort })
 	names := portNames(home)
 	for i := range ports {
 		ports[i].Name = names.Of(ports[i].Port)

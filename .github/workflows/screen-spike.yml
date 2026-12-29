@@ -1,45 +1,58 @@
-# Temporary, on the branch screen-prototype only: compares ways to show a graphical program.
+# Temporary, on the branch screen-prototype only: the Screen tab on a real computer. It boots the
+# latest released base image; the guest agent and Studio are this commit's.
 name: screen-spike
 on:
   push:
     branches: [screen-prototype]
-    paths: ["spikes/screen/**", ".github/workflows/screen-spike.yml"]
+    paths: ["web/**", "internal/**", ".github/workflows/screen-spike.yml"]
 permissions:
   contents: read
+env:
+  GO_TAGS: nobadger,nomysql,nopgx
+  GH_TOKEN: ${{ github.token }}
 jobs:
-  measure:
+  screen:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        round: [1, 2]
-        what:
-          - { name: tiger, dir: tiger, extra: "", query: "" }
-          - { name: kasm, dir: kasm, extra: "", query: "?autoconnect=1" }
-          - { name: kasm-60, dir: kasm, extra: "", query: "?autoconnect=1&framerate=60&framerate_image_mode=60&framerate_streaming_mode=60" }
-          - { name: selkies, dir: selkies, extra: "", query: "" }
-          - { name: selkies-sharp, dir: selkies, extra: "--video-fullcolor=true --video-lossless-still=true", query: "" }
+        cpus: [2, 4]
     steps:
       - uses: actions/checkout@v7
-      - name: Images
-        working-directory: spikes/screen
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: pnpm/action-setup@v6
+        with: { version: 11 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: sudo chmod 0666 /dev/kvm
+      - run: make web agent
+      - name: Browser
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chrome || true
+      - run: go build -trimpath -tags "$GO_TAGS" -o studio ./cmd/studio
+      - name: Start Studio
         run: |
-          docker build -q -t bench-common -f common.Dockerfile .
-          docker build -q -t bench-${{ matrix.what.dir }} -f ${{ matrix.what.dir }}/Dockerfile .
-      - name: Measure
-        working-directory: spikes/screen
-        env:
-          NAME: ${{ matrix.what.name }}
+          image=$(gh release view -R "$GITHUB_REPOSITORY" --json body -q .body | grep -om1 'ghcr.io/[a-z/-]*sandbox-studio-base@sha256:[0-9a-f]*')
+          export SANDBOX_STUDIO_HOME="$RUNNER_TEMP/studio-home"; mkdir -p "$SANDBOX_STUDIO_HOME"
+          echo "SANDBOX_STUDIO_HOME=$SANDBOX_STUDIO_HOME" >> "$GITHUB_ENV"
+          ./studio -image "$image" > "$RUNNER_TEMP/studio.log" 2>&1 &
+          for _ in $(seq 600); do grep -q 'sandbox studio listening' "$RUNNER_TEMP/studio.log" && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/studio.log"; exit 1
+      - run: ./studio create screen --cpus ${{ matrix.cpus }} --memory 4
+      - name: The Screen tab
+        working-directory: web
         run: |
-          npm install --no-save --no-fund --no-audit playwright-core@1.66.1 > /dev/null
-          nproc; google-chrome --version
-          taskset -c 2,3 node run.mjs "$NAME" "bench-${{ matrix.what.dir }}" "${{ matrix.what.extra }}" "${{ matrix.what.query }}"
-          python3 -m pip install -q --break-system-packages pillow
-          python3 quality.py "out/$NAME-still-1920.png" out/truth-text-1920.png | tee "out/$NAME-quality.txt"
+          PW_CHROMIUM=$(command -v google-chrome) SCREEN_BENCH=$PWD/../spikes/screen/bench.c \
+            STUDIO_LOGIN_URL="$(../studio login-url)" pnpm exec playwright test -c e2e-live/playwright.config.ts screen.spec.ts
+      - if: always()
+        run: cat web/test-results/screen/screen.json; tail -40 "$RUNNER_TEMP/studio.log"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.what.name }}-${{ matrix.round }}
-          path: spikes/screen/out
+          name: screen-${{ matrix.cpus }}
+          path: |
+            web/test-results
           retention-days: 7
