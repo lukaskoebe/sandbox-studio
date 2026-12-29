@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.57.1 — 2026-12-29
 
 - **Codex can push again.** Codex could run its commands in a sandbox of its own, without the network:
   in a terminal when the repository has a `.codex/config.toml` that asks for one, and when you
