@@ -1,4 +1,4 @@
-import type { Locator, Page, WebSocketRoute } from "@playwright/test"
+import type { Locator, Page, TestInfo, WebSocketRoute } from "@playwright/test"
 import { addTeammate, expect, sandboxName, terminal, test } from "./fixtures"
 
 // A terminal under a phone's fingers and keyboard, and what other apps share with Studio
@@ -26,6 +26,23 @@ async function computer(api: Api, env: string, what: string) {
 async function middle(of: Locator) {
   const b = (await of.boundingBox())!
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+}
+
+/** Pictures in light and dark, in both styles, for a look at them before a release. */
+async function pictures(page: Page, info: TestInfo, name: string) {
+  for (const style of ["pixel", "quiet"])
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.evaluate((s) => {
+        document.documentElement.dataset.style = s
+      }, style)
+      await page.screenshot({
+        path: info.outputPath(`${name}-${style}-${scheme}.png`),
+        animations: "disabled",
+      })
+    }
+  await page.emulateMedia({ colorScheme: null })
+  await page.evaluate(() => delete document.documentElement.dataset.style)
 }
 
 async function finger(page: Page) {
@@ -135,7 +152,7 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
   await expect(bar).toBeVisible()
   await touch("touchEnd")
   await expect(bar).toBeVisible()
-  await page.screenshot({ path: info.outputPath("selected.png") })
+  await pictures(page, info, "selected")
   await bar.getByRole("button", { name: "Copy" }).tap()
   await expect.poll(copied).toBe("this/word.ts")
   await expect(bar).toBeHidden()
@@ -159,7 +176,7 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
       y: from.y,
     })
   await touch("touchEnd")
-  await page.screenshot({ path: info.outputPath("handles.png") })
+  await pictures(page, info, "handles")
   await bar.getByRole("button", { name: "Copy" }).tap()
   await expect.poll(copied).toBe("pick this/word.ts now")
 
@@ -230,9 +247,9 @@ test("what another app shares goes to a teammate, a computer's files or its term
     })
   })
   // As the service worker leaves it; the tests' pages have none.
-  const share = async () => {
+  const share = async (text = "Look at this") => {
     await page.goto(`/e/${env}`)
-    await page.evaluate(async () => {
+    await page.evaluate(async (text) => {
       const cache = await caches.open("studio-shared")
       const headers = { "Content-Type": "image/png", "X-Name": "shot%201.png" }
       const png = Uint8Array.from(
@@ -244,23 +261,28 @@ test("what another app shares goes to a teammate, a computer's files or its term
       await cache.put("/__shared/0", new Response(png, { headers }))
       const info = {
         title: "",
-        text: "Look at this",
+        text,
         url: "",
         files: 1,
         at: Date.now(),
       }
       await cache.put("/__shared/info", new Response(JSON.stringify(info)))
-    })
+    }, text)
     await page.goto("/share")
-    await expect(page.getByText("Look at this")).toBeVisible()
+    await expect(page.getByText(text)).toBeVisible()
   }
-  await share()
-  await page.screenshot({ path: info.outputPath("share.png"), fullPage: true })
+  await share(`https://example.com/${"a-long-address/".repeat(30)}`)
+  await pictures(page, info, "share-long")
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await pictures(page, info, "share-wide")
+  await page.setViewportSize({ width: 390, height: 844 })
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth
     )
   ).toBeLessThanOrEqual(0)
+  await share()
+  await pictures(page, info, "share")
   await page
     .getByRole("region", { name: "New thread with" })
     .getByRole("button", { name })
