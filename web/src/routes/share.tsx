@@ -201,9 +201,11 @@ function SharePage() {
           />
         )}
         {shared.text && (
-          <p className="line-clamp-4 rounded-lg border bg-card p-3 text-sm wrap-anywhere whitespace-pre-wrap">
-            {shared.text}
-          </p>
+          <div className="rounded-lg border bg-card p-3">
+            <p className="line-clamp-4 text-sm wrap-anywhere whitespace-pre-wrap">
+              {shared.text}
+            </p>
+          </div>
         )}
       </section>
       {(envs.data?.length ?? 0) > 1 && (

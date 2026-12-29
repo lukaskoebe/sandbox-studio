@@ -101,7 +101,7 @@ function Handle({
     <span
       data-handle={end}
       className={cn(
-        "pointer-events-auto absolute touch-none rounded-full p-2",
+        "pointer-events-auto absolute touch-none rounded-full p-2 pt-1",
         "before:block before:size-5 before:rounded-[inherit] before:bg-primary before:content-['']",
         className
       )}
@@ -111,7 +111,8 @@ function Handle({
           end === "start"
             ? `max(${at.left}px, ${handleSize}px)`
             : `min(${at.left}px, 100% - ${handleSize}px)`,
-        top: at.top - 8,
+        // Little of it reaches over the text, where a tap ends the selection.
+        top: at.top - 4,
       }}
       onPointerDown={(e) => {
         e.preventDefault()

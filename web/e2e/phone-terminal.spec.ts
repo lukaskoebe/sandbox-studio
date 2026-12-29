@@ -194,11 +194,11 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
   await bar.getByRole("button", { name: "Copy" }).tap()
   await expect.poll(copied).toBe("pick this/word.ts now")
 
-  // A tap ends a selection.
+  // A tap elsewhere in the terminal ends a selection.
   await touch("touchStart", await at(8))
   await expect(bar).toBeVisible()
   await touch("touchEnd")
-  await touch("touchStart", await at(1))
+  await touch("touchStart", await middle(page.locator(".xterm:visible")))
   await touch("touchEnd")
   await expect(bar).toBeHidden()
 })
