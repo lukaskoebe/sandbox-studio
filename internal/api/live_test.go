@@ -101,6 +101,11 @@ func TestLiveSocket(t *testing.T) {
 	}
 
 	ch, send := dialLive(t, srv)
+
+	// A page that was away asks whether the socket still works.
+	send(liveIn{Type: "ping"})
+	nextLive(t, ch, "pong", func(m liveMsg) bool { return m.Type == "pong" })
+
 	// The socket listens for changes from its open on.
 	s.Bus.Publish(events.Event{Topic: events.TopicRules, EnvironmentID: env.ID})
 	nextLive(t, ch, "the change", func(m liveMsg) bool {
