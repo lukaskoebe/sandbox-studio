@@ -12,10 +12,15 @@ import {
 /** Pages see nothing held any more, as they would once the client's connection gave up. */
 async function holdsEnded(page: Page) {
   await page.route(/\/api\/approvals\?/, async (route) => {
-    const response = await route.fetch()
-    const list = (await response.json()) as { heldUntil?: string }[]
-    for (const a of list) delete a.heldUntil
-    await route.fulfill({ response, json: list })
+    try {
+      const response = await route.fetch()
+      const list = (await response.json()) as { heldUntil?: string }[]
+      for (const a of list) delete a.heldUntil
+      await route.fulfill({ response, json: list })
+    } catch {
+      // The page moved on and dropped the request; what it shows next is asked for again.
+      await route.abort().catch(() => {})
+    }
   })
 }
 
