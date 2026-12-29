@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.58.0 — 2026-12-29
 
 - **Share with Studio from your phone.** With Studio installed as an app from Chrome on Android, it is in
   the phone's share menu: share a screenshot, files or a link, and choose a new thread with a teammate,
