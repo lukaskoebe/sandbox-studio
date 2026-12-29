@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.57.2 — 2026-12-29
 
 - **An agent you start by hand knows where it is.** Claude Code, Codex and OpenCode now all get the
   teammate's instructions in its computers, also those the teammate isn't set up to run on. Before, a
