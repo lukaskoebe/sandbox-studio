@@ -7,7 +7,8 @@
   a thread's next message, a computer's files or a terminal. Nothing is sent until you send it. Install
   the app again if Studio isn't in the menu after a day. iPhones offer no way for this.
 - **An installed app updates itself.** It looks for a new version each time you open it, and takes it while
-  nobody looks and nothing is half written. Otherwise it asks, as before.
+  nobody looks and nothing is half written. Otherwise it asks, as before, and **Reload** no longer waits
+  for a slow request to finish.
 - **Terminals on a phone:**
   - Suggestions and corrections of the phone's keyboard change the word, rather than type everything again.
   - Hold a finger on text to select it, drag its ends, and copy it.

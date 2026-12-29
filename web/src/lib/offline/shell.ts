@@ -16,6 +16,12 @@ const updated = "Studio was updated. Reload to use the new version."
 /** How often a page that stays open asks for a new version, besides when it comes back in view. */
 const lookEvery = 60 * 60 * 1000
 
+/**
+ * How long a reload waits for the new version to take over. The browser holds it back while the
+ * version before still has a request under way, for minutes on a slow connection.
+ */
+const takeover = 3000
+
 /** Set once the page reloads itself for a new version, so it does only once. */
 let reloading = false
 
@@ -141,6 +147,8 @@ async function offerUpdate(r: ServiceWorkerRegistration) {
     ;(r.waiting ?? next).postMessage({ type: "studio-activate" })
     // Another tab may have let it take over already.
     if (!r.waiting) reload()
+    // The page itself comes from Studio, so it is the new version's either way.
+    else setTimeout(reload, takeover)
   }
   const unseen = document.visibilityState === "hidden" || untouched
   if (unseen && pages === 1 && !halfDone()) return take()

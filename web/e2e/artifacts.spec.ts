@@ -366,7 +366,11 @@ test("a new version's card opens it while the old one is open", async ({
     message: `Draft 4\n\nChat: ${chat}`,
   })
   expect(leaving.error, leaving.output).toBeUndefined()
-  await p.getByRole("combobox", { name: "Version" }).click()
+  // The list has it once the open version isn't the latest any more.
+  const versions = p.getByRole("combobox", { name: "Version" })
+  await expect(versions).toHaveText(/v3/)
+  await expect(versions).not.toContainText("latest")
+  await versions.click()
   await p.getByRole("option", { name: /v4/ }).click()
   await expect(p.getByRole("button", { name: "Show it again" })).toBeVisible()
   // An older card still opens its own version.
