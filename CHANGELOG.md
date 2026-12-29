@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **An agent you start by hand knows where it is.** Claude Code, Codex and OpenCode now all get the
+  teammate's instructions in its computers, also those the teammate isn't set up to run on. Before, a
+  `codex` typed in a terminal there knew nothing about `/workspace`, the push review or the `studio`
+  commands. Start it again in open terminals.
+
 ## v0.57.1 — 2026-12-29
 
 - **Codex can push again.** Codex could run its commands in a sandbox of its own, without the network:

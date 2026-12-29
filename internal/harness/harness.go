@@ -358,6 +358,31 @@ func plainValue(s string) bool {
 	return s != ""
 }
 
+// Where each harness reads its global instructions, in the home.
+const (
+	claudeInstructions   = ".claude/CLAUDE.md"
+	codexInstructions    = ".codex/AGENTS.md"
+	opencodeInstructions = ".config/opencode/AGENTS.md"
+)
+
+// HandStarted is p's instructions for every harness, for one the user starts by hand in a computer
+// whose teammate runs on another: Studio writes no config for it, and without these it knows
+// nothing of /workspace, git review or `studio`. It has no Studio tools, only the command.
+func HandStarted(p Teammate, s Sandbox) []GuestFile {
+	f := instructions(p, s)
+	f.Content = strings.Replace(f.Content, agentproto.BlockEnd, handStartedInstructions+agentproto.BlockEnd, 1)
+	var files []GuestFile
+	for _, path := range []string{claudeInstructions, codexInstructions, opencodeInstructions} {
+		f.Path = path
+		files = append(files, f)
+	}
+	return files
+}
+
+const handStartedInstructions = `
+If you have no tools of Studio's, such as ` + "`remember`" + `, use the commands of ` + "`studio --help`" + ` instead, and search your memory with them before new work. Work in ` + "`/workspace`" + `, also when you were started elsewhere.
+`
+
 // instructions is the managed block: who the teammate is, its soul and how its memory
 // works. It goes into the harness's global instructions file in the home, not into
 // /workspace, so it never ends up in the project's repository. The harness reads the file

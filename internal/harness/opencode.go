@@ -101,7 +101,7 @@ func (OpenCode) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, e
 		return nil, err
 	}
 	rules := instructions(p, s)
-	rules.Path = ".config/opencode/AGENTS.md"
+	rules.Path = opencodeInstructions
 	return []GuestFile{
 		{Path: ".config/opencode/opencode.json", Content: b, Mode: 0o644},
 		{Path: ".config/opencode/service.json", Content: opencodeService, Mode: 0o600},

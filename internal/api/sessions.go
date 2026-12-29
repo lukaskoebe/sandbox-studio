@@ -254,11 +254,23 @@ func (s *Server) HarnessConfig(ctx context.Context, sb store.Sandbox) ([]agentpr
 // alsoConfigured is files with those of the harnesses sb's teammate also runs on, so a chat's agent
 // that reads its config as it runs has the latest there too. A file two of them write is the
 // first one's: the default's, then in their order. One that can't run yet adds nothing, and their
-// environment comes only with their chats.
+// environment comes only with their chats. Every other harness gets the instructions alone, for when
+// the user starts it by hand.
 func (s *Server) alsoConfigured(ctx context.Context, sb store.Sandbox, files []agentproto.HomeFile) []agentproto.HomeFile {
 	p, err := s.sessionTeammate(ctx, sb)
 	if err != nil {
 		return files
+	}
+	add := func(more []agentproto.HomeFile) {
+		have := map[string]bool{}
+		for _, f := range files {
+			have[f.Path] = true
+		}
+		for _, f := range more {
+			if !have[f.Path] {
+				files = append(files, f)
+			}
+		}
 	}
 	for _, h := range p.Harnesses {
 		on, _ := p.On(h.ID)
@@ -266,16 +278,9 @@ func (s *Server) alsoConfigured(ctx context.Context, sb store.Sandbox, files []a
 		if err != nil {
 			continue
 		}
-		have := map[string]bool{}
-		for _, f := range files {
-			have[f.Path] = true
-		}
-		for _, f := range plan.files {
-			if !have[f.Path] {
-				files = append(files, f)
-			}
-		}
+		add(plan.files)
 	}
+	add(harness.HandStarted(s.harnessTeammate(ctx, p), harness.Sandbox{Name: sb.Name, Others: s.otherSandboxes(ctx, sb)}))
 	return files
 }
 

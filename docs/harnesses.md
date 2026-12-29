@@ -51,9 +51,12 @@ connects or its environment's secrets or teammates change, so edits made in the 
 lost. Writing them on connect sets the harness up in a plain terminal too: `opencode` or
 `claude` started by hand finds the owner's config, and new shells get the provider's
 placeholder variable (`sandboxes.Manager.SetHarnessConfig`). A teammate that can't run yet,
-without a provider or a sign-in, leaves the home as it is. What the teammate
+without a provider or a sign-in, gets no config, only the instructions below. What the teammate
 [also runs on](teammates.md#also-runs-on) has its files written with them, without its variable, so
-a chat's running agent gets a change there too. The instructions files hold a managed block between
+a chat's running agent gets a change there too. Every other harness gets the instructions alone
+(`harness.HandStarted`): a `codex` typed where the teammate runs on Claude Code would otherwise know
+nothing of `/workspace`, git review or `studio`. It has no Studio tools and no memory hooks, so its
+copy points at the `studio` commands. The instructions files hold a managed block between
 `<!-- sandbox-studio:begin -->` and `<!-- sandbox-studio:end -->`: Studio replaces only the
 block, or puts it first, and keeps text outside it. The block has the teammate's name,
 role and soul, says where it works (this sandbox, the names of its other sandboxes, and that

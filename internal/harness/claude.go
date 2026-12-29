@@ -59,7 +59,7 @@ func (Claude) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, err
 	}
 	p.TerminalOnly = teammates.TerminalOnly(provider.Kind)
 	memory := instructions(p, s)
-	memory.Path = ".claude/CLAUDE.md"
+	memory.Path = claudeInstructions
 	return []GuestFile{
 		{Path: ".claude/settings.json", Content: b, Mode: 0o644},
 		{Path: claudeMCPConfig, Content: mcp, Mode: 0o644},

@@ -100,7 +100,7 @@ func (Codex) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, erro
 	}
 
 	agents := instructions(p, s)
-	agents.Path = ".codex/AGENTS.md"
+	agents.Path = codexInstructions
 	return []GuestFile{
 		{Path: ".codex/config.toml", Content: b.String(), Mode: 0o644},
 		{Path: ".codex/hooks.json", Content: hooks, Mode: 0o644},

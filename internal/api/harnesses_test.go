@@ -129,6 +129,11 @@ func TestChatsOnTwoHarnesses(t *testing.T) {
 	if err != nil || paths[".claude/settings.json"] != 1 || paths[".codex/config.toml"] != 1 || paths[".config/opencode/opencode.json"] != 1 || vars["OPENAI_API_KEY"] != "" {
 		t.Errorf("configured %v with %v, %v", paths, vars, err)
 	}
+	for path, n := range paths {
+		if n != 1 {
+			t.Errorf("%s is written %d times", path, n)
+		}
+	}
 	// A question of another teammate, a check-in or a scheduled run starts on the default.
 	if l, err := s.ChatLaunch(t.Context(), sb, ""); err != nil || l.Provider != claude.ID || l.HarnessID != "" {
 		t.Fatalf("Studio's own chats run on %+v, %v", l, err)
@@ -139,6 +144,44 @@ func TestChatsOnTwoHarnesses(t *testing.T) {
 	if rec := do(h, "PUT", envBase+"/chats/"+second.ID+"/model", `{"model":"gpt-big"}`); rec.Code != http.StatusOK || decode[store.Chat](t, rec).HarnessID != codex {
 		t.Fatalf("another model: %d %s", rec.Code, rec.Body)
 	}
+}
+
+// Every harness has the teammate's instructions, also one the user starts by hand and the teammate
+// doesn't run on, and also while the teammate can't run. Its config stays the user's.
+func TestHandStartedHarnessHasInstructions(t *testing.T) {
+	h, s, _, env := newChatServer(t, nil)
+	claude := createProvider(t, h, env, `{"name":"Claude","kind":"anthropic_api","apiKey":"`+providerKey+`"}`)
+	sb := newChatSandbox(t, h, s, env, claude.ID, "claude")
+	check := func(what string, own bool) {
+		t.Helper()
+		files, _, err := s.HarnessConfig(t.Context(), sb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]agentproto.HomeFile{}
+		for _, f := range files {
+			got[f.Path] = f
+		}
+		for path, byHand := range map[string]bool{".claude/CLAUDE.md": !own, ".codex/AGENTS.md": true, ".config/opencode/AGENTS.md": true} {
+			f := got[path]
+			if !f.Block || !strings.Contains(f.Content, "# You are Ada claude") || strings.Contains(f.Content, "If you have no tools of Studio's") != byHand {
+				t.Errorf("%s: %s = %q", what, path, f.Content)
+			}
+		}
+		if _, ok := got[".codex/config.toml"]; ok {
+			t.Errorf("%s: Codex has a config without a provider", what)
+		}
+	}
+	check("on Claude Code", true)
+	p, err := s.Store.Teammate(t.Context(), env.ID, sb.TeammateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.ProviderID = ""
+	if _, err := s.Store.UpdateTeammate(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	check("without a provider", false)
 }
 
 // A chat goes on with another of its teammate's harnesses from its next message, and back.
