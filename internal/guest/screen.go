@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -112,9 +113,23 @@ func (h *screenHost) stop() {
 	h.set(agentproto.ScreenOff, "")
 }
 
+// screenScript starts the bundle's display and then Selkies on it, which sizes it to the tab.
+// The bundle's directories come last on PATH: Selkies finds its desktop and dbus-daemon there.
+const screenScript = `set -eu
+d=$1; n=$2; shift 2
+export DISPLAY=":$n" PATH="$PATH:$d/bin:$d/libexec/selkies"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/studio-screen}"
+mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+rm -f "/tmp/.X$n-lock" "/tmp/.X11-unix/X$n"
+"$d/libexec/selkies/Xvfb" ":$n" -screen 0 3840x2160x24 -nolisten tcp -s 0 -dpms \
+  +extension RANDR +extension DAMAGE +extension XFIXES +extension XTEST +extension COMPOSITE &
+x=$!
+until [ -S "/tmp/.X11-unix/X$n" ]; do kill -0 $x; sleep 0.05; done
+exec "$d/bin/selkies" "$@"`
+
 // runScreen installs Selkies if the home has none, runs it, and returns once it has ended.
 func (a *Agent) runScreen(ctx context.Context, state func(string)) error {
-	bin, err := a.installSelkies(ctx)
+	dir, err := a.installSelkies(ctx)
 	if err != nil {
 		return err
 	}
@@ -126,13 +141,12 @@ func (a *Agent) runScreen(ctx context.Context, state func(string)) error {
 	// Only its own page may connect (--allowed-origins stays unset): a website open in a browser
 	// that reaches this computer's ports can't drive the screen. Any page may frame it, as any
 	// preview; the preview's sign-in is what keeps others out.
-	cmd := a.command(bin,
+	cmd := a.command("/bin/bash", "-c", screenScript, "studio-screen", dir, strings.TrimPrefix(agentproto.ScreenDisplay, ":"),
 		"--addr=127.0.0.1", "--port="+strconv.Itoa(agentproto.ScreenPort), "--frame-ancestors=*",
 		"--enable-basic-auth=false", "--desktop=true", "--ui-title=Screen",
 		"--video-fullcolor=true", "--video-lossless-still=true",
 		"--audio-enabled=false", "--printing-enabled=false", "--gamepad-enabled=false",
 		"--second-screen=false", "--enable-sharing=false", "--ui-sidebar-show-apps=false")
-	cmd.Env = append(cmd.Env, "DISPLAY="+agentproto.ScreenDisplay)
 	log, err := os.CreateTemp("/run/studio-agent", "screen-*.log")
 	if err != nil {
 		return err
@@ -205,7 +219,7 @@ func stopSession(cmd *exec.Cmd, ended <-chan error) {
 }
 
 // installSelkies unpacks the pinned bundle into the home, which the home disk keeps, and returns
-// its program. The download goes through the environment's network rules.
+// its directory. The download goes through the environment's network rules.
 func (a *Agent) installSelkies(ctx context.Context) (string, error) {
 	machine := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[goruntime.GOARCH]
 	sum, ok := agentproto.SelkiesChecksums[machine]
@@ -213,9 +227,8 @@ func (a *Agent) installSelkies(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("the screen has no build for %s", goruntime.GOARCH)
 	}
 	dir := filepath.Join(a.user.home, ".local/share/studio/selkies-"+agentproto.SelkiesVersion)
-	bin := filepath.Join(dir, "bin/selkies")
-	if _, err := os.Stat(bin); err == nil {
-		return bin, nil
+	if _, err := os.Stat(dir); err == nil {
+		return dir, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -238,5 +251,5 @@ mv -T "$d/x" "$3"`
 	if res.ExitCode != 0 {
 		return "", fmt.Errorf("downloading the screen: exit code %d: %s", res.ExitCode, tail(res.Stdout+res.Stderr, 600))
 	}
-	return bin, nil
+	return dir, nil
 }

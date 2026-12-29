@@ -92,6 +92,7 @@ export function parseStudioLink(href: string): StudioPlace | undefined {
 const tabNames: Record<ScreenTab, string> = {
   terminal: "Terminal",
   browser: "Browser",
+  screen: "Screen",
   preview: "Preview",
   files: "Files",
   changes: "Changes",

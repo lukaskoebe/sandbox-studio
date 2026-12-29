@@ -176,6 +176,7 @@ test("the screen shows a graphical program", async ({ page }) => {
   const [w, h] = (await read(f)).size
   report.size = `${w}x${h}`
   save()
+  expect(w, "the screen shows a picture").toBeGreaterThan(1000)
   await terminalTab.click()
   const python = `python3 -c "from PIL import Image,ImageDraw,ImageFont as F;import random;w,h=${w},${h};i=Image.new('RGB',(w,h*4),'white');d=ImageDraw.Draw(i);f=F.truetype('DejaVuSans.ttf',14);[d.text((20+(w//3)*c,y),' '.join(random.choice('request server state answer note order'.split()) for _ in range(8)),fill=random.choice(['black','green','blue']),font=f) for y in range(0,h*4,20) for c in range(3)];open('/tmp/t.bgrx','wb').write(i.tobytes('raw','BGRX'))"`
   await run(
@@ -219,6 +220,9 @@ test("the screen shows a graphical program", async ({ page }) => {
     }
     await page.screenshot({ path: `${out}/${name}.png` })
     save()
+    if (name.includes("scrolling"))
+      expect(s.seen.length, "frames in 10 s").toBeGreaterThan(100)
+    expect(clicks.length).toBeGreaterThan(10)
   }
   // usage.txt: every program's processor time (1/100 s) and memory (KB), once a second.
   const sample = `(while sleep 1; do for p in /proc/[0-9]*; do n=$(cat $p/comm 2>/dev/null) || continue; echo "$n $(sed 's/.*) //' $p/stat 2>/dev/null | awk '{print $12+$13}') $(awk '/^Pss:/{print $2}' $p/smaps_rollup 2>/dev/null)"; done > /tmp/u; mv /tmp/u /workspace/usage.txt; done) >/dev/null 2>&1 &`
