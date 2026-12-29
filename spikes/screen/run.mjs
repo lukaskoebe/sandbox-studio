@@ -15,6 +15,7 @@ const scenes = [
   { scene: "text", w: 1920, h: 1080, pic: "text", step: 6 },
   { scene: "photo", w: 1280, h: 800, pic: "photo", step: 6 },
   { scene: "photo", w: 1920, h: 1080, pic: "photo", step: 6 },
+  { scene: "busy", w: 1920, h: 1080, pic: "photo", step: -1 },
   // 20 Mbit/s and 40 ms there and back, as on a phone away from home.
   { scene: "text, slow link", w: 1280, h: 800, pic: "text", step: 6, slow: true },
   { scene: "still", w: 1920, h: 1080, pic: "text", step: 0 },
@@ -98,7 +99,7 @@ for (const sc of scenes) {
     "-p", "127.0.0.1:6080:6080", "-e", `W=${sc.w}`, "-e", `H=${sc.h}`, "-e", `EXTRA=${extra}`, image)
   try {
     for (let i = 0; ; i++) {
-      if ((await fetch("http://localhost:6080/").catch(() => null))?.ok) break
+      if (spawnSync("curl", ["-sf", "-m2", "-o", "/dev/null", "http://localhost:6080/"]).status === 0) break
       if (i > 100) throw new Error("the server didn't answer")
       await sleep(200)
     }

@@ -16,11 +16,10 @@ jobs:
         round: [1, 2]
         what:
           - { name: tiger, dir: tiger, extra: "", query: "" }
-          - { name: tiger-q9, dir: tiger, extra: "", query: "?q=9" }
           - { name: kasm, dir: kasm, extra: "", query: "?autoconnect=1" }
-          - { name: kasm-scroll, dir: kasm, extra: "-DetectScrolling", query: "?autoconnect=1" }
+          - { name: kasm-60, dir: kasm, extra: "", query: "?autoconnect=1&framerate=60&framerate_image_mode=60&framerate_streaming_mode=60" }
           - { name: selkies, dir: selkies, extra: "", query: "" }
-          - { name: selkies-jpeg, dir: selkies, extra: "--encoder=jpeg", query: "" }
+          - { name: selkies-sharp, dir: selkies, extra: "--video-fullcolor=true --video-lossless-still=true", query: "" }
     steps:
       - uses: actions/checkout@v7
       - name: Images

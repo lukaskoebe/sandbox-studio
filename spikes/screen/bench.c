@@ -1,6 +1,7 @@
 // bench draws a scrolling picture at 60 frames a second, with the time in its top-left corner as 32
 // black and white squares, so that whoever sees a frame knows when it was drawn. A mouse press turns
-// one square over at once. usage: bench <width> <height> <picture.bgrx> <picture height> <pixels per frame>
+// one square over at once. A negative number of
+// pixels moves columns of the picture against each other. usage: bench <width> <height> <picture.bgrx> <picture height> <pixels per frame>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <stdint.h>
@@ -51,9 +52,17 @@ int main(int c, char **v) {
       if (e.type == Expose) dirty = 1;
     }
     if (step || dirty) {
-      off += dir * step;
+      off += dir * (step > 0 ? step : 0);
       if (off < 0 || off > ph - h) dir = -dir, off += 2 * dir * step;
-      XCopyArea(d, pic, back, gc, 0, off, w, h, 0, 0);
+      if (step < 0) { // busy: twelve columns, each at a speed and in a direction of its own
+        for (int i = 0, cw = (w + 11) / 12; i < 12; i++) {
+          int span = ph - h, at = (int)((uint64_t)(frames + 1) * (3 + i * 2) % (2 * span));
+          at = at > span ? 2 * span - at : at;
+          XCopyArea(d, pic, back, gc, i * cw, i % 2 ? span - at : at, cw, h, i * cw, 0);
+        }
+      } else {
+        XCopyArea(d, pic, back, gc, 0, off, w, h, 0, 0);
+      }
       uint32_t code = 0xA0000000u | clicked << 24 | now_ms();
       for (int i = 0; i < 32; i++) {
         XSetForeground(d, gc, code >> (31 - i) & 1 ? 0xffffff : 0);
