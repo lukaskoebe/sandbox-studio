@@ -291,8 +291,9 @@ test("the screen shows a graphical program", async ({ page }) => {
     writeFileSync(`${out}/${name}.png`, await r.body())
   }
   /** Runs a studio screen command and gives what it printed; it must succeed. */
+  let count = 0
   const studio = async (args: string) => {
-    const key = `s${Object.keys(steps).length}`
+    const key = `s${++count}`
     const t = Date.now()
     await run(`studio screen ${args}; echo "${key}=$?"`, `${key}=0`, 60_000)
     steps[args] = Date.now() - t
@@ -329,7 +330,8 @@ test("the screen shows a graphical program", async ({ page }) => {
   await run(`cat /workspace/agent.txt; echo "cat=$?"`, "cat=0")
   await expect(rows).toContainText("Written by an agent: Grüße @ {screen}")
 
-  // In a screen as large as the tab, a picture is smaller than the screen: places still fit.
+  // In a large tab the picture is smaller than the screen: places still fit.
+  await page.setViewportSize({ width: 2560, height: 1440 })
   await show()
   await page.screenshot({ path: `${out}/8-agent-tab.png` })
   await terminalTab.click()
@@ -339,6 +341,7 @@ test("the screen shows a graphical program", async ({ page }) => {
   const [x, y, sw, sh] = await place()
   steps.large = [x, y, sw, sh]
   save()
+  expect(sw).toBeGreaterThan(2000)
   expect(Math.abs(x - (800 * sw) / 1600)).toBeLessThanOrEqual(1)
   expect(Math.abs(y - (400 * sw) / 1600)).toBeLessThanOrEqual(1)
   // Only the guest agent has the key to the screen's controls.
