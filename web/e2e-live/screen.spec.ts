@@ -347,7 +347,7 @@ test("the screen shows a graphical program", async ({ page }) => {
   // Only the guest agent has the key to the screen's controls.
   await run(
     `curl -s -o /dev/null -w 'use=%{http_code}\\n' -H 'Content-Type: application/json' -d '{"action":"cursor_position"}' http://127.0.0.1:17890/api/computer-use; echo "key=$?"`,
-    "key="
+    "key=0"
   )
   steps.withoutToken = (await rows.innerText()).match(/use=(\d+)/)?.[1]
   save()
