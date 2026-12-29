@@ -29,21 +29,28 @@ async function middle(of: Locator) {
 }
 
 /** Pictures in light and dark, in both styles, for a look at them before a release. */
-async function pictures(page: Page, info: TestInfo, name: string) {
-  for (const style of ["pixel", "quiet"])
+async function pictures(
+  page: Page,
+  info: TestInfo,
+  name: string,
+  styles = ["pixel", "quiet"]
+) {
+  for (const style of styles)
     for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme })
-      await page.evaluate((s) => {
-        document.documentElement.dataset.style = s
-      }, style)
+      await setStyle(page, style)
       await page.screenshot({
         path: info.outputPath(`${name}-${style}-${scheme}.png`),
         animations: "disabled",
       })
     }
   await page.emulateMedia({ colorScheme: null })
-  await page.evaluate(() => delete document.documentElement.dataset.style)
 }
+
+const setStyle = (page: Page, style: string) =>
+  page.evaluate((s) => {
+    document.documentElement.dataset.style = s
+  }, style)
 
 async function finger(page: Page) {
   const cdp = await page.context().newCDPSession(page)
@@ -153,19 +160,25 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
   await expect(bar).toBeVisible()
   await touch("touchEnd")
   await expect(bar).toBeVisible()
-  await pictures(page, info, "selected")
+  await pictures(page, info, "selected", ["pixel"])
   await bar.getByRole("button", { name: "Copy" }).tap()
   await expect.poll(copied).toBe("this/word.ts")
   await expect(bar).toBeHidden()
   // tmux would have taken a click.
   await expect(term.rows).not.toContainText("[<0;")
 
+  // The other style may give the terminal another size, which ends a selection.
+  await setStyle(page, "quiet")
+  await page.waitForTimeout(500)
   // The finger goes on to the line's start, and a handle takes the rest of the line.
   await touch("touchStart", await at(8))
   await expect(bar).toBeVisible()
   await touch("touchMove", await at(3))
   await touch("touchMove", await at(0))
   await touch("touchEnd")
+  // Both handles are within the screen, also at the first column.
+  const first = (await page.locator("[data-handle=start]").boundingBox())!
+  expect(first.x).toBeGreaterThanOrEqual(0)
   const handle = page.locator("[data-handle=end]")
   const from = await middle(handle)
   const end = await at(20)
@@ -177,7 +190,7 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
       y: from.y,
     })
   await touch("touchEnd")
-  await pictures(page, info, "handles")
+  await pictures(page, info, "handles", ["quiet"])
   await bar.getByRole("button", { name: "Copy" }).tap()
   await expect.poll(copied).toBe("pick this/word.ts now")
 

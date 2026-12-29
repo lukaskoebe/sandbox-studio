@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button"
 import type { SelectEnd, Selected } from "@/lib/terminal-select"
 import { cn } from "@/lib/utils"
 
+/** A handle's width, with the room around it that takes the finger. */
+const handleSize = 36
+
 /** The bar's height with its distance to the text. */
 const barHeight = 48
 
@@ -102,7 +105,14 @@ function Handle({
         "before:block before:size-5 before:rounded-[inherit] before:bg-primary before:content-['']",
         className
       )}
-      style={{ left: at.left, top: at.top - 8 }}
+      // At the first or last column it moves in, as half of it would be off the screen.
+      style={{
+        left:
+          end === "start"
+            ? `max(${at.left}px, ${handleSize}px)`
+            : `min(${at.left}px, 100% - ${handleSize}px)`,
+        top: at.top - 8,
+      }}
       onPointerDown={(e) => {
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
