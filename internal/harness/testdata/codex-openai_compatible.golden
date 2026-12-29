@@ -1,5 +1,5 @@
 == command
-["codex" "--dangerously-bypass-hook-trust"]
+["codex" "--dangerously-bypass-hook-trust" "-c" "approval_policy=\"never\"" "-c" "sandbox_mode=\"danger-full-access\""]
 == env OPENAI_API_KEY=studio-0123456789abcdef0123456789abcdef
 == .codex/config.toml mode=644 block=false
 # Managed by Sandbox Studio: rewritten when a session starts.

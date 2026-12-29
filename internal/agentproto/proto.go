@@ -108,6 +108,8 @@ type Config struct {
 type SystemFile struct {
 	Path    string `json:"path"` // absolute, one of SystemPaths
 	Content string `json:"content"`
+	// Default leaves a file alone that Studio didn't write, as a template's own.
+	Default bool `json:"default,omitempty"`
 }
 
 // SystemPaths are the only paths a SystemFile may name: the harnesses' system-wide config,

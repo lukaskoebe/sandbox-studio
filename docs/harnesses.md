@@ -100,8 +100,8 @@ takes effect with the next session start, which rewrites the block.
 | Hooks | plugin `~/.config/opencode/plugins/studio-memory.js` | `hooks` in settings.json | `~/.codex/hooks.json` |
 | MCP | `"mcp": {"studio": {"type": "local", "codemode": false, …}}` | `~/.claude/studio-mcp.json` | `[mcp_servers.studio]` |
 | Studio's MCP servers (system) | `/etc/opencode/opencode.json`: `mcp` entries and `policies` | `/etc/claude-code/managed-settings.json` | `/etc/codex/config.toml` and `requirements.toml` |
-| TUI | `opencode` | `claude --mcp-config ~/.claude/studio-mcp.json` | `codex --dangerously-bypass-hook-trust` |
-| TUI for a chat | `opencode --session <id>` | `claude --resume <id> --mcp-config …` | `codex resume <id> --dangerously-bypass-hook-trust` |
+| TUI | `opencode` | `claude --mcp-config ~/.claude/studio-mcp.json` | `codex --dangerously-bypass-hook-trust -c approval_policy="never" -c sandbox_mode="danger-full-access"` |
+| TUI for a chat | `opencode --session <id>` | `claude --resume <id> --mcp-config …` | `codex resume <id> --dangerously-bypass-hook-trust -c approval_policy="never" -c sandbox_mode="danger-full-access"` |
 | State dirs | `~/.local/share/opencode`, `~/.local/state/opencode` | `~/.claude` (plus `~/.claude.json`) | `~/.codex` |
 
 A computer that has [MCP servers Studio owns](mcp.md#in-the-harnesses) also gets system files
@@ -151,6 +151,14 @@ Memory uses them, and so do the [host sleep notes](#host-sleep-notes).
   `--dangerously-bypass-hook-trust`, as a fallback if the hash ever changes. The
   `post_tool_use` hash was checked against the `currentHash` that Codex 0.162.1's
   app-server reports in `hooks/list` (2026-12-05).
+- **Codex's own sandbox is off.** With it on, a command reaches neither the network nor Unix sockets:
+  `git push` fails with "Could not resolve host: git.studio.internal" and `studio` with "connect:
+  operation not permitted". Three places turn it off, checked with 0.162.1 and 0.180.0 (2026-12-29):
+  `~/.codex/config.toml`; the flags of Studio's terminals, as a repository's own
+  `.codex/config.toml` ranks above the home's (chats set it per turn); and `/etc/codex/config.toml`
+  for a `codex` started by hand where the teammate runs on something else. A template's own
+  `/etc/codex/config.toml` stays. A `codex` typed by hand in a repository that sets `sandbox_mode`
+  still follows the repository.
 - `PreToolUse` (`tool-start`) is there only while Studio replaces [em dashes](#em-dashes).
 - Codex's app-server also runs a short titling thread per chat. Its hooks come with
   `transcript_path` null and Codex's own title prompt, so studio-agent answers them neutrally.

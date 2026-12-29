@@ -189,7 +189,7 @@ func TestTOMLString(t *testing.T) {
 func TestEffortCommand(t *testing.T) {
 	for name, want := range map[string]string{
 		"claude":   "claude --effort max --mcp-config " + Home + "/" + claudeMCPConfig,
-		"codex":    `codex --dangerously-bypass-hook-trust -c model_reasoning_effort="xhigh"`,
+		"codex":    `codex --dangerously-bypass-hook-trust -c approval_policy="never" -c sandbox_mode="danger-full-access" -c model_reasoning_effort="xhigh"`,
 		"opencode": "opencode",
 	} {
 		h, _ := Lookup(name)
@@ -206,7 +206,7 @@ func TestResumeCommand(t *testing.T) {
 	want := map[string]string{
 		teammates.HarnessOpenCode: "opencode --session ses_1",
 		teammates.HarnessClaude:   "claude --resume ses_1 --mcp-config " + Home + "/" + claudeMCPConfig,
-		teammates.HarnessCodex:    "codex resume ses_1 --dangerously-bypass-hook-trust",
+		teammates.HarnessCodex:    `codex resume ses_1 --dangerously-bypass-hook-trust -c approval_policy="never" -c sandbox_mode="danger-full-access"`,
 	}
 	for name, cmd := range want {
 		h, _ := Lookup(name)

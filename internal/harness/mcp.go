@@ -79,13 +79,22 @@ func claudeMCPSettings(servers []MCPServer) (string, error) {
 	})
 }
 
+// CodexDefaults is Codex's system config.toml for a computer without MCP servers. A Codex the user
+// starts by hand in a computer whose teammate runs on something else has no config of Studio's, and
+// Codex's own default gives its commands neither the network nor sockets: no git.studio.internal, no
+// `studio`. The user's own config and flags rank above it.
+func CodexDefaults() agentproto.SystemFile {
+	return agentproto.SystemFile{Path: codexSystemConfig, Default: true,
+		Content: "# Written by Sandbox Studio. The computer is the sandbox: Codex needs none of its own.\n" + codexFullAccess}
+}
+
 // codexMCPConfig is Codex's system config.toml, which ranks below the user's field by field,
 // and its requirements.toml, an allowlist that pins each server's identity so the user layer
 // can't add a server or point a name elsewhere: the URL for Studio's servers, the command and
 // its exact arguments for `studio` (spike S14). A typo in requirements.toml stops Codex.
 func codexMCPConfig(servers []MCPServer) (config, requirements string) {
 	var c, r strings.Builder
-	c.WriteString("# " + mcpFileNote + "\n")
+	c.WriteString("# " + mcpFileNote + "\n" + codexFullAccess)
 	r.WriteString("# " + mcpFileNote + "\n")
 	fmt.Fprintf(&r, "\n[mcp_servers.%s.identity.command]\nexecutable = %s\nargs = [{ match = \"exact\", value = \"mcp\" }]\n",
 		mcpServerName, tomlString(AgentPath))

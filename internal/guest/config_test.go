@@ -170,6 +170,17 @@ func TestApplyConfigSystemFiles(t *testing.T) {
 	if _, err := os.Stat(at(systemList)); !os.IsNotExist(err) {
 		t.Errorf("the empty list is still written: %v", err)
 	}
+	// A default gives way to a file someone else wrote, and otherwise is a file of Studio's.
+	own := agentproto.SystemFile{Path: "/etc/codex/config.toml", Content: "sandbox_mode = \"danger-full-access\"\n", Default: true}
+	apply(own, agentproto.SystemFile{Path: "/etc/codex/requirements.toml", Content: "# Studio's\n", Default: true})
+	if b, _ := os.ReadFile(at("/etc/codex/requirements.toml")); string(b) != "# the template's\n" {
+		t.Errorf("a default replaced the template's file: %q", b)
+	}
+	own.Content = "# changed\n"
+	apply(own)
+	if b, _ := os.ReadFile(at("/etc/codex/config.toml")); string(b) != own.Content {
+		t.Errorf("a default isn't kept current: %q", b)
+	}
 }
 
 func TestApplyConfigRefusesSystemPaths(t *testing.T) {

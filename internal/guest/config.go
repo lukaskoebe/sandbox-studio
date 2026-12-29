@@ -146,6 +146,11 @@ func applySystemFiles(at func(string) string, files []agentproto.SystemFile) err
 	}
 	var list strings.Builder
 	for _, f := range files {
+		if f.Default && !slices.Contains(before, f.Path) {
+			if _, err := os.Lstat(at(f.Path)); err == nil {
+				continue
+			}
+		}
 		if err := os.MkdirAll(filepath.Dir(at(f.Path)), 0o755); err != nil {
 			return err
 		}

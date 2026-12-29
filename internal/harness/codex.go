@@ -31,6 +31,10 @@ func (Codex) Name() string { return teammates.HarnessCodex }
 // lmstudio) are reserved.
 const codexProvider = "studio"
 
+// codexFullAccess has Codex neither ask nor sandbox its commands: the VM is the sandbox. In its own,
+// commands reach neither the network nor Studio's sockets, so git push and `studio` fail.
+const codexFullAccess = "approval_policy = \"never\"\nsandbox_mode = \"danger-full-access\"\n"
+
 func (Codex) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, error) {
 	var b strings.Builder
 	b.WriteString("# Managed by Sandbox Studio: rewritten when a session starts.\n")
@@ -38,9 +42,7 @@ func (Codex) Render(p Teammate, s Sandbox, provider Provider) ([]GuestFile, erro
 	if m != "" {
 		fmt.Fprintf(&b, "model = %s\n", tomlString(m))
 	}
-	// The VM is the sandbox: Codex neither asks nor sandboxes commands itself.
-	b.WriteString("approval_policy = \"never\"\n")
-	b.WriteString("sandbox_mode = \"danger-full-access\"\n")
+	b.WriteString(codexFullAccess)
 	// The binary is installed by the image; the agent user can't update it.
 	b.WriteString("check_for_update_on_startup = false\n")
 	if provider.Kind == teammates.KindOpenAICompatible && provider.Context > 0 {
@@ -182,13 +184,14 @@ func tomlString(s string) string {
 // longer matches (a Codex that hashes differently): user-layer hooks run only once trusted by
 // hash, and the managed layer (requirements.toml) is outside the home. Studio rewrites
 // hooks.json on every start and the VM is the sandbox. The TUI of 0.162.1 accepts the flag and
-// then runs without its shared background server.
+// then runs without its shared background server. The access is on the command line too, as a
+// repository's own .codex/config.toml ranks above the one in the home (chats set it per turn).
 func (Codex) TUICommand(opts SessionOpts) []string {
 	cmd := []string{"codex"}
 	if opts.Resume != "" {
 		cmd = append(cmd, "resume", opts.Resume)
 	}
-	cmd = append(cmd, "--dangerously-bypass-hook-trust")
+	cmd = append(cmd, "--dangerously-bypass-hook-trust", "-c", `approval_policy="never"`, "-c", `sandbox_mode="danger-full-access"`)
 	if effort := opts.Effort; effort != "" {
 		if effort == "max" {
 			effort = "xhigh" // only some models have max, and the TUI doesn't lower it

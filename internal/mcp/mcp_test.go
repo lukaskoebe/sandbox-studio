@@ -15,7 +15,9 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/harness"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -521,8 +523,14 @@ func TestCreateRefusals(t *testing.T) {
 func TestSystemFilesAndStale(t *testing.T) {
 	up := newFakeUpstream(t, "new")
 	f := newFixture(t, up)
-	if files, err := f.svc.SystemFiles(f.ctx, f.sb); err != nil || files != nil {
+	alone := []agentproto.SystemFile{harness.CodexDefaults()}
+	if files, err := f.svc.SystemFiles(f.ctx, f.sb); err != nil || !slices.Equal(files, alone) {
 		t.Fatalf("no servers: %v, %v", files, err)
+	}
+	build := f.sb
+	build.BuildJobID = "job" // what it writes would end up in the template
+	if files, err := f.svc.SystemFiles(f.ctx, build); err != nil || files != nil {
+		t.Fatalf("a template's build: %v, %v", files, err)
 	}
 	f.svc.Started(f.ctx, f.sb, "chat:1")
 	m := f.create(up)
@@ -541,7 +549,7 @@ func TestSystemFilesAndStale(t *testing.T) {
 	if err := f.st.SetMCPAssignments(f.ctx, m.EnvironmentID, m.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if files, _ := f.svc.SystemFiles(f.ctx, f.sb); files != nil {
+	if files, _ := f.svc.SystemFiles(f.ctx, f.sb); !slices.Equal(files, alone) {
 		t.Fatalf("an unassigned computer got %v", files)
 	}
 }

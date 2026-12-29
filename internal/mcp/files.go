@@ -15,11 +15,15 @@ import (
 // SystemFiles are the harnesses' system-wide MCP config for a computer: entries for the
 // servers assigned to it, and the locks that keep others out (harness.MCPSystemFiles). The
 // sandbox manager sends them with the computer's config whenever the guest connects and
-// whenever a server changes. Build, browser and system VMs get none.
+// whenever a server changes. A computer without servers gets Codex's defaults alone. Build, browser
+// and system VMs get none.
 func (s *Service) SystemFiles(ctx context.Context, sb store.Sandbox) ([]agentproto.SystemFile, error) {
 	servers, err := s.assignedServers(ctx, sb)
 	if err != nil {
 		return nil, err
+	}
+	if len(servers) == 0 && sb.BuildJobID == "" && sb.Kind == "" {
+		return []agentproto.SystemFile{harness.CodexDefaults()}, nil
 	}
 	return harness.MCPSystemFiles(servers)
 }

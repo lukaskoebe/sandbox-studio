@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Codex can push again.** Codex could run its commands in a sandbox of its own, without the network:
+  in a terminal when the repository has a `.codex/config.toml` that asks for one, and when you
+  started `codex` by hand in a computer whose teammate runs on another agent. `git push` then
+  failed with "Could not resolve host: git.studio.internal", and `studio` commands with "operation
+  not permitted". Start Codex again in open terminals.
+
 ## v0.57.0 — 2026-12-28
 
 - **Teammates run on several agents.** A teammate can also run on other agents, such as Codex beside

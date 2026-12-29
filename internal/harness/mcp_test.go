@@ -69,6 +69,8 @@ func TestMCPSystemFiles(t *testing.T) {
 		} `toml:"mcp_servers"`
 	}
 	var conf struct {
+		Approval   string `toml:"approval_policy"`
+		Sandbox    string `toml:"sandbox_mode"`
 		MCPServers map[string]struct {
 			URL          string `toml:"url"`
 			Startup      int    `toml:"startup_timeout_sec"`
@@ -85,6 +87,9 @@ func TestMCPSystemFiles(t *testing.T) {
 		if err != nil || len(md.Undecoded()) > 0 {
 			t.Errorf("%s: %v, keys Codex doesn't know: %v", c.path, err, md.Undecoded())
 		}
+	}
+	if conf.Approval != "never" || conf.Sandbox != "danger-full-access" {
+		t.Errorf("Codex sandboxes its commands: %q, %q", conf.Approval, conf.Sandbox)
 	}
 	if s := req.MCPServers["studio"].Identity.Command; s == nil || s.Executable != AgentPath || len(s.Args) != 1 || s.Args[0] != (matcher{"exact", "mcp"}) {
 		t.Errorf("studio's identity: %+v", s)
