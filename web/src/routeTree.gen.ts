@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as CaRouteImport } from './routes/ca'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as ShareRouteImport } from './routes/share'
 import { Route as EEnvRouteImport } from './routes/e.$env'
 import { Route as StudiosIdRouteImport } from './routes/studios.$id'
 import { Route as EEnvIndexRouteImport } from './routes/e.$env.index'
@@ -91,6 +92,11 @@ const PairRoute = PairRouteImport.update({
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShareRoute = ShareRouteImport.update({
+  id: '/share',
+  path: '/share',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EEnvRoute = EEnvRouteImport.update({
@@ -395,6 +401,7 @@ export interface FileRoutesByFullPath {
   '/ca': typeof CaRoute
   '/pair': typeof PairRoute
   '/setup': typeof SetupRoute
+  '/share': typeof ShareRoute
   '/e/$env': typeof EEnvRouteWithChildren
   '/studios/$id': typeof StudiosIdRoute
   '/e/$env/activity': typeof EEnvActivityRoute
@@ -460,6 +467,7 @@ export interface FileRoutesByTo {
   '/ca': typeof CaRoute
   '/pair': typeof PairRoute
   '/setup': typeof SetupRoute
+  '/share': typeof ShareRoute
   '/studios/$id': typeof StudiosIdRoute
   '/e/$env/activity': typeof EEnvActivityRoute
   '/e/$env/browser': typeof EEnvBrowserRoute
@@ -524,6 +532,7 @@ export interface FileRoutesById {
   '/ca': typeof CaRoute
   '/pair': typeof PairRoute
   '/setup': typeof SetupRoute
+  '/share': typeof ShareRoute
   '/e/$env': typeof EEnvRouteWithChildren
   '/studios/$id': typeof StudiosIdRoute
   '/e/$env/activity': typeof EEnvActivityRoute
@@ -591,6 +600,7 @@ export interface FileRouteTypes {
     | '/ca'
     | '/pair'
     | '/setup'
+    | '/share'
     | '/e/$env'
     | '/studios/$id'
     | '/e/$env/activity'
@@ -656,6 +666,7 @@ export interface FileRouteTypes {
     | '/ca'
     | '/pair'
     | '/setup'
+    | '/share'
     | '/studios/$id'
     | '/e/$env/activity'
     | '/e/$env/browser'
@@ -719,6 +730,7 @@ export interface FileRouteTypes {
     | '/ca'
     | '/pair'
     | '/setup'
+    | '/share'
     | '/e/$env'
     | '/studios/$id'
     | '/e/$env/activity'
@@ -785,6 +797,7 @@ export interface RootRouteChildren {
   CaRoute: typeof CaRoute
   PairRoute: typeof PairRoute
   SetupRoute: typeof SetupRoute
+  ShareRoute: typeof ShareRoute
   EEnvRoute: typeof EEnvRouteWithChildren
   StudiosIdRoute: typeof StudiosIdRoute
 }
@@ -817,6 +830,13 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/share': {
+      id: '/share'
+      path: '/share'
+      fullPath: '/share'
+      preLoaderRoute: typeof ShareRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/e/$env': {
@@ -1392,6 +1412,7 @@ const rootRouteChildren: RootRouteChildren = {
   CaRoute: CaRoute,
   PairRoute: PairRoute,
   SetupRoute: SetupRoute,
+  ShareRoute: ShareRoute,
   EEnvRoute: EEnvRouteWithChildren,
   StudiosIdRoute: StudiosIdRoute,
 }

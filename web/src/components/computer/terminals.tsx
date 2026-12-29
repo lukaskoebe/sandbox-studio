@@ -55,6 +55,7 @@ import {
 } from "@/lib/terminal-pictures"
 import { useTerminalTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
+import { takeForTerminal } from "@/lib/shared"
 import { pasteFile } from "@/lib/workspace-upload"
 import { usePreviewSetting } from "@/lib/preview-setting"
 import { openPreviewTab, parseSandboxLocalLink } from "@/lib/previews"
@@ -345,6 +346,7 @@ export function Terminals({
             suspended={suspended}
             onExit={() => drop(name)}
             onPasteFile={(file) => pasteFile(env, sb.id, file, name)}
+            takeShared={() => takeForTerminal(sb.id)}
             onLink={openLocalLink}
             // Only the one in view takes clicks, and pictures are its.
             pictureOf={(ref) =>

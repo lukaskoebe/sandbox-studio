@@ -1,4 +1,5 @@
 import { forgetKeptDrafts } from "@/lib/drafts"
+import { dropShared } from "@/lib/shared"
 import type { RemoteState } from "@/lib/remote"
 import { pageBuild } from "./build"
 import { daysOf, type Kept } from "./lifetime"
@@ -108,7 +109,10 @@ export function touchCopies(contact: number): Promise<void> {
 
 /** Wipes the copies, here and in the other tabs, and unless told not to, the kept drafts. */
 export function forgetCopies({ drafts = true } = {}): Promise<void> {
-  if (drafts) forgetKeptDrafts()
+  if (drafts) {
+    forgetKeptDrafts()
+    void dropShared().catch(() => {})
+  }
   if (mine) tabs?.postMessage("ended")
   mine = undefined
   if (clean) return last

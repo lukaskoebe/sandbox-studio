@@ -38,4 +38,8 @@ func TestManifestType(t *testing.T) {
 	if got := rec.Header().Get("Content-Type"); got != "application/manifest+json" || !strings.Contains(rec.Body.String(), "Sandbox Studio") {
 		t.Errorf("manifest: type %q body %q", got, rec.Body.String())
 	}
+	// An installed app finds an update by it.
+	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("manifest: Cache-Control %q", got)
+	}
 }

@@ -4,7 +4,8 @@
 // push: that would need the browser maker's push service.
 //
 // It caches the files listed below and nothing else. What Studio answers never goes through it:
-// the API, previews, artifacts and downloads are left to the browser.
+// the API, previews, artifacts and downloads are left to the browser. What another app shares with
+// Studio waits in a cache of its own until the user says where it goes (take).
 
 // The build writes this line: its version, the SHA-256 of its index.html and its files
 // (web/shell-files.ts). Without a version, as in the dev server, nothing is cached.
@@ -12,6 +13,7 @@ const SHELL = { version: "", index: "", files: [] }
 
 const prefix = "studio-shell-"
 const cacheName = prefix + SHELL.version
+const sharedName = "studio-shared"
 const files = new Set(SHELL.files)
 
 /** A page that isn't there yet after this long opens from the cache. */
@@ -42,6 +44,12 @@ self.addEventListener("activate", (event) =>
 
 self.addEventListener("fetch", (event) => {
   const { request } = event
+  if (request.method === "POST" && request.mode === "navigate") {
+    const { origin, pathname } = new URL(request.url)
+    if (origin === self.location.origin && pathname === "/share")
+      event.respondWith(take(request))
+    return
+  }
   if (!SHELL.version || request.method !== "GET") return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
@@ -68,6 +76,46 @@ self.addEventListener("message", (event) => {
         )
     )
 })
+
+/**
+ * Keeps what another app shared (share_target in manifest.webmanifest) for the page at /share,
+ * which asks where it goes (web/src/lib/shared.ts). It never leaves the device by itself. What was
+ * shared before and not taken goes.
+ */
+async function take(request) {
+  try {
+    const form = await request.formData()
+    await caches.delete(sharedName)
+    const cache = await caches.open(sharedName)
+    const shared = form.getAll("files").filter((f) => typeof f !== "string")
+    for (const [i, f] of shared.entries())
+      await cache.put(
+        `/__shared/${i}`,
+        new Response(f, {
+          headers: {
+            "Content-Type": f.type || "application/octet-stream",
+            "X-Name": encodeURIComponent(f.name),
+          },
+        })
+      )
+    const word = (name) => String(form.get(name) ?? "")
+    await cache.put(
+      "/__shared/info",
+      new Response(
+        JSON.stringify({
+          title: word("title"),
+          text: word("text"),
+          url: word("url"),
+          files: shared.length,
+          at: Date.now(),
+        })
+      )
+    )
+  } catch {
+    // The page says that nothing arrived.
+  }
+  return Response.redirect(new URL("/share", self.location.origin), 303)
+}
 
 /** Puts this version's files in its cache, the index last: with it, the cache is whole. */
 async function fill() {

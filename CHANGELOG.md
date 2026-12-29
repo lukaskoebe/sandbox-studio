@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **Share with Studio from your phone.** With Studio installed as an app from Chrome on Android, it is in
+  the phone's share menu: share a screenshot, files or a link, and choose a new thread with a teammate,
+  a thread's next message, a computer's files or a terminal. Nothing is sent until you send it. Install
+  the app again if Studio isn't in the menu after a day. iPhones offer no way for this.
+- **An installed app updates itself.** It looks for a new version each time you open it, and takes it while
+  nobody looks and nothing is half written. Otherwise it asks, as before.
+- **Terminals on a phone:**
+  - Suggestions and corrections of the phone's keyboard change the word, rather than type everything again.
+  - Hold a finger on text to select it, drag its ends, and copy it.
+  - Hold an arrow key to repeat it.
+  - A terminal connects again right away when you come back to the browser. The rest of the page does too.
+- **Fewer 502 errors after a pause.** When a site or an AI provider had closed an idle connection, the next
+  request through Studio could fail with 502 Bad Gateway, as Codex showed it. Studio now closes idle
+  connections sooner, checks them, and sends such a request once more on a new one.
+- **Fixes from a review** of agent updates, MCP server updates, the memory search, previews on devices, other
+  Studios and the model menu. Among them: a failed update of an agent or an MCP server always goes back
+  to the version before, an agent that a teammate no longer and then again runs on keeps its threads,
+  and a pull request's title and text stay while you look at another tab.
+
 ## v0.57.2 — 2026-12-29
 
 - **An agent you start by hand knows where it is.** Claude Code, Codex and OpenCode now all get the

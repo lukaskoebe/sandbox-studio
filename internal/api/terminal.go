@@ -17,7 +17,8 @@ import (
 // attachTerminal bridges a websocket to a tmux session in the guest.
 //
 // Binary messages carry terminal bytes in both directions. The client sends text messages
-// for control: {"type":"resize","cols":N,"rows":N}. When the shell exits the server closes
+// for control: {"type":"resize","cols":N,"rows":N}, and {"type":"ping"}, which is answered with
+// {"type":"pong"}: a page that was away asks whether its socket still works. When the shell exits the server closes
 // with status 1000 and reason "exited".
 func (s *Server) attachTerminal(w http.ResponseWriter, r *http.Request) {
 	if !socketOrigin(w, r) {
@@ -94,7 +95,13 @@ func bridgeTerminal(w http.ResponseWriter, r *http.Request, pty *agentchan.PTY) 
 			Cols uint16 `json:"cols"`
 			Rows uint16 `json:"rows"`
 		}
-		if json.Unmarshal(data, &msg) == nil && msg.Type == "resize" && msg.Cols > 0 && msg.Rows > 0 {
+		if json.Unmarshal(data, &msg) != nil {
+			continue
+		}
+		if msg.Type == "ping" && c.Write(ctx, websocket.MessageText, []byte(`{"type":"pong"}`)) != nil {
+			return
+		}
+		if msg.Type == "resize" && msg.Cols > 0 && msg.Rows > 0 {
 			if err := pty.Resize(msg.Cols, msg.Rows); err != nil {
 				return
 			}

@@ -1,6 +1,8 @@
 import { toast } from "sonner"
 import { inApp } from "@/lib/desktop"
+import { halfDone } from "@/lib/half-done"
 import { listen } from "@/lib/live"
+import { onWake } from "@/lib/socket-check"
 import { pageBuild } from "./build"
 
 /**
@@ -10,6 +12,9 @@ import { pageBuild } from "./build"
  */
 
 const updated = "Studio was updated. Reload to use the new version."
+
+/** How often a page that stays open asks for a new version, besides when it comes back in view. */
+const lookEvery = 60 * 60 * 1000
 
 /** Set once the page reloads itself for a new version, so it does only once. */
 let reloading = false
@@ -34,11 +39,32 @@ export async function registerShell(): Promise<
     })
   })
   look()
+  // An installed app isn't loaded again when it is opened: the phone shows the page it put away,
+  // days later too. So it asks each time, and takes a version that waits as it is put away.
+  let asked = Date.now()
+  const ask = () => {
+    asked = Date.now()
+    void r.update().then(look, () => {})
+  }
+  onWake(
+    () => {
+      untouched = true
+      ask()
+    },
+    () => {
+      if (Date.now() - asked > lookEvery) ask()
+    }
+  )
+  for (const type of ["pointerdown", "keydown"])
+    window.addEventListener(type, () => (untouched = false), { capture: true })
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") look()
+  })
   // Studio restarts for an update, and the socket opens again then.
   let first = true
   listen({
     open: () => {
-      if (!first) void r.update().catch(() => {})
+      if (!first) ask()
       first = false
     },
     change: () => {},
@@ -87,9 +113,13 @@ export function registerHostShell(): () => void {
   return () => clearTimeout(timer)
 }
 
+/** Nobody did anything on the page since it came back in view. */
+let untouched = false
+
 /**
- * A new version waits to take over. The page never reloads by itself, as something may be half
- * written in it: it says so, and the user reloads.
+ * A new version waits to take over. The page takes it by itself only where nobody notices: out of
+ * view, or just back in view, with nothing half done, and as the only page, as another one would
+ * lose its files. Else it says so, and the user reloads.
  */
 async function offerUpdate(r: ServiceWorkerRegistration) {
   const next = r.waiting
@@ -102,22 +132,22 @@ async function offerUpdate(r: ServiceWorkerRegistration) {
     if (pages === 1) next.postMessage({ type: "studio-activate" })
     return
   }
+  const take = () => {
+    const reload = () => {
+      if (!reloading) window.location.reload()
+      reloading = true
+    }
+    navigator.serviceWorker.addEventListener("controllerchange", reload)
+    ;(r.waiting ?? next).postMessage({ type: "studio-activate" })
+    // Another tab may have let it take over already.
+    if (!r.waiting) reload()
+  }
+  const unseen = document.visibilityState === "hidden" || untouched
+  if (unseen && pages === 1 && !halfDone()) return take()
   toast(updated, {
     id: "studio-updated",
     duration: Infinity,
-    action: {
-      label: "Reload",
-      onClick: () => {
-        const reload = () => {
-          if (!reloading) window.location.reload()
-          reloading = true
-        }
-        navigator.serviceWorker.addEventListener("controllerchange", reload)
-        ;(r.waiting ?? next).postMessage({ type: "studio-activate" })
-        // Another tab may have let it take over already.
-        if (!r.waiting) reload()
-      },
-    },
+    action: { label: "Reload", onClick: take },
   })
 }
 

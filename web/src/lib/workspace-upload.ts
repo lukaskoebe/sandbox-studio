@@ -1,5 +1,6 @@
 import { errorMessage } from "@/lib/api/client"
 import type { components } from "@/lib/api/schema.gen"
+import { untilDone } from "@/lib/half-done"
 
 /**
  * The largest file a sandbox whose agent is from an older Studio takes. A newer one takes any
@@ -58,7 +59,7 @@ export function uploadWorkspaceFile(
   onProgress: (sent: number) => void,
   signal?: AbortSignal
 ): Promise<UploadedFile> {
-  return new Promise((resolve, reject) => {
+  const sent = new Promise<UploadedFile>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new UploadCancelled())
       return
@@ -94,6 +95,7 @@ export function uploadWorkspaceFile(
     signal?.addEventListener("abort", () => xhr.abort(), { once: true })
     xhr.send(file)
   })
+  return untilDone(sent)
 }
 
 /**
@@ -108,13 +110,15 @@ export async function pasteFile(
   terminal: string
 ): Promise<string> {
   const query = new URLSearchParams({ name: pasteName(file), terminal })
-  const res = await fetch(
-    `/api/environments/${encodeURIComponent(env)}/sandboxes/${encodeURIComponent(sandboxId)}/pastes?${query}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: file,
-    }
+  const res = await untilDone(
+    fetch(
+      `/api/environments/${encodeURIComponent(env)}/sandboxes/${encodeURIComponent(sandboxId)}/pastes?${query}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file,
+      }
+    )
   )
   if (res.status === 401) window.dispatchEvent(new Event("studio-auth-expired"))
   const body: unknown = await res.json().catch(() => undefined)

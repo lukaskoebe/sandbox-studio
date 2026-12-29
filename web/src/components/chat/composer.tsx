@@ -25,6 +25,7 @@ import type { components } from "@/lib/api/schema.gen"
 import { maxAttachmentBytes, readBase64 } from "@/lib/chats"
 import { pastedFiles } from "@/lib/clipboard"
 import {
+  joined,
   listenForDraft,
   loadDraft,
   recallList,
@@ -175,10 +176,11 @@ export function Composer({
   // Text put in the draft from elsewhere, such as review feedback to edit, joins what is here.
   useEffect(
     () =>
-      listenForDraft(draftKey, (added, push) => {
+      listenForDraft(draftKey, (added, push, more) => {
         setRecall(undefined)
         setStash("")
-        setText((t) => (t.trim() ? `${t}\n\n${added}` : added))
+        setText((t) => joined(t, added))
+        if (more?.length) setFiles((f) => [...f, ...more])
         if (push) setFeedbackFor(push)
         requestAnimationFrame(() => {
           const el = area.current

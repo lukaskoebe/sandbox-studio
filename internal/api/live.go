@@ -24,7 +24,7 @@ const (
 // liveIn is a message from the tab: follow a chat from a rev, or stop following it. Sub is the
 // tab's name for that follow, which the chat's events carry back.
 type liveIn struct {
-	Type  string `json:"type"` // follow, unfollow
+	Type  string `json:"type"` // follow, unfollow, ping
 	Sub   int64  `json:"sub"`
 	Env   string `json:"env,omitempty"`
 	Chat  string `json:"chat,omitempty"`
@@ -64,7 +64,8 @@ type liveEnd struct {
 // Studio subscribes to the notices before the socket opens, so a tab sees every change from
 // its open on. A tab that falls behind on them loses the socket, like /api/events, and opens it
 // again. The tab sends {"type":"follow","sub":N,"env":…,"chat":…,"after":rev} and
-// {"type":"unfollow","sub":N}; Studio sends {"type":"change","change":…},
+// {"type":"unfollow","sub":N}, and {"type":"ping"}, which {"type":"pong"} answers: a phone's page
+// that was away asks whether its socket still works. Studio sends {"type":"change","change":…},
 // {"type":"chat","sub":N,"event":…,"rev":…,"data":…} and {"type":"end","sub":N,"status":…}.
 func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	if !socketOrigin(w, r) {
@@ -138,6 +139,10 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 		var in liveIn
 		if err := wsjson.Read(ctx, c, &in); err != nil {
 			return
+		}
+		if in.Type == "ping" {
+			send(map[string]string{"type": "pong"})
+			continue
 		}
 		mu.Lock()
 		if stop, ok := follows[in.Sub]; ok {

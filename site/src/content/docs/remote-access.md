@@ -71,7 +71,7 @@ The code works for five minutes, and five wrong tries close it. One pairing is o
 
 ### Passkeys
 
-On the phone, the bar at the bottom has **Home** with what waits for you, **Threads**, **+** for a new thread, **Computers**, and **More**, a page with your teammates, the environment's pages and the settings. Tap the name at the top to switch to another thread, teammate or computer, or for the options of what is open. In a thread the bar switches between the chat and the computer's changes, browser, terminal and files. In a terminal, slide a finger up or down to scroll. A terminal open on several screens has the size of the one used last: tap it to fit it to the phone.
+On the phone, the bar at the bottom has **Home** with what waits for you, **Threads**, **+** for a new thread, **Computers**, and **More**, a page with your teammates, the environment's pages and the settings. Tap the name at the top to switch to another thread, teammate or computer, or for the options of what is open. In a thread the bar switches between the chat and the computer's changes, browser, terminal and files. In a terminal, slide a finger up or down to scroll, hold it on text to select and copy, and hold an arrow key to repeat it. A terminal open on several screens has the size of the one used last: tap it to fit it to the phone.
 
 A passkey lets a paired phone do more, and keeps it paired:
 
@@ -91,6 +91,16 @@ A passkey belongs to the name the phone opens Studio by, such as `my-pc.lan`. A 
 ### Notifications
 
 While a Studio page is open on the phone, it notifies you of new approvals, as on the computer: allow notifications when Studio asks, or in **Settings → Notifications**. On an iPhone, add Studio to the Home Screen first: Safari notifies only for Home Screen apps. Studio doesn't send push notifications to a closed page, since those go through Apple's or Google's push service.
+
+### Share with Studio
+
+On Android, Studio is in the share menu of other apps once it is [installed as an app](#without-a-connection) from Chrome. Share a screenshot, files or a link, choose Studio, and pick where it goes:
+
+- **New thread with** a teammate, or **A thread's next message**: it waits in the message box until you send it, up to 10 MiB of files.
+- **Files of a computer**: saved in `/workspace`, under another name if one is taken.
+- **A terminal's input**: files as their paths and text as you'd paste it; you press Enter.
+
+What you don't pick a place for is gone after an hour. If you installed the app before v0.58.0, Chrome adds Studio to the menu within a few days, or right away if you install the app again. On an iPhone, web apps can't be in the share menu: attach files with the paperclip in a message.
 
 ### Previews on the phone
 
@@ -117,7 +127,7 @@ Install Studio on the phone for this: **Add to Home Screen** in Safari, **Instal
 
 The copies can be read for 3 days after the phone last reached Studio. On the computer running Studio, **Settings → Remote access → Offline copies** changes that to 1 or 7 days, or turns them off. They hold no secret values, but Studio doesn't encrypt them: they are as safe as the phone's lock. They go when you revoke the phone and it next reaches Studio, when it signs out, and when you turn them off. A phone you lost and revoked keeps them on its disk until it reaches Studio or the app opens after their days, so use a screen lock.
 
-When Studio was updated, the page says so and offers **Reload**. It never reloads by itself. The new version starts with no copies and keeps new ones once it reaches Studio. Your drafts stay.
+When Studio was updated, the app takes the new version by itself while you're elsewhere or have just come back, if nothing is half written. Otherwise the page says so and offers **Reload**. The new version starts with no copies and keeps new ones once it reaches Studio. Your drafts stay.
 
 ### Tell me elsewhere
 

@@ -533,6 +533,23 @@ The page reaches under a phone's rounded corners (`viewport-fit=cover`): the bod
 and a strip under the bars keeps them off the home indicator. `e2e/phone.spec.ts` walks through
 it with touches. A finger in a teammate's browser is under [browser](browser.md).
 
+A terminal takes fingers and a phone's keyboard by itself, as xterm.js does neither well
+(`e2e/phone-terminal.spec.ts`):
+
+- `lib/touch-typing.ts`: such a keyboard edits the hidden text box rather than press keys. What the
+  program got is compared with the box, and the difference is typed. Only with a coarse pointer; keys
+  with a code of their own stay xterm's.
+- `lib/terminal-select.ts` and `components/terminal-selection.tsx`: a long press selects a word, with
+  a handle at each end and a bar to copy. On a blank it opens the terminal's menu.
+- `lib/socket-check.ts`: a phone cuts the sockets of a page it put away without telling it. Back in
+  view, the page's socket and the terminals' are sent `{"type":"ping"}`, and one that doesn't answer in
+  time is replaced.
+
+Another app's share menu leads to `/share` (`routes/share.tsx`), by the manifest's `share_target`: the
+service worker keeps what was shared in a cache of its own, and the page asks where it goes. It ends
+up as a draft, a file or a terminal's input, never as something sent. Only Chrome on Android has this,
+for an installed app.
+
 ### Without Studio
 
 The service worker (`public/sw.js`) keeps the build's files, from the list `shell-files.ts` writes
@@ -546,6 +563,10 @@ running. A paired device also keeps copies of what it showed, in `lib/offline/`:
 - `components/offline.tsx` has the bar, `OfflineOff`, which turns off the controls in it, and the
   pages that have copies. A control that sends something on one of those pages goes inside
   `OfflineOff`, or uses `useStepUpBlock`, which covers being offline too.
+
+`shell.ts` looks for a new version when the page comes back in view and every hour. It takes it by
+itself while the page is out of view or untouched since it came back, unless something is half done
+(`lib/half-done.ts`); wrap an upload in its `untilDone`. Else a toast offers to reload.
 
 Nothing waits for the connection: the API client refuses requests while offline. The
 [design](design/remote-access.md#as-built-offline-on-a-device) has the rest. Unit tests run with

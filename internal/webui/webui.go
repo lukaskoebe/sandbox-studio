@@ -35,6 +35,10 @@ func spa(app fs.FS) http.Handler {
 				// Go's MIME table doesn't know it; the system's may not either.
 				w.Header().Set("Content-Type", "application/manifest+json")
 			}
+			if name == "sw.js" || path.Ext(name) == ".webmanifest" {
+				// An installed app finds an update by these.
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			files.ServeHTTP(w, r)
 			return
 		}

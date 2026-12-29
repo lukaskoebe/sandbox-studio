@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -6,6 +7,7 @@ import {
   KeyboardIcon,
 } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 
 // One row of eight, as wide as the screen together.
 const keyClassName =
@@ -63,7 +65,8 @@ export function TerminalControls({
         aria-label="Arrow left"
         className={keyClassName}
         disabled={disabled}
-        onClick={() => onInput("\x1b[D")}
+        repeats
+        onPress={() => onInput("\x1b[D")}
         title="Arrow left"
       >
         <ArrowLeftIcon />
@@ -72,7 +75,8 @@ export function TerminalControls({
         aria-label="Arrow down"
         className={keyClassName}
         disabled={disabled}
-        onClick={() => onInput("\x1b[B")}
+        repeats
+        onPress={() => onInput("\x1b[B")}
         title="Arrow down"
       >
         <ArrowDownIcon />
@@ -81,7 +85,8 @@ export function TerminalControls({
         aria-label="Arrow up"
         className={keyClassName}
         disabled={disabled}
-        onClick={() => onInput("\x1b[A")}
+        repeats
+        onPress={() => onInput("\x1b[A")}
         title="Arrow up"
       >
         <ArrowUpIcon />
@@ -90,7 +95,8 @@ export function TerminalControls({
         aria-label="Arrow right"
         className={keyClassName}
         disabled={disabled}
-        onClick={() => onInput("\x1b[C")}
+        repeats
+        onPress={() => onInput("\x1b[C")}
         title="Arrow right"
       >
         <ArrowRightIcon />
@@ -108,25 +114,79 @@ export function TerminalControls({
   )
 }
 
+/** A held arrow goes again after this long, and then this often, as a keyboard's does. */
+const repeatAfter = 400
+const repeatEvery = 60
+
+/**
+ * A key that leaves the focus, and so the phone's keyboard, where it is. One that repeats presses
+ * as the finger lands, and again while it stays.
+ */
 function KeyButton({
   className,
   children,
+  repeats = false,
+  onPress,
   ...props
-}: React.ComponentProps<typeof Button>) {
+}: React.ComponentProps<typeof Button> & {
+  repeats?: boolean
+  onPress?: () => void
+}) {
+  const press = useRef(onPress)
+  useEffect(() => {
+    press.current = onPress
+  })
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // The click that ends a press has been answered already.
+  const pressed = useRef(false)
+  const stop = () => clearTimeout(timer.current)
+  const { disabled } = props
+  useEffect(() => {
+    if (disabled) clearTimeout(timer.current)
+  }, [disabled])
+  useEffect(() => {
+    // Another app or tab in front never says that the finger went up.
+    const away = () => clearTimeout(timer.current)
+    window.addEventListener("blur", away)
+    document.addEventListener("visibilitychange", away)
+    return () => {
+      away()
+      window.removeEventListener("blur", away)
+      document.removeEventListener("visibilitychange", away)
+    }
+  }, [])
+  const hold = () => {
+    pressed.current = true
+    stop()
+    const again = () => {
+      press.current?.()
+      timer.current = setTimeout(again, repeatEvery)
+    }
+    press.current?.()
+    timer.current = setTimeout(again, repeatAfter)
+  }
   return (
     <Button
       type="button"
       variant="secondary"
       size="sm"
-      className={className}
       {...props}
+      className={cn("select-none [-webkit-touch-callout:none]", className)}
       onPointerDown={(event) => {
         event.preventDefault()
-        props.onPointerDown?.(event)
+        if (repeats && event.button === 0) hold()
       }}
-      onMouseDown={(event) => {
-        event.preventDefault()
-        props.onMouseDown?.(event)
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onPointerLeave={stop}
+      onMouseDown={(event) => event.preventDefault()}
+      // A finger that rests would open the browser's menu.
+      onContextMenu={(event) => event.preventDefault()}
+      onClick={(event) => {
+        props.onClick?.(event)
+        // Without a count it is no finger's click, but a key's or a screen reader's.
+        if (!pressed.current || event.detail === 0) onPress?.()
+        pressed.current = false
       }}
     >
       {children}

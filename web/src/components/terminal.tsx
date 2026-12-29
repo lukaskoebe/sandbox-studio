@@ -9,6 +9,7 @@ import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard"
 import { WebglAddon } from "@xterm/addon-webgl"
 import "@xterm/xterm/css/xterm.css"
 import { TerminalControls } from "@/components/terminal-controls"
+import { TerminalSelection } from "@/components/terminal-selection"
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -29,7 +30,11 @@ import {
   useTextSize,
 } from "@/lib/theme"
 import { pictureRefs, type OpenPicture } from "@/lib/terminal-pictures"
+import { askWait, onWake, SocketCheck, wokeWait } from "@/lib/socket-check"
+import type { Shared } from "@/lib/shared"
+import { FingerSelection, type Selected } from "@/lib/terminal-select"
 import { TouchScroll } from "@/lib/touch-scroll"
+import { takeTouchTyping } from "@/lib/touch-typing"
 import { cn } from "@/lib/utils"
 
 // The TUI's terminal palette, so a sandbox's terminal looks the same in the browser and in
@@ -313,6 +318,7 @@ export function Terminal({
   suspended = false,
   onExit,
   onPasteFile,
+  takeShared,
   onLink,
   pictureOf,
   onPicture,
@@ -328,6 +334,8 @@ export function Terminal({
    * returns its path there, which the terminal pastes. Without it a pasted file does nothing.
    */
   onPasteFile?: (file: File) => Promise<string>
+  /** What another app shared for this terminal, once: it is pasted when the terminal shows. */
+  takeShared?: () => Shared | undefined
   /**
    * Opens a link clicked in the terminal and returns true, or returns false to leave it to the
    * system browser. A sandbox's terminal opens its localhost links as previews.
@@ -406,6 +414,11 @@ export function Terminal({
   // What the right-click menu acts on: xterm's own selection when it opened (Shift-drag, or
   // Option-drag on a Mac; a plain drag selects in tmux, which copies on release).
   const [menuSelection, setMenuSelection] = useState("")
+  // What fingers selected, which has a bar of its own.
+  const [selected, setSelected] = useState<Selected>()
+  const fingersRef = useRef<FingerSelection>(null)
+  // Has a phone's keyboard start over, see the terminal's creation.
+  const typingRef = useRef<() => void>(null)
   const [copied, setCopied] = useState(false)
   // The key tells one request from the next, also for the same page.
   const [asked, setAsked] = useState<{ url: URL; key: number }>()
@@ -422,16 +435,22 @@ export function Terminal({
   }, [])
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
 
-  const copySelection = useCallback(() => {
-    const text = termRef.current?.getSelection() ?? ""
-    if (!text) return false
-    copyText(text).then(showCopied, () =>
-      toast.error("Could not copy", {
-        description: "The browser did not allow access to the clipboard.",
-      })
-    )
-    return true
-  }, [showCopied])
+  const copy = useCallback(
+    (text: string) => {
+      if (!text) return false
+      copyText(text).then(showCopied, () =>
+        toast.error("Could not copy", {
+          description: "The browser did not allow access to the clipboard.",
+        })
+      )
+      return true
+    },
+    [showCopied]
+  )
+  const copySelection = useCallback(
+    () => copy(termRef.current?.getSelection() ?? ""),
+    [copy]
+  )
 
   // Pasted and dropped files go into the sandbox, and their paths into the terminal: an agent
   // such as Claude Code reads an image from its path, as it can't reach this machine's clipboard.
@@ -494,6 +513,7 @@ export function Terminal({
     if (!term) return
     const arrow =
       data.length === 3 && data.startsWith("\x1b[") && "ABCD".includes(data[2])
+    typingRef.current?.()
     // Match xterm's physical arrow-key output when the shell enabled DECCKM.
     term.input(
       arrow && term.modes.applicationCursorKeysMode ? `\x1bO${data[2]}` : data,
@@ -627,6 +647,11 @@ export function Terminal({
     let retry: ReturnType<typeof setTimeout> | undefined
     let attempts = 0
     let parked = false
+    let started = false
+    const check = new SocketCheck(
+      () => send(JSON.stringify({ type: "ping" })),
+      () => reconnect()
+    )
 
     const park = () => {
       if (parked) return
@@ -652,8 +677,36 @@ export function Terminal({
     }
     const claim = () => claimRef.current?.()
     window.addEventListener("focus", claim)
-    document.addEventListener("visibilitychange", claim)
+    // Puts another socket in the place of one that says nothing more. tmux draws the screen again
+    // for it, so nothing is missing.
+    const reconnect = () => {
+      if (disposed || parked || !started) return
+      const old = ws
+      ws = null
+      old?.close()
+      connectedRef.current = false
+      setConnected(false)
+      connect()
+    }
+    // A phone cuts the page's connections while another app is in front, and says nothing.
+    const stopWaking = onWake(
+      () => {
+        claim()
+        if (ws?.readyState === WebSocket.OPEN) check.ask(wokeWait)
+        else if (started && !parked) {
+          attempts = 0
+          reconnect()
+        }
+        // What was drawn may be gone too.
+        loadWebgl()
+        if (el.offsetWidth > 0) term.refresh(0, term.rows - 1)
+      },
+      () => {
+        if (ws?.readyState === WebSocket.OPEN) check.ask(askWait)
+      }
+    )
     const connect = () => {
+      clearTimeout(retry)
       if (suspendedRef.current) return park()
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:"
       const sock = new WebSocket(
@@ -667,15 +720,22 @@ export function Terminal({
           return
         }
         attempts = 0
+        check.heard()
         connectedRef.current = true
         setConnected(true)
         // The box may have changed while the socket connected, as when a phone turns.
         sendSize()
       }
-      sock.onmessage = (e) => term.write(new Uint8Array(e.data as ArrayBuffer))
+      sock.onmessage = (e: MessageEvent<ArrayBuffer | string>) => {
+        if (ws !== sock) return
+        check.heard()
+        // A text message is the answer to a ping.
+        if (typeof e.data !== "string") term.write(new Uint8Array(e.data))
+      }
       sock.onclose = (e) => {
         // A socket closed by park() may report after resume opened its successor.
         if (disposed || ws !== sock) return
+        check.heard()
         connectedRef.current = false
         setConnected(false)
         ctrlArmedRef.current = false
@@ -698,6 +758,17 @@ export function Terminal({
       term.onResize(sendSize),
     ]
     const terminalTextarea = el.querySelector("textarea")
+    // A phone's keyboard edits text rather than press keys, and xterm types its suggestions as a
+    // second copy. A computer's own keyboard stays xterm's, other scripts included.
+    const typing: ReturnType<typeof takeTouchTyping> | undefined =
+      terminalTextarea && window.matchMedia("(pointer: coarse)").matches
+        ? takeTouchTyping(el, terminalTextarea, (keys) => {
+            const ctrl = ctrlArmedRef.current
+            term.input(keys, true)
+            if (ctrl) typing?.reset()
+          })
+        : undefined
+    typingRef.current = () => typing?.reset()
     const markTerminalPaste = (event: ClipboardEvent) => {
       if (event.target !== terminalTextarea) return
       // A pasted file, such as a screenshot, never reaches xterm, which would paste the
@@ -711,6 +782,7 @@ export function Terminal({
         })
         return
       }
+      typing?.reset()
       pasteEventPendingRef.current = true
       // xterm emits pasted data synchronously from its paste handler. Clear the
       // guard if the browser had no paste payload and therefore emitted no data.
@@ -741,6 +813,39 @@ export function Terminal({
     // xterm.js takes no touches: a finger scrolls as the wheel does, which tmux and full-screen
     // programs handle themselves. They move several lines for each turn of it.
     const touch = new TouchScroll()
+    // A finger that rests selects, or on a blank opens the menu, and never tmux's own.
+    const fingers = new FingerSelection(term, el, setSelected)
+    fingersRef.current = fingers
+    let touched = -Infinity
+    const menuAt = (x: number, y: number) => {
+      touch.stop()
+      el.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          clientX: x,
+          clientY: y,
+          button: 2,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    }
+    const keepLongPress = (e: Event) => {
+      // The browser's own long press comes a little later than Studio's.
+      if (!e.isTrusted || performance.now() - touched > 1500) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    const keepTouchClick = (e: Event) => {
+      if (!fingers.quiet) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    // The menu times a touch by itself, and would open over a selection.
+    const keepTouchStart = (e: Event) => e.stopPropagation()
+    el.addEventListener("contextmenu", keepLongPress, true)
+    el.addEventListener("touchstart", keepTouchStart, { passive: true })
+    for (const type of ["mousedown", "mouseup", "click"])
+      el.addEventListener(type, keepTouchClick, true)
     let frame = 0
     const scroll = (lines: number, x: number, y: number) => {
       if (lines === 0) return
@@ -767,10 +872,20 @@ export function Terminal({
     const touchDown = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return
       cancelAnimationFrame(frame)
+      touched = performance.now()
       touch.down(e.pointerId, e.clientY, e.timeStamp)
+      // Two fingers select nothing.
+      if (e.isPrimary)
+        fingers.down(e.clientX, e.clientY, () => menuAt(e.clientX, e.clientY))
+      else fingers.up()
     }
     const touchMove = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return
+      if (e.isPrimary) {
+        touched = performance.now()
+        fingers.move(e.clientX, e.clientY)
+      }
+      if (fingers.dragging) return touch.stop()
       scroll(
         touch.move(e.pointerId, e.clientY, e.timeStamp, step()),
         e.clientX,
@@ -779,6 +894,7 @@ export function Terminal({
     }
     const touchUp = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return
+      if (e.isPrimary) fingers.up()
       touch.up(e.pointerId, e.timeStamp)
       const { clientX, clientY } = e
       const glide = (now: number) => {
@@ -787,7 +903,10 @@ export function Terminal({
       }
       if (touch.going) frame = requestAnimationFrame(glide)
     }
-    const touchCancel = () => touch.stop()
+    const touchCancel = () => {
+      fingers.up()
+      touch.stop()
+    }
     el.addEventListener("pointerdown", touchDown)
     el.addEventListener("pointermove", touchMove)
     el.addEventListener("pointerup", touchUp)
@@ -806,7 +925,6 @@ export function Terminal({
       )
     // Attach once the terminal is visible and sized: the shell starts at the size we send,
     // and tabs that are never shown never connect.
-    let started = false
     const observer = new ResizeObserver(() => {
       if (el.offsetWidth === 0 || el.offsetHeight === 0) return
       refit()
@@ -816,6 +934,8 @@ export function Terminal({
       }
     })
     observer.observe(el)
+    // Other columns put other text where the ends were.
+    subs.push(term.onResize(() => fingers.clear()))
     parkRef.current = (on) => {
       if (on) {
         if (!started) return
@@ -833,7 +953,16 @@ export function Terminal({
       webglRef.current = null
       claimRef.current = null
       window.removeEventListener("focus", claim)
-      document.removeEventListener("visibilitychange", claim)
+      stopWaking()
+      check.heard()
+      typing?.stop()
+      typingRef.current = null
+      fingers.dispose()
+      fingersRef.current = null
+      el.removeEventListener("contextmenu", keepLongPress, true)
+      el.removeEventListener("touchstart", keepTouchStart)
+      for (const type of ["mousedown", "mouseup", "click"])
+        el.removeEventListener(type, keepTouchClick, true)
       cancelAnimationFrame(frame)
       el.removeEventListener("pointerdown", touchDown)
       el.removeEventListener("pointermove", touchMove)
@@ -870,6 +999,18 @@ export function Terminal({
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = palette
   }, [palette])
+
+  const takeSharedRef = useRef(takeShared)
+  useEffect(() => {
+    takeSharedRef.current = takeShared
+  })
+  useEffect(() => {
+    if (!connected || !active) return
+    const shared = takeSharedRef.current?.()
+    if (!shared) return
+    if (shared.files.length > 0) void pasteFiles(shared.files)
+    if (shared.text) termRef.current?.paste(shared.text)
+  }, [connected, active, pasteFiles])
 
   const minCols = minSize?.cols
   const minRows = minSize?.rows
@@ -916,11 +1057,32 @@ export function Terminal({
           else termRef.current?.focus()
         }}
       >
-        <ContextMenuTrigger
-          ref={container}
-          className="relative min-h-0 min-w-0 flex-1 touch-none"
-          aria-label="Terminal"
-        />
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <ContextMenuTrigger
+            ref={container}
+            className="relative min-h-0 min-w-0 flex-1 touch-none"
+            aria-label="Terminal"
+          />
+          {selected && (
+            <TerminalSelection
+              selected={selected}
+              onDrag={(end, x, y) => fingersRef.current?.drag(end, x, y) ?? end}
+              onCopy={() => {
+                copy(selected.text)
+                fingersRef.current?.clear()
+              }}
+              onPaste={
+                connected && !suspended
+                  ? () => {
+                      fingersRef.current?.clear()
+                      void pasteClipboard()
+                    }
+                  : undefined
+              }
+              onClose={() => fingersRef.current?.clear()}
+            />
+          )}
+        </div>
         <ContextMenuContent>
           <ContextMenuItem disabled={!menuSelection} onClick={copySelection}>
             <CopyIcon />

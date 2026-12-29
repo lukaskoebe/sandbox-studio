@@ -1,0 +1,282 @@
+import type { Locator, Page, WebSocketRoute } from "@playwright/test"
+import { addTeammate, expect, sandboxName, terminal, test } from "./fixtures"
+
+// A terminal under a phone's fingers and keyboard, and what other apps share with Studio
+// (docs/frontend.md#on-a-phone).
+test.use({
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+  deviceScaleFactor: 2,
+})
+
+type Api = Parameters<typeof addTeammate>[0]
+
+async function computer(api: Api, env: string, what: string) {
+  const name = `${what} ${Math.random().toString(36).slice(2, 8)}`
+  const tm = await addTeammate(api, env, name)
+  const box = sandboxName(what.toLowerCase())
+  const sb = await api.createSandbox(box, tm)
+  await api.guestReady(sb)
+  await api.json("POST", `/api/environments/${env}/sandboxes/${sb}/chats`)
+  return { name, tm, sb, box }
+}
+
+/** The middle of an element. */
+async function middle(of: Locator) {
+  const b = (await of.boundingBox())!
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+}
+
+async function finger(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    at?: { x: number; y: number }
+  ) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] })
+  return { cdp, touch }
+}
+
+test("a phone's keyboard types and corrects words in a terminal once", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { tm } = await computer(api, env, "Typing")
+  await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
+  const term = terminal(page)
+  await expect(term.rows).toContainText("$")
+  await page.locator(".xterm").filter({ visible: true }).click()
+  const { cdp } = await finger(page)
+  const compose = (text: string, over?: [number, number]) =>
+    cdp.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+      ...(over ? { replacementStart: over[0], replacementEnd: over[1] } : {}),
+    })
+  for (const w of ["e", "ec", "ecjo"]) await compose(w)
+  // The keyboard's suggestion takes the word's place, and it goes on after it.
+  await page.keyboard.insertText("echo ")
+  for (const w of ["t", "tw", "twcie"]) await compose(w)
+  await page.keyboard.insertText("twice-not")
+  await page.keyboard.press("Enter")
+  await expect(term.line("twice-not")).toHaveCount(1)
+  await expect(term.rows).toContainText("$ echo twice-not")
+  await expect(term.rows).not.toContainText("echo echo")
+})
+
+test("a held arrow key goes on until the finger leaves", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { tm } = await computer(api, env, "Arrows")
+  await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
+  const term = terminal(page)
+  await term.run("cat -v")
+  const { touch } = await finger(page)
+  const left = page.getByRole("button", { name: "Arrow left" })
+  const presses = async () =>
+    ((await term.rows.textContent()) ?? "").split("^[[D").length - 1
+
+  await left.tap()
+  await expect.poll(presses).toBe(1)
+  await touch("touchStart", await middle(left))
+  await expect.poll(presses).toBeGreaterThan(5)
+  await touch("touchEnd")
+  await page.waitForTimeout(200)
+  const after = await presses()
+  await page.waitForTimeout(500)
+  expect(await presses()).toBe(after)
+})
+
+test("a finger selects a terminal's text, moves its ends and copies it", async ({
+  page,
+  api,
+  env,
+  context,
+}, info) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const { tm } = await computer(api, env, "Select")
+  await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
+  const term = terminal(page)
+  // The program takes the mouse, as tmux does.
+  await term.run(`printf '\\e[?1000h\\e[?1006h'; echo pick this/word.ts now`)
+  const line = term.line("pick this/word.ts now")
+  await expect(line).toHaveCount(1)
+  // Where a character of the line is.
+  const at = (n: number) =>
+    line.evaluate((el, n) => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let left = n
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+        const length = t.textContent!.length
+        if (left < length) {
+          const r = document.createRange()
+          r.setStart(t, left)
+          r.setEnd(t, left + 1)
+          const b = r.getBoundingClientRect()
+          return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+        }
+        left -= length
+      }
+      throw new Error("not there")
+    }, n)
+  const { touch } = await finger(page)
+  const bar = page.getByRole("toolbar", { name: "Selected text" })
+  const copied = () => page.evaluate(() => navigator.clipboard.readText())
+
+  await touch("touchStart", await at(8))
+  await expect(bar).toBeVisible()
+  await touch("touchEnd")
+  await expect(bar).toBeVisible()
+  await page.screenshot({ path: info.outputPath("selected.png") })
+  await bar.getByRole("button", { name: "Copy" }).tap()
+  await expect.poll(copied).toBe("this/word.ts")
+  await expect(bar).toBeHidden()
+  // tmux would have taken a click.
+  await expect(term.rows).not.toContainText("[<0;")
+
+  // The finger goes on to the line's start, and a handle takes the rest of the line.
+  await touch("touchStart", await at(8))
+  await expect(bar).toBeVisible()
+  await touch("touchMove", await at(3))
+  await touch("touchMove", await at(0))
+  await touch("touchEnd")
+  const handle = page.locator("[data-handle=end]")
+  const from = await middle(handle)
+  const end = await at(20)
+  const was = await at(16)
+  await touch("touchStart", from)
+  for (const part of [0.5, 1])
+    await touch("touchMove", {
+      x: from.x + (end.x - was.x) * part,
+      y: from.y,
+    })
+  await touch("touchEnd")
+  await page.screenshot({ path: info.outputPath("handles.png") })
+  await bar.getByRole("button", { name: "Copy" }).tap()
+  await expect.poll(copied).toBe("pick this/word.ts now")
+
+  // A tap ends a selection.
+  await touch("touchStart", await at(8))
+  await expect(bar).toBeVisible()
+  await touch("touchEnd")
+  await touch("touchStart", await at(1))
+  await touch("touchEnd")
+  await expect(bar).toBeHidden()
+})
+
+test("a terminal whose connection went silent while the page was away connects again", async ({
+  page,
+  api,
+  env,
+}) => {
+  const { tm } = await computer(api, env, "Stale")
+  let silent = false
+  const sockets: WebSocketRoute[] = []
+  await page.routeWebSocket(/\/attach\?/, (ws) => {
+    const n = sockets.push(ws)
+    const server = ws.connectToServer()
+    // The first one is cut without a word, as by a phone that put the page away.
+    const cut = () => silent && n === 1
+    ws.onMessage((m) => {
+      if (!cut()) server.send(m)
+    })
+    server.onMessage((m) => {
+      if (!cut()) ws.send(m)
+    })
+  })
+  await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
+  const term = terminal(page)
+  await term.run("echo before")
+  await expect(term.line("before")).toHaveCount(1)
+  const back = () =>
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+
+  // A connection that answers stays.
+  await back()
+  await page.waitForTimeout(3000)
+  expect(sockets).toHaveLength(1)
+
+  silent = true
+  await back()
+  await expect.poll(() => sockets.length, { timeout: 8000 }).toBe(2)
+  await term.run("echo after")
+  await expect(term.line("after")).toHaveCount(1)
+})
+
+test("what another app shares goes to a teammate, a computer's files or its terminal", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  const { name, tm, sb, box } = await computer(api, env, "Share")
+  // As the service worker leaves it; the tests' pages have none.
+  const share = async () => {
+    await page.goto(`/e/${env}`)
+    await page.evaluate(async () => {
+      const cache = await caches.open("studio-shared")
+      const headers = { "Content-Type": "image/png", "X-Name": "shot%201.png" }
+      const png = Uint8Array.from(
+        atob(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        ),
+        (c) => c.charCodeAt(0)
+      )
+      await cache.put("/__shared/0", new Response(png, { headers }))
+      const info = {
+        title: "",
+        text: "Look at this",
+        url: "",
+        files: 1,
+        at: Date.now(),
+      }
+      await cache.put("/__shared/info", new Response(JSON.stringify(info)))
+    })
+    await page.goto("/share")
+    await expect(page.getByText("Look at this")).toBeVisible()
+  }
+  await share()
+  await page.screenshot({ path: info.outputPath("share.png"), fullPage: true })
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    )
+  ).toBeLessThanOrEqual(0)
+  await page
+    .getByRole("region", { name: "New thread with" })
+    .getByRole("button", { name })
+    .tap()
+  await expect(page).toHaveURL(new RegExp(`/teammates/${tm}`))
+  await expect(page.getByText("Look at this")).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Remove shot 1.png" })
+  ).toBeVisible()
+
+  // It was taken: nothing is left to share.
+  await page.goto("/share")
+  await expect(page.getByText("Nothing is waiting here.")).toBeVisible()
+
+  await share()
+  await page
+    .getByRole("region", { name: "Files of a computer" })
+    .getByRole("button", { name: box })
+    .tap()
+  await expect(
+    page.getByText(`Saved shot 1.png in /workspace on ${box}`)
+  ).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`computer=${sb}`))
+  await expect(
+    page.getByRole("treeitem", { name: /^shot 1\.png/ })
+  ).toBeVisible()
+
+  await share()
+  await page
+    .getByRole("region", { name: "A terminal's input" })
+    .getByRole("button", { name: box })
+    .tap()
+  await expect(terminal(page).rows).toContainText("Look at this")
+})

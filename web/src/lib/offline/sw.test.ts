@@ -61,6 +61,7 @@ function worker(
       fetch: (r: string | { url: string }) => network(pathOf(r)),
       crypto: webcrypto,
       URL,
+      Date,
       Headers,
       Response,
       Set,
@@ -174,4 +175,49 @@ test("a version keeps nothing half, and takes the old one's place once it is who
   assert.ok(stores.has("studio-shell-one"))
   await later.send("activate")
   assert.deepEqual([...stores.keys()], ["studio-shell-two"])
+})
+
+test("what another app shares waits in its own cache for the page that asks where it goes", async () => {
+  const stores = new Map<string, Store>()
+  // The dev server's worker, which keeps no files of the app, takes it too.
+  const w = worker({ version: "", index: "", files: [] }, stores, down)
+  const share = (form: FormData) =>
+    w.get("/share", {
+      ...navigate,
+      method: "POST",
+      formData: () => Promise.resolve(form),
+    }).answer!
+  const first = new FormData()
+  first.append("files", new File(["old"], "old.txt"))
+  first.append("files", new File(["old"], "old-2.txt"))
+  await share(first)
+  const form = new FormData()
+  form.set("title", "Bug")
+  form.append("files", new File(["png"], "Über 1.png", { type: "image/png" }))
+  const res = await share(form)
+  assert.equal(res.status, 303)
+  assert.equal(res.headers.get("Location"), `${origin}/share`)
+
+  const kept = stores.get("studio-shared")!
+  assert.deepEqual([...kept.keys()], ["/__shared/0", "/__shared/info"])
+  const file = kept.get("/__shared/0")!
+  assert.equal(file.headers.get("Content-Type"), "image/png")
+  assert.equal(decodeURIComponent(file.headers.get("X-Name")!), "Über 1.png")
+  assert.equal(await file.text(), "png")
+  const info = (await kept.get("/__shared/info")!.json()) as object
+  assert.deepEqual(
+    { ...info, at: 0 },
+    { title: "Bug", text: "", url: "", files: 1, at: 0 }
+  )
+
+  // An update of the app leaves it.
+  const next = worker(one, stores, studio)
+  await next.send("install")
+  await next.send("activate")
+  assert.ok(stores.has("studio-shared"))
+  // Nothing else that is posted goes through it.
+  assert.equal(
+    w.get("/api/x", { ...navigate, method: "POST" }).answer,
+    undefined
+  )
 })

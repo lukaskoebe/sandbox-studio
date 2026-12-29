@@ -98,6 +98,10 @@ export function loadDraft(key: string | undefined): Draft {
   return empty
 }
 
+/** Whether a draft has files, which end with the page. */
+export const draftsHoldFiles = () =>
+  [...drafts.values()].some((d) => d.files.length > 0)
+
 /** Keeps d as the draft under key; an empty draft forgets it. */
 export function saveDraft(key: string | undefined, d: Draft) {
   if (!key) return
@@ -125,14 +129,13 @@ export function saveDraft(key: string | undefined, d: Draft) {
   }
 }
 
+type PutInDraft = (text: string, feedbackFor?: string, files?: File[]) => void
+
 // The composers on screen, by draft key, which take text put in their draft at once.
-const open = new Map<string, (text: string, feedbackFor?: string) => void>()
+const open = new Map<string, PutInDraft>()
 
 /** Takes text put in the draft under key while the composer is on screen, until the returned call. */
-export function listenForDraft(
-  key: string | undefined,
-  fn: (text: string, feedbackFor?: string) => void
-) {
+export function listenForDraft(key: string | undefined, fn: PutInDraft) {
   if (!key) return () => {}
   open.set(key, fn)
   return () => {
@@ -143,18 +146,28 @@ export function listenForDraft(
 /**
  * Adds text to the draft under key, after what it has, such as review feedback to edit before
  * it is sent: into the composer when it is on screen, else into the kept draft, which the
- * composer opens with.
+ * composer opens with. Files, such as ones shared from another app, are attached.
  */
-export function putInDraft(key: string, text: string, feedbackFor?: string) {
+export function putInDraft(
+  key: string,
+  text: string,
+  feedbackFor?: string,
+  files: File[] = []
+) {
   const fn = open.get(key)
-  if (fn) return fn(text, feedbackFor)
+  if (fn) return fn(text, feedbackFor, files)
   const d = loadDraft(key)
   saveDraft(key, {
     ...d,
-    text: d.text.trim() ? `${d.text}\n\n${text}` : text,
+    text: joined(d.text, text),
+    files: [...d.files, ...files],
     feedbackFor: feedbackFor ?? d.feedbackFor,
   })
 }
+
+/** A draft's text with more after it. */
+export const joined = (text: string, more: string) =>
+  text.trim() && more ? `${text}\n\n${more}` : more || text
 
 // What the user sent from a composer, by its draft key, oldest first: the messages Up brings
 // back, as a shell's history does. In sessionStorage, so a reload keeps them for the tab.

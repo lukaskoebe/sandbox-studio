@@ -1,4 +1,5 @@
 import { isOffline, onConnection, studioSilent } from "@/lib/offline/state"
+import { askWait, onWake, SocketCheck, wokeWait } from "@/lib/socket-check"
 
 /**
  * The tab's one socket to Studio (GET /api/live, internal/api/live.go): the change notices of
@@ -51,6 +52,7 @@ type Message =
   | { type: "change"; change: Change }
   | ({ type: "chat"; sub: number } & ChatEvent)
   | { type: "end"; sub: number; status: number }
+  | { type: "pong" }
 
 /** The longest wait between two tries to open the socket. */
 const maxBackoff = 10_000
@@ -64,6 +66,11 @@ let retry: ReturnType<typeof setTimeout> | undefined
 let backoff = 1000
 let stopped = false
 let waking = false
+
+const check = new SocketCheck(
+  () => send({ type: "ping" }),
+  () => socket && lost(socket, true)
+)
 
 function wanted() {
   return !stopped && (listeners.size > 0 || follows.size > 0)
@@ -88,13 +95,16 @@ function connect() {
   ws.onopen = () => {
     if (socket !== ws) return
     open = true
+    check.heard()
     backoff = 1000
     for (const [sub, f] of follows) sendFollow(sub, f)
     for (const l of [...listeners]) l.open()
   }
   ws.onmessage = (e: MessageEvent<string>) => {
     if (socket !== ws) return
+    check.heard()
     const msg = JSON.parse(e.data) as Message
+    if (msg.type === "pong") return
     if (msg.type === "change") {
       for (const l of [...listeners]) l.change(msg.change)
     } else if (msg.type === "chat") {
@@ -105,17 +115,24 @@ function connect() {
       f?.end(msg.status)
     }
   }
-  ws.onclose = () => {
-    if (socket !== ws) return
-    socket = undefined
-    const was = open
-    open = false
-    if (was) for (const f of [...follows.values()]) f.lost()
-    if (!wanted()) return
-    studioSilent()
-    retry = setTimeout(connect, backoff)
-    backoff = Math.min(backoff * 2, maxBackoff)
-  }
+  ws.onclose = () => lost(ws, false)
+}
+
+/** The socket ws closed, or says nothing more: the next one follows, at once if again says so. */
+function lost(ws: WebSocket, again: boolean) {
+  if (socket !== ws) return
+  socket = undefined
+  check.heard()
+  const was = open
+  open = false
+  if (was) for (const f of [...follows.values()]) f.lost()
+  // The browser may take minutes to say that it closed.
+  ws.close()
+  if (!wanted()) return
+  if (again) return connect()
+  studioSilent()
+  retry = setTimeout(connect, backoff)
+  backoff = Math.min(backoff * 2, maxBackoff)
 }
 
 /** Closes the socket once nothing needs it, a moment later, so that a remount keeps it. */
@@ -131,7 +148,10 @@ function release() {
   })
 }
 
-/** Back online or in view again, a socket waiting to open again opens now. */
+/**
+ * Back online or in view again, a socket waiting to open again opens now, and an open one has to
+ * show that it still answers.
+ */
 function wakeUp() {
   if (waking) return
   waking = true
@@ -140,8 +160,17 @@ function wakeUp() {
     backoff = 1000
     connect()
   }
-  window.addEventListener("online", now)
-  document.addEventListener("visibilitychange", now)
+  onWake(
+    () => {
+      if (open) check.ask(wokeWait)
+      // One that began to open before the page was put away may never.
+      else if (socket) lost(socket, true)
+      else now()
+    },
+    () => {
+      if (open) check.ask(askWait)
+    }
+  )
   onConnection(() => {
     if (!isOffline()) now()
   })
