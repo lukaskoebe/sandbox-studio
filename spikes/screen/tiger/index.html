@@ -1,0 +1,7 @@
+<!doctype html><body style="margin:0"><div id="s" style="width:100vw;height:100vh"></div>
+<script type="module">
+  import * as m from "./core/rfb.js"
+  const rfb = new m.default(document.getElementById("s"), `ws://${location.host}/`, {})
+  const q = new URLSearchParams(location.search).get("q")
+  if (q) rfb.qualityLevel = Number(q)
+</script>

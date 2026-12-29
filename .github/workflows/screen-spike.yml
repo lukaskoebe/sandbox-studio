@@ -1,0 +1,46 @@
+# Temporary, on the branch screen-prototype only: compares ways to show a graphical program.
+name: screen-spike
+on:
+  push:
+    branches: [screen-prototype]
+    paths: ["spikes/screen/**", ".github/workflows/screen-spike.yml"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2]
+        what:
+          - { name: tiger, dir: tiger, extra: "", query: "" }
+          - { name: tiger-q9, dir: tiger, extra: "", query: "?q=9" }
+          - { name: kasm, dir: kasm, extra: "", query: "?autoconnect=1" }
+          - { name: kasm-scroll, dir: kasm, extra: "-DetectScrolling", query: "?autoconnect=1" }
+          - { name: selkies, dir: selkies, extra: "", query: "" }
+          - { name: selkies-jpeg, dir: selkies, extra: "--encoder=jpeg", query: "" }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Images
+        working-directory: spikes/screen
+        run: |
+          docker build -q -t bench-common -f common.Dockerfile .
+          docker build -q -t bench-${{ matrix.what.dir }} -f ${{ matrix.what.dir }}/Dockerfile .
+      - name: Measure
+        working-directory: spikes/screen
+        env:
+          NAME: ${{ matrix.what.name }}
+        run: |
+          npm install --no-save --no-fund --no-audit playwright-core@1.66.1 > /dev/null
+          nproc; google-chrome --version
+          taskset -c 2,3 node run.mjs "$NAME" "bench-${{ matrix.what.dir }}" "${{ matrix.what.extra }}" "${{ matrix.what.query }}"
+          python3 -m pip install -q --break-system-packages pillow
+          python3 quality.py "out/$NAME-still-1920.png" out/truth-text-1920.png | tee "out/$NAME-quality.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.what.name }}-${{ matrix.round }}
+          path: spikes/screen/out
+          retention-days: 7
