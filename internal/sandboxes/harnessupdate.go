@@ -32,6 +32,8 @@ const (
 type harnessUpdating struct {
 	mu  sync.Mutex
 	ids map[string]string
+	// byHand are the computers where a user's update runs (UpdateHarness).
+	byHand map[string]bool
 }
 
 // BeginHarnessUpdate marks that Studio updates harness in computer id by itself until done is
@@ -41,7 +43,7 @@ func (m *Manager) BeginHarnessUpdate(id, harness string) (done func(), ok bool) 
 	u := &m.harnessUpdates
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.ids[id] != "" {
+	if u.ids[id] != "" || u.byHand[id] {
 		return nil, false
 	}
 	if u.ids == nil {
@@ -51,6 +53,27 @@ func (m *Manager) BeginHarnessUpdate(id, harness string) (done func(), ok bool) 
 	return func() {
 		u.mu.Lock()
 		delete(u.ids, id)
+		u.mu.Unlock()
+	}, true
+}
+
+// beginByHand marks that a user's update runs in computer id until done is called, so that Studio
+// starts none of its own there. The gateway goes on asking the user about its hosts. It is false when
+// the computer is being updated already.
+func (m *Manager) beginByHand(id string) (done func(), ok bool) {
+	u := &m.harnessUpdates
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.ids[id] != "" || u.byHand[id] {
+		return nil, false
+	}
+	if u.byHand == nil {
+		u.byHand = map[string]bool{}
+	}
+	u.byHand[id] = true
+	return func() {
+		u.mu.Lock()
+		delete(u.byHand, id)
 		u.mu.Unlock()
 	}, true
 }

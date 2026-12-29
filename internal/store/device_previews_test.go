@@ -46,4 +46,11 @@ func TestDevicePreviewPorts(t *testing.T) {
 	if p, re := open("a", 5173, past, 17902); p != 17902 || re {
 		t.Fatal(p, re)
 	}
+	// One whose port another program has gets another, and that port stays taken.
+	if err := st.SkipDevicePort(ctx, "a", 5173); err != nil {
+		t.Fatal(err)
+	}
+	if p, re := open("a", 5173, past, 17902, 17903); p != 17903 || re {
+		t.Fatal(p, re)
+	}
 }

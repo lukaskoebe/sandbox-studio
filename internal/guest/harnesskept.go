@@ -166,6 +166,12 @@ func moveDir(ctx context.Context, from, to string) error {
 	if out, err := exec.CommandContext(ctx, "/bin/cp", "-a", from, to).CombinedOutput(); err != nil {
 		return fmt.Errorf("copying %s: %v: %s", from, err, tail(string(out), 512))
 	}
+	// Both are whole now. Without its package.json the one left behind has no version, so should the
+	// computer stop while it is deleted, Studio puts the copy back (harnessupdates.Service.finish).
+	unix.Sync()
+	if err := os.Remove(filepath.Join(from, "package.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return os.RemoveAll(from)
 }
 
@@ -274,7 +280,7 @@ func (a *Agent) restoreHarness(ctx context.Context, harness string) error {
 	dir := keptDir(harness)
 	version := fileVersion(filepath.Join(dir, keptVersion))
 	if version == "" {
-		return errors.New("no version is kept")
+		return errors.New(agentproto.NoKeptHarness)
 	}
 	if to, err := os.Readlink(filepath.Join(dir, keptLink)); err == nil {
 		if err := a.script(ctx, claudeRestoreScript, to, keptClaude(version), claudeHomeBin); err != nil {
@@ -316,20 +322,22 @@ func (a *Agent) restoreHarness(ctx context.Context, harness string) error {
 var versionIn = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?`)
 
 // brokenHarness runs the installed harness for its version, as the agent user, and says what is wrong
-// with it, or "".
-func (a *Agent) brokenHarness(ctx context.Context, harness, version string) string {
+// with it, or "". err is that it took too long to tell, as on a busy computer.
+func (a *Agent) brokenHarness(ctx context.Context, harness, version string) (broken string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := asAgent(a, filepath.Join(harnessBin, harness), "--version")
 	cmd.Env = append(cmd.Env, "NO_COLOR=1", "DISABLE_AUTOUPDATER=1", "OPENCODE_DISABLE_AUTOUPDATE=1")
-	res, err := execRun(ctx, cmd, agentproto.RunRequest{Args: []string{harness}, TimeoutSec: 60})
+	res, err := execRun(ctx, cmd, agentproto.RunRequest{Args: []string{harness}, TimeoutSec: 90}) // ctx ends it first
 	switch {
+	case ctx.Err() != nil:
+		return "", fmt.Errorf("%s --version didn't answer within a minute", harness)
 	case err != nil:
-		return err.Error()
+		return err.Error(), nil
 	case res.ExitCode != 0:
-		return fmt.Sprintf("%s --version: exit code %d: %s", harness, res.ExitCode, tail(res.Stderr+res.Stdout, 512))
+		return fmt.Sprintf("%s --version: exit code %d: %s", harness, res.ExitCode, tail(res.Stderr+res.Stdout, 512)), nil
 	case !slices.Contains(versionIn.FindAllString(res.Stdout, -1), version):
-		return fmt.Sprintf("%s --version says %q, not %s", harness, tail(res.Stdout, 100), version)
+		return fmt.Sprintf("%s --version says %q, not %s", harness, tail(res.Stdout, 100), version), nil
 	}
-	return ""
+	return "", nil
 }

@@ -537,6 +537,13 @@ func (s *Service) update(ctx context.Context, sb store.Sandbox, harness, from, v
 		return false, nil
 	}
 	defer end()
+	// The user may have installed another one since the last look.
+	if t, err := s.Computers.Tools(ctx, sb.EnvironmentID, sb.ID); err != nil || versionOf(t, harness) != from {
+		if err == nil {
+			s.note(sb, t)
+		}
+		return false, nil
+	}
 	launch, chats, why := s.launch(ctx, sb, harness)
 	if mustChat && !chats {
 		s.say(sb, harness, "No chat can try it: "+why, retryLook)
@@ -706,9 +713,16 @@ func (s *Service) finish(ctx context.Context, sb store.Sandbox, harness string, 
 		err = s.try(ctx, sb, harness, c.From, c.Trying, "", launch, chats)
 	} else if err == nil {
 		if versionOf(t, harness) == "" { // cut off between the two: only the kept one is left
-			_, _ = s.Computers.SettleHarness(ctx, sb.ID, harness, true)
+			_, err = s.Computers.SettleHarness(ctx, sb.ID, harness, true)
+			if err != nil && strings.Contains(err.Error(), agentproto.NoKeptHarness) {
+				err = nil
+			}
 		}
-		if t, err = s.Computers.SettleHarness(ctx, sb.ID, harness, false); err == nil {
+		// Only once the kept one is back may it be forgotten: it may be the last.
+		if err == nil {
+			t, err = s.Computers.SettleHarness(ctx, sb.ID, harness, false)
+		}
+		if err == nil {
 			s.note(sb, t)
 			err = s.edit(ctx, func(d *saved) { d.choose(sb.ID, harness).Trying = "" })
 		}

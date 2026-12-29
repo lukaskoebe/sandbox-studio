@@ -222,7 +222,7 @@ func (s *Service) rest(ctx context.Context, k *conn, p *Problem, failures int) b
 func (s *Service) watch(ctx context.Context, k *conn, l *link) *Problem {
 	check := time.NewTicker(checkEvery)
 	defer check.Stop()
-	missed := 0
+	missed, unsaid := 0, 0
 	for first := true; ; first = false {
 		if !first {
 			select {
@@ -235,7 +235,7 @@ func (s *Service) watch(ctx context.Context, k *conn, l *link) *Problem {
 			}
 		}
 		cookie := l.login()
-		sum, in, err := l.ask(ctx)
+		sum, busy, in, err := l.ask(ctx)
 		switch {
 		case ctx.Err() != nil:
 			return nil
@@ -251,6 +251,11 @@ func (s *Service) watch(ctx context.Context, k *conn, l *link) *Problem {
 			}
 		default:
 			missed = 0
+			// One summary may take long under load too; after a few, what it last said is too old.
+			if unsaid++; busy && unsaid <= 3 {
+				continue
+			}
+			unsaid = 0
 			s.setSummary(k, sum)
 		}
 	}

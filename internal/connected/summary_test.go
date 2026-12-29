@@ -58,6 +58,17 @@ func TestSummaryOfAnotherStudio(t *testing.T) {
 	if envs[1].Waiting != 0 || len(envs[1].Name) > maxName {
 		t.Fatalf("not cleaned: %+v", envs[1])
 	}
+	// Once too busy to say, what it last said stays.
+	k, err := n.conn(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waits("busy")
+	k.poke()
+	time.Sleep(200 * time.Millisecond)
+	if v := view(); v.State != StateConnected || v.Summary == nil {
+		t.Fatalf("while it is busy: %+v", v)
+	}
 	// Its login ended: the next look gets another, and the count goes on.
 	f.endLogins()
 	f.waits(`{"environments":[{"id":"main","name":"Home lab","waiting":0,"working":0}]}`)

@@ -92,6 +92,34 @@ func TestUpdateVersion(t *testing.T) {
 		t.Errorf("a call after going back: %s", got)
 	}
 
+	// Studio stops while the next release is installed: the VM may have either, so nothing starts
+	// until the recorded version is installed again.
+	block := make(chan struct{})
+	guest.set(func(g *fakeGuest) { g.block, g.failure, g.kept = block, "no such file", true })
+	if err := f.svc.UpdateVersion(f.ctx, m, "3.0.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		now, err := f.st.MCPServer(f.ctx, m.EnvironmentID, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if now.Install.Version != "1.10.0" {
+			t.Fatalf("recorded %+v", now.Install)
+		}
+		if now.Install.Path == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the old version still counts as installed")
+		}
+	}
+	guest.set(func(g *fakeGuest) { g.block, g.failure, g.kept = nil, "", false })
+	close(block)
+	if m = f.waitInstall(m.ID); m.Install.Version != "1.10.0" || m.Install.Path == "" || !strings.Contains(m.StatusNote, "still runs @acme/tracker 1.10.0") {
+		t.Fatalf("an update that left the old one: %q %+v", m.StatusNote, m.Install)
+	}
+
 	off := m
 	off.Status = "off"
 	if err := f.svc.UpdateVersion(f.ctx, off, "2.0.0", ""); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "is off") {

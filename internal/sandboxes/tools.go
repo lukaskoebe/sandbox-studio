@@ -90,9 +90,11 @@ func (m *Manager) UpdateHarness(ctx context.Context, envID, id, harness, version
 	if !agentproto.HarnessVersionPattern.MatchString(version) {
 		return Tools{}, fmt.Errorf("%w: %q is not an exact version", ErrInvalidHarnessUpdate, version)
 	}
-	if m.HarnessUpdating(id) != "" {
+	done, ok := m.beginByHand(id)
+	if !ok {
 		return Tools{}, ErrHarnessUpdating
 	}
+	defer done()
 	ctx, cancel := context.WithTimeout(ctx, updateAsk)
 	defer cancel()
 	t, err := m.Hub.UpdateHarness(ctx, id, agentproto.HarnessUpdate{Harness: harness, Version: version})

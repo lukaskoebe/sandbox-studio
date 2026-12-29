@@ -6,12 +6,14 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/agentproto"
 	"github.com/lukaskoebe/sandbox-studio/internal/dashes"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
+	"github.com/lukaskoebe/sandbox-studio/internal/npmrelease"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 )
 
@@ -90,6 +92,9 @@ func (m *Manager) configure(ctx context.Context, envID, sandboxID string) error 
 		return err
 	}
 	cfg, err := m.config(ctx, sb)
+	if hello, ok := m.Hub.Connected(sandboxID); ok {
+		cfg.System = systemFilesFor(cfg.System, hello.Version)
+	}
 	if err == nil {
 		err = m.Hub.Configure(ctx, sandboxID, cfg)
 	}
@@ -97,6 +102,16 @@ func (m *Manager) configure(ctx context.Context, envID, sandboxID string) error 
 		m.claudeCodeSoon(ctx, sb)
 	}
 	return err
+}
+
+// systemFilesFor leaves out the files that only stand in for ones a computer lacks
+// (agentproto.SystemFile.Default) for a guest from before v0.57.1, which would replace the template's.
+func systemFilesFor(files []agentproto.SystemFile, guest string) []agentproto.SystemFile {
+	v, isRelease := strings.CutPrefix(guest, "v")
+	if !isRelease || npmrelease.Compare(v, "0.57.1") >= 0 {
+		return files
+	}
+	return slices.DeleteFunc(slices.Clone(files), func(f agentproto.SystemFile) bool { return f.Default })
 }
 
 // FollowEnvironments reconfigures the connected sandboxes a change of secrets, teammates or

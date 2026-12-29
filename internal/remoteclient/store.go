@@ -214,6 +214,9 @@ func (s *Store) List() ([]Entry, error) {
 	return list, err
 }
 
+// ErrAmbiguous is a name that several pairings have.
+var ErrAmbiguous = errors.New("could be")
+
 // Resolve finds the origin -connect means: an address, as Origin takes it, or the first label
 // of a paired Studio's name, such as studio-host for https://studio-host.lan:7881.
 func (s *Store) Resolve(name string) (string, error) {
@@ -243,7 +246,7 @@ func (s *Store) Resolve(name string) (string, error) {
 	case 1:
 		return found[0], nil
 	}
-	return "", fmt.Errorf("%q could be %s: give the whole address", name, strings.Join(found, " or "))
+	return "", fmt.Errorf("%q %w %s: give the whole address", name, ErrAmbiguous, strings.Join(found, " or "))
 }
 
 func (s *Store) readIndex() ([]Entry, error) {

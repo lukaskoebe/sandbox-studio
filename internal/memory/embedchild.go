@@ -91,6 +91,12 @@ var errEmbedNotReady = errors.New("the embedding process didn't start in time")
 // errInputCrashes is a text that ended the child, by a crash or a hang, twice.
 var errInputCrashes = errors.New("this text ends the embedding process")
 
+// errTooHeavyNow is a text whose child the host ended killedLimit times: its memory doesn't last for
+// that text now. Later it may, so unlike errInputCrashes it isn't the text's fault for good.
+var errTooHeavyNow = errors.New("the host's memory doesn't last for this text")
+
+const killedLimit = 2
+
 // maxSuspects bounds the texts remembered for having ended a child once.
 const maxSuspects = 1024
 
@@ -207,6 +213,7 @@ type Llama struct {
 	nextID            uint64
 	crashes           []crash         // within crashWindow
 	suspects          map[string]bool // the keys of texts that ended a child once
+	killed            map[string]int  // how often the host ended a child on a text
 	notBefore         time.Time       // no new child before
 	idle              *time.Timer     // ends the child embedIdle after used
 	used              time.Time       // when the child was last asked or started
@@ -481,7 +488,18 @@ func (l *Llama) lost(c *embedChild, during, key string) error {
 	if sig, ok := endedByHost(c.exit); ok && status != "ended by Studio" {
 		l.notBefore = time.Now().Add(restartBackoff)
 		l.log().Warn("memory: the embedding process was ended from outside, as when the host runs out of memory", "during", during, "signal", sig)
-		return fmt.Errorf("the embedding process was ended from outside %s (%s), as when the host runs out of memory; it starts again with the next embedding", during, sig)
+		err := fmt.Errorf("the embedding process was ended from outside %s (%s), as when the host runs out of memory; it starts again with the next embedding", during, sig)
+		if key == "" {
+			return err
+		}
+		if l.killed == nil || len(l.killed) >= maxSuspects {
+			l.killed = map[string]int{}
+		}
+		if l.killed[key]++; l.killed[key] >= killedLimit {
+			delete(l.killed, key)
+			return fmt.Errorf("%w: %w", errTooHeavyNow, err)
+		}
+		return err
 	}
 	l.log().Error("memory: the embedding process failed", "during", during, "status", status, "stderr", c.errOut.tail())
 	return l.crashed(during, status, key)

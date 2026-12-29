@@ -90,7 +90,8 @@ type execQueryRower interface {
 
 // setHarnesses makes list what a teammate also runs on. One with the ID of a row of this teammate's
 // changes that row, so its chats stay on it, and one without is the row of its harness and provider,
-// which a teammate has once. Any other gets an ID of its own.
+// which a teammate has once. One whose row is gone comes back under its ID, as when the user made it
+// the default for a while, so the chats on it go on. Any other gets an ID of its own.
 func setHarnesses(ctx context.Context, q execQueryRower, teammateID string, list []TeammateHarness) error {
 	// Out of the way, so that what is left at the end is what list no longer has.
 	if _, err := q.ExecContext(ctx, "UPDATE teammate_harnesses SET position = -1 WHERE teammate_id = ?", teammateID); err != nil {
@@ -110,8 +111,18 @@ func setHarnesses(ctx context.Context, q execQueryRower, teammateID string, list
 			AND (id = ? OR ? = '' AND harness = ? AND provider_id = ? AND id NOT IN (SELECT value FROM json_each(?)))`,
 			teammateID, h.ID, h.ID, h.Harness, h.ProviderID, string(ids)).Scan(&own)
 		if errors.Is(err, sql.ErrNoRows) {
+			id := NewID()
+			if len(h.ID) == len(id) {
+				var taken bool
+				if err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM teammate_harnesses WHERE id = ?)", h.ID).Scan(&taken); err != nil {
+					return err
+				}
+				if !taken {
+					id = h.ID
+				}
+			}
 			_, err = q.ExecContext(ctx, "INSERT INTO teammate_harnesses (id, teammate_id, harness, provider_id, model, models, position) VALUES (?, ?, ?, ?, ?, ?, ?)",
-				NewID(), teammateID, h.Harness, h.ProviderID, h.Model, modelsJSON(h.Models), i)
+				id, teammateID, h.Harness, h.ProviderID, h.Model, modelsJSON(h.Models), i)
 		} else if err == nil {
 			_, err = q.ExecContext(ctx, "UPDATE teammate_harnesses SET harness = ?, provider_id = ?, model = ?, models = ?, position = ? WHERE id = ?",
 				h.Harness, h.ProviderID, h.Model, modelsJSON(h.Models), i, own)

@@ -190,3 +190,19 @@ func TestPreviewEnds(t *testing.T) {
 		}
 	}
 }
+
+// A preview whose port another program took since gets another one.
+func TestPreviewMovesOffATakenPort(t *testing.T) {
+	w := previewWorld(t)
+	ctx := context.Background()
+	if _, err := w.SetPreviews(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Store.OpenDevicePreview(ctx, "iris", 3000, []int{17960}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	w.Reserved = append(w.Reserved, 17960) // nothing can listen there
+	if u, _, _ := w.preview(t, "iris", 3000, ""); !strings.HasPrefix(u, "https://10.1.2.3:17950/") {
+		t.Fatal(u)
+	}
+}

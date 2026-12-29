@@ -225,7 +225,11 @@ func (a *Agent) updateHarness(st net.Conn, br *bufio.Reader) error {
 	}
 	broken := ""
 	if req.Keep {
-		broken = a.brokenHarness(ctx, req.Harness, req.Version)
+		// With a time of its own: a slow download left little of the update's.
+		var err error
+		if broken, err = a.brokenHarness(context.Background(), req.Harness, req.Version); err != nil {
+			return replyError(st, errors.Join(err, a.undoFailed(req.Harness, before)))
+		}
 	}
 	tctx, tcancel := context.WithTimeout(context.Background(), toolsTimeout)
 	defer tcancel()

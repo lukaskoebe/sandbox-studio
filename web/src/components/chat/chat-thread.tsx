@@ -820,28 +820,34 @@ function ChatComposer({
   const teammate = teammates.data?.find((t) => t.id === chat.teammateId)
   // The model picked here until the chat's own catches up.
   const [model, setModel] = useState<ModelChoice>()
+  useEffect(() => setModel(undefined), [chat.harnessId, chat.model])
   const pickModel = async (m: ModelChoice) => {
     setModel(m)
-    const res = await fetchClient.PUT(
-      "/api/environments/{env}/chats/{chat}/model",
-      { params: { path }, body: m }
-    )
-    if (res.error) {
+    try {
+      const res = await fetchClient.PUT(
+        "/api/environments/{env}/chats/{chat}/model",
+        { params: { path }, body: m }
+      )
+      if (res.error) throw res.error
+    } catch (err) {
       setModel(undefined)
-      toast.error(errorMessage(res.error))
+      toast.error(errorMessage(err))
     }
   }
 
   const [effort, setEffort] = useState<Effort | "">()
+  useEffect(() => setEffort(undefined), [chat.effort])
   const pickEffort = async (e: Effort | "") => {
     setEffort(e)
-    const res = await fetchClient.PUT(
-      "/api/environments/{env}/chats/{chat}/effort",
-      { params: { path }, body: { effort: e } }
-    )
-    if (res.error) {
+    try {
+      const res = await fetchClient.PUT(
+        "/api/environments/{env}/chats/{chat}/effort",
+        { params: { path }, body: { effort: e } }
+      )
+      if (res.error) throw res.error
+    } catch (err) {
       setEffort(undefined)
-      toast.error(errorMessage(res.error))
+      toast.error(errorMessage(err))
     }
   }
 

@@ -815,6 +815,10 @@ func (s *Store) DeleteSandbox(ctx context.Context, envID, id string) error {
 	if owner != "" {
 		return ErrConflict
 	}
+	// Its previews' ports on devices are the first to go to others (OpenDevicePreview).
+	if _, err := tx.ExecContext(ctx, "UPDATE device_previews SET opened_at = 0 WHERE sandbox_id = ?", id); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, "DELETE FROM sandboxes WHERE environment_id = ? AND id = ? AND build_job_id IS NULL", envID, id)
 	if err != nil {
 		return err

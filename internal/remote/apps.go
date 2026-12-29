@@ -141,6 +141,9 @@ func (s *Server) deviceApps(ctx context.Context) []DeviceApp {
 	return append(list, previews...)
 }
 
+// portTaken begins the problem of an app whose port couldn't be opened.
+const portTaken = "It can't open its port: "
+
 const noNameForApps = "Devices open Studio by this computer's address, which apps need for themselves. Give Studio a name in Settings → Remote access first."
 
 // openAppsLocked brings the ports of apps in line with the list and the addresses: those that
@@ -178,7 +181,7 @@ func (s *Server) openAppsLocked(addrs []netip.Addr, apps []DeviceApp) (changed b
 		}
 		raw, err := s.listen(key)
 		if err != nil {
-			problems[a.ID] = "It can't open its port: " + err.Error()
+			problems[a.ID] = portTaken + err.Error()
 			continue
 		}
 		if s.appPorts == nil {

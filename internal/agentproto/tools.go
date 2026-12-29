@@ -17,6 +17,9 @@ const KindHarnessUpdate = "harness-update"
 // then has, or an Error. Only a guest whose Tools say Keeps knows it.
 const KindHarnessKept = "harness-kept"
 
+// NoKeptHarness is in the guest's Error when it has no version to put back.
+const NoKeptHarness = "no version is kept"
+
 // Limits of a tools reply.
 const (
 	MaxMiseTools    = 500

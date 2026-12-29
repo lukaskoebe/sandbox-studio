@@ -110,7 +110,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # By its digest, which the release's notes have: a template builds on no tag.
         run: |
-          image=$(gh release view --repo "$GITHUB_REPOSITORY" --json body -q .body | grep -om1 'ghcr.io/[a-z/-]*sandbox-studio-base@sha256:[0-9a-f]*')
+          image=$(gh release view --repo "$GITHUB_REPOSITORY" --json body -q .body | grep -om1 'ghcr.io/[a-z/-]*sandbox-studio-base@sha256:[0-9a-f]*' | head -n1)
+          [ -n "$image" ] || { echo "::error::the release's notes name no base image"; exit 1; }
           echo "IMAGE=$image" >> "$GITHUB_ENV"
       - name: The base image of this commit
         if: runner.os == 'Linux' && inputs.image == ''

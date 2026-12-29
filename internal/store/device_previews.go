@@ -20,6 +20,13 @@ type DevicePreview struct {
 // ErrNoDevicePort is when each port for previews is taken by one opened lately.
 var ErrNoDevicePort = errors.New("no port is left for another preview on devices")
 
+// SkipDevicePort takes the port from the preview of a computer's port, which couldn't open there, so
+// that the next OpenDevicePreview gives it another. The port is left for as long as one in use.
+func (s *Store) SkipDevicePort(ctx context.Context, sandboxID string, port int) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE device_previews SET sandbox_id = '', port = device_port, reused = 1 WHERE sandbox_id = ? AND port = ?", sandboxID, port)
+	return err
+}
+
 // OpenDevicePreview notes that the preview of a computer's port is opened on a device now, and
 // gives it its port: the one it had, else the first of ports that no preview has, else the one
 // whose preview wasn't opened for the longest, if that is before stale.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -79,6 +80,13 @@ func normalize(v []float32) []float32 {
 // retryDelay is how long the worker waits after the embedder failed to prepare or embed.
 var retryDelay = time.Minute
 
+// maxRetryDelay bounds the wait, which doubles with each failure in a row: on a host short of memory
+// every try takes some of it from the computers.
+const maxRetryDelay = 30 * time.Minute
+
+// restFor is how long a chunk is left alone whose text the host's memory didn't last for.
+const restFor = 6 * time.Hour
+
 // enqueue hands chunks to the worker without blocking; overflow asks for a sweep instead.
 func (s *Service) enqueue(ids ...int64) {
 	for _, id := range ids {
@@ -103,6 +111,7 @@ func (s *Service) requestSweep() {
 func (s *Service) Run(ctx context.Context) {
 	s.requestSweep()
 	var retry <-chan time.Time
+	failures := 0
 	off := false // the model can't load in this process: search goes on by keywords
 	failed := func(err error) {
 		switch {
@@ -112,7 +121,8 @@ func (s *Service) Run(ctx context.Context) {
 			s.log.Error("memory: the embedding model can't load, so search uses keywords only", "err", err)
 		default:
 			s.log.Warn("memory: embedding failed; retrying later", "err", err)
-			retry = time.After(retryDelay)
+			retry = time.After(min(retryDelay<<min(failures, 10), maxRetryDelay))
+			failures++
 		}
 	}
 	for {
@@ -128,6 +138,8 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if err := s.embedChunks(ctx, []int64{id}); err != nil {
 				failed(err)
+			} else {
+				failures = 0
 			}
 		case <-s.sweep:
 			if off {
@@ -135,6 +147,8 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if _, err := s.EmbedPending(ctx); err != nil {
 				failed(err)
+			} else {
+				failures = 0
 			}
 		}
 	}
@@ -173,14 +187,41 @@ func (s *Service) embedPending(ctx context.Context, envID, scope string) (int, e
 	}
 }
 
+// rest leaves chunk id alone for restFor.
+func (s *Service) rest(id int64) {
+	s.restMu.Lock()
+	defer s.restMu.Unlock()
+	if s.resting == nil {
+		s.resting = map[int64]time.Time{}
+	}
+	s.resting[id] = s.now().Add(restFor)
+}
+
+// restingChunks are the chunks left alone for now, as JSON.
+func (s *Service) restingChunks() string {
+	s.restMu.Lock()
+	defer s.restMu.Unlock()
+	ids := []int64{}
+	for id, until := range s.resting {
+		if s.now().After(until) {
+			delete(s.resting, id)
+			continue
+		}
+		ids = append(ids, id)
+	}
+	b, _ := json.Marshal(ids)
+	return string(b)
+}
+
 // pendingChunks are up to limit (-1: all) chunks without a vector of the current model, of
 // scope in envID, or of all when envID is "".
 func (s *Service) pendingChunks(ctx context.Context, envID, scope string, limit int) ([]int64, error) {
 	model := s.emb.Model()
 	q := `SELECT c.id FROM memory_chunks c LEFT JOIN memory_embeddings e ON e.chunk_id = c.id
 		WHERE (e.chunk_id IS NULL OR e.model != ?)
-			AND NOT EXISTS (SELECT 1 FROM memory_unembeddable u WHERE u.chunk_id = c.id AND u.model = ?)`
-	args := []any{model, model}
+			AND NOT EXISTS (SELECT 1 FROM memory_unembeddable u WHERE u.chunk_id = c.id AND u.model = ?)
+			AND c.id NOT IN (SELECT value FROM json_each(?))`
+	args := []any{model, model, s.restingChunks()}
 	if envID != "" {
 		q += " AND c.environment_id = ? AND c.scope = ?"
 		args = append(args, envID, scope)
@@ -232,6 +273,12 @@ func (s *Service) embedChunks(ctx context.Context, ids []int64) error {
 				id, model, s.unix(), id); err != nil {
 				return err
 			}
+			continue
+		}
+		if errors.Is(err, errTooHeavyNow) {
+			// One long text doesn't keep the others waiting, nor the host busy.
+			s.log.Warn("memory: the host's memory doesn't last for a chunk's text; trying it again later", "chunk", id, "after", restFor, "err", err)
+			s.rest(id)
 			continue
 		}
 		if err != nil {

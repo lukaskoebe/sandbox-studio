@@ -503,6 +503,10 @@ type PushDraft = {
   note: string
   comments: LineComment[]
   target: FeedbackTarget
+  /** Whether to open the pull request, its title and its description; unset follows the proposal. */
+  openPR?: boolean
+  prTitle?: string
+  prBody?: string
 }
 
 function PushReview({
@@ -523,7 +527,7 @@ function PushReview({
   const pending = approval.status === "pending"
   // What the reader wrote and where they were in the diff outlive the review: another tab, a
   // folded screen or a reload finds them again. Line comments sit on the diff's lines, so a diff
-  // that changed keeps only the note and where it goes.
+  // that changed keeps the rest without them.
   // Feedback goes to the chat that pushed, when Studio knows it and it still takes prompts;
   // else to a new chat of the teammate, or the push's next fetch.
   const fallback = git?.push.teammateName ? newChatTarget : ""
@@ -536,7 +540,7 @@ function PushReview({
     }),
     {
       base: draftBase(review?.diff),
-      carry: (d, fresh) => ({ ...fresh, note: d.note, target: d.target }),
+      carry: ({ comments: _, ...d }, fresh) => ({ ...fresh, ...d }),
       off: !pending,
     }
   )
@@ -558,12 +562,17 @@ function PushReview({
   // A new branch opens its pull request by default; a push to a branch that has been
   // pushed before but has none doesn't, unless the agent wrote one.
   const agentWrote = !!review?.pullRequestWritten
-  const [openChoice, setOpenPR] = useState<boolean>()
+  const {
+    openPR: openChoice,
+    prTitle: titleEdit,
+    prBody: bodyEdit,
+  } = saved.draft
+  const setOpenPR = (v: boolean) => saved.change({ openPR: v })
+  const setPRTitle = (v: string) => saved.change({ prTitle: v })
+  const setPRBody = (v: string) => saved.change({ prBody: v })
   const openPR = openChoice ?? (!!proposal && (!review.old || agentWrote))
   // The agent may propose the title and description after the review opened: they show until
   // the reader writes their own.
-  const [titleEdit, setPRTitle] = useState<string>()
-  const [bodyEdit, setPRBody] = useState<string>()
   const prTitle = titleEdit ?? proposal?.title ?? ""
   const prBody = bodyEdit ?? proposal?.body ?? ""
   // The line naming the teammate ends the pull request's description only when ticked: the

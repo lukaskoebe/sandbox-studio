@@ -99,7 +99,7 @@ func TestStore(t *testing.T) {
 	if o, err := s.Resolve("other"); err != nil || o != "https://other.lan:7881" {
 		t.Errorf("Resolve(other) = %q, %v", o, err)
 	}
-	if _, err := s.Resolve("studio-host"); err == nil || !strings.Contains(err.Error(), "give the whole address") {
+	if _, err := s.Resolve("studio-host"); !errors.Is(err, ErrAmbiguous) || !strings.Contains(err.Error(), "give the whole address") {
 		t.Errorf("Resolve(studio-host), which two pairings start with: %v", err)
 	}
 	if o, err := s.Resolve("studio-host.local"); err != nil || o != "https://studio-host.local:7881" {

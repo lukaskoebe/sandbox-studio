@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -141,6 +142,10 @@ type Service struct {
 
 	queue chan int64    // chunk IDs to embed; bounded, overflow falls back to a sweep
 	sweep chan struct{} // asks the worker to look for every chunk missing a vector
+
+	// resting are the chunks not to embed before a time (rest).
+	restMu  sync.Mutex
+	resting map[int64]time.Time
 
 	// withdrawn hears the approvals of conflicts closed because a fact left memory.
 	withdrawn func(ctx context.Context, envID string, approvalIDs []string)

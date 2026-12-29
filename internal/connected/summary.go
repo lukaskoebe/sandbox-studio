@@ -157,33 +157,35 @@ func cleanLine(s string, limit int) string {
 }
 
 // ask asks the other Studio what waits there, which also says whether it answers and still takes
-// the login. A Studio from before summaries has none: it is asked about the login alone.
-func (l *link) ask(ctx context.Context) (sum *Summary, in bool, err error) {
-	if sum := l.summary(ctx); sum != nil {
-		return sum, true, nil
+// the login. A Studio from before summaries has none: it is asked about the login alone. busy says
+// that it has them but gave none this time, so that what it last said still counts.
+func (l *link) ask(ctx context.Context) (sum *Summary, busy, in bool, err error) {
+	sum, busy = l.summary(ctx)
+	if sum != nil {
+		return sum, false, true, nil
 	}
 	in, err = l.signedIn(ctx)
-	return nil, in, err
+	return nil, busy, in, err
 }
 
-func (l *link) summary(ctx context.Context) *Summary {
+func (l *link) summary(ctx context.Context) (sum *Summary, busy bool) {
 	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+l.far+"/api/summary", nil)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	req.AddCookie(&http.Cookie{Name: webauth.SessionCookie, Value: l.login()})
 	resp, err := l.tr.RoundTrip(req)
 	if err != nil {
-		return nil
+		return nil, true
 	}
 	defer resp.Body.Close()
 	var v Summary
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, maxSummary)).Decode(&v) != nil || v.Environments == nil {
-		return nil
+		return nil, resp.StatusCode >= 500 || ctx.Err() != nil
 	}
-	return v.clean()
+	return v.clean(), false
 }
 
 // setSummary keeps what waits there now, and tells the open pages when it changed.

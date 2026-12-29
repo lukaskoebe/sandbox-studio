@@ -184,6 +184,9 @@ func (s *Service) startJob(m store.MCPServer, update bool) error {
 		}
 		if err != nil {
 			s.log().Warn("installing an MCP server", "mcp", m.Slug, "err", err)
+			if ctx.Err() == nil {
+				s.endedInstalling(m, err)
+			}
 		}
 	}()
 	return nil
@@ -221,16 +224,17 @@ func (s *Service) stopInstall(mcpID string) {
 func (s *Service) install(ctx context.Context, m store.MCPServer, update bool) error {
 	in := *m.Install
 	gone := false // the VM lost what the server had installed
+	path := ""    // the old version's program, while the store says there is none
 	// failed ends an install after which nothing runs; kept one that may have left what was there.
 	failed := func(err error, log string) error {
 		if update {
-			return &updateError{err: err, log: log, gone: gone}
+			return &updateError{err: err, log: log, gone: gone, path: path}
 		}
 		return s.installFailed(ctx, m, in, err, log)
 	}
 	kept := func(err error, log string) error {
 		if update {
-			return &updateError{err: err, log: log, gone: gone}
+			return &updateError{err: err, log: log, gone: gone, path: path}
 		}
 		return s.updateFailed(ctx, m, in, err, log)
 	}
@@ -268,6 +272,13 @@ func (s *Service) install(ctx context.Context, m store.MCPServer, update bool) e
 		note += " on Python " + in.Python
 	}
 	s.setStatus(ctx, m, "installing", note)
+	if update {
+		// From here on the VM may have either version. Should Studio stop now, nothing starts under
+		// the old one's record until it is installed again.
+		if path, err = s.unrecordInstall(ctx, m); err != nil {
+			return kept(err, "")
+		}
+	}
 	res, err := s.Guest.InstallMCP(ctx, sb.ID, req)
 	s.downloadsDone(m.ID)
 	if why := pythonNote(in); why != "" {
@@ -304,7 +315,7 @@ func (s *Service) install(ctx context.Context, m store.MCPServer, update bool) e
 	s.setStatus(ctx, m, "installing", "Listing the tools")
 	fresh, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
 	if err != nil {
-		return err
+		return failed(err, res.Log)
 	}
 	if update {
 		// The settings are the store's: the user may have changed one meanwhile.
@@ -603,6 +614,32 @@ func (s *Service) stopIdleBrokers(ctx context.Context) {
 		}
 		s.log().Info("stopping an idle MCP broker VM", "mcp", m.ID, "stops", stopIdleNote(full))
 		s.stopBroker(ctx, m)
+	}
+}
+
+// unrecordInstall has the store say that nothing of m's recorded version is installed, and returns
+// the program it had.
+func (s *Service) unrecordInstall(ctx context.Context, m store.MCPServer) (path string, err error) {
+	old, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
+	if err != nil || old.Install == nil || old.Install.Path == "" {
+		return "", err
+	}
+	log, err := s.Store.MCPInstallLog(ctx, m.EnvironmentID, m.ID)
+	if err != nil {
+		return "", err
+	}
+	in := *old.Install
+	in.Path = ""
+	return old.Install.Path, s.Store.SetMCPInstall(ctx, m.EnvironmentID, m.ID, &in, log)
+}
+
+// endedInstalling marks a server failed whose install ended without saying so, as when the store
+// couldn't be written: "installing" would refuse its calls until Studio restarts.
+func (s *Service) endedInstalling(m store.MCPServer, why error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if now, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID); err == nil && now.Status == "installing" {
+		s.setStatus(ctx, m, "failed", "The install didn't finish: "+endReason(why).Error()+". Reinstall the server")
 	}
 }
 

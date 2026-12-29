@@ -53,6 +53,7 @@ type box struct {
 	running  bool
 	old      bool // its guest agent is from before Keep
 	updating bool
+	stuck    bool // putting the kept version back fails
 }
 
 func newWorld(t *testing.T) *world {
@@ -207,6 +208,9 @@ func (w *world) SettleHarness(_ context.Context, id, _ string, restore bool) (sa
 	if restore {
 		if b.kept == "" {
 			return sandboxes.Tools{}, errors.New("no version is kept")
+		}
+		if b.stuck {
+			return sandboxes.Tools{}, errors.New("the disk is full")
 		}
 		w.log = append(w.log, b.sb.Name+" back to "+b.kept)
 		b.version = b.kept
@@ -543,6 +547,40 @@ func TestGoesOnAfterAStop(t *testing.T) {
 		if c := mustRead(t, w.s).choice(b.sb.ID, "codex"); b.version != tc.version || b.kept != "" || c.Trying != "" {
 			t.Fatalf("%s: has %s, keeps %q, %+v", tc.name, b.version, b.kept, c)
 		}
+	}
+}
+
+// The version somebody installed since the last look stays.
+func TestUpdateLooksAgainFirst(t *testing.T) {
+	w := newWorld(t)
+	b := w.add("ada")
+	b.version = "0.171.0"
+	if done, err := w.s.update(context.Background(), b.sb, "codex", "0.162.1", "0.170.0", false); done || err != nil || b.version != "0.171.0" {
+		t.Fatalf("%v, %v, has %s", done, err, b.version)
+	}
+}
+
+// A kept version that couldn't be put back isn't forgotten.
+func TestKeptVersionOutlivesAFailedRestore(t *testing.T) {
+	w := newWorld(t)
+	b := w.add("ada")
+	w.pass(0)
+	if err := w.s.edit(context.Background(), func(d *saved) {
+		c := d.choose(b.sb.ID, "codex")
+		c.Trying, c.From, c.Disk = "0.170.0", "0.162.1", b.sb.Generation
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b.kept, b.version, b.stuck = "0.162.1", "", true
+	w.restart(w.s.Store)
+	w.pass(time.Minute)
+	if b.kept != "0.162.1" {
+		t.Fatal("the last copy is gone")
+	}
+	b.stuck = false
+	w.pass(time.Minute)
+	if b.version != "0.162.1" || b.kept != "" {
+		t.Fatalf("has %q, keeps %q", b.version, b.kept)
 	}
 }
 

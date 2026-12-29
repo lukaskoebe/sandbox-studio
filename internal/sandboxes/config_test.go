@@ -448,3 +448,12 @@ func TestConfigureWritesTheOwnersHarnessConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDefaultFilesNeedAGuestThatKnowsThem(t *testing.T) {
+	files := []agentproto.SystemFile{{Path: "/a"}, {Path: "/b", Default: true}}
+	for guest, want := range map[string]int{"v0.57.0": 1, "v0.57.1": 2, "v1.0.0": 2, "dev": 2} {
+		if got := systemFilesFor(files, guest); len(got) != want {
+			t.Errorf("%s gets %+v", guest, got)
+		}
+	}
+}

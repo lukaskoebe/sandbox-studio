@@ -73,3 +73,33 @@ func TestTeammateHarnesses(t *testing.T) {
 		t.Fatalf("removed %+v, %v", ada.Harnesses, err)
 	}
 }
+
+// One that was the default for a while comes back under its ID, so its chats go on; an ID of another
+// teammate's isn't taken.
+func TestTeammateHarnessComesBack(t *testing.T) {
+	ctx := context.Background()
+	s, work, _ := openTeammateStore(t)
+	for _, id := range []string{"p1", "p2"} {
+		if _, err := s.CreateProvider(ctx, Provider{ID: id, EnvironmentID: work.ID, Name: id, Kind: "anthropic_api"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	codex := []TeammateHarness{{Harness: "codex", ProviderID: "p2"}}
+	ada, err := s.CreateTeammate(ctx, Teammate{EnvironmentID: work.ID, Name: "Ada", Harness: "claude", ProviderID: "p1", Harnesses: codex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := ada.Harnesses
+	ada.Harnesses = []TeammateHarness{}
+	if ada, err = s.UpdateTeammate(ctx, ada); err != nil || len(ada.Harnesses) != 0 {
+		t.Fatalf("%+v, %v", ada.Harnesses, err)
+	}
+	ada.Harnesses = was
+	if ada, err = s.UpdateTeammate(ctx, ada); err != nil || len(ada.Harnesses) != 1 || ada.Harnesses[0].ID != was[0].ID {
+		t.Fatalf("came back as %+v, had %+v, %v", ada.Harnesses, was, err)
+	}
+	bob, err := s.CreateTeammate(ctx, Teammate{EnvironmentID: work.ID, Name: "Bob", Harness: "claude", ProviderID: "p1", Harnesses: was})
+	if err != nil || len(bob.Harnesses) != 1 || bob.Harnesses[0].ID == was[0].ID {
+		t.Fatalf("bob %+v, %v", bob.Harnesses, err)
+	}
+}

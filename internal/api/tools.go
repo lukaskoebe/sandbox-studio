@@ -138,6 +138,8 @@ func (s *Server) registerTools(api huma.API) {
 		Description: "The computer downloads it through the environment's network rules, so it may wait on the user to allow the hosts: registry.npmjs.org for Codex, github.com and release-assets.githubusercontent.com for OpenCode. " +
 			"It answers once the version is installed, with the computer's tools; that can take minutes. The agents of its chats start again on it, each once no turn and no background work of it runs; terminals keep their version. A rebase or disk resize brings back the base image's Codex and OpenCode, and Studio installs this version again once the computer is idle, unless the base image has a newer one; Claude Code is in the home and stays. 409 while Studio updates a coding agent in the computer by itself. 502 when a computer started before v0.48.0 is asked for one of the other two.",
 	}, func(ctx context.Context, in *harnessUpdateIn) (*struct{ Body SandboxTools }, error) {
+		// The computer goes on with it when the page that asked is gone, and so does what Studio notes.
+		ctx = context.WithoutCancel(ctx)
 		t, err := s.Sandboxes.UpdateHarness(ctx, in.Env, in.ID, in.Harness, in.Body.Version)
 		if err != nil {
 			return nil, toolsError(err)

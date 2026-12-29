@@ -60,8 +60,9 @@ func connectOther(ctx context.Context, addr, target string) (*tui.Client, error)
 		origin, err := s.Resolve(target)
 		list, listErr := s.List()
 		paired := err == nil && slices.ContainsFunc(list, func(e remoteclient.Entry) bool { return e.Origin == origin })
-		// A name of two pairings, and an index that can't be read, are for the user to know.
-		if paired || listErr != nil || err != nil && len(list) > 0 || strings.Contains(target, "://") {
+		// A name of two pairings, and an index that can't be read, are for the user to know. One that
+		// is no address, as with a space in it, may be what this computer's Studio calls another.
+		if paired || listErr != nil || errors.Is(err, remoteclient.ErrAmbiguous) || strings.Contains(target, "://") {
 			return connectRemote(ctx, target)
 		}
 	}

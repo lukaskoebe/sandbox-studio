@@ -430,7 +430,7 @@ function SessionTab({
     const title = input.current?.value.trim() ?? ""
     setEditing(false)
     // Left as it was, the tab keeps following the conversation.
-    if (title === before) return
+    if (title === input.current?.defaultValue) return
     setRenamed(title || undefined)
     onRename(title, () => setRenamed(undefined))
   }

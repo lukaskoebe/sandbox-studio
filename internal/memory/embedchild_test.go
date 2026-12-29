@@ -493,11 +493,51 @@ func TestEmbedChildEndedByHost(t *testing.T) {
 	for i := range crashLimit + 1 {
 		time.Sleep(60 * time.Millisecond) // past the backoff
 		_, err := l.EmbedDocument(t.Context(), "t", "the same text")
+		if heavy := errors.Is(err, errTooHeavyNow); heavy != (i%killedLimit == killedLimit-1) {
+			t.Fatalf("round %d: too heavy %v: %v", i, heavy, err)
+		}
 		if err == nil || !strings.Contains(err.Error(), "ended from outside") || errors.Is(err, errInputCrashes) || errors.As(err, new(Unavailable)) {
 			t.Fatalf("round %d: %v", i, err)
 		}
 	}
 	if len(l.crashes) != 0 || l.Failure() != nil {
 		t.Fatalf("%d crashes, %v", len(l.crashes), l.Failure())
+	}
+}
+
+// heavyEmbedder runs out of memory on texts with "whale" in them.
+type heavyEmbedder struct{ *FakeEmbedder }
+
+func (h heavyEmbedder) EmbedDocument(ctx context.Context, title, text string) ([]float32, error) {
+	if strings.Contains(text, "whale") {
+		return nil, errTooHeavyNow
+	}
+	return h.FakeEmbedder.EmbedDocument(ctx, title, text)
+}
+
+// A text the host's memory doesn't last for is left alone for a while, and the others embed.
+func TestWorkerRestsHeavyChunk(t *testing.T) {
+	f := newFixture(t)
+	svc := New(f.st.DB(), heavyEmbedder{&FakeEmbedder{Name: "heavy", Dims: 8}}, nil)
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	for _, text := range []string{"a whale", "osprey"} {
+		if _, err := svc.CreateFact(t.Context(), f.env, FactInput{Scope: "shared", Kind: KindFact, Text: text}, UserOrigin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.EmbedPending(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := f.st.DB().QueryRow("SELECT COUNT(*) FROM memory_embeddings").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("%d embedded, %v", n, err)
+	}
+	if ids, err := svc.pendingChunks(t.Context(), "", "", -1); err != nil || len(ids) != 0 {
+		t.Fatalf("still to do: %v, %v", ids, err)
+	}
+	now = now.Add(restFor + time.Minute)
+	if ids, err := svc.pendingChunks(t.Context(), "", "", -1); err != nil || len(ids) != 1 {
+		t.Fatalf("later: %v, %v", ids, err)
 	}
 }

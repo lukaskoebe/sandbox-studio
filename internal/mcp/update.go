@@ -264,6 +264,8 @@ type updateError struct {
 	log string
 	// gone says that what the server had installed isn't in its VM any more.
 	gone bool
+	// path is the old version's program, when the store says meanwhile that none is installed.
+	path string
 }
 
 func (e *updateError) Error() string { return e.err.Error() }
@@ -278,6 +280,9 @@ func (s *Service) undoUpdate(ctx context.Context, m store.MCPServer, ue *updateE
 	old, err := s.Store.MCPServer(ctx, m.EnvironmentID, m.ID)
 	if err != nil {
 		return errors.Join(ue.err, err)
+	}
+	if ue.path != "" {
+		old.Install.Path = ue.path
 	}
 	to, from := versionName(*m.Install), versionName(*old.Install)
 	if to == from {

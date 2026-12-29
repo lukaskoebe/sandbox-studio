@@ -202,6 +202,27 @@ func (s *Server) PreviewLogin(ctx context.Context, device, sandboxID string, por
 	}
 	now := s.Devices.clock()
 	id := previewID(sandboxID, port)
+	for tries := 0; ; tries++ {
+		problem, err := s.openPreview(ctx, id, sandboxID, port, now)
+		if err != nil {
+			return "", err
+		}
+		if problem == "" {
+			return s.appLogin(device, id, next, local)
+		}
+		// Another program has the port that this preview had before: it gets another.
+		if tries == 3 || !strings.HasPrefix(problem, portTaken) {
+			return "", errors.New(problem)
+		}
+		if err := s.Store.SkipDevicePort(ctx, sandboxID, port); err != nil {
+			return "", err
+		}
+	}
+}
+
+// openPreview opens the preview id of a computer's port on its port for devices, and says what is in
+// the way, if anything.
+func (s *Server) openPreview(ctx context.Context, id, sandboxID string, port int, now time.Time) (problem string, err error) {
 	at, err := s.Store.OpenDevicePreview(ctx, sandboxID, port, s.previewPorts(), now.Add(-previewPortKept))
 	if errors.Is(err, store.ErrNoDevicePort) {
 		return "", fmt.Errorf("%w: %d were used within the last month", err, PreviewPortCount)
@@ -230,13 +251,10 @@ func (s *Server) PreviewLogin(ctx context.Context, device, sandboxID string, por
 	s.previews[id] = openPreview{app: app, until: now.Add(appTicketFor + appSessionFor)}
 	apps = slices.DeleteFunc(apps, func(a DeviceApp) bool { return a.ID == id })
 	s.openAppsLocked(s.addrsLocked(), append(apps, app))
-	problem := s.appProblems[id]
+	problem = s.appProblems[id]
 	s.mu.Unlock()
 	s.applyMu.Unlock()
-	if problem != "" {
-		return "", errors.New(problem)
-	}
-	return s.appLogin(device, id, next, local)
+	return problem, nil
 }
 
 // previewPath is the page a preview opens on, as an address below its own origin.

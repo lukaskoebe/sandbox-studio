@@ -70,8 +70,8 @@ func TestCodexUpdateKeepsTheOldVersion(t *testing.T) {
 	a, _ := keptFixture(t)
 	ctx := context.Background()
 	must(t, a.testUpdate(t, "0.162.1", false))
-	if v := installedHarness("codex"); v != "0.162.1" || a.brokenHarness(ctx, "codex", v) != "" {
-		t.Fatalf("installed %q: %s", v, a.brokenHarness(ctx, "codex", v))
+	if v := installedHarness("codex"); v != "0.162.1" || brokenNow(t, a, "codex", v) != "" {
+		t.Fatalf("installed %q: %s", v, brokenNow(t, a, "codex", v))
 	}
 	if _, err := os.Stat(keptDir("codex")); err == nil {
 		t.Fatal("kept a version nobody asked to keep")
@@ -86,12 +86,12 @@ func TestCodexUpdateKeepsTheOldVersion(t *testing.T) {
 	}
 
 	must(t, a.testUpdate(t, "0.6.6", true))
-	if why := a.brokenHarness(ctx, "codex", "0.6.6"); !strings.Contains(why, "no such module") {
+	if why := brokenNow(t, a, "codex", "0.6.6"); !strings.Contains(why, "no such module") {
 		t.Fatalf("a version that doesn't run: %q", why)
 	}
 	must(t, a.restoreHarness(ctx, "codex"))
-	if v := installedHarness("codex"); v != "0.162.1" || a.brokenHarness(ctx, "codex", v) != "" {
-		t.Fatalf("put back %q: %s", v, a.brokenHarness(ctx, "codex", v))
+	if v := installedHarness("codex"); v != "0.162.1" || brokenNow(t, a, "codex", v) != "" {
+		t.Fatalf("put back %q: %s", v, brokenNow(t, a, "codex", v))
 	}
 	if err := a.restoreHarness(ctx, "codex"); err == nil {
 		t.Fatal("put back a version that isn't kept any more")
@@ -102,7 +102,7 @@ func TestCodexUpdateKeepsTheOldVersion(t *testing.T) {
 	if _, err := os.Stat(keptDir("codex")); err == nil || installedHarness("codex") != "0.170.0" {
 		t.Fatalf("after settling: %q", installedHarness("codex"))
 	}
-	if why := a.brokenHarness(ctx, "codex", "0.171.0"); !strings.Contains(why, "not 0.171.0") {
+	if why := brokenNow(t, a, "codex", "0.171.0"); !strings.Contains(why, "not 0.171.0") {
 		t.Fatalf("another version than asked for: %q", why)
 	}
 }
@@ -155,4 +155,13 @@ func TestClaudeComesBack(t *testing.T) {
 	if _, err := os.Stat(keptClaude("2.1.325")); err == nil || claudeHomeVersion() != "2.1.340" {
 		t.Fatalf("after settling: %q", claudeHomeVersion())
 	}
+}
+
+func brokenNow(t *testing.T, a *Agent, harness, version string) string {
+	t.Helper()
+	why, err := a.brokenHarness(context.Background(), harness, version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return why
 }

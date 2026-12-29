@@ -217,6 +217,8 @@ func newFar(t *testing.T) *farStudio {
 		switch {
 		case !f.signedIn(r):
 			w.WriteHeader(http.StatusUnauthorized)
+		case sum == "busy":
+			w.WriteHeader(http.StatusInternalServerError)
 		case sum == "":
 			w.WriteHeader(http.StatusNotFound)
 		default:
