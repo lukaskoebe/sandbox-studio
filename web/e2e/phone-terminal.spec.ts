@@ -75,11 +75,13 @@ test("a held arrow key goes on until the finger leaves", async ({
   const { tm } = await computer(api, env, "Arrows")
   await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
   const term = terminal(page)
-  await term.run("cat -v")
+  await expect(term.rows).toContainText("$")
+  await page.locator(".xterm").filter({ visible: true }).click()
   const { touch } = await finger(page)
   const left = page.getByRole("button", { name: "Arrow left" })
   const presses = async () =>
-    ((await term.rows.textContent()) ?? "").split("^[[D").length - 1
+    // The fake shell shows a key it doesn't know.
+    ((await term.rows.textContent()) ?? "").split("[D").length - 1
 
   await left.tap()
   await expect.poll(presses).toBe(1)
@@ -103,7 +105,8 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
   await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
   const term = terminal(page)
   // The program takes the mouse, as tmux does.
-  await term.run(`printf '\\e[?1000h\\e[?1006h'; echo pick this/word.ts now`)
+  await term.run(`printf '\\e[?1000h\\e[?1006h'`)
+  await term.run("echo pick this/word.ts now")
   const line = term.line("pick this/word.ts now")
   await expect(line).toHaveCount(1)
   // Where a character of the line is.
@@ -214,6 +217,18 @@ test("what another app shares goes to a teammate, a computer's files or its term
   env,
 }, info) => {
   const { name, tm, sb, box } = await computer(api, env, "Share")
+  // The fake computer takes no uploads.
+  const uploads: string[] = []
+  await page.route(/\/sandboxes\/[^/]+\/(files|pastes)\?/, (route) => {
+    const r = route.request()
+    if (r.method() !== "POST") return route.fallback()
+    const url = new URL(r.url())
+    uploads.push(`${url.pathname.split("/").slice(-2).join("/")}${url.search}`)
+    return route.fulfill({
+      status: 201,
+      json: { path: "/tmp/shot-1.png", name: "shot 1.png", size: 70 },
+    })
+  })
   // As the service worker leaves it; the tests' pages have none.
   const share = async () => {
     await page.goto(`/e/${env}`)
@@ -269,9 +284,7 @@ test("what another app shares goes to a teammate, a computer's files or its term
     page.getByText(`Saved shot 1.png in /workspace on ${box}`)
   ).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`computer=${sb}`))
-  await expect(
-    page.getByRole("treeitem", { name: /^shot 1\.png/ })
-  ).toBeVisible()
+  expect(uploads).toEqual([`${sb}/files?path=&name=shot+1.png&conflict=keep`])
 
   await share()
   await page
@@ -279,4 +292,6 @@ test("what another app shares goes to a teammate, a computer's files or its term
     .getByRole("button", { name: box })
     .tap()
   await expect(terminal(page).rows).toContainText("Look at this")
+  await expect(terminal(page).rows).toContainText("/tmp/shot-1.png")
+  expect(uploads.at(-1)).toMatch(new RegExp(`^${sb}/pastes\\?`))
 })

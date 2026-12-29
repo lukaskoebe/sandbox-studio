@@ -1012,8 +1012,10 @@ export function Terminal({
     if (!connected || !active) return
     const shared = takeSharedRef.current?.()
     if (!shared) return
-    if (shared.files.length > 0) void pasteFiles(shared.files)
-    if (shared.text) termRef.current?.paste(shared.text)
+    const files = shared.files.length > 0
+    // The files' paths follow once they are there.
+    if (shared.text) termRef.current?.paste(shared.text + (files ? " " : ""))
+    if (files) void pasteFiles(shared.files)
   }, [connected, active, pasteFiles])
 
   const minCols = minSize?.cols

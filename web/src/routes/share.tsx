@@ -112,7 +112,7 @@ function SharePage() {
   const talks = (teammates.data ?? []).filter((t) => !terminalOnly(t.id))
   const threads = (chats.data ?? [])
     .filter((c) => c.state !== "terminal" && c.state !== "orphaned" && !c.quiet)
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, maxThreads)
   const running = (sandboxes.data ?? []).filter((s) => s.status === "running")
 
