@@ -459,8 +459,7 @@ const machineInstructions = `
 
 ` + "`studio`" + ` in the shell reaches Studio; ` + "`studio --help`" + ` lists every command. Exit 75: it waits for the user's approval, which ` + "`--wait` or `studio wait <id>`" + ` waits for.
 
-- **Browser:** ` + "`studio browser`" + ` drives a browser of yours: open a page (localhost is this sandbox), snapshot it for element refs, click, fill, log in with a vault credential, screenshot. ` + "`studio browser show <url>`" + ` shows the user what you built. Start with ` + "`studio browser --help`" + `.
-- **Programs with windows:** ` + "`studio screen run -- <program>`" + ` shows one on this computer's screen, which the user sees in Studio's Screen tab; you take screenshots, click and type there (` + "`studio screen --help`" + `).
+- **Browser:** ` + "`studio browser`" + ` drives a browser of yours: open a page (localhost is this sandbox), snapshot it for element refs, click, fill, log in with a vault credential, screenshot. ` + "`studio browser show <url>`" + ` shows the user your work. First ` + "`studio browser --help`" + `. Desktop apps: ` + "`studio screen --help`" + `.
 - **Pull requests:** ` + "`studio pr create`, `list`, `read`, `review`, `comment`, `resolve` and `status`" + ` work on the forge; the user approves posts. ` + "`studio git repos`" + ` lists the forges' repositories. ` + "`studio pr checks --wait`" + ` waits for CI, with a failed check's log. ` + "`~/forge`" + ` holds this sandbox's pull requests, their reviews, comments and checks as files, kept fresh.
 - **MCP in scripts:** ` + "`studio mcp <server> <tool>`" + ` runs an MCP tool as a command; ` + "`studio mcp watch`" + ` wakes you when a read tool's answer changes. Exit 9: a rate limit. New servers: ` + "`studio mcp propose`" + `, never a key in the chat.
 - **Your other chats** know nothing of this one: check ` + "`studio chats`" + ` before you message someone or take on an errand.

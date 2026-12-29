@@ -572,6 +572,19 @@ while a turn runs). `GET /api/environments/{env}/jobs?sandboxId=&chatId=&running
 run), and `POST …/jobs/{id}/stop` and `…/restart` stop and restart one. The `jobs` topic of
 `/api/events` announces each change, for a job and for a chat's harness tasks.
 
+## The screen
+
+`studio screen` (prototype) uses the computer's own screen, the one in the **Screen** tab: `run` starts
+a program with windows on it, and the screen if it is off, `screenshot` gives a picture, and `click`,
+`move`, `drag`, `type`, `key`, `scroll` and `wait` act on it. `--shot` after an action waits until the
+picture holds still and takes the next one. The user sees it all live and shares the one pointer.
+
+The guest agent answers these calls itself (`agentproto.MethodScreen`); Studio isn't asked, as the
+agent already controls its computer. It passes them to Selkies' Computer Use at `127.0.0.1` with a
+token it makes at each start, so a web page open in the computer can't use the screen. A picture is
+at most 1600 pixels wide or high; places are pixels of the last whole one, and the guest agent turns
+them into the screen's own.
+
 ## Preview names
 
 `studio preview name <port> <name>` says what runs on a port, such as "Shop" (`--clear` in its

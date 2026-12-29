@@ -279,4 +279,75 @@ test("the screen shows a graphical program", async ({ page }) => {
   report.secondStartSec = (Date.now() - t1) / 1000
   save()
   await post(`${base}/screen/stop`)
+
+  // The agent's side: from an off screen, write a file with an editor through its save dialog.
+  const steps: Record<string, unknown> = {}
+  report.agent = steps
+  const picture = async (name: string) => {
+    const r = await page.request.get(`${base}/files/raw`, {
+      params: { path: "shot.png" },
+    })
+    expect(r.ok(), await r.text()).toBe(true)
+    writeFileSync(`${out}/${name}.png`, await r.body())
+  }
+  /** Runs a studio screen command and gives what it printed; it must succeed. */
+  const studio = async (args: string) => {
+    const key = `s${Object.keys(steps).length}`
+    const t = Date.now()
+    await run(`studio screen ${args}; echo "${key}=$?"`, `${key}=0`, 60_000)
+    steps[args] = Date.now() - t
+    save()
+    return rows.innerText()
+  }
+  const place = async () => {
+    await run(
+      `DISPLAY=:20 xdotool getmouselocation getdisplaygeometry; echo "at=$?"`,
+      "at=0"
+    )
+    const m = (await rows.innerText()).match(/x:(\d+) y:(\d+)[^]*?(\d+) (\d+)/)!
+    return m.slice(1).map(Number)
+  }
+  await terminalTab.click()
+  await run(
+    `sudo apt-get install -y -qq xdotool >/dev/null 2>&1; echo "xdo=$?"`,
+    "xdo=0"
+  )
+  await studio("run -- mousepad")
+  expect(await studio("screenshot -o /workspace/shot.png")).toContain(
+    "1440 x 900"
+  )
+  await picture("6-agent-editor")
+  await studio("click 700 450")
+  expect(await place()).toEqual([700, 450, 1440, 900])
+  await studio(`type "Written by an agent: Grüße @ {screen}"`)
+  await studio("key ctrl+s --shot")
+  await studio("type /workspace/agent.txt")
+  await studio("key Return")
+  await studio("wait 2")
+  await studio("screenshot -o /workspace/shot.png")
+  await picture("7-agent-saved")
+  await run(`cat /workspace/agent.txt; echo "cat=$?"`, "cat=0")
+  await expect(rows).toContainText("Written by an agent: Grüße @ {screen}")
+
+  // In a screen as large as the tab, a picture is smaller than the screen: places still fit.
+  await show()
+  await page.screenshot({ path: `${out}/8-agent-tab.png` })
+  await terminalTab.click()
+  await studio("screenshot -o /workspace/shot.png")
+  await picture("9-agent-large")
+  await studio("click --right 800 400 --shot")
+  const [x, y, sw, sh] = await place()
+  steps.large = [x, y, sw, sh]
+  save()
+  expect(Math.abs(x - (800 * sw) / 1600)).toBeLessThanOrEqual(1)
+  expect(Math.abs(y - (400 * sw) / 1600)).toBeLessThanOrEqual(1)
+  // Only the guest agent has the key to the screen's controls.
+  await run(
+    `curl -s -o /dev/null -w 'use=%{http_code}\\n' -H 'Content-Type: application/json' -d '{"action":"cursor_position"}' http://127.0.0.1:17890/api/computer-use; echo "key=$?"`,
+    "key="
+  )
+  steps.withoutToken = (await rows.innerText()).match(/use=(\d+)/)?.[1]
+  save()
+  expect(steps.withoutToken).toMatch(/^40[13]$/)
+  await studio("stop")
 })
