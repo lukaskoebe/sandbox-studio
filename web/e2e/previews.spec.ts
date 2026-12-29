@@ -581,7 +581,8 @@ test("previews: the panel follows redirects to other ports and offers a tab for 
     await expect
       .poll(() => tab.url())
       .toBe("https://example.com/signin?state=e2e")
-    await tab.close()
+    // The tab stays open: Chromium sometimes hung for a minute closing it.
+    await page.bringToFront()
     await frame.getByRole("link", { name: "Continue here" }).click()
     await expect(frame.getByText("the sign-in page")).toBeVisible()
 

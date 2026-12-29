@@ -121,11 +121,12 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
   const { tm } = await computer(api, env, "Select")
   await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
   const term = terminal(page)
-  // The program takes the mouse, as tmux does.
-  await term.run(`printf '\\e[?1000h\\e[?1006h'`)
   await term.run("echo pick this/word.ts now")
   const line = term.line("pick this/word.ts now")
   await expect(line).toHaveCount(1)
+  // The program takes the mouse from here on, as tmux does.
+  await term.run(`printf '\\e[?1000h\\e[?1006h'`)
+  await expect(term.rows).toContainText(/1006h'\s*agent@/)
   // Where a character of the line is.
   const at = (n: number) =>
     line.evaluate((el, n) => {
