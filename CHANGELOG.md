@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A Codex session you resume by hand can use `studio` and `git push`.** One that began under Codex's own sandbox kept
+  it whenever it was resumed, although new sessions had full access since v0.57.1. Open a new terminal for it.
+
 ## v0.59.0 — 2026-12-30
 
 - **Agents can push tags,** once you approve: the review shows the tag's message and what is new since the last tag.

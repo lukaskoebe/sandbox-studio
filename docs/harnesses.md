@@ -160,8 +160,11 @@ Memory uses them, and so do the [host sleep notes](#host-sleep-notes).
   `~/.codex/config.toml`; the flags of Studio's terminals, as a repository's own
   `.codex/config.toml` ranks above the home's (chats set it per turn); and `/etc/codex/config.toml`
   for a `codex` started by hand where the teammate runs on something else. A template's own
-  `/etc/codex/config.toml` stays. A `codex` typed by hand in a repository that sets `sandbox_mode`
-  still follows the repository.
+  `/etc/codex/config.toml` stays. A session keeps the sandbox it began with when it is resumed,
+  whatever the files say, so the login shell's `codex` is a function that adds
+  `--dangerously-bypass-approvals-and-sandbox` (`codexByHand` in `internal/guest/config.go`), unless
+  the command says something about its sandbox, approvals or profile. `-c sandbox_mode=…` isn't
+  enough there: such a run refuses a session that Codex's background server still holds.
 - `PreToolUse` (`tool-start`) is there only while Studio replaces [em dashes](#em-dashes).
 - Codex's app-server also runs a short titling thread per chat. Its hooks come with
   `transcript_path` null and Codex's own title prompt, so studio-agent answers them neutrally.
