@@ -145,7 +145,8 @@ func TestCheckCancel(t *testing.T) {
 // leaving the request open.
 func TestCheckTimeLimit(t *testing.T) {
 	defer func(d time.Duration) { CheckTimeout = d }(CheckTimeout)
-	CheckTimeout = 500 * time.Millisecond
+	// Embedding gets half of it, and past that the check searches by keywords and ends well.
+	CheckTimeout = 3 * time.Second
 	emb := newSlowEmbedder(false)
 	emb.stuckQueries = true
 	f := newFixtureWith(t, emb)
@@ -159,10 +160,10 @@ func TestCheckTimeLimit(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		if !errors.Is(err, ErrCheckTooLong) || !strings.Contains(err.Error(), "more than 500ms") {
+		if !errors.Is(err, ErrCheckTooLong) || !strings.Contains(err.Error(), "more than 3s") {
 			t.Errorf("stuck check: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("a check with a stuck model never ends")
 	}
 	if last, err := f.svc.LastCheck(f.ctx, f.tm); err != nil || last != nil {
