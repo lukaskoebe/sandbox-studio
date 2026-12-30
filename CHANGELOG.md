@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Sign in to ChatGPT without a code.** ChatGPT refuses the one-time code unless device code login is on in its
+  security settings, and may refuse it even then. The dialog says so now, and **Sign in without a code** signs in
+  the ordinary way: paste the address the browser ends on.
+- **A failed ChatGPT sign-in says why,** in Codex's own words.
+
 ## v0.58.0 — 2026-12-29
 
 - **Share with Studio from your phone.** With Studio installed as an app from Chrome on Android, it is in

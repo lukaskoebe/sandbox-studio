@@ -114,7 +114,12 @@ endpoint, the terminal included, answers 404 for a provider of another environme
   against a live `claude setup-token` rejecting a code.
 - **ChatGPT (`chatgpt_subscription`).** `codex login --device-auth` runs in the login VM, which
   reaches `auth.openai.com`. The dialog shows the page and the one-time code the device login
-  prints. When Codex has written `~/.codex/auth.json`, Studio reads it and stores two things:
+  prints. ChatGPT refuses the code unless device code login is on in the account's security settings,
+  so `?browser=true` on the start runs plain `codex login` instead: its page redirects to the
+  loopback server Codex runs in the VM, which the user's browser can't reach. The user pastes that
+  address, and Studio rebuilds it (`callbackURL`: loopback, Codex's two ports, `/auth/callback`) and
+  calls it with `curl` in the VM. A 400 is an address of another sign-in. A failed sign-in shows
+  Codex's `Error logging in…` line. Not tried yet with a real account. When Codex has written `~/.codex/auth.json`, Studio reads it and stores two things:
   the access token's signature, as the provider's secret bound to `chatgpt.com`, and the whole
   login as a studio-only secret named `PROVIDER_<NAME>_LOGIN`, which no sandbox sees and which
   holds the refresh token.

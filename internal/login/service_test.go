@@ -18,7 +18,7 @@ func TestClaudeSignInStoresTheCapturedToken(t *testing.T) {
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("Open https://claude.ai/oauth/authorize?x=1 and paste the code.", false)
 
-	v, err := e.svc.Start(context.Background(), e.env, p.ID)
+	v, err := e.svc.Start(context.Background(), e.env, p.ID, false)
 	if err != nil || v.State != StateStarting {
 		t.Fatalf("start: %+v, %v", v, err)
 	}
@@ -57,7 +57,7 @@ func TestClaudeSignInOffersPasteWhenNoTokenIsRead(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("Login failed.", true)
-	if _, err := e.svc.Start(context.Background(), e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(context.Background(), e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	got := e.await(t, p.ID)
@@ -79,7 +79,7 @@ func TestPasteTokenEndsTheSignIn(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("waiting", false)
-	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
@@ -108,7 +108,7 @@ func TestCancelEndsTheSignInIdle(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("waiting", false)
-	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
@@ -134,7 +134,7 @@ func TestSignInIsReachedOnlyThroughItsEnvironment(t *testing.T) {
 	}
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("Open https://claude.ai/oauth/authorize?x=1 and paste the code.", false)
-	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
@@ -163,7 +163,7 @@ func TestSignInTimesOut(t *testing.T) {
 	e.svc.Timeout = 60 * time.Millisecond
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("still waiting", false)
-	if _, err := e.svc.Start(context.Background(), e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(context.Background(), e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.await(t, p.ID); got.State != StateFailed || !strings.Contains(got.Message, "timed out") {
@@ -179,7 +179,7 @@ func TestSignInFailsWhenTheVMDoesNotStart(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.vms.failOn = "login-" + p.ID
-	if _, err := e.svc.Start(context.Background(), e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(context.Background(), e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.await(t, p.ID); got.State != StateFailed || !strings.Contains(got.Message, "login VM didn't start") {
@@ -195,7 +195,7 @@ func TestChatGPTSignInStoresTheDeviceLogin(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider(t, "Work", teammates.KindChatGPTSubscription)
 	e.guest.setPane("Open https://auth.openai.com/codex/device and enter ABCD-EFGH", false)
-	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).Code == "ABCD-EFGH" })
@@ -242,16 +242,16 @@ func TestSignInRefusesOtherProvidersAndRunsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.Start(ctx, e.env, key.ID); !errors.Is(err, ErrNotSubscription) {
+	if _, err := e.svc.Start(ctx, e.env, key.ID, false); !errors.Is(err, ErrNotSubscription) {
 		t.Fatalf("an API key provider signed in: %v", err)
 	}
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("waiting", false)
-	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
-	if v, err := e.svc.Start(ctx, e.env, p.ID); err != nil || v.State != StateWaiting {
+	if v, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil || v.State != StateWaiting {
 		t.Fatalf("a second start: %+v, %v", v, err)
 	}
 	if n := countRuns(e.guest, "tmux new-session"); n != 1 {
@@ -291,7 +291,7 @@ func TestSignInEndsWhenItsSessionIsGone(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("waiting", false)
-	if _, err := e.svc.Start(context.Background(), e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(context.Background(), e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
@@ -313,7 +313,7 @@ func TestSendCodeTypesTheCodeIntoTheCLI(t *testing.T) {
 		t.Fatalf("a code without a sign-in: %v", err)
 	}
 	e.guest.setPane("An earlier error.\nPaste code here if prompted >", false)
-	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
@@ -374,5 +374,67 @@ func TestSendCodeTakesATokenAndOnlyClaude(t *testing.T) {
 	c := e.provider(t, "Plus", teammates.KindChatGPTSubscription)
 	if err := e.svc.SendCode(ctx, e.env, c.ID, "ABCD-1234"); !errors.Is(err, ErrNoCode) {
 		t.Fatalf("a ChatGPT code: %v", err)
+	}
+}
+
+// ChatGPT's sign-in without a code: the user pastes the address its page ended on, and Studio
+// hands it to the Codex in the login VM. Asking for the other way replaces the running sign-in.
+func TestChatGPTSignInWithoutACode(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	p := e.provider(t, "Work", teammates.KindChatGPTSubscription)
+	e.guest.setPane("navigate to this URL to authenticate:\n\nhttps://auth.openai.com/oauth/authorize?state=s1", false)
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })
+	const good = "http://127.0.0.1:1455/auth/callback?code=c1&state=s1"
+	if err := e.svc.SendCode(ctx, e.env, p.ID, good); !errors.Is(err, ErrNoCode) {
+		t.Fatalf("an address for a sign-in with a code: %v", err)
+	}
+	if v, err := e.svc.Start(ctx, e.env, p.ID, true); err != nil || !v.Browser {
+		t.Fatalf("the other way: %+v, %v", v, err)
+	}
+	waitFor(t, func() bool { return e.status(p.ID).URL != "" })
+	if n := countRuns(e.guest, "tmux new-session"); n != 2 {
+		t.Fatalf("the CLI started %d times", n)
+	}
+	for _, bad := range []string{"", "abc", "https://evil.example/auth/callback?code=c&state=s", "http://127.0.0.1:7878/auth/callback?code=c&state=s", "http://127.0.0.1:1455/auth/callback"} {
+		if err := e.svc.SendCode(ctx, e.env, p.ID, bad); !errors.Is(err, ErrInvalidCallback) {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	if err := e.svc.SendCode(ctx, e.env, p.ID, "http://localhost:1455/auth/callback?code=c0&state=old"); !errors.Is(err, ErrOldCallback) {
+		t.Fatalf("an old address: %v", err)
+	}
+	if err := e.svc.SendCode(ctx, e.env, p.ID, " localhost:1455/auth/callback?code=c1&scope=openid+email&state=s1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRuns(e.guest, "curl -sS --noproxy * --max-time 60 -o /dev/null -w %{http_code} http://127.0.0.1:1455/auth/callback?code=c1&"); n != 1 {
+		t.Fatalf("Codex got it %d times: %q", n, e.guest.commands())
+	}
+	if !e.status(p.ID).CodeSent {
+		t.Fatal("the view doesn't say it was sent")
+	}
+	e.guest.setFile(".codex/auth.json", authJSON(t, time.Now().Add(time.Hour), "rt"))
+	if got := e.await(t, p.ID); got.State != StateDone {
+		t.Fatalf("end view %+v", got)
+	}
+	c := e.provider(t, "Max", teammates.KindClaudeSubscription)
+	if _, err := e.svc.Start(ctx, e.env, c.ID, true); !errors.Is(err, ErrNoBrowser) {
+		t.Fatalf("Claude in the browser: %v", err)
+	}
+}
+
+// A failed sign-in says why in Codex's own words.
+func TestChatGPTSignInSaysWhyItFailed(t *testing.T) {
+	e := newTestEnv(t)
+	p := e.provider(t, "Work", teammates.KindChatGPTSubscription)
+	e.guest.setPane("Error logging in with device code: device auth timed out after 15 minutes\n\nPane is dead", true)
+	if _, err := e.svc.Start(context.Background(), e.env, p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.await(t, p.ID); got.State != StateFailed || !strings.HasSuffix(got.Message, "Codex says: device auth timed out after 15 minutes") {
+		t.Fatalf("view %+v", got)
 	}
 }

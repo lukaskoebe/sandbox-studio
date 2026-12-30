@@ -2598,7 +2598,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Types the code from Claude's sign-in page into the running sign-in's terminal and presses Enter, so the user needn't paste it into the terminal. Claude Code then prints its token, which Studio stores; poll the sign-in. A Claude Code token is stored as pasted. */
+        /** @description Types the code from Claude's sign-in page into the running sign-in's terminal and presses Enter, so the user needn't paste it into the terminal. Claude Code then prints its token, which Studio stores; poll the sign-in. A Claude Code token is stored as pasted. For a ChatGPT sign-in in the browser it takes the address the page ended on and hands it to Codex. */
         post: operations["sendProviderLoginCode"];
         delete?: never;
         options?: never;
@@ -10885,6 +10885,8 @@ export interface components {
             userScopes?: string;
         };
         LoginView: {
+            /** @description A ChatGPT sign-in in the browser, without a code: the address its page ends on goes to the code endpoint */
+            browser: boolean;
             /** @description The one-time code of ChatGPT's device sign-in */
             code?: string;
             /** @description Claude Code printed an error after the last code; the terminal shows it */
@@ -13973,7 +13975,7 @@ export interface components {
             username?: string;
         };
         SendCodeInBody: {
-            /** @description The code Claude's sign-in page shows after the user authorized, or a Claude Code token */
+            /** @description The code Claude's sign-in page shows after the user authorized, or a Claude Code token; for a ChatGPT sign-in in the browser, the address its page ended on */
             code: string;
         };
         Session: {
@@ -22166,7 +22168,10 @@ export interface operations {
     };
     startProviderLogin: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description ChatGPT only: sign in without a one-time code. The page ends on an address that doesn't load; send that address as the code */
+                browser?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Environment ID */

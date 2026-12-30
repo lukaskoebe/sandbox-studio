@@ -190,6 +190,11 @@ func (g *fakeGuest) Run(ctx context.Context, id string, req agentproto.RunReques
 			return agentproto.RunResult{Stdout: "1\n"}, nil
 		}
 		return agentproto.RunResult{Stdout: "0\n"}, nil
+	case req.Args[0] == "curl":
+		if strings.Contains(line, "state=old") {
+			return agentproto.RunResult{Stdout: "400"}, nil
+		}
+		return agentproto.RunResult{Stdout: "302"}, nil
 	case req.Args[0] == "claude" || req.Args[0] == "codex":
 		g.calls = append(g.calls, req)
 		return g.cli, g.clErr

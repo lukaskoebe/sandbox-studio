@@ -19,15 +19,20 @@ type LoginView login.View
 // registerLogins adds the sign-ins of subscription providers (docs/teammates.md, subscription
 // logins). A sign-in runs in a system VM and is polled here; its terminal is attached below.
 func (s *Server) registerLogins(api huma.API) {
+	type startLoginIn struct {
+		Env     string `path:"env" doc:"Environment ID"`
+		ID      string `path:"id" doc:"Provider ID"`
+		Browser bool   `query:"browser" doc:"ChatGPT only: sign in without a one-time code. The page ends on an address that doesn't load; send that address as the code"`
+	}
 	huma.Register(api, huma.Operation{
 		OperationID: "startProviderLogin", Method: http.MethodPost, Path: "/api/environments/{env}/providers/{id}/login", Tags: []string{"providers"},
 		DefaultStatus: http.StatusAccepted,
 		Description:   "Starts the sign-in of a subscription provider. Its CLI runs in a system VM, the user finishes in their browser, and Studio stores the result as the provider's login. Poll the status, or attach the terminal, which the dialog shows.",
-	}, func(ctx context.Context, in *providerPath) (*struct{ Body LoginView }, error) {
+	}, func(ctx context.Context, in *startLoginIn) (*struct{ Body LoginView }, error) {
 		if err := s.checkLogins(ctx, in.Env); err != nil {
 			return nil, err
 		}
-		v, err := s.Login.Start(ctx, in.Env, in.ID)
+		v, err := s.Login.Start(ctx, in.Env, in.ID, in.Browser)
 		if err != nil {
 			return nil, loginError(err)
 		}
@@ -70,12 +75,12 @@ func (s *Server) registerLogins(api huma.API) {
 		Env  string `path:"env" doc:"Environment ID"`
 		ID   string `path:"id" doc:"Provider ID"`
 		Body struct {
-			Code string `json:"code" minLength:"1" maxLength:"2048" doc:"The code Claude's sign-in page shows after the user authorized, or a Claude Code token"`
+			Code string `json:"code" minLength:"1" maxLength:"2048" doc:"The code Claude's sign-in page shows after the user authorized, or a Claude Code token; for a ChatGPT sign-in in the browser, the address its page ended on"`
 		}
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "sendProviderLoginCode", Method: http.MethodPost, Path: "/api/environments/{env}/providers/{id}/login/code", Tags: []string{"providers"},
-		Description: "Types the code from Claude's sign-in page into the running sign-in's terminal and presses Enter, so the user needn't paste it into the terminal. Claude Code then prints its token, which Studio stores; poll the sign-in. A Claude Code token is stored as pasted.",
+		Description: "Types the code from Claude's sign-in page into the running sign-in's terminal and presses Enter, so the user needn't paste it into the terminal. Claude Code then prints its token, which Studio stores; poll the sign-in. A Claude Code token is stored as pasted. For a ChatGPT sign-in in the browser it takes the address the page ended on and hands it to Codex.",
 	}, func(ctx context.Context, in *sendCodeIn) (*struct{ Body LoginView }, error) {
 		if err := s.checkLogins(ctx, in.Env); err != nil {
 			return nil, err
@@ -122,7 +127,8 @@ func loginError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, login.ErrNotSubscription), errors.Is(err, login.ErrNoPaste), errors.Is(err, login.ErrInvalidToken),
-		errors.Is(err, login.ErrNoCode), errors.Is(err, login.ErrInvalidCode):
+		errors.Is(err, login.ErrNoCode), errors.Is(err, login.ErrInvalidCode),
+		errors.Is(err, login.ErrNoBrowser), errors.Is(err, login.ErrInvalidCallback), errors.Is(err, login.ErrOldCallback):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, login.ErrNoLogin):
 		return huma.Error409Conflict(err.Error())

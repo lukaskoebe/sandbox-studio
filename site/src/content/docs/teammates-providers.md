@@ -135,6 +135,8 @@ A Claude subscription added before this, whose sign-in Studio holds, keeps worki
 
 A ChatGPT Plus/Pro subscription signs in from the provider dialog: Studio runs Codex's own login in a short-lived VM and keeps the sign-in on the host; computers get placeholders only. Open the sign-in page, enter the code the dialog shows, and sign in. Studio notices when you're done; there is nothing to paste back.
 
+ChatGPT takes that code only if device code login is on in its security settings; in a workspace, an admin allows it. If the page asks you to turn it on, or shows no field for the code, choose **Sign in without a code**. Sign in as usual. The browser then ends on a page that doesn't load, whose address starts with `127.0.0.1` or `localhost`: copy that address and paste it into the dialog.
+
 A teammate whose provider still needs its sign-in or key can't start agents. Its **Sign-in needed** or **Key required** badge, next to its name, opens that provider's dialog; its settings offer **Sign in…** (or **Add key…**) under **Provider**; and a message it can't start a thread for says why, with **Fix it in AI providers**.
 
 ### Logins on this machine
