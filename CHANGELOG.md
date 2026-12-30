@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.59.1 — 2026-12-30
 
 - **Links in a terminal open again when you tap them on a phone,** as in Codex. An address that a program breaks over
   several lines is whole, too: Studio shows it and asks before it opens.
