@@ -541,6 +541,9 @@ A terminal takes fingers and a phone's keyboard by itself, as xterm.js does neit
   with a code of their own stay xterm's.
 - `lib/terminal-select.ts` and `components/terminal-selection.tsx`: a long press selects a word, with
   a handle at each end and a bar to copy. On a blank it opens the terminal's menu.
+- `lib/touch-links.ts`: a tap opens the web address under it. xterm.js finds links as a mouse moves,
+  so a tap could meet what stood there before. An address broken over rows is put together, and
+  offered rather than opened, as where it ends is a guess.
 - `lib/socket-check.ts`: a phone cuts the sockets of a page it put away without telling it. Back in
   view, the page's socket and the terminals' are sent `{"type":"ping"}`, and one that doesn't answer in
   time is replaced.

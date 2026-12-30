@@ -569,9 +569,11 @@ export function Terminal({
         )
       },
     })
+    const offerPage = (url: URL) =>
+      setAsked((a) => ({ url, key: (a?.key ?? 0) + 1 }))
     term.parser.registerOscHandler(openURLOsc, (data) => {
       const page = askedPage(data)
-      if (page) setAsked((a) => ({ url: page, key: (a?.key ?? 0) + 1 }))
+      if (page) offerPage(page)
       return true
     })
     // From the page's own events, not xterm's onData, which also carries the terminal's answers
@@ -913,7 +915,14 @@ export function Terminal({
     }
     const touchUp = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return
-      if (e.isPrimary) fingers.up()
+      if (e.isPrimary) {
+        // xterm looks a link up as the mouse moves over it, and a finger doesn't: a tap may find
+        // the one that stood there before.
+        const link = fingers.tapped(e.clientX, e.clientY)
+        fingers.up()
+        if (link?.joined) offerPage(new URL(link.url))
+        else if (link) openLink(link.url)
+      }
       touch.up(e.pointerId, e.timeStamp)
       const { clientX, clientY } = e
       const glide = (now: number) => {

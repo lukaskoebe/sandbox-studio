@@ -272,6 +272,74 @@ test("a selection stays when the program, the browser or the keyboard gets in it
   await expect(bar).toBeHidden()
 })
 
+test("a tapped address opens, whole also when the program broke it over rows", async ({
+  page,
+  api,
+  env,
+  context,
+}) => {
+  await context.route("https://links.example/**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "<p>there</p>" })
+  )
+  const { tm } = await computer(api, env, "Links")
+  let socket: WebSocketRoute | undefined
+  await page.routeWebSocket(/\/attach\?/, (ws) => {
+    socket = ws
+    ws.connectToServer()
+  })
+  await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
+  const term = terminal(page)
+  await expect(term.rows).toContainText("$")
+  // As Codex does: it follows the mouse's every move and draws the screen itself.
+  const draw = (text: string) =>
+    socket!.send(Buffer.from(`\x1b[?1003h\x1b[?1006h\x1b[H\x1b[2J${text}`))
+  draw("nothing here yet\r\n")
+  const line = page.locator(".xterm-rows:visible > div").first()
+  await expect(line).toContainText("nothing here yet")
+  const { touch } = await finger(page)
+  const tap = async (row: number, column: number) => {
+    const b = (await page
+      .locator(".xterm-rows:visible > div")
+      .nth(row)
+      .boundingBox())!
+    await touch("touchStart", { x: b.x + column * 8, y: b.y + b.height / 2 })
+    await touch("touchEnd")
+  }
+  // The same row was tapped before the link stood there.
+  await tap(0, 2)
+  draw("see https://links.example/one now\r\n")
+  await expect(line).toContainText("links.example/one")
+  const popup = page.waitForEvent("popup")
+  await tap(0, 12)
+  const one = await popup
+  await expect(one).toHaveURL("https://links.example/one")
+  await one.close()
+  await page.bringToFront()
+
+  // The screen's width decides where a program breaks the address.
+  const cols = await line.evaluate((el) => {
+    const cell = document.createRange()
+    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
+    cell.setStart(text, 0)
+    cell.setEnd(text, 1)
+    return Math.floor(
+      el.getBoundingClientRect().width / cell.getBoundingClientRect().width
+    )
+  })
+  const url = `https://links.example/${"long-path/".repeat(8)}end`
+  const wide = cols - 4
+  const parts = url.match(new RegExp(`.{1,${wide}}`, "g"))!
+  expect(parts.length).toBeGreaterThan(1)
+  draw(parts.map((p) => `  ${p}`).join("\r\n") + "\r\n")
+  await expect(line).toContainText("links.example/long-path")
+  await tap(1, 5)
+  const offer = page.getByRole("group", { name: "Open a page" })
+  await expect(offer).toContainText("links.example")
+  const second = page.waitForEvent("popup")
+  await offer.getByRole("button", { name: "Open", exact: true }).tap()
+  await expect(await second).toHaveURL(url)
+})
+
 test("a terminal whose connection went silent while the page was away connects again", async ({
   page,
   api,

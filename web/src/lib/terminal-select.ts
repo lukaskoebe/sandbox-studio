@@ -1,4 +1,5 @@
 import type { Terminal as XTerm } from "@xterm/xterm"
+import { urlAt } from "./touch-links"
 import { ordered, span, stretched, wordAt, type Cell } from "./touch-select"
 
 /** A finger rests this long to select, a little before the browser's own menu would open. */
@@ -39,6 +40,8 @@ export class FingerSelection {
   private quietUntil = 0
   /** The finger that is down rested on a blank, which opened the menu. */
   private rested = false
+  /** The finger that is down neither moved nor rested yet, and ended no selection. */
+  private tapping = false
   /** xterm dropped the selection just now, and it was put back. */
   private dropped = false
   private readonly sub: { dispose: () => void }
@@ -89,15 +92,30 @@ export class FingerSelection {
     return this.dragging || performance.now() < this.quietUntil
   }
 
+  /**
+   * The web address the finger that is about to leave taps, or undefined when it selected, rested
+   * or moved. The browser's own click is for nobody then: the program would open it a second time.
+   */
+  tapped(x: number, y: number): { url: string; joined: boolean } | undefined {
+    if (!this.tapping || Math.hypot(x - this.at.x, y - this.at.y) >= still)
+      return undefined
+    const cell = this.cellAt(x, y)
+    const link = cell && urlAt((n) => this.cells(n), cell, this.term.cols)
+    if (link) this.hush()
+    return link
+  }
+
   /** A finger landed. blank is called when it rests where there is no word. */
   down(x: number, y: number, blank: () => void) {
     clearTimeout(this.timer)
     this.at = { x, y }
+    this.tapping = !this.range
     if (this.range) {
       this.clear()
       this.hush()
     }
     this.timer = setTimeout(() => {
+      this.tapping = false
       const cell = this.cellAt(x, y)
       const word = cell && this.wordAt(cell)
       if (!word) {
@@ -114,8 +132,10 @@ export class FingerSelection {
     if (this.word) {
       const cell = this.cellAt(x, y)
       if (cell) this.show(stretched(...this.word, cell))
-    } else if (Math.hypot(x - this.at.x, y - this.at.y) >= still)
+    } else if (Math.hypot(x - this.at.x, y - this.at.y) >= still) {
+      this.tapping = false
       clearTimeout(this.timer)
+    }
   }
 
   up() {
@@ -123,6 +143,7 @@ export class FingerSelection {
     if (this.word || this.rested) this.hush()
     this.word = undefined
     this.rested = false
+    this.tapping = false
   }
 
   /** Moves one end to the cell at x, y, and says which end that is now: they may pass each other. */
@@ -178,14 +199,21 @@ export class FingerSelection {
     }
   }
 
-  private wordAt({ x, y }: Cell): [Cell, Cell] | undefined {
+  /** A row's cells: "" for the second half of a wide character. */
+  private cells(y: number): string[] | undefined {
     const row = this.term.buffer.active.getLine(y)
-    if (!row) return undefined
-    const cells = Array.from({ length: row.length }, (_, i) => {
-      const cell = row.getCell(i)
-      return !cell || cell.getWidth() === 0 ? "" : cell.getChars() || " "
-    })
-    const word = wordAt(cells, x)
+    return (
+      row &&
+      Array.from({ length: row.length }, (_, i) => {
+        const cell = row.getCell(i)
+        return !cell || cell.getWidth() === 0 ? "" : cell.getChars() || " "
+      })
+    )
+  }
+
+  private wordAt({ x, y }: Cell): [Cell, Cell] | undefined {
+    const cells = this.cells(y)
+    const word = cells && wordAt(cells, x)
     return (
       word && [
         { x: word[0], y },
