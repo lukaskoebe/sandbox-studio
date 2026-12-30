@@ -211,15 +211,19 @@ test("a selection stays when the program, the browser or the keyboard gets in it
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   const { tm } = await computer(api, env, "Keep")
+  let socket: WebSocketRoute | undefined
+  await page.routeWebSocket(/\/attach\?/, (ws) => {
+    socket = ws
+    ws.connectToServer()
+  })
   await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
   const term = terminal(page)
   await term.run("echo keep-this-word")
   const line = term.line("keep-this-word")
   await expect(line).toHaveCount(1)
-  // The program follows the mouse's every move, and asks for it again later on.
-  await term.run(
-    `printf '\\e[?1003h\\e[?1006h'; (sleep 4; printf '\\e[?1003h'; echo asked-again) &`
-  )
+  // The program follows the mouse's every move.
+  await term.run(`printf '\\e[?1003h\\e[?1006h'`)
+  await expect(term.rows).toContainText(/1006h'\s*agent@/)
   const box = (await line.boundingBox())!
   const at = { x: box.x + 30, y: box.y + box.height / 2 }
   const { touch } = await finger(page)
@@ -239,7 +243,9 @@ test("a selection stays when the program, the browser or the keyboard gets in it
   }, at)
   await touch("touchEnd")
   await expect(bar).toBeVisible()
-  await expect(term.rows).toContainText(/asked-again\s/)
+  // It asks for the mouse again, and writes on.
+  socket!.send(Buffer.from("\x1b[?1003h\x1b[?1006hasked-again"))
+  await expect(term.rows).toContainText("asked-again")
   await expect(bar).toBeVisible()
   // The keyboard takes a part of the screen.
   const size = page.viewportSize()!

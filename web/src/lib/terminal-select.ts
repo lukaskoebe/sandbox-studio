@@ -17,8 +17,9 @@ export type Selected = {
 
 export type SelectEnd = "start" | "end"
 
-/** What xterm sends a program for the mouse, which it takes for typing. */
-const mouseReport = /^\x1b\[(?:<[\d;]+[Mm]|M)/
+/** Whether data is what xterm sends a program for the mouse, which it takes for typing. */
+const mouseReport = (data: string) =>
+  data.startsWith("\x1b[<") || data.startsWith("\x1b[M")
 
 /**
  * Selecting in a terminal with fingers, which xterm.js doesn't do: a long press takes the word
@@ -72,7 +73,7 @@ export class FingerSelection {
    * before a program's answers, such as where its cursor is.
    */
   typed(data: string) {
-    if (this.dropped && !mouseReport.test(data)) this.clear()
+    if (this.dropped && !mouseReport(data)) this.clear()
   }
 
   /** Whether the finger that is down selects, so it doesn't scroll. */
