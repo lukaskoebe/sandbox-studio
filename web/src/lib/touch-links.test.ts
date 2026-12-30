@@ -2,12 +2,10 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { urlAt } from "./touch-links.ts"
 
-const at = (rows: string[], x: number, y: number, cols = 30) =>
-  urlAt(
-    (n) => (rows[n] === undefined ? undefined : [...rows[n]]),
-    { x, y },
-    cols
-  )
+const at = (rows: string[], x: number, y: number, cols = 30) => {
+  const lines = new Map(rows.map((r, n) => [n, [...r]]))
+  return urlAt((n) => lines.get(n), { x, y }, cols)
+}
 
 test("the address under a finger, without what ends the sentence", () => {
   const rows = ["see https://a.dev/x?y=1. Then"]
