@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.59.0 — 2026-12-30
 
 - **Agents can push tags,** once you approve: the review shows the tag's message and what is new since the last tag.
   Tags on the forge are never moved or deleted.
