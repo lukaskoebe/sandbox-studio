@@ -119,7 +119,19 @@ export function ProviderLogin({
         (claude ? (
           <ClaudeSteps env={env} provider={provider} login={login} />
         ) : (
-          <ChatGPTSteps login={login} />
+          <ChatGPTSteps
+            // A sign-in of the other kind starts with its own, empty field.
+            key={String(login?.browser)}
+            env={env}
+            provider={provider}
+            login={login}
+            switching={start.isPending}
+            onSwitch={(browser) =>
+              start.mutate({
+                params: { ...path.params, query: { browser } },
+              })
+            }
+          />
         ))}
 
       {state === "waiting" && (
@@ -172,6 +184,26 @@ export function ProviderLogin({
 
       {state === "failed" && login?.message && (
         <FieldError>{login.message}</FieldError>
+      )}
+
+      {state === "failed" && !claude && (
+        <p className="text-xs/relaxed text-muted-foreground">
+          If ChatGPT refused the code, turn on device code login in ChatGPT's
+          security settings, or{" "}
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-foreground"
+            disabled={start.isPending}
+            onClick={() =>
+              start.mutate({
+                params: { ...path.params, query: { browser: true } },
+              })
+            }
+          >
+            sign in without a code
+          </button>
+          .
+        </p>
       )}
 
       <div className="flex flex-wrap gap-2">
@@ -416,40 +448,186 @@ function ClaudeSteps({
   )
 }
 
-/** ChatGPT's device sign-in: open the page and enter the code Studio shows there. */
-function ChatGPTSteps({ login }: { login?: Login }) {
+/**
+ * ChatGPT's sign-in. Usually the page takes a code Studio shows. ChatGPT refuses such codes unless
+ * the account's security settings allow them, so there is a way without one: the page then ends on
+ * an address of the user's own computer that doesn't load, and Studio hands that address to Codex.
+ */
+function ChatGPTSteps({
+  env,
+  provider,
+  login,
+  switching,
+  onSwitch,
+}: {
+  env: string
+  provider: Provider
+  login?: Login
+  switching: boolean
+  onSwitch: (browser: boolean) => void
+}) {
+  const other = (browser: boolean, label: string) => (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      className="w-fit"
+      disabled={switching}
+      onClick={() => onSwitch(browser)}
+    >
+      {switching && <Spinner />}
+      {label}
+    </Button>
+  )
+  if (login?.browser)
+    return (
+      <div className="grid gap-3">
+        <ol className="grid gap-3" aria-label="Sign-in steps">
+          <Step n={1} title="Open the sign-in page">
+            <OpenPage url={login.url} />
+          </Step>
+          <Step n={2} title="Sign in with your ChatGPT account">
+            <p>
+              The browser then ends on a page that doesn't load. That is
+              expected: its address starts with 127.0.0.1 or localhost.
+            </p>
+          </Step>
+          <Step n={3} title="Paste that page's address here">
+            <CallbackField
+              env={env}
+              provider={provider}
+              sent={login.codeSent}
+            />
+          </Step>
+        </ol>
+        {other(false, "Use a code instead")}
+      </div>
+    )
   return (
-    <ol className="grid gap-3" aria-label="Sign-in steps">
-      <Step n={1} title="Open the sign-in page">
-        <OpenPage url={login?.url} />
-      </Step>
-      <Step n={2} title="Enter this code on the page">
-        {login?.code ? (
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-lg tracking-widest text-foreground">
-              {login.code}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              title="Copy code"
-              aria-label="Copy code"
-              onClick={() => copy(login.code!, "Code copied")}
-            >
-              <CopyIcon />
-            </Button>
-          </div>
-        ) : (
-          <p className="flex items-center gap-2">
-            <Spinner /> Waiting for the code…
+    <div className="grid gap-3">
+      <ol className="grid gap-3" aria-label="Sign-in steps">
+        <Step n={1} title="Open the sign-in page">
+          <OpenPage url={login?.url} />
+        </Step>
+        <Step n={2} title="Enter this code on the page">
+          {login?.code ? (
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-lg tracking-widest text-foreground">
+                {login.code}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title="Copy code"
+                aria-label="Copy code"
+                onClick={() => copy(login.code!, "Code copied")}
+              >
+                <CopyIcon />
+              </Button>
+            </div>
+          ) : (
+            <p className="flex items-center gap-2">
+              <Spinner /> Waiting for the code…
+            </p>
+          )}
+        </Step>
+        <Step n={3} title="Sign in with your ChatGPT account">
+          <p>
+            Studio notices when you're done. There is nothing to paste back.
           </p>
-        )}
-      </Step>
-      <Step n={3} title="Sign in with your ChatGPT account">
-        <p>Studio notices when you're done. There is nothing to paste back.</p>
-      </Step>
-    </ol>
+        </Step>
+      </ol>
+      <div className="grid gap-2 border-t pt-3 text-xs/relaxed text-muted-foreground">
+        <p>
+          ChatGPT takes a code only if device code login is on in its security
+          settings. If the page asks you to turn it on, or shows no field for
+          the code, sign in without one.
+        </p>
+        {other(true, "Sign in without a code")}
+      </div>
+    </div>
+  )
+}
+
+/** Takes the address a ChatGPT sign-in ended on. */
+function CallbackField({
+  env,
+  provider,
+  sent,
+}: {
+  env: string
+  provider: Provider
+  sent: boolean
+}) {
+  const queryClient = useQueryClient()
+  const [address, setAddress] = useState("")
+  const [error, setError] = useState<string>()
+  const send = $api.useMutation(
+    "post",
+    "/api/environments/{env}/providers/{id}/login/code",
+    {
+      onSuccess: () => {
+        setAddress("")
+        setError(undefined)
+      },
+      onError: (err) => setError(errorMessage(err)),
+      onSettled: () =>
+        queryClient.invalidateQueries({ queryKey: ["get", loginPath] }),
+    }
+  )
+  const submit = () => {
+    const code = address.trim()
+    if (!code || send.isPending) return
+    setError(undefined)
+    send.mutate({
+      params: { path: { env, id: provider.id } },
+      body: { code },
+    })
+  }
+  return (
+    <div className="grid gap-1.5">
+      <FieldLabel htmlFor="login-address" className="sr-only">
+        Address the sign-in ended on
+      </FieldLabel>
+      {/* Not a form: the sign-in sits inside the provider dialog's form. */}
+      <div className="flex gap-1.5">
+        <Input
+          id="login-address"
+          className="font-mono"
+          autoComplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          spellCheck={false}
+          placeholder="http://127.0.0.1:1455/auth/callback?…"
+          value={address}
+          aria-invalid={!!error}
+          onChange={(e) => setAddress(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return
+            e.preventDefault()
+            submit()
+          }}
+        />
+        <Button
+          type="button"
+          disabled={!address.trim() || send.isPending}
+          onClick={submit}
+        >
+          {send.isPending && <Spinner />}
+          Submit
+        </Button>
+      </div>
+      {error ? (
+        <FieldError>{error}</FieldError>
+      ) : sent ? (
+        <p className="flex items-center gap-2">
+          <Spinner /> Address sent. Waiting for Codex to finish…
+        </p>
+      ) : (
+        <p>Copy it from the address bar. Studio passes it to Codex.</p>
+      )}
+    </div>
   )
 }
 

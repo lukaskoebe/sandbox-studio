@@ -12026,6 +12026,10 @@
       "LoginView": {
         "additionalProperties": false,
         "properties": {
+          "browser": {
+            "description": "A ChatGPT sign-in in the browser, without a code: the address its page ends on goes to the code endpoint",
+            "type": "boolean"
+          },
           "code": {
             "description": "The one-time code of ChatGPT's device sign-in",
             "type": "string"
@@ -12062,6 +12066,7 @@
         },
         "required": [
           "state",
+          "browser",
           "paste",
           "codeSent",
           "codeRejected"
@@ -20813,7 +20818,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "The code Claude's sign-in page shows after the user authorized, or a Claude Code token",
+            "description": "The code Claude's sign-in page shows after the user authorized, or a Claude Code token; for a ChatGPT sign-in in the browser, the address its page ended on",
             "maxLength": 2048,
             "minLength": 1,
             "type": "string"
@@ -36525,6 +36530,16 @@
               "description": "Provider ID",
               "type": "string"
             }
+          },
+          {
+            "description": "ChatGPT only: sign in without a one-time code. The page ends on an address that doesn't load; send that address as the code",
+            "explode": false,
+            "in": "query",
+            "name": "browser",
+            "schema": {
+              "description": "ChatGPT only: sign in without a one-time code. The page ends on an address that doesn't load; send that address as the code",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -36557,7 +36572,7 @@
     },
     "/api/environments/{env}/providers/{id}/login/code": {
       "post": {
-        "description": "Types the code from Claude's sign-in page into the running sign-in's terminal and presses Enter, so the user needn't paste it into the terminal. Claude Code then prints its token, which Studio stores; poll the sign-in. A Claude Code token is stored as pasted.",
+        "description": "Types the code from Claude's sign-in page into the running sign-in's terminal and presses Enter, so the user needn't paste it into the terminal. Claude Code then prints its token, which Studio stores; poll the sign-in. A Claude Code token is stored as pasted. For a ChatGPT sign-in in the browser it takes the address the page ended on and hands it to Codex.",
         "operationId": "sendProviderLoginCode",
         "parameters": [
           {

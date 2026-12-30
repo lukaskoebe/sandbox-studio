@@ -24,6 +24,9 @@ var (
 	ErrInvalidToken    = errors.New("that is not a Claude Code token: it starts with sk-ant-oat")
 	ErrNoLogin         = errors.New("no sign-in is running for this provider")
 	ErrNoCode          = errors.New("only a Claude sign-in takes a code; a ChatGPT code is entered on the sign-in page")
+	ErrNoBrowser       = errors.New("only a ChatGPT sign-in has a browser sign-in")
+	ErrInvalidCallback = errors.New("that is not the address the sign-in ended on: it starts with http://127.0.0.1 or http://localhost and has /auth/callback in it")
+	ErrOldCallback     = errors.New("that address belongs to another sign-in: open the sign-in page again from here, and paste the address it ends on")
 	ErrInvalidCode     = errors.New("that is not a sign-in code: paste the code from the sign-in page, on one line")
 )
 
@@ -53,6 +56,9 @@ type View struct {
 	URL     string `json:"url,omitempty" doc:"The page the user opens to finish the sign-in"`
 	Code    string `json:"code,omitempty" doc:"The one-time code of ChatGPT's device sign-in"`
 	Message string `json:"message,omitempty"`
+	// Browser is set for a ChatGPT sign-in without a code: the page ends on an address of the
+	// user's own computer, where nothing answers, and the user pastes that address.
+	Browser bool `json:"browser" doc:"A ChatGPT sign-in in the browser, without a code: the address its page ends on goes to the code endpoint"`
 	// Paste is set when the user can paste a Claude Code token instead, because Studio couldn't
 	// read the token from the terminal.
 	Paste bool `json:"paste"`
@@ -171,6 +177,7 @@ func (s *Service) background() context.Context {
 // attempt is one sign-in of a provider. Its fields change while it runs, under mu.
 type attempt struct {
 	provider store.Provider
+	browser  bool // a ChatGPT sign-in in the browser, without a device code
 	cancel   context.CancelFunc
 	done     chan struct{}
 
@@ -189,7 +196,7 @@ type attempt struct {
 func (a *attempt) view() View {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return View{State: a.state, URL: a.url, Code: a.code, Message: a.message, Paste: a.paste,
+	return View{State: a.state, URL: a.url, Code: a.code, Message: a.message, Paste: a.paste, Browser: a.browser,
 		CodeSent: a.codeSent, CodeRejected: a.codeRejected}
 }
 
@@ -216,9 +223,14 @@ func loginKind(p store.Provider) string {
 }
 
 // cliCommand is the command the sign-in runs in the login VM. verify (S8): the subcommands and
-// flags of the pinned CLIs; the device flow prints a page and a code the user enters.
-func cliCommand(p store.Provider) string {
+// flags of the pinned CLIs; the device flow prints a page and a code the user enters. ChatGPT takes
+// such a code only when the account's security settings allow it, so browser runs Codex's other
+// sign-in: its page ends on a server Codex runs on the loopback, which SendCallback calls.
+func cliCommand(p store.Provider, browser bool) string {
 	if p.Kind == teammates.KindChatGPTSubscription {
+		if browser {
+			return "codex login"
+		}
 		return "codex login --device-auth"
 	}
 	return "claude setup-token"
@@ -238,11 +250,22 @@ func (s *Service) subscription(ctx context.Context, envID, id string) (store.Pro
 
 // Start begins the sign-in of a subscription provider and returns at once: the login VM boots,
 // the vendor's CLI runs in it, and the sign-in completes in the background. A sign-in that is
-// running already is returned as it is.
-func (s *Service) Start(ctx context.Context, envID, providerID string) (View, error) {
+// running already is returned as it is. browser asks for ChatGPT's sign-in without a code, and
+// replaces a running one with a code, as the other way round.
+func (s *Service) Start(ctx context.Context, envID, providerID string, browser bool) (View, error) {
 	p, err := s.subscription(ctx, envID, providerID)
 	if err != nil {
 		return View{}, err
+	}
+	if browser && p.Kind != teammates.KindChatGPTSubscription {
+		return View{}, ErrNoBrowser
+	}
+	if a, err := s.attemptIn(envID, providerID); err != nil {
+		return View{}, err
+	} else if a != nil && a.running() && a.browser != browser {
+		if err := s.Cancel(ctx, envID, providerID); err != nil {
+			return View{}, err
+		}
 	}
 	// background takes the lock itself, so it is read before the lock is held here.
 	bg := s.background()
@@ -252,7 +275,7 @@ func (s *Service) Start(ctx context.Context, envID, providerID string) (View, er
 		return a.view(), nil
 	}
 	runCtx, cancel := context.WithTimeout(bg, s.timeout())
-	a := &attempt{provider: p, state: StateStarting, cancel: cancel, done: make(chan struct{})}
+	a := &attempt{provider: p, browser: browser, state: StateStarting, cancel: cancel, done: make(chan struct{})}
 	s.attempts[providerID] = a
 	s.mu.Unlock()
 	// The view is taken before the run starts, which may move past starting at once.
@@ -371,6 +394,9 @@ func (s *Service) SendCode(ctx context.Context, envID, providerID, code string) 
 	if err != nil {
 		return err
 	}
+	if p.Kind == teammates.KindChatGPTSubscription {
+		return s.sendCallback(ctx, envID, providerID, code)
+	}
 	if p.Kind != teammates.KindClaudeSubscription {
 		return ErrNoCode
 	}
@@ -417,6 +443,49 @@ func (s *Service) SendCode(ctx context.Context, envID, providerID, code string) 
 	return nil
 }
 
+// sendCallback hands the address a ChatGPT sign-in's page ended on to the Codex that waits for it
+// in the login VM. The user's browser can't reach that Codex, so the page didn't load there.
+func (s *Service) sendCallback(ctx context.Context, envID, providerID, address string) error {
+	a, err := s.attemptIn(envID, providerID)
+	if err != nil {
+		return err
+	}
+	if a != nil && !a.browser {
+		return ErrNoCode
+	}
+	var id string
+	if a != nil {
+		a.mu.Lock()
+		if a.state == StateWaiting {
+			id = a.sandboxID
+		}
+		a.mu.Unlock()
+	}
+	if id == "" {
+		return ErrNoLogin
+	}
+	callback, err := callbackURL(address)
+	if err != nil {
+		return err
+	}
+	res, err := s.Guest.Run(ctx, id, agentproto.RunRequest{
+		Args: []string{"curl", "-sS", "--noproxy", "*", "--max-time", "60", "-o", "/dev/null", "-w", "%{http_code}", callback}, TimeoutSec: 90,
+	})
+	if err != nil {
+		return err
+	}
+	// 400 is Codex's answer to an address of another sign-in; it keeps waiting. What it says to
+	// ChatGPT's own refusals is in its terminal, which the watch reads.
+	if strings.TrimSpace(res.Stdout) == "400" {
+		return ErrOldCallback
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("handing the address to Codex: %s", strings.TrimSpace(res.Stderr))
+	}
+	a.set(func(a *attempt) { a.codeSent = true })
+	return nil
+}
+
 // validCode reports whether code can be a sign-in code: one line of printable text, short
 // enough to type.
 func validCode(code string) bool {
@@ -460,7 +529,7 @@ func (s *Service) run(ctx context.Context, a *attempt) {
 		s.abort(ctx, a, "Claude Code didn't install in the login VM. Try again.")
 		return
 	}
-	cmd := []string{"tmux", "new-session", "-d", "-s", sessionName, "-x", fmt.Sprint(termCols), "-y", fmt.Sprint(termRows), cliCommand(p)}
+	cmd := []string{"tmux", "new-session", "-d", "-s", sessionName, "-x", fmt.Sprint(termCols), "-y", fmt.Sprint(termRows), cliCommand(p, a.browser)}
 	res, err := s.Guest.Run(ctx, sb.ID, agentproto.RunRequest{Args: cmd, TimeoutSec: 60})
 	if err == nil && res.ExitCode == 0 {
 		// The pane outlives the CLI, so the output it printed last, the token, stays readable. verify (S8):
@@ -534,7 +603,11 @@ func (s *Service) watch(ctx context.Context, a *attempt, sandboxID string) {
 		if !alive {
 			// The CLI ended without a login Studio could read.
 			if p.Kind == teammates.KindChatGPTSubscription {
-				s.finish(a, StateFailed, "The ChatGPT sign-in ended without a login. Sign in again.", false)
+				msg := "The ChatGPT sign-in ended without a login."
+				if why := codexError(text); why != "" {
+					msg = "The ChatGPT sign-in failed. Codex says: " + why
+				}
+				s.finish(a, StateFailed, msg, false)
 			} else {
 				s.finish(a, StateFailed, "Studio couldn't read the token from the terminal. Paste it instead, or sign in again.", true)
 			}

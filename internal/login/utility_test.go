@@ -213,7 +213,7 @@ func TestForgetRemovesTheUtilityVM(t *testing.T) {
 	e := newTestEnv(t)
 	p := e.provider(t, "Max", teammates.KindClaudeSubscription)
 	e.guest.setPane("waiting", false)
-	if _, err := e.svc.Start(ctx, e.env, p.ID); err != nil {
+	if _, err := e.svc.Start(ctx, e.env, p.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return e.status(p.ID).State == StateWaiting })

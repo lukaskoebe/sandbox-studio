@@ -345,3 +345,113 @@ test("a teammate whose subscription needs a sign-in links to it: its badge, a re
   await expect(signIn).toBeHidden()
   await expect(settings).toBeVisible()
 })
+
+// The sign-in runs Codex in a VM the fake computers don't have, so the page's answers are made here.
+test("a ChatGPT sign-in offers a way without a code, and takes the address it ends on", async ({
+  page,
+  api,
+  env,
+}, info) => {
+  const name = `ChatGPT ${Math.random().toString(36).slice(2, 8)}`
+  const base = `/api/environments/${env}/providers`
+  const added = (await api.json<{ id: string }>("POST", base, {
+    name,
+    kind: "chatgpt_subscription",
+  }))!
+  const idle = {
+    state: "idle",
+    browser: false,
+    paste: false,
+    codeSent: false,
+    codeRejected: false,
+  }
+  let login: Record<string, unknown> = idle
+  const address = "http://127.0.0.1:1455/auth/callback?code=c1&state=s1"
+  let sent = ""
+  await page.route(`**${base}/${added.id}/login**`, async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.pathname.endsWith("/code")) {
+      const { code } = req.postDataJSON() as { code: string }
+      if (code !== address)
+        return route.fulfill({
+          status: 422,
+          contentType: "application/problem+json",
+          json: { status: 422, detail: "that is not the address" },
+        })
+      sent = code
+      login = { ...login, codeSent: true }
+    } else if (req.method() === "POST") {
+      const browser = url.searchParams.get("browser") === "true"
+      login = {
+        ...idle,
+        state: "waiting",
+        browser,
+        url: browser
+          ? "https://auth.openai.com/oauth/authorize?state=s1"
+          : "https://auth.openai.com/codex/device",
+        ...(browser ? {} : { code: "ABCD-EFGHJ" }),
+      }
+    }
+    await route.fulfill({ json: login })
+  })
+
+  await page.goto(`/e/${env}/settings/providers`)
+  await page
+    .getByRole("row")
+    .filter({ hasText: name })
+    .getByRole("button", { name: "Sign in" })
+    .click()
+  const dialog = page.getByRole("dialog", { name: `Sign in to ${name}` })
+  await dialog.getByRole("button", { name: "Sign in with ChatGPT" }).click()
+  await expect(dialog.getByText("ABCD-EFGHJ")).toBeVisible()
+  await expect(dialog).toContainText("only if device code login is on")
+  await shoot(
+    page,
+    "chatgpt-code",
+    async () => {
+      await expect(dialog.getByText("ABCD-EFGHJ")).toBeVisible()
+    },
+    info.outputDir
+  )
+
+  await dialog.getByRole("button", { name: "Sign in without a code" }).click()
+  const field = dialog.getByLabel("Address the sign-in ended on")
+  await expect(field).toBeVisible()
+  await expect(dialog.getByText("ABCD-EFGHJ")).toBeHidden()
+  await shoot(
+    page,
+    "chatgpt-address",
+    async () => {
+      await expect(field).toBeVisible()
+    },
+    info.outputDir
+  )
+  await field.fill("https://chatgpt.com/")
+  await dialog.getByRole("button", { name: "Submit" }).click()
+  await expect(dialog.getByText("that is not the address")).toBeVisible()
+  await field.fill(address)
+  await field.press("Enter")
+  await expect(dialog).toContainText("Address sent")
+  expect(sent).toBe(address)
+
+  login = {
+    ...idle,
+    state: "failed",
+    message: "The ChatGPT sign-in failed. Codex says: not allowed",
+  }
+  await expect(dialog).toContainText("Codex says: not allowed")
+  await expect(
+    dialog.getByRole("button", { name: "sign in without a code" })
+  ).toBeVisible()
+  await shoot(
+    page,
+    "chatgpt-failed",
+    async () => {
+      await expect(dialog).toContainText("Codex says: not allowed")
+    },
+    info.outputDir
+  )
+  await page.keyboard.press("Escape")
+  await api.request.delete(`${base}/${added.id}`)
+})

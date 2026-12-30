@@ -6,6 +6,7 @@
 package login
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -20,6 +21,8 @@ var (
 	deviceURL        = regexp.MustCompile(`https://auth\.openai\.com/[^\s]*`)
 	deviceCode       = regexp.MustCompile(`\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b`)
 	anyURL           = regexp.MustCompile(`https://[^\s]+`)
+	// codexFailed is the line Codex ends a failed sign-in with.
+	codexFailed = regexp.MustCompile(`(?m)^Error logging in(?: with device code)?: (.+)$`)
 	// errorLine is a line in which a CLI reports a failure, such as Claude Code's
 	// "OAuth error: …" after a wrong code. verify (S8): the wording of the pinned Claude Code.
 	errorLine = regexp.MustCompile(`(?im)^.*\b(error|invalid|failed)\b.*$`)
@@ -77,6 +80,38 @@ func DeviceLogin(text string) (url, code string) {
 	url = strings.TrimRight(deviceURL.FindString(text), ".,;:)")
 	code = deviceCode.FindString(text)
 	return url, code
+}
+
+// codexError is why Codex says its sign-in failed; empty when text doesn't show it.
+func codexError(text string) string {
+	m := codexFailed.FindAllStringSubmatch(text, -1)
+	if len(m) == 0 {
+		return ""
+	}
+	why := []rune(strings.TrimSpace(m[len(m)-1][1]))
+	if len(why) > 300 {
+		why = append(why[:300], '…')
+	}
+	return string(why)
+}
+
+// callbackURL is the address of Codex's own server that a ChatGPT sign-in ended on, from what the
+// user pasted. It is made anew from the parts Codex reads, so it can only reach that server.
+func callbackURL(pasted string) (string, error) {
+	pasted = strings.TrimSpace(pasted)
+	if !strings.Contains(pasted, "://") {
+		pasted = "http://" + pasted // some browsers copy it without
+	}
+	u, err := url.Parse(pasted)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" || u.Path != "/auth/callback" {
+		return "", ErrInvalidCallback
+	}
+	q := u.Query()
+	port := u.Port()
+	if q.Get("state") == "" || q.Get("code") == "" && q.Get("error") == "" || port != "1455" && port != "1457" {
+		return "", ErrInvalidCallback
+	}
+	return "http://127.0.0.1:" + port + "/auth/callback?" + q.Encode(), nil
 }
 
 // FirstURL returns the first https address text shows, trailing punctuation cut: the page a
