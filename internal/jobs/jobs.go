@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -269,7 +270,11 @@ func (s *Service) checkComputer(ctx context.Context, envID, sandboxID string) {
 		}
 	}
 	for _, j := range running {
-		s.finish(ctx, j, store.JobEnd{State: store.JobEnded, EndReason: why, News: store.JobNewsNone, At: time.Now()}, true)
+		news := store.JobNewsNone
+		if j.ChatID != "" && !j.Quiet && !j.OnDemand {
+			news = store.JobNewsLater // unless it starts again by itself (planRestart)
+		}
+		s.finish(ctx, j, store.JobEnd{State: store.JobEnded, EndReason: why, News: news, At: time.Now()}, true)
 	}
 }
 
@@ -307,7 +312,10 @@ func (s *Service) Connected(id string) {
 			s.mu.Unlock()
 			s.reconcile(ctx, id, st, first)
 			if first {
-				s.wg.Go(func() { s.startWaiting(ctx, id) })
+				s.wg.Go(func() {
+					s.startWaiting(ctx, id)
+					s.tellBack(ctx, id)
+				})
 			}
 			first = false
 		})
@@ -757,6 +765,97 @@ func (s *Service) deliver(j store.Job, failed string) {
 		return
 	}
 	s.newsWent(ctx, j, store.JobNewsHome)
+}
+
+// tellBack tells the chats of a computer that runs again which of their jobs ended with it and don't
+// start by themselves: one message each, so that their agents start what they still need. What
+// couldn't be told as ctx, the connection, ended is told on the next one.
+func (s *Service) tellBack(ctx context.Context, sandboxID string) {
+	m := s.getMessenger()
+	list, err := s.Store.LaterJobNews(ctx, sandboxID)
+	if err != nil {
+		s.log().Warn("jobs: reading the jobs that ended with their computer", "sandbox", sandboxID, "err", err)
+	}
+	if err != nil || m == nil || len(list) == 0 {
+		return
+	}
+	done, ok := s.claimResume("back " + sandboxID)
+	if !ok {
+		return
+	}
+	defer done()
+	// One that stopped again right away is told of on its next start.
+	if s.Stopped != nil {
+		if stopped, err := s.Stopped(ctx, list[0].EnvironmentID, sandboxID); err != nil || stopped {
+			return
+		}
+	}
+	running, err := s.Store.RunningJobs(ctx, sandboxID)
+	if err != nil {
+		return
+	}
+	settle := func(j store.Job, to string) {
+		if err := s.Store.SettleJobNews(context.WithoutCancel(ctx), j.ID, to); err != nil {
+			s.log().Warn("jobs: recording where a job's news went", "job", j.ID, "err", err)
+		}
+		s.publish(j)
+	}
+	var chats []string
+	byChat := map[string][]store.Job{}
+	for _, j := range list {
+		if slices.ContainsFunc(running, func(r store.Job) bool { return r.Name == j.Name }) {
+			settle(j, store.JobNewsNone) // its agent started it already
+			continue
+		}
+		if byChat[j.ChatID] == nil {
+			chats = append(chats, j.ChatID)
+		}
+		byChat[j.ChatID] = append(byChat[j.ChatID], j)
+	}
+	for _, id := range chats {
+		ended := byChat[id]
+		last := ended[len(ended)-1]
+		names := make([]string, len(ended))
+		for i, j := range ended {
+			names[i] = j.Name
+		}
+		from := chat.FromJob{ID: last.ID, Name: strings.Join(names, ", "), Event: "computer"}
+		err := m.SendJobNews(ctx, last.EnvironmentID, id, backText(ended), from, false)
+		if err != nil && ctx.Err() != nil {
+			return
+		}
+		to := store.JobNewsChat
+		if err != nil {
+			// The chat has a line for each already.
+			s.log().Warn("jobs: telling a chat of the jobs that ended with its computer", "sandbox", sandboxID, "chat", id, "err", err)
+			to = store.JobNewsNone
+		}
+		for _, j := range ended {
+			settle(j, to)
+		}
+	}
+}
+
+// backText is the message on the jobs that ended with their computer, once it runs again.
+func backText(ended []store.Job) string {
+	var b strings.Builder
+	why := "stopped"
+	switch ended[len(ended)-1].EndReason {
+	case store.JobEndUnexpected:
+		why = "stopped unexpectedly"
+	case store.JobEndMemory:
+		why = "was stopped as the machine ran out of memory"
+	}
+	fmt.Fprintf(&b, "Your computer %s and runs again. These jobs of yours ended with it and didn't start again:\n", why)
+	for _, j := range ended {
+		fmt.Fprintf(&b, "\n- `%s`, after %s: `%s`", j.Name, agentcall.Spell(j.EndedAt.Sub(j.StartedAt)), agentproto.JobCommandLine(j.Command))
+		if j.Dir != "" {
+			fmt.Fprintf(&b, ", in %s", j.Dir)
+		}
+	}
+	b.WriteString("\n\nStart again what you still need, with `studio job restart <name>`. For one that should always run, " +
+		"stop it and start it with `studio job start --restart on-failure`: then it comes back with the computer by itself.")
+	return b.String()
 }
 
 func (s *Service) newsWent(ctx context.Context, j store.Job, to string) {

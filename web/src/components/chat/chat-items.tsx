@@ -289,20 +289,24 @@ function FromJob({
       <TerminalWindowIcon className="size-3" aria-hidden />
       <span>
         Studio, from the agent's job{" "}
-        <span className="font-mono">{job.name}</span>
-        {job.event === "gone"
-          ? ", which its computer no longer knew"
-          : job.code === 0
-            ? ", which exited"
-            : job.code === -1
-              ? ", which a signal ended"
-              : `, which exited with code ${job.code}`}
+        <span className="font-mono wrap-anywhere">{job.name}</span>
+        {job.event === "computer"
+          ? ", ended with its computer, which runs again"
+          : job.event === "gone"
+            ? ", which its computer no longer knew"
+            : job.code === 0
+              ? ", which exited"
+              : job.code === -1
+                ? ", which a signal ended"
+                : `, which exited with code ${job.code}`}
       </span>
-      <JobLogButton
-        env={env}
-        job={{ id: job.id, name: job.name }}
-        className="h-auto px-0.5 py-0"
-      />
+      {job.event !== "computer" && (
+        <JobLogButton
+          env={env}
+          job={{ id: job.id, name: job.name }}
+          className="h-auto px-0.5 py-0"
+        />
+      )}
     </span>
   )
 }

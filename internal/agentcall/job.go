@@ -93,8 +93,8 @@ shell, in a process group of its own, with stdin from /dev/null. Its output goes
 /var/log/studio/jobs/<name>.log as well, which starts over at 8 MB.
 
 When a job exits by itself, Studio writes into the chat that started it, into the turn that runs
-where you take messages mid-turn, with the exit code and its last lines; --quiet jobs don't. Stopping it, or the computer stopping,
-tells nobody. A job ends with its process group: what it started goes with it. A job
+where you take messages mid-turn, with the exit code and its last lines; --quiet jobs don't. Stopping it tells
+nobody. Jobs that ended with the computer are told once it runs again. A job ends with its process group: what it started goes with it. A job
 with --restart tells you only once its last retry ended, or when it won't start. Stopping it ends
 its restarts; studio job restart starts it again with a new count. Nothing starts the computer
 for it. At most 16 run at once.

@@ -757,7 +757,10 @@ export function Terminal({
     }
 
     const subs = [
-      term.onData((d) => send(encoder.encode(consumeCtrl(d)))),
+      term.onData((d) => {
+        fingersRef.current?.typed(d)
+        send(encoder.encode(consumeCtrl(d)))
+      }),
       term.onBinary((d) => send(Uint8Array.from(d, (c) => c.charCodeAt(0)))),
       term.onResize(sendSize),
     ]
@@ -818,7 +821,17 @@ export function Terminal({
     // programs handle themselves. They move several lines for each turn of it.
     const touch = new TouchScroll()
     // A finger that rests selects, or on a blank opens the menu, and never tmux's own.
-    const fingers = new FingerSelection(term, el, setSelected)
+    // The box's size of before a selection, while the terminal keeps it.
+    let kept = false
+    const fingers = new FingerSelection(term, el, (s) => {
+      setSelected(s)
+      if (s || !kept) return
+      kept = false
+      // After the event that ended it, which may be the terminal's own change of size.
+      setTimeout(() => {
+        if (!disposed && el.offsetWidth > 0) refit()
+      })
+    })
     fingersRef.current = fingers
     let touched = -Infinity
     const menuAt = (x: number, y: number) => {
@@ -848,7 +861,9 @@ export function Terminal({
     const keepTouchStart = (e: Event) => e.stopPropagation()
     el.addEventListener("contextmenu", keepLongPress, true)
     el.addEventListener("touchstart", keepTouchStart, { passive: true })
-    for (const type of ["mousedown", "mouseup", "click"])
+    // Chrome on Android makes a mouse move of a long press too.
+    const touchClicks = ["mousemove", "mousedown", "mouseup", "click"]
+    for (const type of touchClicks)
       el.addEventListener(type, keepTouchClick, true)
     let frame = 0
     const scroll = (lines: number, x: number, y: number) => {
@@ -929,8 +944,16 @@ export function Terminal({
       )
     // Attach once the terminal is visible and sized: the shell starts at the size we send,
     // and tabs that are never shown never connect.
+    let width = 0
     const observer = new ResizeObserver(() => {
       if (el.offsetWidth === 0 || el.offsetHeight === 0) return
+      // The phone's keyboard comes or goes: with other rows the program would draw everything anew,
+      // and the selection would lie on other text. The terminal follows once it ended.
+      if (fingers.active && el.offsetWidth === width) {
+        kept = true
+        return
+      }
+      width = el.offsetWidth
       refit()
       if (!started) {
         started = true
@@ -965,7 +988,7 @@ export function Terminal({
       fingersRef.current = null
       el.removeEventListener("contextmenu", keepLongPress, true)
       el.removeEventListener("touchstart", keepTouchStart)
-      for (const type of ["mousedown", "mouseup", "click"])
+      for (const type of touchClicks)
         el.removeEventListener(type, keepTouchClick, true)
       cancelAnimationFrame(frame)
       el.removeEventListener("pointerdown", touchDown)

@@ -499,8 +499,13 @@ again only when its [restart policy](#restarting) says so.
   into the turn with **Send now**. A restarted job keeps its `--after-turn`. A job started from a terminal, with no chat, or whose chat is gone or can't take
   a message (in the terminal, say), shows on Home instead: a computer's ended jobs gather in
   one `job.ended` card, newest first (20 at most), until the user marks it **Seen**.
+- **After a computer's stop.** The jobs that ended with it and have no restart policy tell their
+  chat once it runs again (`tellBack`; `news` is `later` until then, a week at most): one message
+  a chat with their names and commands, so that the agent starts what it still needs. Studio
+  doesn't start them itself, as a build or a one-off script would run twice. `--quiet` jobs, apps
+  and those a job of the same name replaced are left out, and a chat that can't take it keeps its lines.
 - **Lines in the chat.** A job that the user or the agent stopped, whose computer stopped, or
-  that exited at once on start tells nobody; it leaves a line in its chat ("Job dev stopped by
+  that exited at once on start leaves a line in its chat ("Job dev stopped by
   the user, after 12 min · Logs"). A harness's background task leaves one when it ends between
   turns.
 - **In the UI.** Above the composer, "2 running in the background" opens the chat's jobs (Logs,
@@ -543,8 +548,8 @@ kept then.
   with its news. News that hadn't gone out when Studio stopped goes at start. A harness's
   background tasks don't survive: Studio's restart ends the chats' agents, and the tasks with
   them.
-- **The computer stops.** Its running jobs end as "its computer stopped" (no news, a line in
-  the chat), and those with a restart policy start again with it. Studio notices on the computer's change, once a minute and at start. A stop Studio
+- **The computer stops.** Its running jobs end as "its computer stopped" (a line in the
+  chat, and a message once it runs again), and those with a restart policy start again with it. Studio notices on the computer's change, once a minute and at start. A stop Studio
   didn't make (`internal/sandboxes/stops.go`): the guest agent disconnected on its own
   (`agentchan.Hub.OnDisconnect`) while no stop of Studio's (Stop, rebase, resize, a checkpoint
   restore, moving disks: `Manager.haltVM` marks the VM, a mutation holds the sandbox) was under

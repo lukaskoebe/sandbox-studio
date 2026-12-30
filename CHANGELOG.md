@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **An agent hears which of its jobs ended with its computer,** once the computer runs again, after an update, a
+  restart or a crash, and starts again what it still needs. Before, only a line in the thread said so, and the
+  jobs stayed off until somebody asked.
+- **Text selected in a terminal on a phone stays selected** until you copy it, type or tap elsewhere. A program that
+  follows the mouse, or the keyboard opening or closing, used to end it at once.
+
 ## v0.58.0 — 2026-12-29
 
 - **Share with Studio from your phone.** With Studio installed as an app from Chrome on Android, it is in

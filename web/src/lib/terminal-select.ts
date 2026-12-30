@@ -17,6 +17,9 @@ export type Selected = {
 
 export type SelectEnd = "start" | "end"
 
+/** What xterm sends a program for the mouse, which it takes for typing. */
+const mouseReport = /^\x1b\[(?:<[\d;]+[Mm]|M)/
+
 /**
  * Selecting in a terminal with fingers, which xterm.js doesn't do: a long press takes the word
  * under the finger, dragging on takes more, and each end can be moved afterwards. It is xterm's
@@ -35,6 +38,8 @@ export class FingerSelection {
   private quietUntil = 0
   /** The finger that is down rested on a blank, which opened the menu. */
   private rested = false
+  /** xterm dropped the selection just now, and it was put back. */
+  private dropped = false
   private readonly sub: { dispose: () => void }
 
   constructor(
@@ -45,10 +50,29 @@ export class FingerSelection {
     this.term = term
     this.el = el
     this.onChange = onChange
-    // xterm drops a selection as the user types.
+    // xterm drops its selection for much that isn't the user's doing: a program that asks for the
+    // mouse again, or the mouse move Chrome on Android makes of a long press. It is put back then;
+    // typing ends it (typed).
     this.sub = term.onSelectionChange(() => {
-      if (this.range && !term.hasSelection()) this.clear()
+      const range = this.range
+      if (!range || term.hasSelection()) return
+      this.dropped = true
+      queueMicrotask(() => (this.dropped = false))
+      this.mark(range)
     })
+  }
+
+  /** Whether something is selected. */
+  get active(): boolean {
+    return this.range !== undefined
+  }
+
+  /**
+   * The terminal sends data. xterm drops the selection right before what the user typed, but not
+   * before a program's answers, such as where its cursor is.
+   */
+  typed(data: string) {
+    if (this.dropped && !mouseReport.test(data)) this.clear()
   }
 
   /** Whether the finger that is down selects, so it doesn't scroll. */
@@ -169,14 +193,19 @@ export class FingerSelection {
     )
   }
 
+  /** Selects range in xterm. */
+  private mark(range: [Cell, Cell]) {
+    // Selecting first drops the selection before, which isn't the end of this one.
+    this.range = undefined
+    this.term.select(range[0].x, range[0].y, span(range, this.term.cols))
+    this.range = range
+  }
+
   private show(range: [Cell, Cell]) {
     const s = this.screen()
     if (!s) return
     const [from, to] = range
-    // Selecting first drops the selection before, which isn't the end of this one.
-    this.range = undefined
-    this.term.select(from.x, from.y, span(range, this.term.cols))
-    this.range = range
+    this.mark(range)
     const outer = this.el.getBoundingClientRect()
     const left = s.box.left - outer.left
     const top = s.box.top - outer.top

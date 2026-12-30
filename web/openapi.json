@@ -7725,7 +7725,8 @@
           "event": {
             "enum": [
               "exited",
-              "gone"
+              "gone",
+              "computer"
             ],
             "type": "string"
           },
@@ -9827,11 +9828,12 @@
             "type": "string"
           },
           "news": {
-            "description": "Where the news of its end went",
+            "description": "Where the news of its end went; later: its computer stopped, and its chat is told once that runs again",
             "enum": [
               "chat",
               "home",
-              "none"
+              "none",
+              "later"
             ],
             "type": "string"
           },
