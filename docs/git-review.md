@@ -419,6 +419,49 @@ The review page shows it under **Rewrites history**, and approving it takes **Fo
 `decide` with `allow` needs `"force": true` for a forced push and is refused (400) without
 it, so a client that doesn't know about rewrites can't approve one by accident.
 
+### Tags
+
+A new tag is staged and reviewed like a branch. The review (`TagReview`, `tags.go`) has its name, message and
+tagger, and the commits and diff since the newest tag before it in the commit's history. It says how many of
+the commits the forge doesn't have yet, as those reach it with the tag. A tag has no pull request, and must
+name a commit. One the forge has already is refused, moved or not, and so is deleting one.
+
+## What agents may do
+
+By default everything an agent does on a forge asks. A rule changes that for one action, for the whole
+environment or for one repository, whose own rule goes first (`rules.go`, table `git_rules`). They are under
+**Settings → Git forges → What agents may do**, and `GET` and `PUT /api/environments/{env}/git-rules`.
+
+| Action | Covers | Rules |
+|---|---|---|
+| `push_branch` | a push to a branch other than the default one | allow, ask, deny |
+| `pull_request` | opening pull requests, comments, reviews and resolving threads | allow, ask, deny |
+| `push_default` | a push to the default branch | allow, ask, deny |
+| `push_tag` | a new tag | allow, ask, deny |
+| `merge` | merging a pull request | allow, ask, deny |
+| `force_push` | a push that rewrites a branch | ask, deny |
+
+There is no rule per teammate. Where the default branch isn't known, as on a forge without an API, `main` and
+`master` count as it; in a repository with neither, every branch does.
+
+**Deny** refuses the push or the call at once and tells the agent where the rule is.
+
+**Allow** raises the approval and settles it at once, so records, outcome and Activity are those of an
+approved request, with `byRule` set. A push goes to the forge before `git push` returns, and one that the forge
+refuses fails in git with its answer. An allowed push opens no pull request by itself, unless the agent wrote one for
+it; `pull_request` covers that. These ask even on allow, and say why on the card (`asks`):
+
+- a push that changes CI files, such as `.github/workflows` (`ciFolders`, `ciFiles`), in any of its commits: what they
+  say runs with the repository's secrets. For the default branch, the difference to the branch counts too.
+- a tag of commits that the forge doesn't have yet;
+- a merge without a check that passed, with one that runs or failed, one that the forge doesn't say it can
+  merge, and one that changes CI files.
+
+A card's menu has **Always allow for this repository** and **Allow for 1 hour** (the lifetimes `always` and a
+time): both approve the request and make the repository's rule for its action. Rules that allow or deny are
+among the [standing answers](approvals.md#standing-answers), with the source `git-rule`, and revoked there too.
+From a paired device, changing a rule takes a passkey check.
+
 ## Decisions
 
 - **Approve:** Studio pushes the staged commit upstream with the token or key, provided the
@@ -835,6 +878,31 @@ threads, forge?, idempotency_key?)` (`studio pr resolve <number> --thread <id> �
   --wait`: resolved, discarded or dismissed with the note, or failed with the reason and the
   threads that did resolve.
 
+## Merging
+
+A teammate can ask to merge a pull request, its own or anyone's: `git_pull_request_merge(repository,
+number, method?, forge?, idempotency_key?)` (`studio pr merge <number>`), in `forgemerge.go`. It raises a
+`git.merge` approval whose payload (`MergeDraft`) is the pull request as the forge has it: commits, files,
+diff, checks, whether it can be merged, and the ways the repository allows.
+
+- **One commit.** Everything on the card is read at one head commit: if one is pushed while Studio reads,
+  it reads again. Allow merges only that commit. Studio asks the forge for the head and the base branch
+  first, and passes the commit along (`sha` on GitHub and GitLab, `head_commit_id` on Forgejo), so the
+  forge refuses a push that slips between. When the pull request moved, nothing merges: the card shows it as it
+  is and the decision fails with 409 (`ErrMoved`). The page sends the commit it showed as the option
+  `head`, so a page that is behind can't merge what the user didn't see.
+- **Reading again.** `POST …/approvals/{id}/refresh-merge` reads the pull request again. The card does so as it
+  opens, every 30 seconds while checks run, and on **Read again**.
+- **How.** The option `method` is merge, squash or rebase, one of those the repository allows. The card starts
+  with the way the agent asked for, or the repository's usual one. On a GitLab project that only
+  fast-forwards, rebase stands for that. The message is the forge's own.
+- **Refused at once:** a pull request that is closed or a draft, and one with conflicts, with what to do. Forgejo
+  only says that it can't be merged now, not why, so the card shows that.
+- **Branch protection** stays the forge's: Studio never asks it to skip a required review or check.
+- **The agent learns** the outcome from the answer, `approval_status` or `studio wait <id>`: merged with the commit,
+  declined with the note, or failed with the forge's answer. A merge that Studio stopped in the middle of
+  is failed at the next start, with a word to look at the pull request (`recover.go`).
+
 ## CI checks
 
 `git_pull_request_checks(repository, number?, branch?, forge?)` (`studio pr checks`) reads
@@ -919,7 +987,7 @@ sandbox's pushes, and the five of [pull request reviews](#pull-request-reviews).
 
 ## Limits and open points
 
-- Only branches; tags and deletes are refused.
+- Branches and new tags only: deletes and moved tags are refused.
 - The approve push runs inside the decide request (up to five minutes).
 - Computing a review walks the new commits (`revlist`); very large first pushes are slow.
 - No GitHub App sign-in.

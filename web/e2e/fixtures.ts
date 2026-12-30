@@ -176,9 +176,11 @@ export class Api {
       from?: string
       /** Replaces the branch's last commit, which makes the push a forced one. */
       amend?: boolean
-      file: string
-      content: string
-      message: string
+      file?: string
+      content?: string
+      message?: string
+      /** Pushes a new tag at the branch's tip instead, with message as its message. */
+      tag?: string
       /** Commits made before that one, in order, for a push of several. */
       earlier?: { file: string; content: string; message: string }[]
       /** The chat whose agent pushes, as its git tells Studio. */

@@ -20,6 +20,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { KeepItems, type Kept } from "@/components/git-keep"
 import { Ident } from "@/components/ident"
 import { StatusDot } from "@/components/status-dot"
 import { textareaClass } from "@/components/memory-dialogs"
@@ -30,6 +31,7 @@ import {
   errorStatus,
   type Approval,
 } from "@/lib/api/client"
+import { useStepUpBlock } from "@/lib/remote"
 import { plural } from "@/lib/approval-kinds"
 
 type Draft = NonNullable<Approval["forgeResolve"]>
@@ -131,6 +133,7 @@ export function ForgeResolve({ approval }: { approval: Approval }) {
   const who = draft ? draft.teammate || draft.sandbox : ""
   const [note, setNote] = useState("")
   const queryClient = useQueryClient()
+  const blocked = useStepUpBlock()
   const decide = $api.useMutation(
     "post",
     "/api/environments/{env}/approvals/{id}/decide",
@@ -166,8 +169,11 @@ export function ForgeResolve({ approval }: { approval: Approval }) {
   }
   const busy = (action: string) =>
     decide.isPending && decide.variables.body.action === action
-  const resolve = () =>
-    decide.mutate({ ...params, body: { action: "allow", scope: "sandbox" } })
+  const resolve = (lifetime?: Kept) =>
+    decide.mutate({
+      ...params,
+      body: { action: "allow", scope: "sandbox", lifetime },
+    })
   const leave = (action: "deny" | "dismiss") =>
     decide.mutate({
       ...params,
@@ -254,7 +260,12 @@ export function ForgeResolve({ approval }: { approval: Approval }) {
               >
                 <DotsThreeIcon weight="bold" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuContent align="end" className="w-72">
+                <KeepItems
+                  approval={approval}
+                  disabled={!!blocked || decide.isPending}
+                  onKeep={resolve}
+                />
                 <DropdownMenuItem
                   disabled={decide.isPending}
                   onClick={() => leave("dismiss")}
@@ -303,7 +314,11 @@ export function ForgeResolve({ approval }: { approval: Approval }) {
                 </Button>
               </PopoverContent>
             </Popover>
-            <Button size="sm" disabled={decide.isPending} onClick={resolve}>
+            <Button
+              size="sm"
+              disabled={decide.isPending}
+              onClick={() => resolve()}
+            >
               {busy("allow") && <Spinner />}
               Resolve {n === 1 ? "thread" : `${n} threads`}
             </Button>

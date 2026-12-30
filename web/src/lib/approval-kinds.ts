@@ -14,6 +14,7 @@ import {
   FastForwardIcon,
   GaugeIcon,
   GitBranchIcon,
+  GitMergeIcon,
   GitPullRequestIcon,
   GlobeIcon,
   HandIcon,
@@ -103,8 +104,21 @@ export function plural(n: number, one: string) {
   return `${thousands(n)} ${n === 1 ? one : `${one}s`}`
 }
 
+/** The pull request of an ask to merge, as owner/repo#number. */
+export function mergeName(d: NonNullable<Approval["forgeMerge"]>) {
+  return `${d.owner}/${d.repo}#${d.pullRequest.number}`
+}
+
+/** What a push's ref names: "main", or "tag v1.0". */
+export function refName(ref: string) {
+  return ref.replace(/^refs\/heads\//, "").replace(/^refs\/tags\//, "tag ")
+}
+
 /** What a git approval asks for. */
 export function gitSummary(a: Approval): string {
+  const m = a.forgeMerge
+  if (m)
+    return `Merge ${mergeName(m)} into ${m.pullRequest.base.ref}: ${m.pullRequest.title}`
   const c = a.forgeComment
   if (c) return `Comment on ${c.owner}/${c.repo}#${c.number}: ${c.title}`
   const r = a.forgeResolve
@@ -123,8 +137,8 @@ export function gitSummary(a: Approval): string {
   }
   const commits =
     (git.review?.commits?.length ?? 0) + (git.review?.moreCommits ?? 0)
-  const branch =
-    git.review?.branch ?? git.push.ref.replace(/^refs\/heads\//, "")
+  const branch = git.review?.branch ?? refName(git.push.ref)
+  if (git.review?.tag) return `Push ${branch} on ${where}`
   const pushed = `${commits} ${commits === 1 ? "commit" : "commits"} to ${branch} on ${where}`
   return git.review?.forced ? `Force-push ${pushed}` : `Push ${pushed}`
 }
@@ -178,6 +192,12 @@ const kinds: Record<string, ApprovalKind> = {
     title: "Resolve review threads",
     summary: gitSummary,
     icon: ChecksIcon,
+    area: "git",
+  },
+  "git.merge": {
+    title: "Merge",
+    summary: gitSummary,
+    icon: GitMergeIcon,
     area: "git",
   },
   "git.credential": {
@@ -679,6 +699,8 @@ export function approvalSource(a: Approval): string | undefined {
     a.forgeComment?.sandbox ??
     a.forgeResolve?.teammate ??
     a.forgeResolve?.sandbox ??
+    a.forgeMerge?.teammate ??
+    a.forgeMerge?.sandbox ??
     a.memoryShare?.teammateName ??
     a.browserAction?.sandboxName ??
     a.browserCredential?.sandboxName ??

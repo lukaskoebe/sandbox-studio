@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { DownloadSimpleIcon, ListBulletsIcon } from "@phosphor-icons/react"
 import { ForgeReviewOutcome } from "@/components/forge-review"
 import { ForgeCommentOutcome } from "@/components/forge-comment"
+import { ForgeMergeOutcome } from "@/components/forge-merge"
 import { ForgeResolveOutcome } from "@/components/forge-resolve"
 import { GitOutcome } from "@/components/git-review"
 import { Ident } from "@/components/ident"
@@ -220,6 +221,10 @@ function ActivitySettings() {
                       <div className="whitespace-normal">
                         <ForgeResolveOutcome draft={a.forgeResolve} />
                       </div>
+                    ) : a.forgeMerge ? (
+                      <div className="whitespace-normal">
+                        <ForgeMergeOutcome draft={a.forgeMerge} />
+                      </div>
                     ) : a.git ? (
                       <div className="whitespace-normal">
                         <GitOutcome git={a.git} />
@@ -278,7 +283,11 @@ function Details({ text }: { text?: string }) {
 function What({ approval: a }: { approval: Approval }) {
   const kind = approvalKind(a)
   const what =
-    a.git || a.forgeReview || a.forgeComment || a.forgeResolve ? (
+    a.git ||
+    a.forgeReview ||
+    a.forgeComment ||
+    a.forgeResolve ||
+    a.forgeMerge ? (
       <Link
         to="/e/$env/git/reviews/$id"
         params={{ env: a.environmentId, id: a.id }}

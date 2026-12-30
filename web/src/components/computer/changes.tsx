@@ -12,6 +12,7 @@ import {
   ChatCircleIcon,
   CheckCircleIcon,
   CircleDashedIcon,
+  GitMergeIcon,
   GitPullRequestIcon,
   UploadSimpleIcon,
   XCircleIcon,
@@ -40,7 +41,7 @@ import {
   useStoredSize,
 } from "@/components/resize-handle"
 import { GitReview } from "@/components/git-review"
-import { pullRequestName } from "@/lib/approval-kinds"
+import { mergeName, pullRequestName, refName } from "@/lib/approval-kinds"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useClaimApprovals } from "@/lib/approval-claims"
@@ -155,6 +156,16 @@ function waitingRow(a: Approval) {
       icon: GitPullRequestIcon,
     }
   }
+  const m = a.forgeMerge
+  if (m) {
+    const pr = mergeName(m)
+    return {
+      label: `Review the merge of ${pr}`,
+      what: "Merge",
+      mono: pr,
+      icon: GitMergeIcon,
+    }
+  }
   if (a.kind === "git.pr") {
     const head = a.git?.pullRequest?.head ?? "a branch"
     return {
@@ -165,6 +176,13 @@ function waitingRow(a: Approval) {
     }
   }
   const branch = a.git?.review?.branch ?? "push"
+  if (a.git?.review?.tag)
+    return {
+      label: `Review the push of ${branch}`,
+      what: "Push",
+      mono: branch,
+      icon: UploadSimpleIcon,
+    }
   return {
     label: `Review the push to ${branch}`,
     what: "Push to",
@@ -176,7 +194,7 @@ function waitingRow(a: Approval) {
 /** A pushed row's words: where it went, and what became of it. */
 function pushedLine(a: Approval) {
   const push = a.git?.push
-  const branch = (push?.ref ?? "").replace(/^refs\/heads\//, "") || "push"
+  const branch = refName(push?.ref ?? "") || "push"
   const pr = push?.prUrl?.match(/(\d+)\/?$/)?.[1]
   if (a.kind === "git.pr")
     return {
@@ -187,7 +205,7 @@ function pushedLine(a: Approval) {
     }
   const failed = push?.state === "failed"
   return {
-    what: "Push to",
+    what: push?.ref.startsWith("refs/tags/") ? "Push" : "Push to",
     mono: branch,
     state: failed ? "failed" : pr ? `#${pr}` : "pushed",
     failed,

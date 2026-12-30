@@ -8311,7 +8311,7 @@ export interface components {
         };
         DecideBody: {
             /**
-             * @description allow, deny, or dismiss, which only closes the request. What allow and deny do is the kind's: for network requests they make a rule, unless lifetime says once or session; for git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server its options name and deny declines, with the note. The older allow_once and deny_once are allow and deny with the lifetime once; allow_session is allow with the lifetime session for the hosts host covers; allow_site, for a browser navigation to a new site, allows the site for the browser session
+             * @description allow, deny, or dismiss, which only closes the request. What allow and deny do is the kind's: for network requests they make a rule, unless lifetime says once or session; for git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for git.merge, allow merges the pull request at the commit its card shows and deny leaves it; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server its options name and deny declines, with the note. The older allow_once and deny_once are allow and deny with the lifetime once; allow_session is allow with the lifetime session for the hosts host covers; allow_site, for a browser navigation to a new site, allows the site for the browser session
              * @enum {string}
              */
             action: "allow" | "deny" | "dismiss" | "allow_once" | "deny_once" | "allow_site" | "allow_session";
@@ -8336,7 +8336,7 @@ export interface components {
             method?: string;
             /** @description For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when */
             note?: string;
-            /** @description The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling */
+            /** @description The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. git.merge: method, head. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling */
             options?: {
                 [key: string]: unknown;
             };
@@ -9721,7 +9721,7 @@ export interface components {
             sandboxId?: string;
             /** @enum {string} */
             scope: "sandbox" | "teammate" | "environment";
-            /** @description Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run or teammate-ask */
+            /** @description Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run, teammate-ask or git-rule */
             source: string;
             /** @description The name of the teammate it covers */
             teammate?: string;

@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { KeepItems, type Kept } from "@/components/git-keep"
 import { Ident } from "@/components/ident"
 import { StatusDot } from "@/components/status-dot"
 import { textareaClass } from "@/components/memory-dialogs"
@@ -55,6 +56,7 @@ import {
   type Approval,
 } from "@/lib/api/client"
 import { plural, pullRequestName, verdictLabels } from "@/lib/approval-kinds"
+import { useStepUpBlock } from "@/lib/remote"
 import { draftBase, useReviewDraft } from "@/lib/review-drafts"
 import { viewedScope } from "@/lib/viewed-files"
 import { DraftPictures } from "@/components/draft-pictures"
@@ -310,6 +312,7 @@ export function ForgeReview({
     }
   )
   const feedback = useSendFeedback()
+  const blocked = useStepUpBlock()
   if (!detail || !draft) return <ReviewScroll>{head}</ReviewScroll>
   const pr = draft.pullRequest
   const params = {
@@ -335,13 +338,14 @@ export function ForgeReview({
   }
   // What the chat is told goes once the decision is in, even if the review closed meanwhile: a
   // mutate's own onSuccess doesn't run once it unmounted.
-  const post = () =>
+  const post = (lifetime?: Kept) =>
     decide
       .mutateAsync({
         ...params,
         body: {
           action: "allow",
           scope: "sandbox",
+          lifetime,
           review: {
             verdict,
             summary: summary.trim(),
@@ -616,7 +620,12 @@ export function ForgeReview({
                 >
                   <DotsThreeIcon weight="bold" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuContent align="end" className="w-72">
+                  <KeepItems
+                    approval={approval}
+                    disabled={!!blocked || decide.isPending || empty}
+                    onKeep={post}
+                  />
                   <DropdownMenuItem
                     disabled={decide.isPending}
                     onClick={() => discard("dismiss")}
@@ -678,7 +687,7 @@ export function ForgeReview({
                 size="sm"
                 disabled={decide.isPending || empty}
                 title={empty ? "Write a summary or a comment first" : undefined}
-                onClick={post}
+                onClick={() => post()}
               >
                 {busy("allow") && <Spinner />}
                 Post review

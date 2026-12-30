@@ -562,6 +562,8 @@ function asked(f: SessionFlag) {
     case "git.push":
       // "GitHub/owner/repo:branch" → "repo:branch"
       return `push ${f.label.slice(f.label.lastIndexOf("/") + 1)}?`
+    case "git.merge":
+      return `merge ${f.label.slice(f.label.lastIndexOf("/") + 1)}?`
     case "chat.permission":
       return `${f.label}?`
     case "network":

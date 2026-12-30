@@ -64,6 +64,7 @@ import {
   SkipCheck,
   type Scanned,
 } from "@/components/forge-dialog"
+import { GitRulesSettings } from "@/components/settings/git-rules"
 import { SettingsPage } from "@/components/settings/page"
 import { EmptyState } from "@/components/empty-state"
 import { SectionHeader } from "@/components/section-header"
@@ -187,6 +188,8 @@ export function GitSettings({
             </EmptyState>
           )}
         </section>
+
+        {list.length > 0 && <GitRulesSettings env={env} forges={list} />}
 
         <section className="space-y-2">
           <SectionHeader

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,8 @@ import (
 // Reviews and conversation comments posted to it are kept for the tests (GET /api/e2e/reviews),
 // and so are the pull requests opened on it (GET /api/e2e/pulls), numbered from 2. Every
 // repository's default branch is main.
+// Pull request 1 can be merged, by merge or squash; what is merged is kept with the reviews, as
+// {"merged": how, "head": commit}. PUT /api/e2e/pull changes it (PullState).
 // A GitHub forge's REST API (/api/v3) answers as the Forgejo one, and pull request 1 has a
 // review thread on web/coupon.ts:22 there, which its GraphQL API (/api/graphql) resolves;
 // a resolved thread is kept with the reviews, as {"resolved": id}.
@@ -35,6 +38,16 @@ const pullDiff = `diff --git a/web/coupon.ts b/web/coupon.ts
  }
 `
 
+// PullState is what the tests made of pull request 1 of a repository, <host>/<path>.
+type PullState struct {
+	Repo     string `json:"repo"`
+	Head     string `json:"head"`     // its newest commit; empty is c0ffee
+	Checks   string `json:"checks"`   // the state of its CI; empty is success
+	Conflict bool   `json:"conflict"` // it can't be merged
+	File     string `json:"file"`     // the file it changes, in place of web/coupon.ts
+	merged   bool
+}
+
 // PostedReview is a review posted to the upstream's pull request.
 type PostedReview struct {
 	Repo string         `json:"repo"`
@@ -45,10 +58,10 @@ var pullsPath = regexp.MustCompile(`^/api/v1/repos/([^/]+)/([^/]+)/pulls$`)
 
 var repoPath = regexp.MustCompile(`^/api/v1/repos/[^/]+/[^/]+$`)
 
-// statusPath is a commit's combined status; every commit's CI passed.
-var statusPath = regexp.MustCompile(`^/api/v1/repos/[^/]+/[^/]+/commits/[^/]+/status$`)
+// statusPath is a commit's combined status; every commit's CI passed, unless a test said otherwise.
+var statusPath = regexp.MustCompile(`^/api/v1/repos/([^/]+)/([^/]+)/commits/[^/]+/status$`)
 
-var pullPath = regexp.MustCompile(`^/api/v[13]/repos/([^/]+)/([^/]+)/(pulls|issues)/1(\.diff|/commits|/files|/reviews|/comments|/assets)?$`)
+var pullPath = regexp.MustCompile(`^/api/v[13]/repos/([^/]+)/([^/]+)/(pulls|issues)/1(\.diff|/commits|/files|/reviews|/comments|/assets|/merge)?$`)
 
 type pulls struct {
 	mu     sync.Mutex
@@ -57,6 +70,26 @@ type pulls struct {
 	// threads are the review threads GraphQL named, by ID: their repository and whether
 	// they are resolved.
 	threads map[string]*thread
+	states  map[string]*PullState
+}
+
+// state is a repository's pull request 1. p.mu is held.
+func (p *pulls) state(repo string) *PullState {
+	if s := p.states[repo]; s != nil {
+		return s
+	}
+	return &PullState{Repo: repo, Head: "c0ffee", Checks: "success", File: "web/coupon.ts"}
+}
+
+func (p *pulls) setState(s PullState) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	was := p.state(s.Repo)
+	s.Head, s.Checks, s.File = cmp.Or(s.Head, was.Head), cmp.Or(s.Checks, was.Checks), cmp.Or(s.File, was.File)
+	if p.states == nil {
+		p.states = map[string]*PullState{}
+	}
+	p.states[s.Repo] = &s
 }
 
 type thread struct {
@@ -119,7 +152,8 @@ func (p *pulls) serve(w http.ResponseWriter, r *http.Request) (ok bool) {
 		return true
 	}
 	if repoPath.MatchString(r.URL.Path) {
-		send(map[string]string{"default_branch": "main"})
+		send(map[string]any{"default_branch": "main", "allow_merge_commits": true, "allow_squash_merge": true, "allow_rebase": false,
+			"allow_merge_commit": true, "allow_rebase_merge": false})
 		return true
 	}
 	if m := pullsPath.FindStringSubmatch(r.URL.Path); m != nil {
@@ -144,8 +178,12 @@ func (p *pulls) serve(w http.ResponseWriter, r *http.Request) (ok bool) {
 			"updated_at": "2026-10-27T09:00:00Z"}})
 		return true
 	}
-	if statusPath.MatchString(r.URL.Path) {
-		send(map[string]any{"state": "success", "statuses": []map[string]any{{"context": "ci/test", "status": "success", "description": "All tests passed"}}})
+	if m := statusPath.FindStringSubmatch(r.URL.Path); m != nil {
+		p.mu.Lock()
+		state := p.state(hostOnly(r.Host) + "/" + m[1] + "/" + m[2]).Checks
+		p.mu.Unlock()
+		said := map[string]string{"success": "All tests passed", "failure": "2 tests failed"}[state]
+		send(map[string]any{"state": state, "statuses": []map[string]any{{"context": "ci/test", "status": state, "description": said}}})
 		return true
 	}
 	m := pullPath.FindStringSubmatch(r.URL.Path)
@@ -153,13 +191,29 @@ func (p *pulls) serve(w http.ResponseWriter, r *http.Request) (ok bool) {
 		return false
 	}
 	repo := hostOnly(r.Host) + "/" + m[1] + "/" + m[2]
+	p.mu.Lock()
+	pull := *p.state(repo)
+	p.mu.Unlock()
 	switch m[3] + m[4] {
+	case "pulls/merge":
+		var body map[string]string
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+		if body["head_commit_id"] != pull.Head || pull.Conflict || pull.merged {
+			http.Error(w, `{"message":"can't be merged"}`, http.StatusConflict)
+			return true
+		}
+		p.setState(pull)
+		p.mu.Lock()
+		p.state(repo).merged = true
+		p.posted = append(p.posted, PostedReview{Repo: repo, Body: map[string]any{"merged": body["Do"], "head": pull.Head}})
+		p.mu.Unlock()
 	case "pulls":
-		send(map[string]any{"number": 1, "title": "Apply coupon codes", "state": "open",
+		send(map[string]any{"number": 1, "title": "Apply coupon codes", "state": map[bool]string{false: "open", true: "closed"}[pull.merged],
+			"merged": pull.merged, "mergeable": !pull.Conflict,
 			"html_url": "https://" + repo + "/pulls/1", "user": map[string]string{"login": "someone"},
-			"base": map[string]string{"ref": "main", "sha": "b0b0b0"}, "head": map[string]string{"ref": "feature/coupons", "sha": "c0ffee"}})
+			"base": map[string]string{"ref": "main", "sha": "b0b0b0"}, "head": map[string]string{"ref": "feature/coupons", "sha": pull.Head}})
 	case "pulls.diff":
-		_, _ = io.WriteString(w, pullDiff)
+		_, _ = io.WriteString(w, strings.ReplaceAll(pullDiff, "web/coupon.ts", pull.File))
 	case "issues/assets":
 		// A picture a comment or review places: kept as its name and size.
 		file, h, err := r.FormFile("attachment")
@@ -173,9 +227,9 @@ func (p *pulls) serve(w http.ResponseWriter, r *http.Request) (ok bool) {
 		p.mu.Unlock()
 		send(map[string]any{"name": h.Filename, "browser_download_url": "https://" + repo + "/attachments/" + h.Filename})
 	case "pulls/commits":
-		send([]map[string]any{{"sha": "c0ffee", "commit": map[string]any{"message": "Apply coupons", "author": map[string]string{"name": "Someone"}}}})
+		send([]map[string]any{{"sha": pull.Head, "commit": map[string]any{"message": "Apply coupons", "author": map[string]string{"name": "Someone"}}}})
 	case "pulls/files":
-		send([]map[string]any{{"filename": "web/coupon.ts", "status": "modified", "additions": 2, "deletions": 1}})
+		send([]map[string]any{{"filename": pull.File, "status": "modified", "additions": 2, "deletions": 1}})
 	case "pulls/reviews":
 		if r.Method != http.MethodPost {
 			send([]any{})

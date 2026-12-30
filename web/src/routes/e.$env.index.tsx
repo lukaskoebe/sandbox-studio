@@ -495,7 +495,7 @@ function ApprovalPageLink({
   children: ReactNode
 }) {
   const className = "underline-offset-4 hover:underline"
-  if (a.kind === "git.push" || a.kind === "git.pr")
+  if (a.kind === "git.push" || a.kind === "git.pr" || a.forgeMerge)
     return (
       <Link
         to="/e/$env/git/reviews/$id"
