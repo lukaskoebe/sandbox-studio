@@ -359,7 +359,8 @@ func TestSendCodeTypesTheCodeIntoTheCLI(t *testing.T) {
 	}
 }
 
-// A token pasted where the code goes is stored as a pasted token; ChatGPT takes no code.
+// A token pasted where the code goes is stored as a pasted token; ChatGPT takes nothing
+// while no sign-in runs.
 func TestSendCodeTakesATokenAndOnlyClaude(t *testing.T) {
 	ctx := context.Background()
 	e := newTestEnv(t)
@@ -372,7 +373,7 @@ func TestSendCodeTakesATokenAndOnlyClaude(t *testing.T) {
 		t.Fatalf("the token was not stored: %q", e.vault.value(stored.SecretID))
 	}
 	c := e.provider(t, "Plus", teammates.KindChatGPTSubscription)
-	if err := e.svc.SendCode(ctx, e.env, c.ID, "ABCD-1234"); !errors.Is(err, ErrNoCode) {
+	if err := e.svc.SendCode(ctx, e.env, c.ID, "ABCD-1234"); !errors.Is(err, ErrNoLogin) {
 		t.Fatalf("a ChatGPT code: %v", err)
 	}
 }
