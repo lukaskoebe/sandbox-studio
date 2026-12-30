@@ -9392,7 +9392,7 @@ export interface components {
              */
             code: number;
             /** @enum {string} */
-            event: "exited" | "gone";
+            event: "exited" | "gone" | "computer";
             id: string;
             name: string;
         };
@@ -10182,10 +10182,10 @@ export interface components {
             maxRetries?: number;
             name: string;
             /**
-             * @description Where the news of its end went
+             * @description Where the news of its end went; later: its computer stopped, and its chat is told once that runs again
              * @enum {string}
              */
-            news?: "chat" | "home" | "none";
+            news?: "chat" | "home" | "none" | "later";
             /** @description An app's program that starts when the app is opened: it doesn't start again with its computer */
             onDemand?: boolean;
             /**

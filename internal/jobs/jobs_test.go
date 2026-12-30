@@ -564,12 +564,47 @@ func TestComputerStops(t *testing.T) {
 	f.smu.Unlock()
 	f.s.Bus.Publish(events.Event{Topic: events.TopicSandboxes, EnvironmentID: f.sb.EnvironmentID, ID: f.sb.ID})
 	eventually(t, "the job's end", func() bool { return f.job(t, j.ID).State == store.JobEnded })
-	if row := f.job(t, j.ID); row.EndReason != store.JobEndComputer || row.News != store.JobNewsNone {
+	if row := f.job(t, j.ID); row.EndReason != store.JobEndComputer || row.News != store.JobNewsLater {
 		t.Fatalf("row %+v", row)
 	}
 	eventually(t, "the line", func() bool { return len(f.marks.all()) == 1 })
 	if len(f.m.all()) != 0 {
-		t.Fatal("a computer's stop told the chat")
+		t.Fatal("a computer's stop told the chat while it is off")
+	}
+}
+
+// A computer that runs again tells each chat once which of its jobs ended with it.
+func TestComputerBackTellsTheChat(t *testing.T) {
+	f := newFixture(t)
+	f.s.Connected(f.sb.ID)
+	dev, _ := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm run dev"}, Dir: "/workspace/app"})
+	watch, _ := f.start(t, agentproto.JobStartParams{Name: "watch", Command: []string{"watch"}})
+	quiet, _ := f.start(t, agentproto.JobStartParams{Name: "quiet", Command: []string{"quiet"}, Quiet: true})
+	mine, _ := f.start(t, agentproto.JobStartParams{Name: "mine", Command: []string{"mine"}})
+	f.stopComputer(t, dev.ID)
+	eventually(t, "all to end", func() bool {
+		return !f.job(t, watch.ID).Running() && !f.job(t, quiet.ID).Running() && !f.job(t, mine.ID).Running()
+	})
+	if _, err := f.start(t, agentproto.JobStartParams{Name: "mine", Command: []string{"mine"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.setStopped(false)
+	f.s.Connected(f.sb.ID)
+	eventually(t, "the message", func() bool {
+		return f.job(t, watch.ID).News == store.JobNewsChat && f.job(t, dev.ID).News == store.JobNewsChat
+	})
+	all := f.m.all()
+	if len(all) != 1 || !strings.Contains(all[0].text, "- `dev`, after") || !strings.Contains(all[0].text, "`npm run dev`, in /workspace/app") ||
+		!strings.Contains(all[0].text, "- `watch`") || strings.Contains(all[0].text, "`quiet`") || strings.Contains(all[0].text, "`mine`") {
+		t.Fatalf("news %+v", all)
+	}
+	if f.running(t, "dev").ID != "" {
+		t.Fatal("Studio started a job without a restart policy")
+	}
+	f.s.Connected(f.sb.ID)
+	time.Sleep(50 * time.Millisecond)
+	if n := len(f.m.all()); n != 1 {
+		t.Fatalf("told %d times", n)
 	}
 }
 
@@ -644,7 +679,7 @@ func TestKeptJobStartsAgain(t *testing.T) {
 	if err != nil || kept.Restart != store.RestartOnFailure || kept.Retries != DefaultRetries {
 		t.Fatalf("started %+v, %v", kept, err)
 	}
-	plain, _ := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm run dev"}})
+	plain, _ := f.start(t, agentproto.JobStartParams{Name: "dev", Command: []string{"npm run dev"}, Quiet: true})
 	last := kept.ID
 	for range 2 {
 		f.stopComputer(t, last)

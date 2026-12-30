@@ -40,7 +40,9 @@ const (
 const (
 	JobNewsChat = "chat" // a message into the chat that started it
 	JobNewsHome = "home" // a card on Home, as no chat could take it
-	JobNewsNone = "none" // nobody is told: --quiet, stopped, or its computer stopped
+	JobNewsNone = "none" // nobody is told: --quiet, stopped, or its computer stopped and it starts again
+	// JobNewsLater: its computer stopped, and its chat is told once the computer runs again.
+	JobNewsLater = "later"
 )
 
 // When Studio starts a job again that ended without being stopped.
@@ -80,7 +82,7 @@ type Job struct {
 	Signal        string    `json:"signal,omitempty" doc:"The signal that ended it, such as SIGKILL"`
 	StoppedBy     string    `json:"stoppedBy,omitempty" enum:"user,agent,idle" doc:"idle: Studio stopped it, as the app it runs went unused"`
 	EndReason     string    `json:"endReason,omitempty" enum:"computer,unexpected,memory,gone" doc:"Why an ended job ended: its computer stopped, its computer stopped unexpectedly (no stop from Studio), the machine Studio runs on ran out of memory and ended its computer, or its guest agent no longer knew it"`
-	News          string    `json:"news,omitempty" enum:"chat,home,none" doc:"Where the news of its end went"`
+	News          string    `json:"news,omitempty" enum:"chat,home,none,later" doc:"Where the news of its end went; later: its computer stopped, and its chat is told once that runs again"`
 	StartedAt     time.Time `json:"startedAt"`
 	EndedAt       time.Time `json:"endedAt,omitzero"`
 	Waits         string    `json:"waits,omitempty" enum:"computer,retry" doc:"What an ended job that starts again waits for: its computer to start, or retryAt"`
@@ -284,6 +286,18 @@ func (s *Store) ClaimJobNews(ctx context.Context, id, to string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// LaterJobNews lists the jobs that ended with their computer and whose chats are told now that it
+// runs again, oldest first.
+func (s *Store) LaterJobNews(ctx context.Context, sandboxID string) ([]Job, error) {
+	return s.queryJobs(ctx, "SELECT "+jobCols+" FROM jobs WHERE sandbox_id = ? AND state != 'running' AND news = ? ORDER BY started_at, rowid", sandboxID, JobNewsLater)
+}
+
+// SettleJobNews records where the news of a job that ended with its computer went.
+func (s *Store) SettleJobNews(ctx context.Context, id, to string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE jobs SET news = ? WHERE id = ? AND news = ?", to, id, JobNewsLater)
+	return err
 }
 
 // UnsentJobNews lists the jobs that ended with news for someone that went nowhere yet, in

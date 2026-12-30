@@ -128,8 +128,8 @@ type FromJob struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Event is exited for a job whose program exited, gone for one its computer's guest agent
-	// no longer knew.
-	Event string `json:"event" enum:"exited,gone"`
+	// no longer knew, computer for jobs that ended with their computer, which runs again.
+	Event string `json:"event" enum:"exited,gone,computer"`
 	Code  int    `json:"code" doc:"An exited job's exit code; -1 when a signal ended it"`
 }
 

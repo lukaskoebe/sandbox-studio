@@ -203,6 +203,75 @@ test("a finger selects a terminal's text, moves its ends and copies it", async (
   await expect(bar).toBeHidden()
 })
 
+test("a selection stays when the program, the browser or the keyboard gets in its way", async ({
+  page,
+  api,
+  env,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  const { tm } = await computer(api, env, "Keep")
+  let socket: WebSocketRoute | undefined
+  await page.routeWebSocket(/\/attach\?/, (ws) => {
+    socket = ws
+    ws.connectToServer()
+  })
+  await page.goto(`/e/${env}/teammates/${tm}?tab=terminal`)
+  const term = terminal(page)
+  await term.run("echo keep-this-word")
+  const line = term.line("keep-this-word")
+  await expect(line).toHaveCount(1)
+  // The program follows the mouse's every move.
+  await term.run(`printf '\\e[?1003h\\e[?1006h'`)
+  await expect(term.rows).toContainText(/1006h'\s*agent@/)
+  const box = (await line.boundingBox())!
+  const at = { x: box.x + 30, y: box.y + box.height / 2 }
+  const { touch } = await finger(page)
+  const bar = page.getByRole("toolbar", { name: "Selected text" })
+  await touch("touchStart", at)
+  await expect(bar).toBeVisible()
+  // Chrome on Android makes a mouse move of a long press.
+  await line.evaluate((el, at) => {
+    el.dispatchEvent(
+      new MouseEvent("mousemove", {
+        clientX: at.x,
+        clientY: at.y,
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+  }, at)
+  await touch("touchEnd")
+  await expect(bar).toBeVisible()
+  // It asks for the mouse again, and writes on.
+  socket!.send(Buffer.from("\x1b[?1003h\x1b[?1006hasked-again"))
+  await expect(term.rows).toContainText("asked-again")
+  await expect(bar).toBeVisible()
+  // The keyboard takes a part of the screen.
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: size.width, height: size.height - 250 })
+  await page.waitForTimeout(300)
+  await expect(bar).toBeVisible()
+  await bar.getByRole("button", { name: "Copy" }).tap()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe("keep-this-word")
+  await expect(bar).toBeHidden()
+  await page.setViewportSize(size)
+
+  // Typing ends one.
+  const again = (await line.boundingBox())!
+  await touch("touchStart", {
+    x: again.x + 30,
+    y: again.y + again.height / 2,
+  })
+  await expect(bar).toBeVisible()
+  await touch("touchEnd")
+  await page.locator(".xterm-helper-textarea:visible").first().focus()
+  await page.keyboard.press("a")
+  await expect(bar).toBeHidden()
+})
+
 test("a terminal whose connection went silent while the page was away connects again", async ({
   page,
   api,
