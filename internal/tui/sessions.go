@@ -384,7 +384,7 @@ func reviewTitle(a api.ApprovalView) string {
 	if r := a.Git.Review; r != nil && r.Branch != "" {
 		return r.Branch
 	}
-	return strings.TrimPrefix(a.Git.Push.Ref, "refs/heads/")
+	return a.Git.Push.RefName()
 }
 
 // stateOf is a session's state. A thread waits while a request of its own waits (threadWaiting);

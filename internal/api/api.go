@@ -195,6 +195,7 @@ func (s *Server) Register(mux *http.ServeMux) huma.API {
 	s.registerReviewFeedback(api)
 	s.registerReviewHead(api)
 	s.registerOpenPullRequest(api)
+	s.registerGitRules(api)
 	s.registerPushPullRequest(api)
 	s.registerPushAgain(api)
 	s.registerCommitDiff(api)
@@ -745,9 +746,9 @@ func apiError(err error) error {
 	case errors.Is(err, sandboxes.ErrCheckpointName), errors.Is(err, sandboxes.ErrCheckpointSchedule), errors.Is(err, sandboxes.ErrTerminalTitle):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, gitreview.ErrNoPullRequest), errors.Is(err, gitreview.ErrPullRequestSet), errors.Is(err, gitreview.ErrNotPushed),
-		errors.Is(err, gitreview.ErrNotFailed), errors.Is(err, gitreview.ErrReplaced), errors.Is(err, sandboxes.ErrAgentLeft):
+		errors.Is(err, gitreview.ErrNotFailed), errors.Is(err, gitreview.ErrReplaced), errors.Is(err, gitreview.ErrMoved), errors.Is(err, sandboxes.ErrAgentLeft):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, gitreview.ErrInvalid), errors.Is(err, gitreview.ErrNotReview), errors.Is(err, integrations.ErrAction),
+	case errors.Is(err, gitreview.ErrInvalid), errors.Is(err, gitreview.ErrNotReview), errors.Is(err, gitreview.ErrMerge), errors.Is(err, gitreview.ErrRule), errors.Is(err, integrations.ErrAction),
 		errors.Is(err, sandboxes.ErrNotAgentTerminal):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, policy.ErrDecided), errors.Is(err, policy.ErrNotReviewed), errors.Is(err, gitreview.ErrDecided), errors.Is(err, policy.ErrNoScan),

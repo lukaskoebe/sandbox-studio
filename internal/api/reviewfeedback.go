@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -182,7 +181,7 @@ func (s *Server) reviewOf(ctx context.Context, a store.Approval) (*chat.FromRevi
 	if err != nil {
 		return nil, err
 	}
-	r.Subject = strings.TrimPrefix(p.Ref, "refs/heads/")
+	r.Subject = p.RefName()
 	if a.Kind == gitreview.KindPR {
 		r.Kind = "pull_request"
 		if r.Outcome == "approved" && p.PRURL == "" && p.PRResult != "" {

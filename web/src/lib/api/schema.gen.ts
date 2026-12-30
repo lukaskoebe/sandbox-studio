@@ -249,6 +249,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/approvals/{id}/refresh-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read the pull request of a merge again
+         * @description Asks the forge for the pull request, its checks and whether it can be merged, and puts them on the card that waits. A decided one stays as it is.
+         */
+        post: operations["refreshMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/approvals/{id}/revert": {
         parameters: {
             query?: never;
@@ -1037,6 +1057,34 @@ export interface paths {
         put: operations["replaceForgeToken"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/git-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What agents may do on the forges
+         * @description For each action, whether agents may do it without asking (allow), the user is asked, or it is refused (deny): the environment's defaults and the repositories with rules of their own.
+         */
+        get: operations["getGitRules"];
+        /**
+         * Set what agents may do on the forges
+         * @description Sets the rule of one action, for the environment or one repository. It holds from the next request; what waits already goes on waiting. A push that changes CI files, a tag of commits the forge doesn't have, and a merge without checks that passed ask even where the rule is allow.
+         */
+        put: operations["setGitRule"];
+        post?: never;
+        /**
+         * Take a repository's own rules away
+         * @description Removes every rule of the repository's own, those for a time too: the environment's hold for it again.
+         */
+        delete: operations["clearGitRules"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6797,6 +6845,8 @@ export interface components {
             browserCredential?: components["schemas"]["CredentialPayload"];
             /** @description An agent shows the user a page in its browser */
             browserShow?: components["schemas"]["ShowPayload"];
+            /** @description A rule of its repository answered it (docs/git-review.md#what-agents-may-do): nobody was asked */
+            byRule?: boolean;
             /** @description A chat's agent asks to run a tool */
             chatPermission?: components["schemas"]["PermissionPayload"];
             /** @description A reminder an agent set with studio remind, and what became of it */
@@ -6812,6 +6862,8 @@ export interface components {
             environmentId: string;
             /** @description A teammate's comment on a pull request's conversation, and what became of it */
             forgeComment?: components["schemas"]["CommentDraft"];
+            /** @description A teammate's ask to merge a pull request, and what became of it */
+            forgeMerge?: components["schemas"]["MergeDraft"];
             /** @description A teammate's ask to resolve review threads of a pull request, and what became of it */
             forgeResolve?: components["schemas"]["ResolveDraft"];
             /** @description A teammate's review draft of a pull request, and what became of it */
@@ -9608,6 +9660,14 @@ export interface components {
             /** @description The posted review's web URL */
             url?: string;
         };
+        GitRules: {
+            /** @description What holds for a repository without a rule of its own, by action: push_branch, pull_request, push_default, push_tag, merge and force_push, each allow, ask or deny */
+            defaults: {
+                [key: string]: string;
+            };
+            /** @description The repositories with rules of their own */
+            repositories: components["schemas"]["RepositoryRules"][];
+        };
         GitStatus: {
             repos: components["schemas"]["GitRepo"][] | null;
             /** @description More than 50 repositories */
@@ -11485,6 +11545,86 @@ export interface components {
             /** @description What the text names the chat as, after its @ */
             title?: string;
         };
+        MergeDraft: {
+            /** @description The forge account that merges: the user's token's */
+            account?: string;
+            /** @description Why it asks although the repository's rules allow merging */
+            asks?: string;
+            /**
+             * @description The sum of its checks
+             * @enum {string}
+             */
+            checkState: "none" | "pending" | "success" | "failure";
+            /** @description The CI checks of its newest commit */
+            checks: components["schemas"]["PRCheck"][];
+            /** @description What couldn't be read of the checks */
+            checksNote?: string;
+            /** @description The CI files, such as .github/workflows, that it changes */
+            ciFiles?: string[] | null;
+            /** @description It conflicts with the branch it merges into */
+            conflicts?: boolean;
+            /** @description The pull request's unified diff */
+            diff: string;
+            diffTruncated?: boolean;
+            forge: string;
+            /** @description The forge's host */
+            forgeHost: string;
+            forgeId: string;
+            /** @description The agent's key for this ask, so that asking again doesn't ask twice */
+            idempotencyKey?: string;
+            /** @description The commit on the base branch, where the forge said */
+            mergedSha?: string;
+            /**
+             * @description The way proposed, and once approved the one the user chose
+             * @enum {string}
+             */
+            method: "merge" | "squash" | "rebase";
+            /** @description The ways the repository allows: merge, squash and rebase */
+            methods: string[];
+            /** @description The user's note */
+            note?: string;
+            owner: string;
+            pullRequest: components["schemas"]["MergePullRequest"];
+            /**
+             * Format: date-time
+             * @description When the forge said all this
+             */
+            readAt: string;
+            /**
+             * @description Whether the forge would merge it as it is
+             * @enum {string}
+             */
+            ready: "yes" | "no" | "unknown";
+            repo: string;
+            /** @description Why merging failed */
+            result?: string;
+            /** @description The sandbox's name */
+            sandbox: string;
+            /**
+             * @description Empty until it is decided and, once approved, merged
+             * @enum {string}
+             */
+            state?: "merged" | "discarded" | "failed";
+            /** @description The teammate owning the sandbox; empty for unowned sandboxes */
+            teammate?: string;
+            /** @description Why it isn't ready */
+            why?: string;
+        };
+        MergePullRequest: {
+            author: string;
+            base: components["schemas"]["PRBranch"];
+            body?: string;
+            commits: components["schemas"]["PRCommit"][];
+            files: components["schemas"]["PRFile"][];
+            /** @description Its sha is the commit that is merged */
+            head: components["schemas"]["PRBranch"];
+            moreCommits?: boolean;
+            moreFiles?: boolean;
+            /** Format: int64 */
+            number: number;
+            title: string;
+            url?: string;
+        };
         MergeView: {
             /** @description The source's checkpoint taken before Accept, by versions that took one */
             checkpointId?: string;
@@ -11851,6 +11991,20 @@ export interface components {
         PRBranch: {
             ref: string;
             sha: string;
+        };
+        PRCheck: {
+            /** Format: date-time */
+            finished?: string;
+            /** @description The end of a failed check's log, as the CI wrote it */
+            log?: string;
+            name: string;
+            /** Format: date-time */
+            started?: string;
+            /** @enum {string} */
+            state: "pending" | "success" | "failure" | "cancelled" | "skipped" | "neutral";
+            /** @description What the check said about itself */
+            summary?: string;
+            url?: string;
         };
         PRComment: {
             author: string;
@@ -12644,8 +12798,15 @@ export interface components {
             url?: string;
         };
         PushReview: {
+            /**
+             * @description What the push counts as for the repository's rules
+             * @enum {string}
+             */
+            action?: "push_branch" | "push_default" | "push_tag" | "force_push";
             /** Format: int64 */
             additions: number;
+            /** @description Why the push asks although the repository's rules allow what it does */
+            asks?: string;
             /** @description For a new or rewritten branch, the forge's commit the diff starts from */
             base?: string;
             /** @description The forge's branch whose tip Base is, if any */
@@ -12653,6 +12814,8 @@ export interface components {
             branch: string;
             /** @description The push goes to the branch a working copy on this computer has checked out (a local forge): approving it updates the copy's files too, unless updateCheckedOut is false */
             checkedOut?: boolean;
+            /** @description The CI files, such as .github/workflows, that the push's commits change: what they say runs with the repository's secrets */
+            ciFiles?: string[] | null;
             /** @description New commits, newest first */
             commits: components["schemas"]["Commit"][] | null;
             /** Format: int64 */
@@ -12699,6 +12862,8 @@ export interface components {
             repo: string;
             /** @description The sandbox's name */
             sandbox: string;
+            /** @description The tag the push makes; branch is then "tag " and its name, new the commit it names and commits what came since the last tag */
+            tag?: components["schemas"]["TagReview"];
             /** @description The teammate owning the sandbox; empty for unowned sandboxes */
             teammate?: string;
             /** @description For a forced push, the files whose content differs between Old and New */
@@ -13089,6 +13254,21 @@ export interface components {
             private?: boolean;
             /** @description The repository's path there, such as owner/repo. It must exist and be private */
             repository: string;
+        };
+        RepositoryRules: {
+            /** @description The forge's name */
+            forge: string;
+            forgeId: string;
+            /** @description owner/repo on the forge */
+            repository: string;
+            /** @description Its own rules by action; one that isn't there follows the environment's */
+            rules: {
+                [key: string]: string;
+            };
+            /** @description The actions allowed for a time, by when that ends; its own rule or the environment's holds again then */
+            until?: {
+                [key: string]: string;
+            };
         };
         RequestSummary: {
             /** Format: date-time */
@@ -14160,12 +14340,25 @@ export interface components {
             spec: string;
         };
         SetInBody1: {
+            /** @enum {string} */
+            action: "push_branch" | "pull_request" | "push_default" | "push_tag" | "merge" | "force_push";
+            /** @description With repository: the rule is that repository's own. Without both it is the environment's default */
+            forgeId?: string;
+            /** @description owner/repo on the forge */
+            repository?: string;
+            /**
+             * @description default takes a repository's own rule away, so that the environment's holds, and puts the environment's back at ask. force_push can't be allow
+             * @enum {string}
+             */
+            rule: "allow" | "ask" | "deny" | "default";
+        };
+        SetInBody2: {
             /** @description The model; empty for an OpenAI-compatible provider's own */
             model: string;
             /** @description A provider that runs the teammate's harness, its own included; empty for no fallback */
             providerId: string;
         };
-        SetInBody2: {
+        SetInBody3: {
             /**
              * @description How far it goes without you: empty for off, suggests or acts; left out to keep it
              * @enum {string}
@@ -14693,6 +14886,23 @@ export interface components {
         };
         Summary: {
             environments: components["schemas"]["EnvironmentSummary"][] | null;
+        };
+        TagReview: {
+            /** @description The tag has a message and an author of its own; without, it only names the commit */
+            annotated?: boolean;
+            email?: string;
+            message?: string;
+            name: string;
+            /** @description The newest tag before it in the commit's history, which the listed commits come after; empty for the first */
+            previous?: string;
+            tagger?: string;
+            /**
+             * Format: int64
+             * @description How many of the commits the forge doesn't have yet: they reach it with the tag
+             */
+            unpushed?: number;
+            /** Format: date-time */
+            when?: string;
         };
         TakeoverInBody: {
             /** @description true: the user drives and agent calls to the session pause; false: hand back to the agents */
@@ -16435,6 +16645,40 @@ export interface operations {
                 /** @description Environment ID */
                 env: string;
                 /** @description Approval ID of a git push */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    refreshMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description Approval ID of a git.merge */
                 id: string;
             };
             cookie?: never;
@@ -18234,6 +18478,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Forge"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getGitRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitRules"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setGitRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitRules"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    clearGitRules: {
+        parameters: {
+            query: {
+                forgeId: string;
+                /** @description owner/repo on the forge */
+                repository: string;
+            };
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitRules"];
                 };
             };
             /** @description Error */
@@ -26422,7 +26770,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetInBody1"];
+                "application/json": components["schemas"]["SetInBody2"];
             };
         };
         responses: {
@@ -26742,7 +27090,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SetInBody2"];
+                "application/json": components["schemas"]["SetInBody3"];
             };
         };
         responses: {

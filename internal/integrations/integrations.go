@@ -79,6 +79,9 @@ type ApprovalKind struct {
 	// Lifetimes are how long an answer to this kind can hold: approvals.Once, Session, Always,
 	// and Timed for a time. Empty: the kind keeps no answer, and a decision names once or none.
 	Lifetimes []string
+	// LifetimesOf, where not every request of the kind can have them all, are those of one: a
+	// push that rewrites a branch is only ever allowed once. Nil: Lifetimes.
+	LifetimesOf func(a store.Approval) []string
 	// Options is a zero value of the kind's own options, such as PushOptions{}. A decision's
 	// options are checked against its fields and their tags (maxLength, enum and the like, as
 	// in the API's types) before Decide gets them. Nil: the kind takes none.
@@ -94,6 +97,14 @@ type ApprovalKind struct {
 	// what it was proposed against changed. For a decided approval it names the change only.
 	// Nil: the kind proposes nothing.
 	Proposed func(ctx context.Context, a store.Approval) (*approvals.ProposedChange, error)
+}
+
+// For is the kind as it is for one approval: with the lifetimes that an answer to it can have.
+func (k ApprovalKind) For(a store.Approval) ApprovalKind {
+	if k.LifetimesOf != nil {
+		k.Lifetimes = k.LifetimesOf(a)
+	}
+	return k
 }
 
 // Takes reports whether an answer to this kind can hold for l. The zero Lifetime, the kind's

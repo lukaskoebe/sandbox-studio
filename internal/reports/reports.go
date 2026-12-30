@@ -210,7 +210,7 @@ func (s *Service) names(ctx context.Context, sb store.Sandbox) ([]Name, *store.T
 	}
 	for _, p := range pushes {
 		add("repository", p.Owner+"/"+p.Repo, p.Repo, p.Owner)
-		add("branch", strings.TrimPrefix(p.Ref, "refs/heads/"))
+		add("branch", strings.TrimPrefix(p.RefName(), "tag "))
 	}
 	host := s.Host
 	if host == nil {

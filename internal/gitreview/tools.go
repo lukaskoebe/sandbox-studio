@@ -28,6 +28,7 @@ func (s *Service) Tools() []integrations.Tool {
 		{Def: agentcall.GitReviewStatusTool, Handle: s.toolReviewStatus},
 		{Def: agentcall.GitPullRequestCommentTool, Handle: s.toolPullRequestComment},
 		{Def: agentcall.GitPullRequestResolveTool, Handle: s.toolPullRequestResolve},
+		{Def: agentcall.GitPullRequestMergeTool, Handle: s.toolPullRequestMerge},
 		{Def: agentcall.GitPullRequestChecksTool, Handle: s.toolPullRequestChecks},
 		// Not MCP tools: `studio forge sync`, and the guest's git credential helper and signing
 		// program.
@@ -70,7 +71,7 @@ func (s *Service) toolPushStatus(ctx context.Context, sb store.Sandbox, params j
 	}
 	out := []pushView{}
 	for _, p := range ps {
-		out = append(out, pushView{Branch: strings.TrimPrefix(p.Ref, "refs/heads/"), Forge: p.ForgeName, Repository: repoPath(p),
+		out = append(out, pushView{Branch: p.RefName(), Forge: p.ForgeName, Repository: repoPath(p),
 			State: p.State, Result: p.Result, Note: p.Note, Updated: p.UpdatedAt})
 		if p.State == store.PushPending {
 			out[len(out)-1].Approval = p.ApprovalID
@@ -190,6 +191,9 @@ func (s *Service) toolPullRequestCreate(ctx context.Context, sb store.Sandbox, p
 	p := *newest
 	answer := func(pr map[string]any) map[string]any {
 		return map[string]any{"branch": branch, "forge": p.ForgeName, "repository": repoPath(p), "pullRequest": pr}
+	}
+	if _, err := s.toolRule(ctx, p.EnvironmentID, p.ForgeID, repoPath(p), ActionPullRequest); err != nil {
+		return nil, err
 	}
 	switch p.State {
 	case store.PushPending:

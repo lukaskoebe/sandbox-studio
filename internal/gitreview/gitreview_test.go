@@ -545,7 +545,8 @@ func (g *guest) clone(t *testing.T) *git.Repository {
 }
 
 func push(repo *git.Repository, spec string, force bool) error {
-	return repo.Push(&git.PushOptions{RefSpecs: []config.RefSpec{config.RefSpec(spec)}, Force: force})
+	// With Progress the client asks for the messages that git shows as "remote: …".
+	return repo.Push(&git.PushOptions{RefSpecs: []config.RefSpec{config.RefSpec(spec)}, Force: force, Progress: io.Discard})
 }
 
 func (h *harness) approvals(t *testing.T, kind, status string) []store.Approval {

@@ -1,6 +1,7 @@
 package gitreview
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -37,6 +38,11 @@ type reviewForge struct {
 	listed   []string // the queries of pull request lists
 	comments []string // the conversation comments posted
 	fork     bool     // the pull request list starts with a fork's from feature/coupons too
+	passed   bool     // the checks passed; else one failed
+	conflict bool     // it can't be merged
+	file     string   // the file it changes, if not web/coupon.ts
+	merges   []string // the merges asked for: how and which commit
+	merged   bool
 }
 
 func newReviewForge(t *testing.T) *reviewForge {
@@ -53,7 +59,8 @@ func newReviewForge(t *testing.T) *reviewForge {
 			send(map[string]string{"login": "sam"})
 		case p == "/repos/acme/web/pulls/42" && r.Method == http.MethodGet:
 			f.mu.Lock()
-			send(map[string]any{"number": 42, "title": "Apply coupon codes", "state": "open", "html_url": "https://forge.example/acme/web/pulls/42",
+			send(map[string]any{"number": 42, "title": "Apply coupon codes", "state": map[bool]string{true: "closed", false: "open"}[f.merged], "html_url": "https://forge.example/acme/web/pulls/42",
+				"merged": f.merged, "mergeable": !f.conflict,
 				"user": map[string]string{"login": f.author}, "base": map[string]string{"ref": "main", "sha": "base1"},
 				"head": map[string]string{"ref": "feature/coupons", "sha": f.head}})
 			f.mu.Unlock()
@@ -71,7 +78,10 @@ func newReviewForge(t *testing.T) *reviewForge {
 			f.mu.Unlock()
 			send(commits)
 		case p == "/repos/acme/web/pulls/42/files":
-			send([]map[string]any{{"filename": "web/coupon.ts", "status": "modified", "additions": 2, "deletions": 1}})
+			f.mu.Lock()
+			file := cmp.Or(f.file, "web/coupon.ts")
+			f.mu.Unlock()
+			send([]map[string]any{{"filename": file, "status": "modified", "additions": 2, "deletions": 1}})
 		case p == "/repos/acme/web/pulls/42/reviews" && r.Method == http.MethodGet:
 			send([]map[string]any{{"id": 3, "comments_count": 1, "user": map[string]string{"login": "carol"}, "state": "COMMENT", "body": "A question"},
 				{"id": 4, "comments_count": 0, "user": map[string]string{"login": "dave"}, "state": "APPROVED"}})
@@ -106,6 +116,20 @@ func newReviewForge(t *testing.T) *reviewForge {
 			f.posted = append(f.posted, body)
 			f.mu.Unlock()
 			send(map[string]any{"id": 7, "html_url": "https://forge.example/acme/web/pulls/42#review-7"})
+		case p == "/repos/acme/web":
+			send(map[string]any{"allow_merge_commits": true, "allow_squash_merge": true, "allow_rebase": false, "default_merge_style": "squash"})
+		case p == "/repos/acme/web/pulls/42/merge" && r.Method == http.MethodPost:
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if body["head_commit_id"] != f.head {
+				http.Error(w, `{"message":"head out of date"}`, http.StatusConflict)
+				return
+			}
+			f.merges, f.merged = append(f.merges, body["Do"]+" "+body["head_commit_id"]), true
+		case p == "/repos/acme/web/commits/"+f.head+"/status" && f.passed:
+			send(map[string]any{"state": "success", "statuses": []map[string]any{{"context": "ci/test", "status": "success"}}})
 		case p == "/repos/acme/web/commits/"+f.head+"/status":
 			send(map[string]any{"state": "failure", "statuses": []map[string]any{
 				{"context": "ci/test", "status": "failure", "description": "2 tests failed", "target_url": "https://forge.example/acme/web/actions/runs/5",

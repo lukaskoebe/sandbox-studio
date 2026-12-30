@@ -211,6 +211,7 @@ func (s *Server) registerDecide(api huma.API) {
 			return nil, apiError(err)
 		}
 		kind, integration := s.Integrations.Kind(a.Kind)
+		kind = kind.For(a)
 		var proto any = NetworkOptions{}
 		if integration {
 			proto = kind.Options
@@ -365,7 +366,7 @@ func (s *Server) alwaysApproveAfter(ctx context.Context, a store.Approval, d int
 // lifetimesOf are how long an answer to the approval can hold, for its view.
 func (s *Server) lifetimesOf(a store.Approval) []string {
 	if k, ok := s.Integrations.Kind(a.Kind); ok {
-		return k.Lifetimes
+		return k.For(a).Lifetimes
 	}
 	if a.Kind == policy.KindNetwork || a.Kind == policy.KindRequest {
 		return policy.Lifetimes(a)

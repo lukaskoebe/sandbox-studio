@@ -38,11 +38,12 @@ type GitDetail struct {
 // ApprovalKinds are the approvals the git remote raises.
 func (s *Service) ApprovalKinds() []integrations.ApprovalKind {
 	return []integrations.ApprovalKind{
-		{Kind: KindPush, Decide: s.decidePush, Outcome: s.pushOutcome, Options: PushOptions{}},
-		{Kind: KindPR, Decide: s.decidePR, Outcome: s.prOutcome, Options: PROptions{}},
-		{Kind: KindReview, Decide: s.decideReview, Outcome: s.reviewOutcome, Options: ReviewOptions{}},
-		{Kind: KindComment, Decide: s.decideComment, Outcome: s.commentOutcome, Options: CommentOptions{}},
-		{Kind: KindResolve, Decide: s.decideResolve, Outcome: s.resolveOutcome},
+		{Kind: KindPush, Decide: s.decidePush, Outcome: s.pushOutcome, Options: PushOptions{}, Lifetimes: lasting, LifetimesOf: pushLifetimes},
+		{Kind: KindPR, Decide: s.decidePR, Outcome: s.prOutcome, Lifetimes: lasting, Options: PROptions{}},
+		{Kind: KindReview, Decide: s.decideReview, Outcome: s.reviewOutcome, Lifetimes: lasting, Options: ReviewOptions{}},
+		{Kind: KindComment, Decide: s.decideComment, Outcome: s.commentOutcome, Lifetimes: lasting, Options: CommentOptions{}},
+		{Kind: KindMerge, Decide: s.decideMerge, Outcome: s.mergeOutcome, Lifetimes: lasting, Options: MergeOptions{}},
+		{Kind: KindResolve, Decide: s.decideResolve, Outcome: s.resolveOutcome, Lifetimes: lasting},
 		{Kind: KindCredential, Decide: s.decideCredential},
 		s.proposalKind(),
 	}
@@ -54,7 +55,7 @@ func (s *Service) pushOutcome(ctx context.Context, a store.Approval) (map[string
 	if err != nil {
 		return nil, false, err
 	}
-	v := map[string]any{"status": p.State, "branch": strings.TrimPrefix(p.Ref, "refs/heads/"), "forge": p.ForgeName, "repository": repoPath(p)}
+	v := map[string]any{"status": p.State, "branch": p.RefName(), "forge": p.ForgeName, "repository": repoPath(p)}
 	if p.State == store.PushPending {
 		// While it waits, only the reviewer's comments so far, if there are any.
 		if p.Note == "" {
@@ -180,6 +181,10 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 	if st == store.StatusApproved && !o.Force && rv.Forced {
 		return fmt.Errorf("%w: the push rewrites %s and drops %d commits; approve it with force", integrations.ErrAction, rv.Branch, len(rv.Dropped)+rv.MoreDropped)
 	}
+	action := pushAction(rv, p)
+	if err := checkKeep(d, action); err != nil {
+		return err
+	}
 	if c := o.PullRequest; st == store.StatusApproved && c != nil && c.Open && c.Base != "" && rv.PullRequest != nil && c.Base != rv.PullRequest.Base {
 		return fmt.Errorf("%w: the pull request now merges into %s, not %s; look at it again", integrations.ErrAction, rv.PullRequest.Base, c.Base)
 	}
@@ -198,6 +203,7 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 		}
 		return s.Store.SettleGitPush(ctx, p.EnvironmentID, p.ID, store.PushPending, store.PushRejected, result, d.Note)
 	}
+	s.keep(ctx, a.EnvironmentID, p.ForgeID, repoPath(p), action, d)
 
 	// The push outlives the request that approved it.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
@@ -217,6 +223,20 @@ func (s *Service) decidePush(ctx context.Context, a store.Approval, d integratio
 	defer prCancel()
 	s.pullRequestAfterPush(prCtx, p, a, o.PullRequest)
 	return nil
+}
+
+// pushAction is what a push counts as for the rules. Reviews from before there were rules don't
+// say it.
+func pushAction(rv PushReview, p store.GitPush) string {
+	switch {
+	case rv.Action != "":
+		return rv.Action
+	case rv.Forced:
+		return ActionForcePush
+	case p.DefaultBranch == "" || p.RefName() == p.DefaultBranch:
+		return ActionPushDefault
+	}
+	return ActionPushBranch
 }
 
 // ErrReplaced is a decision on a push that a later push to its branch replaced.
@@ -406,7 +426,7 @@ func (s *Service) pushReview(ctx context.Context, p store.GitPush, a store.Appro
 	if err := json.Unmarshal(a.Payload, &rv); err != nil {
 		return rv, err
 	}
-	if rv.PullRequest == nil && rv.OpenPullRequest == "" && p.DefaultBranch == "" {
+	if rv.PullRequest == nil && rv.OpenPullRequest == "" && p.DefaultBranch == "" && !p.IsTag() {
 		if f, err := s.Store.Forge(ctx, p.EnvironmentID, p.ForgeID); err == nil {
 			s.pullRequestFor(ctx, f, &rv, s.defaultBranch(ctx, f, rv.Owner, rv.Repo))
 		}
@@ -548,6 +568,8 @@ func (s *Service) OpenPullRequest(ctx context.Context, envID, approvalID, title 
 
 // proposePR raises the git.pr approval for an approved push. One that waits for the same branch,
 // whatever its base, is replaced, or with keep stays, and the push waits for it too.
+//
+// Where the repository's rules allow it, the pull request opens at once.
 func (s *Service) proposePR(ctx context.Context, p store.GitPush, pr PullRequest, pics []Picture, keep bool) {
 	payload, err := json.Marshal(prPayload{PushID: p.ID, PullRequest: pr, Pictures: pics})
 	if err != nil {
@@ -566,6 +588,13 @@ func (s *Service) proposePR(ctx context.Context, p store.GitPush, pr PullRequest
 	for _, r := range replaced {
 		s.removePictures(ApprovalPictures(r))
 		s.publish(r.EnvironmentID, r.ID)
+	}
+	// One that waits already was asked about: it goes on waiting.
+	if rule, err := s.ruleFor(ctx, p.EnvironmentID, p.ForgeID, repoPath(p), ActionPullRequest); err == nil && rule == RuleAllow && !keep {
+		if _, err = s.byRule(ctx, a, s.decidePR, nil); err == nil {
+			return
+		}
+		s.Log.Error("git remote: open a pull request by rule", "approval", a.ID, "err", err)
 	}
 	s.publish(p.EnvironmentID, a.ID)
 }
@@ -592,6 +621,9 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 	if err != nil {
 		return err
 	}
+	if err := checkKeep(d, ActionPullRequest); err != nil {
+		return err
+	}
 	pp.Note = strings.TrimSpace(d.Note)
 	payload, err := json.Marshal(pp)
 	if err != nil {
@@ -611,6 +643,7 @@ func (s *Service) decidePR(ctx context.Context, a store.Approval, d integrations
 	if st != store.StatusApproved {
 		return settle("", "not opened: "+st)
 	}
+	s.keep(ctx, a.EnvironmentID, p.ForgeID, repoPath(p), ActionPullRequest, d)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openFor)
 	defer cancel()
 	pr := pp.PullRequest.separated()

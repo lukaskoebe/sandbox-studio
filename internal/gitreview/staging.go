@@ -201,6 +201,9 @@ func (rm *remote) pushUpstream(ctx context.Context, r *git.Repository, p store.G
 	if current == newHash {
 		return "the forge already has this commit on " + name.Short(), nil
 	}
+	if p.IsTag() && !current.IsZero() {
+		return "", fmt.Errorf("the forge has a %s by now, and Sandbox Studio doesn't move tags", p.RefName())
+	}
 	if current != plumbing.NewHash(p.OldSHA) {
 		return "", fmt.Errorf("%s moved on the forge since the sandbox pushed (now %s); the agent has to fetch, rebase and push again",
 			name.Short(), short(current.String()))
@@ -230,6 +233,9 @@ func (rm *remote) pushUpstream(ctx context.Context, r *git.Repository, p store.G
 	}
 	if err := r.Storer.SetReference(plumbing.NewHashReference(name, newHash)); err != nil {
 		return "", err
+	}
+	if p.IsTag() {
+		return "pushed " + p.RefName(), nil
 	}
 	return fmt.Sprintf("pushed %s to %s (%d objects)", short(p.NewSHA), name.Short(), n), nil
 }

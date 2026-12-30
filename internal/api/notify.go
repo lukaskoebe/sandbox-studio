@@ -231,7 +231,7 @@ func (s *Server) NotifyApproval(ctx context.Context, a store.Approval) (line, pa
 	who := s.NotifyWho(ctx, a.EnvironmentID, a.SandboxID)
 	path = "/e/" + a.EnvironmentID
 	switch {
-	case a.Kind == gitreview.KindPush || a.Kind == gitreview.KindPR:
+	case a.Kind == gitreview.KindPush || a.Kind == gitreview.KindPR || a.Kind == gitreview.KindMerge:
 		path += "/git/reviews/" + a.ID
 	case a.Kind == lead.ApprovalKind && v.LeadPlan != nil && v.LeadPlan.PlanID != "":
 		path += "/lead/plans/" + v.LeadPlan.PlanID
@@ -240,7 +240,7 @@ func (s *Server) NotifyApproval(ctx context.Context, a store.Approval) (line, pa
 }
 
 // imperatives start the summaries that read on after "wants to".
-var imperatives = []string{"Push ", "Open a pull request", "Review ", "Comment on ", "Resolve ", "Fill ", "Call ", "Script ", "Watch "}
+var imperatives = []string{"Push ", "Open a pull request", "Review ", "Comment on ", "Resolve ", "Merge ", "Fill ", "Call ", "Script ", "Watch "}
 
 // NotifyLine is a waiting approval in a line for a notification elsewhere, from the same
 // summary the TUI's lists show (ApprovalSummary): `Iris (web-app) wants to push 3 commits to

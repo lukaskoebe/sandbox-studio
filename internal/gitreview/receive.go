@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -67,7 +68,7 @@ func (s *Service) receivePack(w http.ResponseWriter, r *http.Request, t target) 
 			return
 		}
 	}
-	unlock := s.lock(path)
+	unlock := sync.OnceFunc(s.lock(path))
 	defer unlock()
 	repo, err := openStaging(path)
 	if err != nil {
@@ -79,7 +80,7 @@ func (s *Service) receivePack(w http.ResponseWriter, r *http.Request, t target) 
 		s.advertise(w, repo)
 		return
 	}
-	s.stage(w, r, t, repo, rm)
+	s.stage(w, r, t, repo, rm, unlock)
 }
 
 // stagingError is a mirror fetch that failed because the staging repository didn't open.
@@ -271,8 +272,10 @@ func (s *Service) readPush(w http.ResponseWriter, r *http.Request, t target, int
 const maxPushOptions = 16
 
 // stage receives a push into the staging repository and raises a git.push approval for
-// each branch update that passes the checks. rm is the forge, for the files a review shows.
-func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *git.Repository, rm *remote) {
+// each update that passes the checks. rm is the forge, for the files a review shows. What the
+// repository's rules allow goes on to the forge before it answers, once unlock let go of the
+// staging repository.
+func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *git.Repository, rm *remote, unlock func()) {
 	ctx := r.Context()
 	req, _, ok := s.readPush(w, r, t, repo.Storer)
 	if !ok {
@@ -285,18 +288,78 @@ func (s *Service) stage(w http.ResponseWriter, r *http.Request, t target, repo *
 	}
 	statuses := make([]string, len(req.Commands))
 	var messages []string
+	pushes := make([]*staged, len(req.Commands))
 	for i, cmd := range req.Commands {
-		approvalID, hint, err := s.stageCommand(ctx, t, repo, rm, upstream, cmd)
+		if pushes[i], err = s.stageCommand(ctx, t, repo, rm, upstream, cmd); err != nil {
+			statuses[i] = err.Error()
+		}
+	}
+	unlock()
+	for i, st := range pushes {
+		if st == nil {
+			continue
+		}
+		name := st.review.Branch
+		if !st.allowed {
+			why := ""
+			if st.review.Asks != "" {
+				why = " The repository's rules allow such a push, but " + st.review.Asks + "."
+			}
+			messages = append(messages, fmt.Sprintf("Sandbox Studio: %s queued for review (approval %s). It reaches the forge once the user approves it.%s", name, st.approval.ID, why))
+			if hint := proposeHint(st.review); hint != "" {
+				messages = append(messages, hint)
+			}
+			continue
+		}
+		p, err := s.pushByRule(ctx, st)
 		if err != nil {
 			statuses[i] = err.Error()
 			continue
 		}
-		messages = append(messages, fmt.Sprintf("Sandbox Studio: %s queued for review (approval %s). It reaches the forge once the user approves it.", cmd.Name.Short(), approvalID))
-		if hint != "" {
+		messages = append(messages, fmt.Sprintf("Sandbox Studio: %s is on the forge: the repository's rules allow it without asking.", name))
+		if hint := allowedHint(st.review, p); hint != "" {
 			messages = append(messages, hint)
 		}
 	}
 	s.reply(w, req, "ok", statuses, messages)
+}
+
+// staged is a push that passed the checks and has its approval. allowed says that its
+// repository's rules let it through without asking.
+type staged struct {
+	approval store.Approval
+	review   PushReview
+	allowed  bool
+}
+
+// pushByRule sends a staged push that the rules allow to the forge, and says why it didn't get
+// there if it didn't. The agent hears that from git right away, so no later note repeats it.
+func (s *Service) pushByRule(ctx context.Context, st *staged) (store.GitPush, error) {
+	a := st.approval
+	// The pull request the agent wrote for the push this one replaces is still asked for. One of
+	// Studio's own wording isn't: the agent proposes its own.
+	var o PushOptions
+	if !st.review.PullRequestWritten {
+		o.PullRequest = &PullRequestChoice{}
+	}
+	if _, err := s.byRule(ctx, a, s.decidePush, o); err != nil {
+		s.Log.Error("git remote: push by rule", "approval", a.ID, "err", err)
+		return store.GitPush{}, refusal("internal error: Sandbox Studio could not push it; it may wait for the user's review")
+	}
+	ctx = context.WithoutCancel(ctx)
+	p, err := s.Store.GitPushByApproval(ctx, a.EnvironmentID, a.ID)
+	if err != nil {
+		return p, refusal("internal error: Sandbox Studio lost the push")
+	}
+	if p.State == store.PushPushed {
+		return p, nil
+	}
+	for _, mark := range []func(context.Context, string, string) error{s.Store.MarkGitPushDelivered, s.Store.MarkGitPushNotified} {
+		if err := mark(ctx, p.EnvironmentID, p.ID); err != nil {
+			s.Log.Error("git remote: mark a failed push told", "push", p.ID, "err", err)
+		}
+	}
+	return p, refusal("the forge did not take it: " + truncate(strings.Join(strings.Fields(p.Result), " "), 300))
 }
 
 func tooLarge(err error) bool {
@@ -367,47 +430,53 @@ func fastForwardOnly(branch, defaultBranch string) bool {
 }
 
 // stageCommand checks one ref update and stages it. Anything the sandbox sent is untrusted:
-// names, hashes and objects are all checked against what the host has. It returns the push's
-// approval, and what else to tell the agent.
-func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Repository, rm *remote, upstream map[plumbing.ReferenceName]plumbing.Hash, cmd *packp.Command) (approval, hint string, err error) {
-	if !cmd.Name.IsBranch() || cmd.Name.Validate() != nil {
-		return "", "", refusal("only branches (refs/heads/...) can be pushed through Sandbox Studio")
+// names, hashes and objects are all checked against what the host has.
+func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Repository, rm *remote, upstream map[plumbing.ReferenceName]plumbing.Hash, cmd *packp.Command) (*staged, error) {
+	isTag := cmd.Name.IsTag()
+	if !cmd.Name.IsBranch() && !isTag || cmd.Name.Validate() != nil {
+		return nil, refusal("only branches (refs/heads/...) and tags (refs/tags/...) can be pushed through Sandbox Studio")
 	}
 	if cmd.New.IsZero() {
-		return "", "", refusal("deleting branches is not supported through Sandbox Studio")
+		return nil, refusal("deleting branches and tags is not supported through Sandbox Studio")
 	}
 	current := upstream[cmd.Name]
+	if isTag && !current.IsZero() {
+		return nil, refusal("the forge has this tag already, and Sandbox Studio doesn't move tags; use another name")
+	}
 	if cmd.Old != current {
-		return "", "", refusal("stale info: the branch changed on the forge; fetch first")
+		return nil, refusal("stale info: the branch changed on the forge; fetch first")
+	}
+	if isTag {
+		return s.stageTag(ctx, t, repo, rm, upstream, cmd)
 	}
 	newCommit, err := repo.CommitObject(cmd.New)
 	if err != nil {
-		return "", "", refusal("missing objects: the pushed commit was not received")
+		return nil, refusal("missing objects: the pushed commit was not received")
 	}
 	objs, err := revlist.Objects(repo.Storer, []plumbing.Hash{cmd.New}, hashes(upstream))
 	if err != nil {
-		return "", "", refusal("missing objects: the push is incomplete")
+		return nil, refusal("missing objects: the push is incomplete")
 	}
 	if carries, err := carriesClaudeSignIn(repo.Storer, objs); err != nil {
-		return "", "", refusal("missing objects: Sandbox Studio could not read the push")
+		return nil, refusal("missing objects: Sandbox Studio could not read the push")
 	} else if carries {
-		return "", "", refusal("the push carries what looks like Claude Code's sign-in (sk-ant-o…), which stays in the computer; remove it from the commits and push again")
+		return nil, refusal("the push carries what looks like Claude Code's sign-in (sk-ant-o…), which stays in the computer; remove it from the commits and push again")
 	}
 	forced := false
 	if !current.IsZero() {
 		oldCommit, err := repo.CommitObject(current)
 		if err != nil {
-			return "", "", refusal("internal error: the forge's commit is missing")
+			return nil, refusal("internal error: the forge's commit is missing")
 		}
 		ok, err := oldCommit.IsAncestor(newCommit)
 		if err != nil {
-			return "", "", refusal("internal error: Sandbox Studio could not compare the push with the forge's branch")
+			return nil, refusal("internal error: Sandbox Studio could not compare the push with the forge's branch")
 		}
 		forced = !ok
 	}
 	base := s.defaultBranch(ctx, t.forge, t.owner, t.repo)
 	if forced && fastForwardOnly(cmd.Name.Short(), base) {
-		return "", "", refusal("non-fast-forward: the default branch takes only fast-forward pushes through Sandbox Studio; fetch, rebase and push again, or push the new history to another branch")
+		return nil, refusal("non-fast-forward: the default branch takes only fast-forward pushes through Sandbox Studio; fetch, rebase and push again, or push the new history to another branch")
 	}
 	// A rewritten branch's diff starts where its new history forks from the forge's, as a
 	// new branch's does.
@@ -419,21 +488,8 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	if err == nil && forced {
 		err = s.rewrite(ctx, repo, &rv, current, cmd.New, objs)
 	}
-	var control *controlNameError
-	if errors.As(err, &control) {
-		return "", "", refusal("the push names a file with a control character, such as a newline, which its review couldn't show: " +
-			strconv.Quote(control.path) + "; rename it and push again")
-	}
-	var fetch *fetchError
-	if errors.As(err, &fetch) {
-		// The forge didn't hand out the files the push changes: the next push asks again.
-		s.Log.Warn("git remote: fetch the changed files", "sandbox", t.sb.ID, "forge", t.forge.Name, "repo", t.path(), "err", rm.hide(fetch.err.Error()))
-		why := truncate(strings.Join(strings.Fields(rm.hide(fetch.err.Error())), " "), 300)
-		return "", "", refusal("Sandbox Studio could not fetch the files the push changes from the forge (" + why + "); push again")
-	}
 	if err != nil {
-		s.Log.Error("git remote: review", "sandbox", t.sb.ID, "err", err)
-		return "", "", refusal("internal error: Sandbox Studio could not describe the push")
+		return nil, s.reviewRefusal(t, rm, err)
 	}
 	// Name the branch the new history builds on: the default branch if it's its tip.
 	var tips []string
@@ -448,8 +504,7 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	} else if len(tips) > 0 {
 		rv.BaseBranch = tips[0]
 	}
-	rv.Sandbox, rv.Forge, rv.Owner, rv.Repo, rv.Branch = t.sb.Name, t.forge.Name, t.owner, t.repo, cmd.Name.Short()
-	rv.Upstream = upstreamDescription(t.forge, t.path())
+	rv.Branch = cmd.Name.Short()
 	if t.forge.Kind == KindLocal {
 		rv.CheckedOut = checkedOut(ctx, t, cmd.Name.String())
 	}
@@ -457,19 +512,136 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	if !current.IsZero() {
 		rv.Old = current.String()
 	}
+	if rv.CIFiles, err = ciChanged(repo, objs); err != nil {
+		s.Log.Error("git remote: changed CI files", "sandbox", t.sb.ID, "err", err)
+		return nil, refusal("internal error: Sandbox Studio could not describe the push")
+	}
+	switch {
+	case forced:
+		rv.Action = ActionForcePush
+	case isDefaultBranch(cmd.Name.Short(), base, upstream):
+		rv.Action = ActionPushDefault
+	default:
+		rv.Action = ActionPushBranch
+	}
+	if rv.Action == ActionPushDefault && !current.IsZero() {
+		// Commits another branch of the forge has aren't new, but what they change in CI is to
+		// this one, which its jobs run from.
+		if rv.CIFiles, err = ciBetween(repo, current, cmd.New, rv.CIFiles); err != nil {
+			s.Log.Error("git remote: changed CI files", "sandbox", t.sb.ID, "err", err)
+			return nil, refusal("internal error: Sandbox Studio could not describe the push")
+		}
+	}
+	if len(rv.CIFiles) > 0 {
+		rv.Asks = "it changes CI files (" + listed(rv.CIFiles, 3) + ")"
+	}
+	rv.Owner, rv.Repo = t.owner, t.repo
+	s.pullRequestFor(ctx, t.forge, &rv, base)
+	return s.queue(ctx, t, repo, cmd, current, base, rv)
+}
+
+// isDefaultBranch says whether a push to branch counts as one to the default branch. While the
+// default is unknown, as on a forge without an API, main and master do, and in a repository with
+// neither every branch does: any of them may be it.
+func isDefaultBranch(branch, defaultBranch string, upstream map[plumbing.ReferenceName]plumbing.Hash) bool {
+	if fastForwardOnly(branch, defaultBranch) {
+		return true
+	}
+	if defaultBranch != "" {
+		return false
+	}
+	return upstream[plumbing.Main].IsZero() && upstream[plumbing.Master].IsZero()
+}
+
+// listed names the first n of a list and how many more there are.
+func listed(list []string, n int) string {
+	if len(list) <= n {
+		return strings.Join(list, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(list[:n], ", "), len(list)-n)
+}
+
+// stageTag stages a new tag.
+func (s *Service) stageTag(ctx context.Context, t target, repo *git.Repository, rm *remote, upstream map[plumbing.ReferenceName]plumbing.Hash, cmd *packp.Command) (*staged, error) {
+	if repo.Storer.HasEncodedObject(cmd.New) != nil {
+		return nil, refusal("missing objects: the pushed tag was not received")
+	}
+	objs, err := revlist.Objects(repo.Storer, []plumbing.Hash{cmd.New}, hashes(upstream))
+	if err != nil {
+		return nil, refusal("missing objects: the push is incomplete")
+	}
+	if carries, err := carriesClaudeSignIn(repo.Storer, objs); err != nil {
+		return nil, refusal("missing objects: Sandbox Studio could not read the push")
+	} else if carries {
+		return nil, refusal("the push carries what looks like Claude Code's sign-in (sk-ant-o…), which stays in the computer; remove it from the tag and its commits and push again")
+	}
+	rv, err := s.reviewTag(ctx, repo, rm, cmd.Name.Short(), cmd.New, objs, upstream)
+	if errors.Is(err, errTagTarget) {
+		return nil, refusal(err.Error())
+	}
+	if err == nil {
+		rv.CIFiles, err = ciChanged(repo, objs)
+	}
+	if err != nil {
+		return nil, s.reviewRefusal(t, rm, err)
+	}
+	rv.Branch, rv.Action = "tag "+cmd.Name.Short(), ActionPushTag
+	if rv.Tag.Unpushed > 0 {
+		// Let through, commits the user has yet to see would reach the forge under a tag.
+		rv.Asks = "the tag brings commits that aren't on the forge yet, so a push of their branch first saves asking"
+	}
+	return s.queue(ctx, t, repo, cmd, plumbing.ZeroHash, s.defaultBranch(ctx, t.forge, t.owner, t.repo), rv)
+}
+
+// reviewRefusal is why a push that couldn't be described is refused.
+func (s *Service) reviewRefusal(t target, rm *remote, err error) error {
+	var control *controlNameError
+	if errors.As(err, &control) {
+		return refusal("the push names a file with a control character, such as a newline, which its review couldn't show: " +
+			strconv.Quote(control.path) + "; rename it and push again")
+	}
+	var fetch *fetchError
+	if errors.As(err, &fetch) {
+		// The forge didn't hand out the files the push changes: the next push asks again.
+		s.Log.Warn("git remote: fetch the changed files", "sandbox", t.sb.ID, "forge", t.forge.Name, "repo", t.path(), "err", rm.hide(fetch.err.Error()))
+		why := truncate(strings.Join(strings.Fields(rm.hide(fetch.err.Error())), " "), 300)
+		return refusal("Sandbox Studio could not fetch the files the push changes from the forge (" + why + "); push again")
+	}
+	s.Log.Error("git remote: review", "sandbox", t.sb.ID, "err", err)
+	return refusal("internal error: Sandbox Studio could not describe the push")
+}
+
+// queue raises the approval of a push that passed the checks, whose review is rv, and records it.
+// What the repository's rules refuse is refused here.
+func (s *Service) queue(ctx context.Context, t target, repo *git.Repository, cmd *packp.Command, current plumbing.Hash, base string, rv PushReview) (*staged, error) {
+	rule, err := s.ruleFor(ctx, t.sb.EnvironmentID, t.forge.ID, t.path(), rv.Action)
+	if err != nil {
+		s.Log.Error("git remote: rule", "err", err)
+		return nil, refusal("internal error: Sandbox Studio could not read the repository's rules")
+	}
+	if rule == RuleDeny {
+		return nil, refusal(refusedByRule(rv.Action))
+	}
+	if rule == RuleAsk {
+		rv.Asks = ""
+	}
+	if len(rv.CIFiles) > maxCIFiles {
+		rv.CIFiles = append(rv.CIFiles[:maxCIFiles:maxCIFiles], fmt.Sprintf("and %d more", len(rv.CIFiles)-maxCIFiles))
+	}
+	rv.Sandbox, rv.Forge, rv.Owner, rv.Repo = t.sb.Name, t.forge.Name, t.owner, t.repo
+	rv.Upstream = upstreamDescription(t.forge, t.path())
 	if t.sb.TeammateID != "" {
 		if p, err := s.Store.Teammate(ctx, t.sb.EnvironmentID, t.sb.TeammateID); err == nil {
 			rv.Teammate = p.Name
 		}
 	}
-	s.pullRequestFor(ctx, t.forge, &rv, base)
 
 	// A newer push to the same branch replaces any still waiting. One approved meanwhile is
 	// going upstream and finishes; this one waits beside it, and the forge refuses it if that
 	// one moved the branch first.
 	pending, err := s.Store.PendingGitPushes(ctx, t.sb.EnvironmentID, t.sb.ID, t.forge.ID, t.owner, t.repo, cmd.Name.String())
 	if err != nil {
-		return "", "", refusal("internal error")
+		return nil, refusal("internal error")
 	}
 	for _, p := range pending {
 		s.carryWritten(ctx, &rv, p)
@@ -483,17 +655,17 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 
 	payload, err := json.Marshal(rv)
 	if err != nil {
-		return "", "", refusal("internal error")
+		return nil, refusal("internal error")
 	}
 	// A card left pending by a crash or a lost connection has no push of its own, and an Allow
 	// on it mustn't ship what it doesn't show. This replaces it.
 	a, _, err := s.Store.RequestExactApproval(ctx, store.Approval{
 		EnvironmentID: t.sb.EnvironmentID, SandboxID: t.sb.ID, Kind: KindPush,
-		Subject: fmt.Sprintf("%s/%s:%s", t.forge.Name, t.path(), cmd.Name.Short()), Payload: payload,
+		Subject: fmt.Sprintf("%s/%s:%s", t.forge.Name, t.path(), rv.Branch), Payload: payload,
 	})
 	if err != nil {
 		s.Log.Error("git remote: approval", "err", err)
-		return "", "", refusal("internal error: Sandbox Studio could not queue the push")
+		return nil, refusal("internal error: Sandbox Studio could not queue the push")
 	}
 	// The client may be gone by now, which mustn't leave the card behind.
 	dismiss := func() {
@@ -504,7 +676,7 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	id := store.NewID()
 	if err := repo.Storer.SetReference(plumbing.NewHashReference(plumbing.ReferenceName("refs/studio/push/"+id), cmd.New)); err != nil {
 		dismiss()
-		return "", "", refusal("internal error: Sandbox Studio could not stage the push")
+		return nil, refusal("internal error: Sandbox Studio could not stage the push")
 	}
 	_, err = s.Store.CreateGitPush(ctx, store.GitPush{
 		ID: id, EnvironmentID: t.sb.EnvironmentID, SandboxID: t.sb.ID, ChatID: s.pushChat(ctx, t), TeammateName: rv.Teammate,
@@ -514,10 +686,13 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	if err != nil {
 		s.Log.Error("git remote: record push", "err", err)
 		dismiss()
-		return "", "", refusal("internal error: Sandbox Studio could not record the push")
+		return nil, refusal("internal error: Sandbox Studio could not record the push")
 	}
-	s.publish(t.sb.EnvironmentID, a.ID)
-	return a.ID, proposeHint(rv), nil
+	st := &staged{approval: a, review: rv, allowed: rule == RuleAllow && rv.Asks == ""}
+	if !st.allowed {
+		s.publish(t.sb.EnvironmentID, a.ID)
+	}
+	return st, nil
 }
 
 // pushChat is the chat whose agent pushed: the one the push's git names (the guest agent has

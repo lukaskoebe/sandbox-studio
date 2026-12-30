@@ -678,7 +678,7 @@ func gitBranch(a api.ApprovalView) string {
 	if a.Git.Review != nil && a.Git.Review.Branch != "" {
 		return a.Git.Review.Branch
 	}
-	return strings.TrimPrefix(a.Git.Push.Ref, "refs/heads/")
+	return a.Git.Push.RefName()
 }
 
 // forced says whether a git approval is a push that rewrites its branch.

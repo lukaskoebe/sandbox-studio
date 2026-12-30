@@ -34,6 +34,7 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 	if !ok {
 		return a, false, nil
 	}
+	k = k.For(a)
 	if store.Replaced(a) {
 		return a, true, apiError(store.ErrApprovalReplaced)
 	}

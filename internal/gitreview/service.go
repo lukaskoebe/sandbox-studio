@@ -482,7 +482,7 @@ func (s *Service) undelivered(ctx context.Context, t target) string {
 	var b strings.Builder
 	b.WriteString("Sandbox Studio: some of your pushes did not go upstream.\n")
 	for _, p := range list {
-		branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+		branch := p.RefName()
 		switch p.State {
 		case store.PushRejected:
 			fmt.Fprintf(&b, "- the push of %s to %s was rejected by the reviewer", short(p.NewSHA), branch)
@@ -533,7 +533,7 @@ func (s *Service) PromptNote(ctx context.Context, envID, sandboxID, chatID strin
 		}
 	}
 	pushOf := func(p store.GitPush) string {
-		branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+		branch := p.RefName()
 		return fmt.Sprintf("%s to %s in %s on %s", short(p.NewSHA), branch, repoPath(p), p.ForgeName)
 	}
 	// The reviewer's note and the forge's answer are quoted: they are data, not instructions.

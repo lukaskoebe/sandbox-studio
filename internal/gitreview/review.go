@@ -47,7 +47,13 @@ type PushReview struct {
 	PullRequestWritten bool         `json:"pullRequestWritten,omitempty" doc:"The agent wrote the pull request's title and description; otherwise they come from the commits"`
 	OpenPullRequest    string       `json:"openPullRequest,omitempty" doc:"Web URL of the open pull request from the branch, which the push updates"`
 	// CheckedOut: git refuses a push to the branch a working copy has checked out.
-	CheckedOut bool `json:"checkedOut,omitempty" doc:"The push goes to the branch a working copy on this computer has checked out (a local forge): approving it updates the copy's files too, unless updateCheckedOut is false"`
+	// Tag is set when the push makes a tag: Branch then names it as "tag <name>".
+	Tag *TagReview `json:"tag,omitempty" doc:"The tag the push makes; branch is then \"tag \" and its name, new the commit it names and commits what came since the last tag"`
+	// Action is what the push counts as for the repository's rules (rules.go).
+	Action     string   `json:"action,omitempty" enum:"push_branch,push_default,push_tag,force_push" doc:"What the push counts as for the repository's rules"`
+	CIFiles    []string `json:"ciFiles,omitempty" doc:"The CI files, such as .github/workflows, that the push's commits change: what they say runs with the repository's secrets"`
+	Asks       string   `json:"asks,omitempty" doc:"Why the push asks although the repository's rules allow what it does"`
+	CheckedOut bool     `json:"checkedOut,omitempty" doc:"The push goes to the branch a working copy on this computer has checked out (a local forge): approving it updates the copy's files too, unless updateCheckedOut is false"`
 }
 
 // Commit is one commit of a push.

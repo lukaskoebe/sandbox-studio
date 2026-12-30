@@ -27,6 +27,14 @@ func proposeHint(rv PushReview) string {
 		"studio pr create --branch %s --title \"<title>\" --body-file - (skip it if the user wants none).", rv.Branch)
 }
 
+// allowedHint asks for the pull request of a push that went to the forge without asking.
+func allowedHint(rv PushReview, p store.GitPush) string {
+	if proposeHint(rv) == "" || p.PRApprovalID != "" || p.PRResult != "" {
+		return ""
+	}
+	return fmt.Sprintf("Sandbox Studio: propose its pull request now: studio pr create --branch %s --title \"<title>\" --body-file - (skip it if the user wants none).", rv.Branch)
+}
+
 // proposeWithPush puts the agent's pull request on the card of its push p, which still waits.
 func (s *Service) proposeWithPush(ctx context.Context, sb store.Sandbox, p store.GitPush, want PullRequest) (map[string]any, error) {
 	branch := want.Head

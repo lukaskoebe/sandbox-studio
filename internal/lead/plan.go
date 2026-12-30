@@ -634,7 +634,7 @@ func (s *Service) rosterPRs(ctx context.Context, env string, pcRef, tmRef map[st
 			continue
 		}
 		out = append(out, rosterPR{Ref: fmt.Sprintf("pr%d", len(out)+1), Teammate: tmRef[computers[c.computer].TeammateID], Computer: c.computer,
-			Repo: oneLine(c.push.Owner + "/" + c.push.Repo), Branch: oneLine(strings.TrimPrefix(c.push.Ref, "refs/heads/")), Number: pr.Number, Checks: pr.Checks})
+			Repo: oneLine(c.push.Owner + "/" + c.push.Repo), Branch: oneLine(c.push.RefName()), Number: pr.Number, Checks: pr.Checks})
 	}
 	return out
 }
