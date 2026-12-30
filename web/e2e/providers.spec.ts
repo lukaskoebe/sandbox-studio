@@ -351,7 +351,7 @@ test("a ChatGPT sign-in offers a way without a code, and takes the address it en
   page,
   api,
   env,
-}) => {
+}, info) => {
   const name = `ChatGPT ${Math.random().toString(36).slice(2, 8)}`
   const base = `/api/environments/${env}/providers`
   const added = (await api.json<{ id: string }>("POST", base, {
@@ -406,17 +406,27 @@ test("a ChatGPT sign-in offers a way without a code, and takes the address it en
   await dialog.getByRole("button", { name: "Sign in with ChatGPT" }).click()
   await expect(dialog.getByText("ABCD-EFGHJ")).toBeVisible()
   await expect(dialog).toContainText("only if device code login is on")
-  await shoot(page, "chatgpt-code", async () => {
-    await expect(dialog.getByText("ABCD-EFGHJ")).toBeVisible()
-  })
+  await shoot(
+    page,
+    "chatgpt-code",
+    async () => {
+      await expect(dialog.getByText("ABCD-EFGHJ")).toBeVisible()
+    },
+    info.outputDir
+  )
 
   await dialog.getByRole("button", { name: "Sign in without a code" }).click()
   const field = dialog.getByLabel("Address the sign-in ended on")
   await expect(field).toBeVisible()
   await expect(dialog.getByText("ABCD-EFGHJ")).toBeHidden()
-  await shoot(page, "chatgpt-address", async () => {
-    await expect(field).toBeVisible()
-  })
+  await shoot(
+    page,
+    "chatgpt-address",
+    async () => {
+      await expect(field).toBeVisible()
+    },
+    info.outputDir
+  )
   await field.fill("https://chatgpt.com/")
   await dialog.getByRole("button", { name: "Submit" }).click()
   await expect(dialog.getByText("that is not the address")).toBeVisible()
@@ -434,9 +444,14 @@ test("a ChatGPT sign-in offers a way without a code, and takes the address it en
   await expect(
     dialog.getByRole("button", { name: "sign in without a code" })
   ).toBeVisible()
-  await shoot(page, "chatgpt-failed", async () => {
-    await expect(dialog).toContainText("Codex says: not allowed")
-  })
+  await shoot(
+    page,
+    "chatgpt-failed",
+    async () => {
+      await expect(dialog).toContainText("Codex says: not allowed")
+    },
+    info.outputDir
+  )
   await page.keyboard.press("Escape")
   await api.request.delete(`${base}/${added.id}`)
 })
