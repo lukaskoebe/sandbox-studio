@@ -49,6 +49,29 @@ GitHub, GitLab and Forgejo/Gitea forges can also request approval to open a pull
 
 A pull request's description, a comment or a review can show pictures the agent made, such as screenshots of the change: `studio pr comment 42 --body "Before and after:" --attach before.png --attach after.png`, or `{{attach:shot.png}}` where it goes in the text. The card shows them below the text. When you approve, Studio uploads them with your forge account and puts them in place, so the agent needs no write access to the forge. Delete a `{{attach:…}}` line to leave its picture out. PNG, JPEG, GIF and WebP files up to 8 MB, 10 at most, work on GitLab and on Forgejo and Gitea, where a new pull request's description can't hold them yet. GitHub has no way to upload pictures through its API, so there the agent describes them instead.
 
+## Tags
+
+An agent can push a new tag, for example for a release: `git tag -a v1.2.0 -m "…"` and `git push origin v1.2.0`. The review shows the tag's message and the commits since the last tag. **Push the tag** sends it to the forge. If the tag brings commits that aren't on the forge yet, the review says so and shows their changes. Tags on the forge are never moved or deleted.
+
+## Merge a pull request
+
+An agent can ask to merge a pull request (`studio pr merge 42`). The request shows its checks, whether it conflicts, its commits and all its changes. Choose **Merge commit**, **Squash** or **Rebase**, as far as the repository allows them, and then **Merge**, or **Don't merge…** with a note. Studio merges only the commit you looked at: if something was pushed since, nothing is merged and the request shows the pull request as it is now. The forge's branch protection still applies.
+
+## What agents may do without asking
+
+By default Studio asks you about everything agents do on your forges. Under **Settings → Git forges → What agents may do** you can set each of these to **Allow**, **Ask** or **Deny**, for every repository or for one:
+
+- pushing to a work branch
+- pull requests, comments and reviews
+- pushing to the default branch
+- pushing a tag
+- merging a pull request
+- rewriting a branch, which can't be set to **Allow**
+
+Some things ask even when they are allowed: a push that changes CI files such as `.github/workflows`, a tag of commits that aren't on the forge yet, and a merge unless the pull request's checks passed.
+
+You can also decide while you review: the **⋯** menu has **Always allow for this repository** and **Allow for 1 hour**. These answers are listed under **Settings → Standing answers**, where you can revoke them. What went through without asking is in **Activity**.
+
 ## Pull request reviews
 
 An agent can review any pull request on a GitHub, GitLab or Forgejo/Gitea/Codeberg forge, yours or anyone else's, in the repositories the forge's token reaches. It can list those repositories and their open pull requests itself, so "review the open pull requests in acme/web" is enough. It reads the pull request, the reviews and comments so far, and its code, then drafts a review with a verdict (**Comment**, **Approve** or **Request changes**), a summary and comments on lines of the diff. The draft waits on Home like a push, for example "Review acme/web#42: request changes, 3 comments". A comment on someone else's pull request is a review with the verdict **Comment**. Nothing reaches the forge until you post it.
@@ -61,6 +84,6 @@ If a host is not configured as a forge, access follows normal network rules and 
 
 ## Pull requests on the computer
 
-On a computer, `~/forge` holds the pull requests of its repositories as read-only files: `pulls.md` per repository with the open ones and those closed in the last week, and a folder per pull request of the computer's own branches, or one it read, with `pr.md`, `conversation.md`, `reviews.md`, `files.md` and, while it is open, `checks.md`. Studio writes it when a session starts, every 5 minutes while one runs, and on `studio forge sync`. A folder on this machine has no pull requests, so for a repository cloned from one Studio uses the forge where its pull requests are instead: one the computer's clone also has as a remote, or one the folder's repository pushes to, if that forge is set up in the environment. The `studio pr` commands do the same. Agents read and act on pull requests with `studio pr list`, `read`, `create`, `review`, `comment`, `resolve` and `checks`; `studio pr checks --wait` waits for the CI checks to finish. See [CLI](../cli/#inside-a-computer).
+On a computer, `~/forge` holds the pull requests of its repositories as read-only files: `pulls.md` per repository with the open ones and those closed in the last week, and a folder per pull request of the computer's own branches, or one it read, with `pr.md`, `conversation.md`, `reviews.md`, `files.md` and, while it is open, `checks.md`. Studio writes it when a session starts, every 5 minutes while one runs, and on `studio forge sync`. A folder on this machine has no pull requests, so for a repository cloned from one Studio uses the forge where its pull requests are instead: one the computer's clone also has as a remote, or one the folder's repository pushes to, if that forge is set up in the environment. The `studio pr` commands do the same. Agents read and act on pull requests with `studio pr list`, `read`, `create`, `review`, `comment`, `resolve`, `merge` and `checks`; `studio pr checks --wait` waits for the CI checks to finish. See [CLI](../cli/#inside-a-computer).
 
 See the [Git review guide](https://github.com/lukaskoebe/sandbox-studio/blob/main/docs/git-review.md) for supported forge details and the SSH host-key flow.

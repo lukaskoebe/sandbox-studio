@@ -147,6 +147,21 @@ var GitPullRequestResolveTool = Tool{agentproto.MethodGitPullRequestResolve,
 		"idempotency_key": idempotencyKey,
 	})}
 
+// GitPullRequestMergeTool asks to merge a pull request.
+var GitPullRequestMergeTool = Tool{agentproto.MethodGitPullRequestMerge,
+	"Asks to merge a pull request, yours or anyone's, into its base branch. The user sees its changes, checks and commits, picks how to merge and " +
+		"merges it or says no, unless the repository's rules let it through once its checks passed. The call answers at once with \"awaiting approval\" and the approval ID, or with " +
+		"what became of it; `studio wait <id>` says it later. Wait for its checks first (`studio pr checks <number> --wait`). A push to it meanwhile is shown to the user before anything merges. " +
+		"Only merge when the user asked for it.",
+	obj([]string{"repository", "number"}, map[string]any{
+		"forge":      pullRequestRef["forge"],
+		"repository": pullRequestRef["repository"],
+		"number":     pullRequestRef["number"],
+		"method": map[string]any{"type": "string", "enum": []string{"merge", "squash", "rebase"},
+			"description": "How to merge: a merge commit, one commit of all, or the commits on top of the base branch. Default: the repository's usual way. The user can pick another"},
+		"idempotency_key": idempotencyKey,
+	})}
+
 // idempotencyKey lets an agent ask again, as after a timeout, without making a second draft.
 var idempotencyKey = str("Any key of yours for this call, such as a UUID: asking again with the same key answers with what it asked for instead of asking again", "maxLength", 200)
 
@@ -173,7 +188,7 @@ var GitPullRequestChecksTool = Tool{agentproto.MethodGitPullRequestChecks,
 func init() {
 	CLITools = append(CLITools, GitPushStatusTool, GitPullRequestStatusTool, GitPullRequestCreateTool, GitRepositoriesTool, GitPullRequestListTool,
 		GitPullRequestReadTool, GitPullRequestReviewTool, GitReviewStatusTool, GitPullRequestChecksTool, GitPullRequestCommentTool,
-		GitPullRequestResolveTool)
+		GitPullRequestResolveTool, GitPullRequestMergeTool)
 }
 
 // GitCredentialCall routes the git credential helper's question to gitreview. It stays out

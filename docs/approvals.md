@@ -139,6 +139,7 @@ it always did, and all of them are listed and taken back in one place (`approval
 | `credential` | `credential.issue` | the grants for good or for a time, of a teammate or a sandbox | removes the grant |
 | `credential-run` | `credential.issue` | the answers that hold until a sandbox stops | forgets it, so the next call asks |
 | `teammate-ask` | `teammate.ask` | which teammate may ask which | the next question asks |
+| `git-rule` | `git.push`, `git.pr`, `git.merge` | what agents may do on the forges without asking, or not at all ([rules](git-review.md#what-agents-may-do)) | takes the rule away, so the environment's holds, or it asks |
 
 A grant says what it covers (`what`), whether it allows or denies (`effect`), whom it covers
 (`scope`, with `teammate` or `sandbox`), how long it holds (`lifetime`: `always`, `session` or

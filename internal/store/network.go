@@ -435,17 +435,18 @@ type Approval struct {
 	// Alone marks a request Studio refused at once, as its teammate worked on its own with nobody
 	// there to ask (internal/approvals.Asks). A later attempt with the user there clears it.
 	Alone     bool      `json:"alone,omitempty" doc:"Refused at once, as the teammate worked on its own and nobody was there to ask: it waits for you without a notification"`
+	ByRule    bool      `json:"byRule,omitempty" doc:"A rule of its repository answered it (docs/git-review.md#what-agents-may-do): nobody was asked"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-const approvalCols = "id, environment_id, IFNULL(sandbox_id, ''), kind, subject, payload, attempts, status, IFNULL(rule_id, ''), created_at, updated_at, once, reverted, alone"
+const approvalCols = "id, environment_id, IFNULL(sandbox_id, ''), kind, subject, payload, attempts, status, IFNULL(rule_id, ''), created_at, updated_at, once, reverted, alone, by_rule"
 
 func scanApproval(row interface{ Scan(...any) error }) (Approval, error) {
 	var a Approval
 	var payload string
 	var created, updated int64
-	err := row.Scan(&a.ID, &a.EnvironmentID, &a.SandboxID, &a.Kind, &a.Subject, &payload, &a.Attempts, &a.Status, &a.RuleID, &created, &updated, &a.Once, &a.Reverted, &a.Alone)
+	err := row.Scan(&a.ID, &a.EnvironmentID, &a.SandboxID, &a.Kind, &a.Subject, &payload, &a.Attempts, &a.Status, &a.RuleID, &created, &updated, &a.Once, &a.Reverted, &a.Alone, &a.ByRule)
 	a.Payload = json.RawMessage(payload)
 	a.CreatedAt, a.UpdatedAt = time.Unix(created, 0), time.Unix(updated, 0)
 	return a, err

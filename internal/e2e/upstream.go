@@ -54,6 +54,9 @@ func (u *Upstream) Reviews() []PostedReview { return u.pulls.reviews() }
 // Pulls are the pull requests opened on the upstream, oldest first.
 func (u *Upstream) Pulls() []PostedReview { return u.pulls.openedPulls() }
 
+// SetPull changes pull request 1 of a repository.
+func (u *Upstream) SetPull(s PullState) { u.pulls.setState(s) }
+
 // NewUpstream returns an upstream that keeps its repositories under dir.
 func NewUpstream(dir string) *Upstream { return &Upstream{Dir: dir} }
 

@@ -74,7 +74,10 @@ func (s *Service) pushPullRequest(ctx context.Context, envID, approvalID string)
 	if p.State != store.PushPushed {
 		return PushPR{Note: "It wasn't pushed."}, nil
 	}
-	branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+	if p.IsTag() {
+		return PushPR{Note: "It's a tag."}, nil
+	}
+	branch := p.RefName()
 	f, err := s.Store.Forge(ctx, envID, p.ForgeID)
 	if errors.Is(err, store.ErrNotFound) {
 		return PushPR{Note: "Its forge is gone."}, nil

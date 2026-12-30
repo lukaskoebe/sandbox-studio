@@ -479,6 +479,17 @@ type GitPush struct {
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
+// RefName is what the push moves, in words: a branch's name, or "tag " and a tag's.
+func (p GitPush) RefName() string {
+	if tag, ok := strings.CutPrefix(p.Ref, "refs/tags/"); ok {
+		return "tag " + tag
+	}
+	return strings.TrimPrefix(p.Ref, "refs/heads/")
+}
+
+// IsTag reports whether the push makes a tag.
+func (p GitPush) IsTag() bool { return strings.HasPrefix(p.Ref, "refs/tags/") }
+
 const pushCols = `id, environment_id, sandbox_id, teammate_name, forge_id, forge_name, owner, repo, ref,
 	old_sha, new_sha, default_branch, approval_id, state, result, note, delivered_at IS NOT NULL,
 	pr_approval_id, pr_url, pr_result, chat_id, created_at, updated_at`

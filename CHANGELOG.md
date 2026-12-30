@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Agents can push tags,** once you approve: the review shows the tag's message and what is new since the last tag.
+  Tags on the forge are never moved or deleted.
+- **Agents can ask to merge a pull request.** You see its checks, conflicts and changes and choose merge, squash or
+  rebase. Studio merges only the commit you looked at: if something was pushed since, it asks again.
+- **Choose what agents may do on your forges.** Settings → Git forges has Allow, Ask or Deny for pushes, pull requests,
+  tags, merges and rewritten branches, for every repository or for one. A request's menu has "Always allow for this
+  repository" and "Allow for 1 hour". Everything still asks until you change it. A push that changes CI files always asks, and a
+  merge goes through by itself only once its checks passed.
+- **Two comments on one pull request** both wait for you now; the second one used to be lost while the first waited.
+
 ## v0.58.0 — 2026-12-29
 
 - **Share with Studio from your phone.** With Studio installed as an app from Chrome on Android, it is in

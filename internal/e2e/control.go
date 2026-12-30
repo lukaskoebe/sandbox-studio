@@ -163,6 +163,8 @@ func HostDiskFree() (uint64, bool) {
 //	GET  /api/e2e/upstream/{repo...}      the upstream repository's branches
 //	GET  /api/e2e/reviews                 the reviews posted to the upstream's pull requests
 //	GET  /api/e2e/pulls                   the pull requests opened on the upstream
+//	PUT  /api/e2e/pull                    {"repo": "<host>/acme/web", "head": "…", "checks": "failure"}:
+//	                                      a PullState: pull request 1 of the repository from now on
 //	POST /api/e2e/chats/{id}/turns        {"count": 45}: ended turns "Request n" and "Answer n"
 //	                                    added to the chat, straight into the store; with
 //	                                    "runs": true its requests are a schedule's
@@ -331,8 +333,8 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		var p Push
-		if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&p); err != nil || p.URL == "" || p.File == "" || p.Message == "" {
-			http.Error(w, "want {url, branch, file, content, message}", http.StatusBadRequest)
+		if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&p); err != nil || p.URL == "" || (p.File == "" || p.Message == "") && p.Tag == "" {
+			http.Error(w, "want {url, branch, file, content, message} or {url, tag}", http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, http.StatusOK, g.Push(req.Context(), p))
@@ -363,6 +365,15 @@ func (r *Runtime) Control() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, r.Upstream.Reviews())
+	})
+	mux.HandleFunc("PUT /api/e2e/pull", func(w http.ResponseWriter, req *http.Request) {
+		var s PullState
+		if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&s); err != nil || s.Repo == "" || r.Upstream == nil {
+			http.Error(w, "want {repo, head, checks, conflict, file}", http.StatusBadRequest)
+			return
+		}
+		r.Upstream.SetPull(s)
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /api/e2e/pulls", func(w http.ResponseWriter, req *http.Request) {
 		if r.Upstream == nil {

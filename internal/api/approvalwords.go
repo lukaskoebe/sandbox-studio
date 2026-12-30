@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/lead"
 	"github.com/lukaskoebe/sandbox-studio/internal/nextstep"
 )
@@ -26,6 +27,8 @@ func ApprovalKindTitle(kind string) string {
 		return "Pull request comment"
 	case "git.resolve":
 		return "Resolve review threads"
+	case "git.merge":
+		return "Merge a pull request"
 	case "memory.share":
 		return "Memory share"
 	case "memory.conflict":
@@ -59,6 +62,8 @@ func ApprovalSource(a ApprovalView) string {
 		return firstOf(a.ForgeComment.Teammate, a.ForgeComment.Sandbox)
 	case a.ForgeResolve != nil:
 		return firstOf(a.ForgeResolve.Teammate, a.ForgeResolve.Sandbox)
+	case a.ForgeMerge != nil:
+		return firstOf(a.ForgeMerge.Teammate, a.ForgeMerge.Sandbox)
 	case a.TeammateAsk != nil:
 		return a.TeammateAsk.From
 	case a.NextStep != nil:
@@ -95,6 +100,10 @@ func ApprovalSummary(a ApprovalView) string {
 	case a.ForgeResolve != nil:
 		d := a.ForgeResolve
 		return fmt.Sprintf("Resolve %d review %s on %s/%s#%d: %s", len(d.Threads), wordFor(len(d.Threads), "thread", "threads"), d.Owner, d.Repo, d.Number, d.Title)
+	case a.ForgeMerge != nil:
+		d := a.ForgeMerge
+		checks := map[string]string{gitreview.CheckSuccess: "checks passed", gitreview.CheckFailure: "checks failed", gitreview.CheckPending: "checks running"}[d.CheckState]
+		return fmt.Sprintf("Merge %s/%s#%d into %s (%s): %s", d.Owner, d.Repo, d.PullRequest.Number, d.PullRequest.Base.Ref, firstOf(checks, "no checks"), d.PullRequest.Title)
 	case a.MemoryShare != nil:
 		return firstOf(a.MemoryShare.TeammateName, "A teammate") + " wants to share a fact with every teammate"
 	case a.MemoryConflict != nil:
@@ -189,12 +198,15 @@ func GitApprovalSummary(a ApprovalView) string {
 		return fmt.Sprintf("Open a pull request %s → %s on %s", git.PullRequest.Head, git.PullRequest.Base, where)
 	}
 	commits := 0
-	branch := strings.TrimPrefix(git.Push.Ref, "refs/heads/")
+	branch := git.Push.RefName()
 	if git.Review != nil {
 		commits = len(git.Review.Commits) + git.Review.MoreCommits
 		if git.Review.Branch != "" {
 			branch = git.Review.Branch
 		}
+	}
+	if git.Push.IsTag() {
+		return fmt.Sprintf("Push %s on %s", branch, where)
 	}
 	return fmt.Sprintf("Push %d %s to %s on %s", commits, wordFor(commits, "commit", "commits"), branch, where)
 }

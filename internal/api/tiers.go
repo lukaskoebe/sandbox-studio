@@ -46,7 +46,7 @@ var tierLists = map[remote.Tier][]string{
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listModelPrices", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
 		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "getChatTaskOutput", "listJobs", "getJobLog", "listApps", "getApp", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
-		"listForges", "listForgeRepositories",
+		"listForges", "listForgeRepositories", "getGitRules",
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserCursors", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
 		// settings and system, as shown
@@ -95,7 +95,7 @@ var tierLists = map[remote.Tier][]string{
 		"controlBrowser", "goBrowser", "navigateBrowser", "findInBrowser", "setBrowserTakeover", "resizeBrowser", "unkeepBrowserSize", "closeBrowserSession",
 		"setBrowserOwnTab", "setBrowserSharePages", "sendBrowserDownload", "pasteBrowserFile", "giveBrowserComputerFiles",
 		// forges, without changing them
-		"testForge", "dismissForgeAgentHint",
+		"testForge", "dismissForgeAgentHint", "refreshMerge",
 		// the copy of the Studio repositories, where the user sent it
 		"pushRepositoryCopy",
 		// the UI's own state
@@ -132,6 +132,8 @@ var tierLists = map[remote.Tier][]string{
 		// forges
 		"createForge", "deleteForge", "parseForgeURL", "scanForgeHostKey", "pinForgeHostKey", "replaceForgeToken", "setForgeAuth", "setForgeAPI",
 		"removeForgeAPI",
+		// what agents may do on them without asking
+		"setGitRule", "clearGitRules",
 		// secrets: written, never read
 		"createSecret", "updateSecret", "deleteSecret",
 		// computers: delete, restore, export and import, recordings, preview sign-ins

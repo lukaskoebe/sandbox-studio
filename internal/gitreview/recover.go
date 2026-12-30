@@ -13,6 +13,7 @@ const (
 	stoppedPushing   = "Studio stopped before the push finished, so it may not have reached the forge; push again"
 	stoppedOpening   = "Studio stopped while opening it; check the forge, then open it again"
 	stoppedPosting   = "Studio stopped while posting it, so it may not have reached the forge; check the pull request"
+	stoppedMerging   = "Studio stopped while merging it; check the pull request"
 	stoppedResolving = "Studio stopped while resolving them; check the pull request"
 )
 
@@ -63,6 +64,21 @@ func (s *Service) Recover(ctx context.Context) error {
 			continue
 		}
 		d.State, d.Result = ResolveFailed, stoppedResolving
+		payload, err := json.Marshal(d)
+		if err == nil {
+			err = s.Store.SetApprovalPayload(ctx, a.EnvironmentID, a.ID, payload)
+		}
+		errs = append(errs, err)
+	}
+	merges, err := s.Store.ApprovedWithoutState(ctx, KindMerge)
+	errs = append(errs, err)
+	for _, a := range merges {
+		d, err := MergeDetail(a)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		d.State, d.Result = MergeFailed, stoppedMerging
 		payload, err := json.Marshal(d)
 		if err == nil {
 			err = s.Store.SetApprovalPayload(ctx, a.EnvironmentID, a.ID, payload)

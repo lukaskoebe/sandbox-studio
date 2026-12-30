@@ -43,6 +43,7 @@ var kinds = map[string]string{
 	gitreview.KindPR:      "the pull request",
 	gitreview.KindComment: "the comment on",
 	gitreview.KindResolve: "resolving threads on",
+	gitreview.KindMerge:   "merging",
 	mcp.KindCall:          "the MCP call",
 	mcp.KindConnect:       "the MCP server you asked for,",
 }
@@ -104,7 +105,7 @@ func (s *Service) Decided(ctx context.Context, a store.Approval, d integrations.
 		s.Told(ctx, a.ID)
 		return
 	}
-	if note != "" && (a.Kind == gitreview.KindComment || a.Kind == gitreview.KindResolve) && s.SendNote != nil && s.takesPrompts(ctx, a.EnvironmentID, chatID) {
+	if note != "" && (a.Kind == gitreview.KindComment || a.Kind == gitreview.KindResolve || a.Kind == gitreview.KindMerge) && s.SendNote != nil && s.takesPrompts(ctx, a.EnvironmentID, chatID) {
 		go s.sendNote(a, chatID, note)
 	}
 }
@@ -153,13 +154,14 @@ func what(a store.Approval) string {
 	var p struct {
 		Owner, Repo, Tool, Title, Name string
 		Number                         int
+		PullRequest                    struct{ Number int }
 	}
 	_ = json.Unmarshal(a.Payload, &p) // another shape keeps the card's subject
 	name := a.Subject
 	switch a.Kind {
-	case gitreview.KindComment, gitreview.KindResolve:
+	case gitreview.KindComment, gitreview.KindResolve, gitreview.KindMerge:
 		if p.Repo != "" {
-			name = fmt.Sprintf("%s#%d", strings.TrimPrefix(p.Owner+"/"+p.Repo, "/"), p.Number)
+			name = fmt.Sprintf("%s#%d", strings.TrimPrefix(p.Owner+"/"+p.Repo, "/"), cmp.Or(p.Number, p.PullRequest.Number))
 		}
 	case mcp.KindCall:
 		if p.Tool != "" {

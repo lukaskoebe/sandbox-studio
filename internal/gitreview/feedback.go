@@ -33,7 +33,7 @@ func (s *Service) Feedback(ctx context.Context, envID, approvalID, note string) 
 	if err != nil {
 		return store.GitPush{}, "", err
 	}
-	branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+	branch := p.RefName()
 	var b strings.Builder
 	if a.Kind == KindPR {
 		fmt.Fprintf(&b, "Review of your pull request from %s in %s on %s: ", branch, repoPath(p), p.ForgeName)

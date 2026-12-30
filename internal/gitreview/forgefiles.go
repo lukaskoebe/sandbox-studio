@@ -397,7 +397,11 @@ func (s *Service) forgeRepos(ctx context.Context, g ForgeGuest, sb store.Sandbox
 	}
 	if pushes, err := s.Store.SandboxGitPushes(ctx, sb.EnvironmentID, sb.ID, "", forgePushes); err == nil {
 		for _, p := range pushes {
-			add(p.ForgeName, p.Owner+"/"+p.Repo, strings.TrimPrefix(p.Ref, "refs/heads/"))
+			branch := ""
+			if !p.IsTag() {
+				branch = p.RefName()
+			}
+			add(p.ForgeName, p.Owner+"/"+p.Repo, branch)
 		}
 	}
 	for _, k := range reads {

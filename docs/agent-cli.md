@@ -125,7 +125,7 @@ number the first answer found.
 A call waits for the user when one of these is true:
 
 - The result's `status` is `awaiting approval`, as for `pr create`, `pr review`, `pr comment`,
-  `pr resolve` and `soul propose`.
+  `pr resolve`, `pr merge` and `soul propose`.
 - The error starts with "waiting for approval:" or "waiting for the user", or says "call
   again", as for a browser action on a site not yet allowed, or for a takeover. Such a refusal
   is the last line on stderr, after the hint to run it again or with `--wait`, so an agent
@@ -136,7 +136,7 @@ With `--wait` the command keeps asking every 5 seconds:
 
 - `pr create` waits through `git_pull_request_status`.
 - `pr review` waits through `git_pull_request_review_status`.
-- `pr comment`, `pr resolve` and `soul propose`, which have no status tool of their own, wait
+- `pr comment`, `pr resolve`, `pr merge` and `soul propose`, which have no status tool of their own, wait
   through `approval_status`.
 - A refusal that only waits is retried as it was; the command prints it once, as it starts
   waiting.
@@ -170,7 +170,7 @@ Asking again, as after a timeout, doesn't make a second card:
 
 - `pr create` answers with the pushed branch's pull request once one is proposed, on the push's
   own card while the push waits.
-- `pr review`, `pr comment` and `pr resolve` take `--idempotency-key <key>`. A call with a key this sandbox
+- `pr review`, `pr comment`, `pr resolve` and `pr merge` take `--idempotency-key <key>`. A call with a key this sandbox
   already asked with answers with what that call asked for instead of asking again, which
   for a review would replace the draft. The key is kept in the approval's payload as
   `idempotencyKey` (`store.ApprovalByKey`).

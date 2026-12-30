@@ -20,6 +20,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { KeepItems, type Kept } from "@/components/git-keep"
 import { Ident } from "@/components/ident"
 import { StatusDot } from "@/components/status-dot"
 import { textareaClass } from "@/components/memory-dialogs"
@@ -35,6 +36,7 @@ import {
   errorStatus,
   type Approval,
 } from "@/lib/api/client"
+import { useStepUpBlock } from "@/lib/remote"
 
 type Draft = NonNullable<Approval["forgeComment"]>
 
@@ -127,6 +129,7 @@ export function ForgeComment({ approval }: { approval: Approval }) {
   )
   const [note, setNote] = useState("")
   const queryClient = useQueryClient()
+  const blocked = useStepUpBlock()
   const decide = $api.useMutation(
     "post",
     "/api/environments/{env}/approvals/{id}/decide",
@@ -160,12 +163,13 @@ export function ForgeComment({ approval }: { approval: Approval }) {
   const busy = (action: string) =>
     decide.isPending && decide.variables.body.action === action
   const empty = !body.trim()
-  const post = () =>
+  const post = (lifetime?: Kept) =>
     decide.mutate({
       ...params,
       body: {
         action: "allow",
         scope: "sandbox",
+        lifetime,
         comment: { body: body.trim(), attribution },
       },
     })
@@ -259,7 +263,12 @@ export function ForgeComment({ approval }: { approval: Approval }) {
               >
                 <DotsThreeIcon weight="bold" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuContent align="end" className="w-72">
+                <KeepItems
+                  approval={approval}
+                  disabled={!!blocked || decide.isPending || empty}
+                  onKeep={post}
+                />
                 <DropdownMenuItem
                   disabled={decide.isPending}
                   onClick={() => discard("dismiss")}
@@ -312,7 +321,7 @@ export function ForgeComment({ approval }: { approval: Approval }) {
               size="sm"
               disabled={decide.isPending || empty}
               title={empty ? "Write the comment first" : undefined}
-              onClick={post}
+              onClick={() => post()}
             >
               {busy("allow") && <Spinner />}
               Post comment

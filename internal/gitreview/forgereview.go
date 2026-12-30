@@ -255,6 +255,10 @@ func (s *Service) toolPullRequestReview(ctx context.Context, sb store.Sandbox, p
 	if err != nil {
 		return nil, err
 	}
+	rule, err := s.toolRule(ctx, sb.EnvironmentID, f.ID, target{owner: owner, repo: repo}.path(), ActionPullRequest)
+	if err != nil {
+		return nil, err
+	}
 	var notes []string
 	for i := range in.Comments {
 		in.Comments[i].Body = cleanPlaces(in.Comments[i].Body)
@@ -355,6 +359,18 @@ func (s *Service) toolPullRequestReview(ctx context.Context, sb store.Sandbox, p
 	if _, err := s.Store.CreateGitReview(ctx, store.GitReview{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, ApprovalID: a.ID,
 		ForgeID: f.ID, ForgeName: f.Name, Owner: owner, Repo: repo, Number: in.Number, HeadSHA: info.Head.SHA}); err != nil {
 		return nil, err
+	}
+	if rule == RuleAllow {
+		if a, err = s.byRule(ctx, a, s.decideReview, nil); err != nil {
+			return nil, err
+		}
+		r, err := s.Store.GitReviewByApproval(ctx, a.EnvironmentID, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		// The agent reads what became of it here; its next prompt needn't say it again.
+		_ = s.Store.MarkGitReviewNotified(ctx, a.EnvironmentID, r.ID)
+		return reviewView(r), nil
 	}
 	s.publish(sb.EnvironmentID, a.ID)
 	out := map[string]any{"status": "awaiting approval", "approval": a.ID, "pullRequest": fmt.Sprintf("%s/%s#%d", owner, repo, in.Number)}
@@ -480,9 +496,13 @@ func (s *Service) decideReview(ctx context.Context, a store.Approval, d integrat
 			return fmt.Errorf("%w: %v", integrations.ErrAction, err)
 		}
 	}
+	if err := checkKeep(d, ActionPullRequest); err != nil {
+		return err
+	}
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, st, ""); err != nil {
 		return err
 	}
+	s.keep(ctx, a.EnvironmentID, r.ForgeID, target{owner: r.Owner, repo: r.Repo}.path(), ActionPullRequest, d)
 	defer s.publish(a.EnvironmentID, a.ID)
 	defer s.removePictures(draft.Pictures)
 	// Decided, the review settles even if the user's request goes away.

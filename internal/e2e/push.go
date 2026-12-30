@@ -41,6 +41,10 @@ type Push struct {
 	Message string       `json:"message"`
 	Earlier []PushCommit `json:"earlier"`
 	Chat    string       `json:"chat"`
+	// Tag pushes a new tag of this name at Branch's tip instead, with Message as its message;
+	// without one it is a plain name. A File is committed first, which the forge then has only
+	// with the tag.
+	Tag string `json:"tag"`
 }
 
 // PushCommit is one commit of a push that writes File.
@@ -105,7 +109,16 @@ func (g *Guest) Push(ctx context.Context, p Push) Pushed {
 		}
 	}
 	var commit plumbing.Hash
-	for _, c := range append(p.Earlier, PushCommit{File: p.File, Content: p.Content, Message: p.Message}) {
+	commits := append(p.Earlier, PushCommit{File: p.File, Content: p.Content, Message: p.Message})
+	if p.File == "" {
+		commits = p.Earlier
+		head, err := repo.Head()
+		if err != nil {
+			return fail(err)
+		}
+		commit = head.Hash()
+	}
+	for _, c := range commits {
 		f, err := wt.Filesystem.Create(c.File)
 		if err != nil {
 			return fail(err)
@@ -131,6 +144,16 @@ func (g *Guest) Push(ctx context.Context, p Push) Pushed {
 	ref := config.RefSpec("refs/heads/" + from + ":refs/heads/" + p.Branch)
 	if p.Amend {
 		ref = "+" + ref
+	}
+	if p.Tag != "" {
+		var o *git.CreateTagOptions
+		if p.Message != "" {
+			o = &git.CreateTagOptions{Tagger: &object.Signature{Name: "Iris", Email: "iris@sandbox.test", When: time.Now()}, Message: p.Message}
+		}
+		if _, err := repo.CreateTag(p.Tag, commit, o); err != nil {
+			return fail(err)
+		}
+		ref = config.RefSpec("refs/tags/" + p.Tag + ":refs/tags/" + p.Tag)
 	}
 	opts := &git.PushOptions{RefSpecs: []config.RefSpec{ref}, Force: p.Amend, CABundle: ca, ProxyOptions: proxy, Progress: &progress}
 	if p.Chat != "" {

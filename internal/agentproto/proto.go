@@ -337,6 +337,9 @@ const (
 	// MethodGitPullRequestResolve asks to resolve review threads of a pull request, which the
 	// user approves first.
 	MethodGitPullRequestResolve = "git_pull_request_resolve"
+	// MethodGitPullRequestMerge asks to merge a pull request, which the user approves first
+	// (docs/git-review.md#merging).
+	MethodGitPullRequestMerge = "git_pull_request_merge"
 	// MethodGitCredential is git's credential helper in the sandbox asking about a host. It
 	// is no MCP tool, and Studio answers it with a hint, never a credential.
 	MethodGitCredential = "git_credential"

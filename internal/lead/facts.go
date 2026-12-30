@@ -272,7 +272,7 @@ func (s *Service) gather(ctx context.Context, env string, day time.Time, set sto
 			continue
 		}
 		push := LeadPush{ID: p.ID, SandboxID: p.SandboxID, TeammateID: tm, Forge: p.ForgeName, Repo: p.Owner + "/" + p.Repo,
-			Branch: strings.TrimPrefix(p.Ref, "refs/heads/"), State: p.State, PRURL: p.PRURL, PRNumber: prNumber(p.PRURL), At: p.CreatedAt}
+			Branch: p.RefName(), State: p.State, PRURL: p.PRURL, PRNumber: prNumber(p.PRURL), At: p.CreatedAt}
 		f.Pushes = append(f.Pushes, push)
 		// The day's Shipped lists only what was pushed; what failed or was turned down is in the way.
 		switch p.State {

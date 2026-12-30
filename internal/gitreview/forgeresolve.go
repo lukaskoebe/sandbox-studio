@@ -134,6 +134,10 @@ func (s *Service) toolPullRequestResolve(ctx context.Context, sb store.Sandbox, 
 	if err != nil {
 		return nil, err
 	}
+	rule, err := s.toolRule(ctx, sb.EnvironmentID, f.ID, target{owner: owner, repo: repo}.path(), ActionPullRequest)
+	if err != nil {
+		return nil, err
+	}
 	token, err := s.token(ctx, f)
 	if err != nil {
 		return nil, fmt.Errorf("the forge's token: %w", err)
@@ -226,7 +230,16 @@ func (s *Service) toolPullRequestResolve(ctx context.Context, sb store.Sandbox, 
 			draft = *d
 		}
 	}
-	s.publish(sb.EnvironmentID, a.ID)
+	if rule == RuleAllow && created {
+		if a, err = s.byRule(ctx, a, s.decideResolve, nil); err != nil {
+			return nil, err
+		}
+		if d, err := ResolveDetail(a); err == nil {
+			draft = *d
+		}
+	} else {
+		s.publish(sb.EnvironmentID, a.ID)
+	}
 	v := resolveView(a, draft)
 	if len(already) > 0 {
 		v["alreadyResolved"] = already
@@ -302,9 +315,13 @@ func (s *Service) decideResolve(ctx context.Context, a store.Approval, d integra
 	if err != nil {
 		return err
 	}
+	if err := checkKeep(d, ActionPullRequest); err != nil {
+		return err
+	}
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, st, ""); err != nil {
 		return err
 	}
+	s.keep(ctx, a.EnvironmentID, draft.ForgeID, target{owner: draft.Owner, repo: draft.Repo}.path(), ActionPullRequest, d)
 	defer s.publish(a.EnvironmentID, a.ID)
 	// Decided, the ask settles even if the user's request goes away.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)

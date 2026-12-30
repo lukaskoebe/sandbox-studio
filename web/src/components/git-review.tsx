@@ -8,6 +8,12 @@ import {
   ForgeCommentSummary,
   forgeCommentDescription,
 } from "@/components/forge-comment"
+import {
+  ForgeMerge,
+  ForgeMergeSummary,
+  forgeMergeDescription,
+} from "@/components/forge-merge"
+import { GitCautions, KeepItems, type Kept } from "@/components/git-keep"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useMatch, useNavigate } from "@tanstack/react-router"
@@ -91,7 +97,7 @@ import {
   type Approval,
   type GitDetail,
 } from "@/lib/api/client"
-import { approvalKind, gitSummary, plural } from "@/lib/approval-kinds"
+import { approvalKind, gitSummary, plural, refName } from "@/lib/approval-kinds"
 import { draftBase, useReviewDraft } from "@/lib/review-drafts"
 import { cn, formatAge } from "@/lib/utils"
 import { viewedScope } from "@/lib/viewed-files"
@@ -287,7 +293,8 @@ export function isGitApproval(a: Approval) {
     a.kind === "git.pr" ||
     a.kind === "git.review" ||
     a.kind === "git.comment" ||
-    a.kind === "git.resolve"
+    a.kind === "git.resolve" ||
+    a.kind === "git.merge"
   )
 }
 
@@ -318,7 +325,7 @@ function usePushOutcome() {
   return (a: Approval) => {
     const p = a.git?.push
     if (!p || a.git?.pullRequest) return
-    const branch = p.ref.replace(/^refs\/heads\//, "")
+    const branch = refName(p.ref)
     const where = `${p.owner}/${p.repo}`
     if (p.state === "pushed") {
       toast.success(`Pushed ${branch} to ${where}`)
@@ -495,6 +502,8 @@ export function GitReview({
         <ForgeResolve approval={approval} />
       </ReviewScroll>
     )
+  if (approval.kind === "git.merge")
+    return <ForgeMerge approval={approval} head={head} />
   return <PushReview approval={approval} head={head} headId={headId} />
 }
 
@@ -635,7 +644,7 @@ function PushReview({
   const sends = () => !!target && (target !== newChatTarget || !!fullNote())
   // The note goes to the chat once the decision is in, even if the review closed meanwhile, as
   // when the push left the list: a mutate's own onSuccess doesn't run once it unmounted.
-  const act = (action: Action) =>
+  const act = (action: Action, lifetime?: Kept) =>
     decide
       .mutateAsync({
         ...params,
@@ -643,6 +652,7 @@ function PushReview({
           action,
           // Scope only matters for network approvals.
           scope: "sandbox",
+          lifetime,
           note: fullNote() || undefined,
           pullRequest:
             proposal && action === "allow"
@@ -691,6 +701,7 @@ function PushReview({
     </label>
   )
   const forced = !pr && !!rv?.forced
+  const tag = pr ? undefined : rv?.tag
   const branch = pr ? `${pr.head} → ${pr.base}` : rv?.branch
   const where = (c: LineComment) => commentWhere(lines, c)
   const jump = (i: number) => {
@@ -766,10 +777,10 @@ function PushReview({
   const details = (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
       {origin}
-      <dt className="text-muted-foreground">Branch</dt>
+      <dt className="text-muted-foreground">{tag ? "Tag" : "Branch"}</dt>
       <dd>
-        {branch && <Ident>{branch}</Ident>}
-        {rv && !rv.old && (
+        {branch && <Ident>{tag?.name ?? branch}</Ident>}
+        {rv && !tag && !rv.old && (
           <Badge variant="outline" className="ml-1.5 font-sans">
             new branch
           </Badge>
@@ -780,7 +791,7 @@ function PushReview({
           </Badge>
         )}
       </dd>
-      {rv?.base && (forced || !rv.old) && (
+      {rv?.base && !tag && (forced || !rv.old) && (
         <>
           <dt className="text-muted-foreground">Builds on</dt>
           <dd>
@@ -793,7 +804,11 @@ function PushReview({
         <>
           <dt className="text-muted-foreground">Change</dt>
           <dd>
-            <Ident>{`${rv.old ? short(rv.old) : "∅"} → ${short(rv.new)}`}</Ident>{" "}
+            <Ident>
+              {tag
+                ? short(rv.new)
+                : `${rv.old ? short(rv.old) : "∅"} → ${short(rv.new)}`}
+            </Ident>{" "}
             · {rv.files} {rv.files === 1 ? "file" : "files"}{" "}
             <span className="text-emerald-600 dark:text-emerald-400">
               +{rv.additions}
@@ -855,6 +870,8 @@ function PushReview({
       )}
 
       {updates}
+      {tag && rv && <TagFacts tag={tag} review={rv} />}
+      {!pr && <GitCautions ciFiles={rv?.ciFiles} what="this push" />}
 
       {!pending && git.push.state === "failed" && !git.pullRequest && (
         <div
@@ -961,7 +978,9 @@ function PushReview({
         : "Push and open PR"
       : forced
         ? "Force-push"
-        : "Approve and push"
+        : tag
+          ? "Push the tag"
+          : "Approve and push"
 
   // The decision, below the review: it stays in view as the review scrolls.
   const decision = pending && (
@@ -1138,7 +1157,16 @@ function PushReview({
             >
               <DotsThreeIcon weight="bold" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuContent align="start" className="w-72">
+              <KeepItems
+                approval={approval}
+                disabled={
+                  !!blocked ||
+                  decide.isPending ||
+                  (!!proposal && openPR && !prTitle.trim())
+                }
+                onKeep={(lifetime) => act("allow", lifetime)}
+              />
               <DropdownMenuItem
                 disabled={decide.isPending}
                 onClick={() => act("dismiss")}
@@ -1195,6 +1223,8 @@ function PushReview({
         <PushHead approval={approval} id={headId} details={details}>
           {updates}
           {rv.forced && <Rewrite review={rv} />}
+          {tag && <TagFacts tag={tag} review={rv} />}
+          <GitCautions ciFiles={rv.ciFiles} asks={rv.asks} what="this push" />
         </PushHead>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1238,25 +1268,35 @@ function PushReview({
           picked && "hidden"
         )}
       >
-        <UnifiedDiff
-          diff={rv.diff}
-          comments={comments}
-          onComment={pending ? setComments : undefined}
-          fill
-          header={pending ? undefined : facts}
-          place={saved.place}
-          onPlace={saved.onPlace}
-          viewed={viewedScope(
-            git.push.forgeName || git.push.forgeId,
-            git.push.owner,
-            git.push.repo,
-            git.push.ref
-          )}
-          onViewed={setProgress}
-          keys
-          loadFile={pushFiles(approval.environmentId, approval.id)}
-          ref={diffView}
-        />
+        {tag && !rv.diff ? (
+          <DiffFrameText header={pending ? undefined : facts}>
+            <p className="text-muted-foreground">
+              {(rv.commits?.length ?? 0) > 1
+                ? "The forge has all of its commits already. Pick one above to see what it changed."
+                : "The forge has its commit already: only the tag is new."}
+            </p>
+          </DiffFrameText>
+        ) : (
+          <UnifiedDiff
+            diff={rv.diff}
+            comments={comments}
+            onComment={pending ? setComments : undefined}
+            fill
+            header={pending ? undefined : facts}
+            place={saved.place}
+            onPlace={saved.onPlace}
+            viewed={viewedScope(
+              git.push.forgeName || git.push.forgeId,
+              git.push.owner,
+              git.push.repo,
+              git.push.ref
+            )}
+            onViewed={setProgress}
+            keys
+            loadFile={pushFiles(approval.environmentId, approval.id)}
+            ref={diffView}
+          />
+        )}
       </div>
       {picked && (
         <CommitDiff
@@ -1302,13 +1342,21 @@ function PushHead({
   const where = [
     git.push.teammateName || rv.sandbox,
     `${git.push.forgeName}/${git.push.owner}/${git.push.repo}`,
-    !rv.old && `new branch${rv.baseBranch ? ` from ${rv.baseBranch}` : ""}`,
+    rv.tag &&
+      (rv.tag.previous
+        ? `${plural(commits, "commit")} since ${rv.tag.previous}`
+        : `the first tag, ${plural(commits, "commit")}`),
+    !rv.tag &&
+      !rv.old &&
+      `new branch${rv.baseBranch ? ` from ${rv.baseBranch}` : ""}`,
     formatAge(a.createdAt),
   ]
   return (
     <header className="grid min-w-0 shrink-0 gap-1.5">
       <h2 id={id} className="text-sm font-medium wrap-anywhere">
-        {rv.forced ? "Force-push" : "Push"} {plural(commits, "commit")} to{" "}
+        {rv.tag
+          ? "Push"
+          : `${rv.forced ? "Force-push" : "Push"} ${plural(commits, "commit")} to`}{" "}
         <span className="inline-block max-w-full font-mono">{rv.branch}</span>
       </h2>
       <div className="flex min-w-0 items-baseline gap-3">
@@ -1332,6 +1380,72 @@ function PushHead({
       )}
       {children}
     </header>
+  )
+}
+
+/** A tag's message and who made it, and the commits that reach the forge only with it. */
+function TagFacts({
+  tag,
+  review: rv,
+}: {
+  tag: NonNullable<NonNullable<GitDetail["review"]>["tag"]>
+  review: NonNullable<GitDetail["review"]>
+}) {
+  const unpushed = tag.unpushed ?? 0
+  const commits = rv.commits ?? []
+  return (
+    <section aria-label="Tag" className="grid min-w-0 gap-1.5 text-xs">
+      {tag.annotated ? (
+        <>
+          <p className="max-h-32 overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 wrap-anywhere whitespace-pre-wrap">
+            {tag.message?.trim() || "No message"}
+          </p>
+          {tag.tagger && (
+            <p className="wrap-anywhere text-muted-foreground">
+              Tagged by {tag.tagger}
+              {tag.when && ` · ${formatAge(tag.when)}`}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="text-muted-foreground">
+          A name for the commit only, without a message.
+        </p>
+      )}
+      {commits.length > 1 && (
+        <details open={commits.length <= 5}>
+          <summary className="cursor-pointer text-muted-foreground">
+            {plural(commits.length + rv.moreCommits, "commit")}{" "}
+            {tag.previous ? `since ${tag.previous}` : "in its history"}
+          </summary>
+          <ul className="mt-1 grid max-h-40 gap-1 overflow-y-auto">
+            {commits.map((c) => (
+              <li key={c.sha} className="flex min-w-0 items-baseline gap-2">
+                <Ident className="shrink-0 text-muted-foreground">
+                  {short(c.sha)}
+                </Ident>
+                <span className="min-w-0 wrap-anywhere">{c.subject}</span>
+              </li>
+            ))}
+            {rv.moreCommits > 0 && (
+              <li className="text-muted-foreground">
+                and {rv.moreCommits} more
+              </li>
+            )}
+          </ul>
+        </details>
+      )}
+      {unpushed > 0 && (
+        <p className="flex items-start gap-1.5">
+          <WarningIcon className="mt-px size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+          <span className="min-w-0">
+            {plural(unpushed, "commit")} of it{" "}
+            {unpushed === 1 ? "isn’t" : "aren’t"} on the forge yet and{" "}
+            {unpushed === 1 ? "goes" : "go"} there with the tag.
+          </span>
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -1451,10 +1565,16 @@ export function gitReviewDescription(approval: Approval) {
   if (approval.kind === "git.review") return forgeReviewDescription(approval)
   if (approval.kind === "git.comment") return forgeCommentDescription(approval)
   if (approval.kind === "git.resolve") return forgeResolveDescription(approval)
+  if (approval.kind === "git.merge") return forgeMergeDescription(approval)
   const git = approval.git
   if (git?.pullRequest)
     return "The push was approved and is on the forge. Approving opens this pull request."
   const upstream = git?.review?.upstream
+  if (git?.review?.tag)
+    return (
+      "The computer pushed a tag to Studio's git remote. Nothing reaches the forge until you approve. A release workflow that runs on new tags starts once it is there." +
+      (upstream ? ` Studio pushes it ${upstream}.` : "")
+    )
   if (git?.review?.forced)
     return (
       `The computer rewrote ${git.review.branch} and pushed it to Studio's git remote. Nothing reaches the forge until you force-push it, which drops the commits listed under Rewrites history` +
@@ -1531,7 +1651,7 @@ export function GitReviewHead({
  * The rest open beside it.
  */
 export const opensEnlarged = (a: Approval) =>
-  a.kind === "git.push" && a.status === "pending"
+  (a.kind === "git.push" || a.kind === "git.merge") && a.status === "pending"
 
 /**
  * Opens a git approval's review where it is decided: its computer's Changes tab, beside the
@@ -1608,6 +1728,8 @@ export function GitApprovalSummary({
     return <ForgeCommentSummary approval={approval} onReview={onReview} />
   if (approval.kind === "git.resolve")
     return <ForgeResolveSummary approval={approval} onReview={onReview} />
+  if (approval.kind === "git.merge")
+    return <ForgeMergeSummary approval={approval} onReview={onReview} />
   const rv = approval.git?.review
   return (
     <div className="flex items-center gap-2 text-xs">

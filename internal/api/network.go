@@ -75,6 +75,8 @@ type ApprovalView struct {
 	ForgeComment *gitreview.CommentDraft `json:"forgeComment,omitempty" doc:"A teammate's comment on a pull request's conversation, and what became of it"`
 	// ForgeResolve is set for git.resolve approvals.
 	ForgeResolve *gitreview.ResolveDraft `json:"forgeResolve,omitempty" doc:"A teammate's ask to resolve review threads of a pull request, and what became of it"`
+	// ForgeMerge is set for git.merge approvals.
+	ForgeMerge *gitreview.MergeDraft `json:"forgeMerge,omitempty" doc:"A teammate's ask to merge a pull request, and what became of it"`
 	// MemoryShare is set for memory.share approvals.
 	MemoryShare *agentmem.SharePayload `json:"memoryShare,omitempty" doc:"A teammate's proposal for shared memory"`
 	// MemoryConflict is set for memory.conflict approvals.
@@ -175,6 +177,8 @@ func (s *Server) approvalView(ctx context.Context, a store.Approval) ApprovalVie
 		}
 	case gitreview.KindComment:
 		v.ForgeComment, _ = gitreview.CommentDetail(a)
+	case gitreview.KindMerge:
+		v.ForgeMerge, _ = gitreview.MergeDetail(a)
 	case gitreview.KindResolve:
 		v.ForgeResolve, _ = gitreview.ResolveDetail(a)
 	case agentmem.ApprovalKind:

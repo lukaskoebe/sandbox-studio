@@ -126,6 +126,10 @@ func (s *Service) toolPullRequestComment(ctx context.Context, sb store.Sandbox, 
 	if err != nil {
 		return nil, err
 	}
+	rule, err := s.toolRule(ctx, sb.EnvironmentID, f.ID, target{owner: owner, repo: repo}.path(), ActionPullRequest)
+	if err != nil {
+		return nil, err
+	}
 	token, err := s.token(ctx, f)
 	if err != nil {
 		return nil, fmt.Errorf("the forge's token: %w", err)
@@ -157,11 +161,28 @@ func (s *Service) toolPullRequestComment(ctx context.Context, sb store.Sandbox, 
 		s.removePictures(draft.Pictures)
 		return nil, err
 	}
-	a, _, err := s.Store.RequestApproval(ctx, store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindComment,
-		Subject: fmt.Sprintf("%s/%s/%s#%d", f.Name, owner, repo, in.Number), Payload: payload})
+	ask := store.Approval{EnvironmentID: sb.EnvironmentID, SandboxID: sb.ID, Kind: KindComment,
+		Subject: fmt.Sprintf("%s/%s/%s#%d", f.Name, owner, repo, in.Number), Payload: payload}
+	a, created, err := s.Store.RequestApproval(ctx, ask)
+	if err == nil && !created {
+		if d, derr := CommentDetail(a); derr != nil || d.Body != draft.Body || len(d.Pictures)+len(draft.Pictures) > 0 {
+			// Another comment on the same pull request waits: this one is a card of its own.
+			ask.Subject += " (" + store.NewID() + ")"
+			a, created, err = s.Store.RequestApproval(ctx, ask)
+		}
+	}
 	if err != nil {
 		s.removePictures(draft.Pictures)
 		return nil, err
+	}
+	if rule == RuleAllow && created {
+		if a, err = s.byRule(ctx, a, s.decideComment, nil); err != nil {
+			return nil, err
+		}
+		if d, err := CommentDetail(a); err == nil {
+			draft = *d
+		}
+		return commentView(a, draft), nil
 	}
 	s.publish(sb.EnvironmentID, a.ID)
 	return commentView(a, draft), nil
@@ -239,9 +260,13 @@ func (s *Service) decideComment(ctx context.Context, a store.Approval, d integra
 		}
 		draft.Body, draft.Attribution = body, o.Comment.Attribution
 	}
+	if err := checkKeep(d, ActionPullRequest); err != nil {
+		return err
+	}
 	if err := s.Store.DecideApproval(ctx, a.EnvironmentID, a.ID, st, ""); err != nil {
 		return err
 	}
+	s.keep(ctx, a.EnvironmentID, draft.ForgeID, target{owner: draft.Owner, repo: draft.Repo}.path(), ActionPullRequest, d)
 	defer s.publish(a.EnvironmentID, a.ID)
 	defer s.removePictures(draft.Pictures)
 	// Decided, the comment settles even if the user's request goes away.

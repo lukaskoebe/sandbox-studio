@@ -49,6 +49,7 @@ const stale: Record<string, string[]> = {
   // request nothing answers, which the environment list carries.
   rules: [
     "/api/environments/{env}/rules",
+    "/api/environments/{env}/git-rules",
     "/api/environments/{env}/grants",
     "/api/environments",
   ],

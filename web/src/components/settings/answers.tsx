@@ -21,7 +21,7 @@ import { $api, errorMessage, type Grant } from "@/lib/api/client"
 import { ago, dated } from "@/lib/time"
 
 const explanation =
-  "What is answered without asking, across kinds: network rules, browser actions, MCP tools, credentials and questions between teammates you allowed or denied for good, for a time, or until a computer or browser stops. Revoke one and what it covered asks again."
+  "What is answered without asking, across kinds: network rules, browser actions, MCP tools, credentials, pushes and merges, and questions between teammates you allowed or denied for good, for a time, or until a computer or browser stops. Revoke one and what it covered asks again."
 
 /** What a standing answer is about, by the approval kind it answers. */
 const kindLabels: Record<string, string> = {
@@ -30,6 +30,9 @@ const kindLabels: Record<string, string> = {
   "browser.action": "Browser",
   "mcp.call": "MCP tool",
   "credential.issue": "Credentials",
+  "git.push": "Git push",
+  "git.pr": "Pull requests",
+  "git.merge": "Merges",
   "teammate.ask": "Teammates",
 }
 
@@ -137,6 +140,9 @@ export function AnswersSettings({ env }: { env: string }) {
     })
     void queryClient.invalidateQueries({
       queryKey: ["get", "/api/environments/{env}/rules"],
+    })
+    void queryClient.invalidateQueries({
+      queryKey: ["get", "/api/environments/{env}/git-rules"],
     })
   }
 

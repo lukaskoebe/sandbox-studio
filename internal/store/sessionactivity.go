@@ -214,7 +214,7 @@ func (s *Store) SessionFlags(ctx context.Context, envID string, since, until tim
 			rows.Close()
 			return nil, err
 		}
-		f.At, f.Label = time.Unix(at, 0), strings.TrimPrefix(ref, "refs/heads/")+" → "+repo
+		f.At, f.Label = time.Unix(at, 0), GitPush{Ref: ref}.RefName()+" → "+repo
 		out = append(out, f)
 	}
 	rows.Close()

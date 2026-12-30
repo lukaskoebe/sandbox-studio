@@ -874,6 +874,10 @@
             "$ref": "#/components/schemas/ShowPayload",
             "description": "An agent shows the user a page in its browser"
           },
+          "byRule": {
+            "description": "A rule of its repository answered it (docs/git-review.md#what-agents-may-do): nobody was asked",
+            "type": "boolean"
+          },
           "chatPermission": {
             "$ref": "#/components/schemas/PermissionPayload",
             "description": "A chat's agent asks to run a tool"
@@ -904,6 +908,10 @@
           "forgeComment": {
             "$ref": "#/components/schemas/CommentDraft",
             "description": "A teammate's comment on a pull request's conversation, and what became of it"
+          },
+          "forgeMerge": {
+            "$ref": "#/components/schemas/MergeDraft",
+            "description": "A teammate's ask to merge a pull request, and what became of it"
           },
           "forgeResolve": {
             "$ref": "#/components/schemas/ResolveDraft",
@@ -4886,7 +4894,7 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "allow, deny, or dismiss, which only closes the request. What allow and deny do is the kind's: for network requests they make a rule, unless lifetime says once or session; for git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server its options name and deny declines, with the note. The older allow_once and deny_once are allow and deny with the lifetime once; allow_session is allow with the lifetime session for the hosts host covers; allow_site, for a browser navigation to a new site, allows the site for the browser session",
+            "description": "allow, deny, or dismiss, which only closes the request. What allow and deny do is the kind's: for network requests they make a rule, unless lifetime says once or session; for git.push, allow pushes upstream; for git.pr, allow opens the pull request; for git.review, allow posts the review and deny discards it; for git.comment, allow posts the comment and deny discards it; for git.resolve, allow resolves the threads and deny leaves them; for git.merge, allow merges the pull request at the commit its card shows and deny leaves it; for teammate.soul, allow saves the soul and deny declines it; for mcp.call, allow runs the call and deny refuses it, with the note; for mcp.tools, allow takes note of the changes and deny turns the new and changed tools off; for mcp.connect, allow gives the computer the server its options name and deny declines, with the note. The older allow_once and deny_once are allow and deny with the lifetime once; allow_session is allow with the lifetime session for the hosts host covers; allow_site, for a browser navigation to a new site, allows the site for the browser session",
             "enum": [
               "allow",
               "deny",
@@ -4940,7 +4948,7 @@
           },
           "options": {
             "additionalProperties": {},
-            "description": "The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling",
+            "description": "The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. git.merge: method, head. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling",
             "type": "object"
           },
           "pathPrefix": {
@@ -8476,6 +8484,30 @@
         ],
         "type": "object"
       },
+      "GitRules": {
+        "additionalProperties": false,
+        "properties": {
+          "defaults": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What holds for a repository without a rule of its own, by action: push_branch, pull_request, push_default, push_tag, merge and force_push, each allow, ask or deny",
+            "type": "object"
+          },
+          "repositories": {
+            "description": "The repositories with rules of their own",
+            "items": {
+              "$ref": "#/components/schemas/RepositoryRules"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "defaults",
+          "repositories"
+        ],
+        "type": "object"
+      },
       "GitStatus": {
         "additionalProperties": false,
         "properties": {
@@ -8603,7 +8635,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run or teammate-ask",
+            "description": "Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run, teammate-ask or git-rule",
             "type": "string"
           },
           "teammate": {
@@ -13581,6 +13613,220 @@
         },
         "type": "object"
       },
+      "MergeDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The forge account that merges: the user's token's",
+            "type": "string"
+          },
+          "asks": {
+            "description": "Why it asks although the repository's rules allow merging",
+            "type": "string"
+          },
+          "checkState": {
+            "description": "The sum of its checks",
+            "enum": [
+              "none",
+              "pending",
+              "success",
+              "failure"
+            ],
+            "type": "string"
+          },
+          "checks": {
+            "description": "The CI checks of its newest commit",
+            "items": {
+              "$ref": "#/components/schemas/PRCheck"
+            },
+            "type": "array"
+          },
+          "checksNote": {
+            "description": "What couldn't be read of the checks",
+            "type": "string"
+          },
+          "ciFiles": {
+            "description": "The CI files, such as .github/workflows, that it changes",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "conflicts": {
+            "description": "It conflicts with the branch it merges into",
+            "type": "boolean"
+          },
+          "diff": {
+            "description": "The pull request's unified diff",
+            "type": "string"
+          },
+          "diffTruncated": {
+            "type": "boolean"
+          },
+          "forge": {
+            "type": "string"
+          },
+          "forgeHost": {
+            "description": "The forge's host",
+            "type": "string"
+          },
+          "forgeId": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "The agent's key for this ask, so that asking again doesn't ask twice",
+            "type": "string"
+          },
+          "mergedSha": {
+            "description": "The commit on the base branch, where the forge said",
+            "type": "string"
+          },
+          "method": {
+            "description": "The way proposed, and once approved the one the user chose",
+            "enum": [
+              "merge",
+              "squash",
+              "rebase"
+            ],
+            "type": "string"
+          },
+          "methods": {
+            "description": "The ways the repository allows: merge, squash and rebase",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "note": {
+            "description": "The user's note",
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "pullRequest": {
+            "$ref": "#/components/schemas/MergePullRequest"
+          },
+          "readAt": {
+            "description": "When the forge said all this",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ready": {
+            "description": "Whether the forge would merge it as it is",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "result": {
+            "description": "Why merging failed",
+            "type": "string"
+          },
+          "sandbox": {
+            "description": "The sandbox's name",
+            "type": "string"
+          },
+          "state": {
+            "description": "Empty until it is decided and, once approved, merged",
+            "enum": [
+              "merged",
+              "discarded",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "teammate": {
+            "description": "The teammate owning the sandbox; empty for unowned sandboxes",
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it isn't ready",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox",
+          "forge",
+          "forgeId",
+          "forgeHost",
+          "owner",
+          "repo",
+          "pullRequest",
+          "diff",
+          "checkState",
+          "checks",
+          "ready",
+          "methods",
+          "method",
+          "readAt"
+        ],
+        "type": "object"
+      },
+      "MergePullRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "type": "string"
+          },
+          "base": {
+            "$ref": "#/components/schemas/PRBranch"
+          },
+          "body": {
+            "type": "string"
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/PRCommit"
+            },
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PRFile"
+            },
+            "type": "array"
+          },
+          "head": {
+            "$ref": "#/components/schemas/PRBranch",
+            "description": "Its sha is the commit that is merged"
+          },
+          "moreCommits": {
+            "type": "boolean"
+          },
+          "moreFiles": {
+            "type": "boolean"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "author",
+          "base",
+          "head",
+          "commits",
+          "files"
+        ],
+        "type": "object"
+      },
       "MergeView": {
         "additionalProperties": false,
         "properties": {
@@ -14609,6 +14855,49 @@
         "required": [
           "ref",
           "sha"
+        ],
+        "type": "object"
+      },
+      "PRCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "finished": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "log": {
+            "description": "The end of a failed check's log, as the CI wrote it",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "started": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "success",
+              "failure",
+              "cancelled",
+              "skipped",
+              "neutral"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "description": "What the check said about itself",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
         ],
         "type": "object"
       },
@@ -17005,9 +17294,23 @@
       "PushReview": {
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "description": "What the push counts as for the repository's rules",
+            "enum": [
+              "push_branch",
+              "push_default",
+              "push_tag",
+              "force_push"
+            ],
+            "type": "string"
+          },
           "additions": {
             "format": "int64",
             "type": "integer"
+          },
+          "asks": {
+            "description": "Why the push asks although the repository's rules allow what it does",
+            "type": "string"
           },
           "base": {
             "description": "For a new or rewritten branch, the forge's commit the diff starts from",
@@ -17023,6 +17326,16 @@
           "checkedOut": {
             "description": "The push goes to the branch a working copy on this computer has checked out (a local forge): approving it updates the copy's files too, unless updateCheckedOut is false",
             "type": "boolean"
+          },
+          "ciFiles": {
+            "description": "The CI files, such as .github/workflows, that the push's commits change: what they say runs with the repository's secrets",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "commits": {
             "description": "New commits, newest first",
@@ -17111,6 +17424,10 @@
           "sandbox": {
             "description": "The sandbox's name",
             "type": "string"
+          },
+          "tag": {
+            "$ref": "#/components/schemas/TagReview",
+            "description": "The tag the push makes; branch is then \"tag \" and its name, new the commit it names and commits what came since the last tag"
           },
           "teammate": {
             "description": "The teammate owning the sandbox; empty for unowned sandboxes",
@@ -18226,6 +18543,44 @@
         "required": [
           "forgeId",
           "repository"
+        ],
+        "type": "object"
+      },
+      "RepositoryRules": {
+        "additionalProperties": false,
+        "properties": {
+          "forge": {
+            "description": "The forge's name",
+            "type": "string"
+          },
+          "forgeId": {
+            "type": "string"
+          },
+          "repository": {
+            "description": "owner/repo on the forge",
+            "type": "string"
+          },
+          "rules": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its own rules by action; one that isn't there follows the environment's",
+            "type": "object"
+          },
+          "until": {
+            "additionalProperties": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "description": "The actions allowed for a time, by when that ends; its own rule or the environment's holds again then",
+            "type": "object"
+          }
+        },
+        "required": [
+          "forgeId",
+          "forge",
+          "repository",
+          "rules"
         ],
         "type": "object"
       },
@@ -20956,6 +21311,47 @@
       "SetInBody1": {
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "enum": [
+              "push_branch",
+              "pull_request",
+              "push_default",
+              "push_tag",
+              "merge",
+              "force_push"
+            ],
+            "type": "string"
+          },
+          "forgeId": {
+            "description": "With repository: the rule is that repository's own. Without both it is the environment's default",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "repository": {
+            "description": "owner/repo on the forge",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "rule": {
+            "description": "default takes a repository's own rule away, so that the environment's holds, and puts the environment's back at ask. force_push can't be allow",
+            "enum": [
+              "allow",
+              "ask",
+              "deny",
+              "default"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "rule"
+        ],
+        "type": "object"
+      },
+      "SetInBody2": {
+        "additionalProperties": false,
+        "properties": {
           "model": {
             "description": "The model; empty for an OpenAI-compatible provider's own",
             "maxLength": 128,
@@ -20973,7 +21369,7 @@
         ],
         "type": "object"
       },
-      "SetInBody2": {
+      "SetInBody3": {
         "additionalProperties": false,
         "properties": {
           "level": {
@@ -22440,6 +22836,44 @@
         },
         "required": [
           "environments"
+        ],
+        "type": "object"
+      },
+      "TagReview": {
+        "additionalProperties": false,
+        "properties": {
+          "annotated": {
+            "description": "The tag has a message and an author of its own; without, it only names the commit",
+            "type": "boolean"
+          },
+          "email": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "previous": {
+            "description": "The newest tag before it in the commit's history, which the listed commits come after; empty for the first",
+            "type": "string"
+          },
+          "tagger": {
+            "type": "string"
+          },
+          "unpushed": {
+            "description": "How many of the commits the forge doesn't have yet: they reach it with the tag",
+            "format": "int64",
+            "type": "integer"
+          },
+          "when": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -26558,6 +26992,61 @@
         "x-studio-tier": "step-up"
       }
     },
+    "/api/environments/{env}/approvals/{id}/refresh-merge": {
+      "post": {
+        "description": "Asks the forge for the pull request, its checks and whether it can be merged, and puts them on the card that waits. A decided one stays as it is.",
+        "operationId": "refreshMerge",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Approval ID of a git.merge",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Approval ID of a git.merge",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the pull request of a merge again",
+        "tags": [
+          "git"
+        ],
+        "x-studio-tier": "steer"
+      }
+    },
     "/api/environments/{env}/approvals/{id}/revert": {
       "post": {
         "description": "Undoes a decision the AI reviewer made: its rule is deleted, and the request is asked about from then on. Other decisions can't be reverted.",
@@ -29423,6 +29912,167 @@
             "description": "Error"
           }
         },
+        "tags": [
+          "git"
+        ],
+        "x-studio-tier": "step-up"
+      }
+    },
+    "/api/environments/{env}/git-rules": {
+      "delete": {
+        "description": "Removes every rule of the repository's own, those for a time too: the environment's hold for it again.",
+        "operationId": "clearGitRules",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "forgeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "owner/repo on the forge",
+            "explode": false,
+            "in": "query",
+            "name": "repository",
+            "required": true,
+            "schema": {
+              "description": "owner/repo on the forge",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitRules"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take a repository's own rules away",
+        "tags": [
+          "git"
+        ],
+        "x-studio-tier": "step-up"
+      },
+      "get": {
+        "description": "For each action, whether agents may do it without asking (allow), the user is asked, or it is refused (deny): the environment's defaults and the repositories with rules of their own.",
+        "operationId": "getGitRules",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitRules"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What agents may do on the forges",
+        "tags": [
+          "git"
+        ],
+        "x-studio-tier": "read"
+      },
+      "put": {
+        "description": "Sets the rule of one action, for the environment or one repository. It holds from the next request; what waits already goes on waiting. A push that changes CI files, a tag of commits the forge doesn't have, and a merge without checks that passed ask even where the rule is allow.",
+        "operationId": "setGitRule",
+        "parameters": [
+          {
+            "description": "Environment ID",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "Environment ID",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitRules"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set what agents may do on the forges",
         "tags": [
           "git"
         ],
@@ -42984,7 +43634,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetInBody1"
+                "$ref": "#/components/schemas/SetInBody2"
               }
             }
           },
@@ -43560,7 +44210,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetInBody2"
+                "$ref": "#/components/schemas/SetInBody3"
               }
             }
           },
