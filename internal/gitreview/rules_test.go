@@ -257,6 +257,9 @@ func TestATagIsReviewedAndPushed(t *testing.T) {
 		rv.Tag.Previous != "v1.0.0" || rv.Tag.Unpushed != 0 || rv.New != head.String() || len(rv.Commits) != 1 || rv.PullRequest != nil {
 		t.Fatalf("review: %+v, tag %+v", rv, rv.Tag)
 	}
+	if rv.Sandbox != "one" || rv.Forge != "forge" || rv.Repo != "repo" || rv.Upstream == "" {
+		t.Fatalf("whose push it is: %+v", rv)
+	}
 	h.decide(t, pending[0], integrations.Allow, "")
 	got, err := h.forge.repo.Reference(plumbing.NewTagReferenceName("v1.1.0"), false)
 	if err != nil || got.Hash() != ref.Hash() {

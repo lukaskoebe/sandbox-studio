@@ -422,8 +422,8 @@ it, so a client that doesn't know about rewrites can't approve one by accident.
 ### Tags
 
 A new tag is staged and reviewed like a branch. The review (`TagReview`, `tags.go`) has its name, message and
-tagger, and the commits and diff since the newest tag before it in the commit's history. It says how many of
-the commits the forge doesn't have yet, as those reach it with the tag. A tag has no pull request, and must
+tagger, and the commits since the newest tag before it in the commit's history. It says how many of the
+commits the forge doesn't have yet, as those reach it with the tag, and has their diff. A tag has no pull request, and must
 name a commit. One the forge has already is refused, moved or not, and so is deleting one.
 
 ## What agents may do

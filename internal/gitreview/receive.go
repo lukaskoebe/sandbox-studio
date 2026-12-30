@@ -535,9 +535,21 @@ func (s *Service) stageCommand(ctx context.Context, t target, repo *git.Reposito
 	if len(rv.CIFiles) > 0 {
 		rv.Asks = "it changes CI files (" + listed(rv.CIFiles, 3) + ")"
 	}
-	rv.Owner, rv.Repo = t.owner, t.repo
+	// The pull request it proposes says who pushed, and where to.
+	s.pushedBy(ctx, t, &rv)
 	s.pullRequestFor(ctx, t.forge, &rv, base)
 	return s.queue(ctx, t, repo, cmd, current, base, rv)
+}
+
+// pushedBy fills in whose push it is and where it goes.
+func (s *Service) pushedBy(ctx context.Context, t target, rv *PushReview) {
+	rv.Sandbox, rv.Forge, rv.Owner, rv.Repo = t.sb.Name, t.forge.Name, t.owner, t.repo
+	rv.Upstream = upstreamDescription(t.forge, t.path())
+	if t.sb.TeammateID != "" {
+		if p, err := s.Store.Teammate(ctx, t.sb.EnvironmentID, t.sb.TeammateID); err == nil {
+			rv.Teammate = p.Name
+		}
+	}
 }
 
 // isDefaultBranch says whether a push to branch counts as one to the default branch. While the
@@ -585,6 +597,7 @@ func (s *Service) stageTag(ctx context.Context, t target, repo *git.Repository, 
 	if err != nil {
 		return nil, s.reviewRefusal(t, rm, err)
 	}
+	s.pushedBy(ctx, t, &rv)
 	rv.Branch, rv.Action = "tag "+cmd.Name.Short(), ActionPushTag
 	if rv.Tag.Unpushed > 0 {
 		// Let through, commits the user has yet to see would reach the forge under a tag.
@@ -628,14 +641,6 @@ func (s *Service) queue(ctx context.Context, t target, repo *git.Repository, cmd
 	if len(rv.CIFiles) > maxCIFiles {
 		rv.CIFiles = append(rv.CIFiles[:maxCIFiles:maxCIFiles], fmt.Sprintf("and %d more", len(rv.CIFiles)-maxCIFiles))
 	}
-	rv.Sandbox, rv.Forge, rv.Owner, rv.Repo = t.sb.Name, t.forge.Name, t.owner, t.repo
-	rv.Upstream = upstreamDescription(t.forge, t.path())
-	if t.sb.TeammateID != "" {
-		if p, err := s.Store.Teammate(ctx, t.sb.EnvironmentID, t.sb.TeammateID); err == nil {
-			rv.Teammate = p.Name
-		}
-	}
-
 	// A newer push to the same branch replaces any still waiting. One approved meanwhile is
 	// going upstream and finishes; this one waits beside it, and the forge refuses it if that
 	// one moved the branch first.

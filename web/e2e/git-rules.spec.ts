@@ -339,8 +339,12 @@ test("a merge waits for the user, and asks again when the pull request moved", a
   expect(await merged()).toEqual([])
 
   await pane.getByRole("button", { name: "Merge", exact: true }).click()
-  await expect(pane.getByRole("status")).toContainText("This was approved.")
-  await expect(pane).toContainText("Merged (squash)")
+  await expect(page.getByText("Merged acme/web#1")).toBeVisible()
+  // Decided, it leaves the Changes tab; Activity keeps what became of it.
+  await page.goto(`/e/${env}/activity?kind=git`)
+  await expect(
+    page.getByRole("row").filter({ hasText: "Merge acme/web#1" }).first()
+  ).toContainText("Merged (squash)")
   expect(await merged()).toEqual([
     { repo: forge.repo, body: { merged: "squash", head: "d00d1e" } },
   ])

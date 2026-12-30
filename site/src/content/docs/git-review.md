@@ -51,7 +51,7 @@ A pull request's description, a comment or a review can show pictures the agent 
 
 ## Tags
 
-An agent can push a new tag, for example for a release: `git tag -a v1.2.0 -m "…"` and `git push origin v1.2.0`. The review shows the tag's message and the commits and changes since the last tag. **Push the tag** sends it to the forge. If the tag brings commits that aren't on the forge yet, the review says so. Tags on the forge are never moved or deleted.
+An agent can push a new tag, for example for a release: `git tag -a v1.2.0 -m "…"` and `git push origin v1.2.0`. The review shows the tag's message and the commits since the last tag. **Push the tag** sends it to the forge. If the tag brings commits that aren't on the forge yet, the review says so and shows their changes. Tags on the forge are never moved or deleted.
 
 ## Merge a pull request
 

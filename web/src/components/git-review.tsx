@@ -870,7 +870,7 @@ function PushReview({
       )}
 
       {updates}
-      {tag && <TagFacts tag={tag} />}
+      {tag && rv && <TagFacts tag={tag} review={rv} />}
       {!pr && <GitCautions ciFiles={rv?.ciFiles} what="this push" />}
 
       {!pending && git.push.state === "failed" && !git.pullRequest && (
@@ -1223,7 +1223,7 @@ function PushReview({
         <PushHead approval={approval} id={headId} details={details}>
           {updates}
           {rv.forced && <Rewrite review={rv} />}
-          {tag && <TagFacts tag={tag} />}
+          {tag && <TagFacts tag={tag} review={rv} />}
           <GitCautions ciFiles={rv.ciFiles} asks={rv.asks} what="this push" />
         </PushHead>
       )}
@@ -1268,25 +1268,35 @@ function PushReview({
           picked && "hidden"
         )}
       >
-        <UnifiedDiff
-          diff={rv.diff}
-          comments={comments}
-          onComment={pending ? setComments : undefined}
-          fill
-          header={pending ? undefined : facts}
-          place={saved.place}
-          onPlace={saved.onPlace}
-          viewed={viewedScope(
-            git.push.forgeName || git.push.forgeId,
-            git.push.owner,
-            git.push.repo,
-            git.push.ref
-          )}
-          onViewed={setProgress}
-          keys
-          loadFile={pushFiles(approval.environmentId, approval.id)}
-          ref={diffView}
-        />
+        {tag && !rv.diff ? (
+          <DiffFrameText header={pending ? undefined : facts}>
+            <p className="text-muted-foreground">
+              {(rv.commits?.length ?? 0) > 1
+                ? "The forge has all of its commits already. Pick one above to see what it changed."
+                : "The forge has its commit already: only the tag is new."}
+            </p>
+          </DiffFrameText>
+        ) : (
+          <UnifiedDiff
+            diff={rv.diff}
+            comments={comments}
+            onComment={pending ? setComments : undefined}
+            fill
+            header={pending ? undefined : facts}
+            place={saved.place}
+            onPlace={saved.onPlace}
+            viewed={viewedScope(
+              git.push.forgeName || git.push.forgeId,
+              git.push.owner,
+              git.push.repo,
+              git.push.ref
+            )}
+            onViewed={setProgress}
+            keys
+            loadFile={pushFiles(approval.environmentId, approval.id)}
+            ref={diffView}
+          />
+        )}
       </div>
       {picked && (
         <CommitDiff
@@ -1376,10 +1386,13 @@ function PushHead({
 /** A tag's message and who made it, and the commits that reach the forge only with it. */
 function TagFacts({
   tag,
+  review: rv,
 }: {
   tag: NonNullable<NonNullable<GitDetail["review"]>["tag"]>
+  review: NonNullable<GitDetail["review"]>
 }) {
   const unpushed = tag.unpushed ?? 0
+  const commits = rv.commits ?? []
   return (
     <section aria-label="Tag" className="grid min-w-0 gap-1.5 text-xs">
       {tag.annotated ? (
@@ -1398,6 +1411,29 @@ function TagFacts({
         <p className="text-muted-foreground">
           A name for the commit only, without a message.
         </p>
+      )}
+      {commits.length > 1 && (
+        <details open={commits.length <= 5}>
+          <summary className="cursor-pointer text-muted-foreground">
+            {plural(commits.length + rv.moreCommits, "commit")}{" "}
+            {tag.previous ? `since ${tag.previous}` : "in its history"}
+          </summary>
+          <ul className="mt-1 grid max-h-40 gap-1 overflow-y-auto">
+            {commits.map((c) => (
+              <li key={c.sha} className="flex min-w-0 items-baseline gap-2">
+                <Ident className="shrink-0 text-muted-foreground">
+                  {short(c.sha)}
+                </Ident>
+                <span className="min-w-0 wrap-anywhere">{c.subject}</span>
+              </li>
+            ))}
+            {rv.moreCommits > 0 && (
+              <li className="text-muted-foreground">
+                and {rv.moreCommits} more
+              </li>
+            )}
+          </ul>
+        </details>
       )}
       {unpushed > 0 && (
         <p className="flex items-start gap-1.5">
@@ -1536,7 +1572,7 @@ export function gitReviewDescription(approval: Approval) {
   const upstream = git?.review?.upstream
   if (git?.review?.tag)
     return (
-      "The computer pushed a tag to Studio's git remote. Nothing reaches the forge until you approve. The changes below are those since the last tag; what a release workflow does with a new tag starts once it is there." +
+      "The computer pushed a tag to Studio's git remote. Nothing reaches the forge until you approve. A release workflow that runs on new tags starts once it is there." +
       (upstream ? ` Studio pushes it ${upstream}.` : "")
     )
   if (git?.review?.forced)

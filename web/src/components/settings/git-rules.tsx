@@ -33,7 +33,6 @@ import {
   rulesLine,
   rulesOf,
   ruleValue,
-  type GitAction,
   type GitRuleValue,
 } from "@/lib/git-rules"
 import { dated } from "@/lib/time"
@@ -148,7 +147,6 @@ export function GitRulesSettings({
           >
             {data?.repositories.length ? (
               data.repositories.map((r) => {
-                const until = Object.entries(r.until ?? {})
                 return (
                   <div
                     key={`${r.forgeId}/${r.repository}`}
@@ -160,12 +158,14 @@ export function GitRulesSettings({
                       <span className="wrap-anywhere text-muted-foreground">
                         {rulesLine(r.rules)}
                       </span>
-                      {until.map(([action, at]) => (
-                        <span key={action} className="text-muted-foreground">
-                          {gitActionWords[action as GitAction]?.title ?? action}
-                          : allowed until {dated(at)}
-                        </span>
-                      ))}
+                      {gitActions
+                        .filter((action) => r.until?.[action])
+                        .map((action) => (
+                          <span key={action} className="text-muted-foreground">
+                            {gitActionWords[action].title}: allowed until{" "}
+                            {dated(r.until?.[action] ?? "")}
+                          </span>
+                        ))}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Button
@@ -370,7 +370,7 @@ function RepositoryRules({
             return (
               <li
                 key={action}
-                className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2"
+                className="flex min-w-0 items-center justify-between gap-x-3 gap-y-1 py-2 max-sm:flex-col max-sm:items-stretch"
               >
                 <span className="min-w-0">{title}</span>
                 <Select
@@ -390,7 +390,11 @@ function RepositoryRules({
                     })
                   }}
                 >
-                  <SelectTrigger size="sm" aria-label={title} className="w-44">
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={title}
+                    className="w-full sm:w-44"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

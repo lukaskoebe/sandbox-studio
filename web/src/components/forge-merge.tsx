@@ -285,7 +285,11 @@ export function ForgeMerge({
         if (d.state === "merged") toast.success(`Merged ${mergeName(d)}`)
         else if (d.state === "failed")
           toast.error(`${mergeName(d)} wasn't merged`, {
+            id: `merge-failed-${a.id}`,
             description: d.result,
+            // The card is gone once decided, so this stays until it is read.
+            duration: Infinity,
+            closeButton: true,
           })
       },
       // Also the one that says the pull request moved: the card then shows it as it is.
