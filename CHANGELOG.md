@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.61.0 — 2026-12-31
 
 - **Studio's backups hold your git repositories too.** Each copy of the database that Studio makes before an update now
   has the teammates' and environments' repositories beside it. Studio also makes one before it first moves anything
