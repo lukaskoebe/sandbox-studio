@@ -42,7 +42,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { HarnessUpdatesSection } from "@/components/harness-updates"
-import { SettingsLink } from "@/components/settings/link"
 import { RemoveOldImages } from "@/components/old-images"
 import { SettingsPage } from "@/components/settings/page"
 import { NotifyElsewhere } from "@/components/settings/notify-elsewhere"
