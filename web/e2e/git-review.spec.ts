@@ -789,6 +789,8 @@ test("a long diff is highlighted off the page's thread, and a very long line sta
   await expect(longLine).toHaveText(long.slice(1))
   // Only the lines near the view are on the page.
   expect(await line.count()).toBeLessThan(300)
+  // A poll of the approvals still under way must not fail the test as the page closes.
+  await page.unrouteAll({ behavior: "ignoreErrors" })
 })
 
 /** Opens the comment editor of a row. Highlighting redraws a row, which drops the hover's button. */
