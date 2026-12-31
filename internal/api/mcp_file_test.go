@@ -57,7 +57,7 @@ func TestMCPFileExtrasAndCompanions(t *testing.T) {
 	s.Git = &gitreview.Service{Store: s.Store, Secrets: s.Vault, Bus: s.Bus, Dir: t.TempDir(), RepoDir: t.TempDir(), Log: s.Log}
 	s.EnvRepo = &envrepo.Service{Store: s.Store, Repos: s.Git, Files: EnvFiles{S: s}, Log: s.Log}
 	env := newEnvironment(t, s, "work")
-	shared, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: env.ID, Name: "SHARED"}, "a-value")
+	shared, err := s.Vault.Create(ctx, store.Secret{EnvironmentID: env.ID, Name: "SHARED", Hosts: []string{"api.example.com"}}, "a-value")
 	if err != nil {
 		t.Fatal(err)
 	}
