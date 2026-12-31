@@ -1213,12 +1213,15 @@ it, not more file formats. In this order:
    settings, teammates, tasks and memory, with a list of the secrets and sign-ins still to enter.
    With this, Studio as code is real. **M**
 4. **Measure, then make it the default.** The default is built, for new and existing ones
-   (`internal/gitdefault`), and each memory is checked before it moves. Still open: the
-   token comparison of the memory tools against files. **S**
+   (`internal/gitdefault`), and each memory is checked before it moves. The memory
+   tools against files, estimated on memory's eval fixture (31 items, 22 questions, 4 characters a token,
+   a keyword ranking standing in for the search): a search answers with about 165 tokens, a `grep` for the
+   question's words over the files with about 90, and both find what is asked. A search stops at 8 hits
+   while a `grep` grows with the memory, so files are cheaper up to some 55 items and the search beyond:
+   it stays when its wrappers go. No agent ran for this; how many steps each way takes one is not measured.
 5. **One storage.** Settings and memory each have two homes now, the database and the files, so every
    feature that touches them is built and tested twice. Once the default has held for a release, move
    the rest and remove the database as a home (the rows stay as an index), then the memory tools'
    wrappers. **L**, and it makes everything after it smaller.
 
-Not now: Lead's own repository, an MCP server's companions and forge tokens from a file, and rules with
-an end. None of them is in anyone's way.
+Not now: Lead's own repository, forge tokens from a file, and rules with an end. None of them is in anyone's way.
