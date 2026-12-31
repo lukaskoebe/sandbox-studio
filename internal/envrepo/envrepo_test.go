@@ -55,6 +55,8 @@ func (f *fakeFiles) ApplyFile(ctx context.Context, _ string, p string, old, new 
 	return nil
 }
 
+func (f *fakeFiles) Keep(_ string, _, after, _ []byte) []byte { return after }
+
 func (f *fakeFiles) set(p string, b []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

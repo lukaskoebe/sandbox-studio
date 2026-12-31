@@ -89,6 +89,10 @@ type Service struct {
 
 	// RepoDir keeps the teammates' Studio repositories (studio.go); empty: none are kept.
 	RepoDir string
+	// CopySetup is the file that sets an environment up again from the copy of its repositories
+	// (studio_setup.go), given the branch each repository is copied to, by teammate ID, the
+	// environment's under "". It is the same bytes while nothing changed. nil: the copy has none.
+	CopySetup func(ctx context.Context, envID string, branches map[string]string) ([]byte, error)
 	// DataDir is Studio's data folder: no local forge serves a repository in it.
 	DataDir string
 	// Studio clones a Studio repository into the computers (agentchan.Hub); nil: none is cloned.

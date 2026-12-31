@@ -85,6 +85,7 @@ type CopyStatus struct {
 type CopyBranch struct {
 	TeammateID   string     `json:"teammateId,omitempty" doc:"Empty for the environment's own repository"`
 	Name         string     `json:"name" doc:"The environment's or the teammate's name"`
+	Setup        bool       `json:"setup,omitempty" doc:"What sets the environment up again: the teammates' names and agents, the providers, the names of the secrets"`
 	Branch       string     `json:"branch,omitempty" doc:"The branch it is copied to, once it was"`
 	Commit       string     `json:"commit,omitempty" doc:"The commit last copied"`
 	PushedAt     *time.Time `json:"pushedAt,omitempty"`
@@ -180,6 +181,10 @@ func (s *Service) RepositoryCopy(ctx context.Context, envID string) (CopyStatus,
 		b := branches[src.id]
 		out.Repositories = append(out.Repositories, CopyBranch{TeammateID: src.id, Name: src.name, Branch: b.Branch, Commit: b.Commit,
 			PushedAt: b.PushedAt, Pending: b.Commit != src.main.String(), Error: b.Error, FailingSince: b.FailingSince})
+	}
+	if b, ok := branches[copySetupSource]; ok && s.CopySetup != nil {
+		out.Repositories = append(out.Repositories, CopyBranch{Setup: true, Name: copySetupBranch, Branch: b.Branch, Commit: b.Commit,
+			PushedAt: b.PushedAt, Error: b.Error, FailingSince: b.FailingSince})
 	}
 	return out, nil
 }
@@ -445,9 +450,16 @@ func (s *Service) copyEnvironment(ctx context.Context, c store.RepoCopy, all boo
 	var t target
 	var ready bool  // t was looked at in this round
 	var unfit error // why nothing goes to t
+	if s.CopySetup != nil && len(sources) > 0 {
+		sources = append(sources, copySource{id: copySetupSource}) // last: it names the others' branches
+	}
 	for _, src := range sources {
 		key := c.EnvironmentID + "/" + src.id
 		b, known := branches[src.id]
+		var broken error // why it can't be copied, whatever the forge says
+		if src.id == copySetupSource {
+			src, broken = s.setupSource(ctx, c.EnvironmentID, branches)
+		}
 		if !all && b.Commit == src.main.String() && b.Error == "" || st.waits(key) {
 			continue
 		}
@@ -464,11 +476,14 @@ func (s *Service) copyEnvironment(ctx context.Context, c store.RepoCopy, all boo
 		if !known {
 			b = store.RepoCopyBranch{Source: src.id, Branch: copyBranchName(src, branches, 1)}
 		}
-		err := unfit
+		err := broken
+		if err == nil {
+			err = unfit
+		}
 		if err == nil {
 			err = s.pushCopy(ctx, t, src, b.Branch)
 			// A new teammate whose name one before it had: the branch is that one's.
-			for n := 2; errors.Is(err, errCopyMoved) && b.Commit == "" && src.id != "" && n < 10; n++ {
+			for n := 2; errors.Is(err, errCopyMoved) && b.Commit == "" && src.id != "" && src.id != copySetupSource && n < 10; n++ {
 				b.Branch = copyBranchName(src, branches, n)
 				err = s.pushCopy(ctx, t, src, b.Branch)
 			}
@@ -500,6 +515,9 @@ func (s *Service) copyEnvironment(ctx context.Context, c store.RepoCopy, all boo
 func copyBranchName(src copySource, taken map[string]store.RepoCopyBranch, from int) string {
 	if src.id == "" {
 		return copyEnvBranch
+	}
+	if src.id == copySetupSource {
+		return copySetupBranch
 	}
 	base := copyTeammatePrefix + teammates.Slug(src.name)
 	if base == copyTeammatePrefix {

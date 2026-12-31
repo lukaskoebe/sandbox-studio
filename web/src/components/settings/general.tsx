@@ -47,7 +47,9 @@ import { RemoveOldImages } from "@/components/old-images"
 import { SettingsPage } from "@/components/settings/page"
 import { NotifyElsewhere } from "@/components/settings/notify-elsewhere"
 import { EnvironmentRepositorySection } from "@/components/settings/environment-repository"
+import { ImportReport } from "@/components/settings/import-report"
 import { RepositoryCopySection } from "@/components/settings/repository-copy"
+import { SetUpFromCopySection } from "@/components/settings/set-up-from-copy"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Spinner } from "@/components/ui/spinner"
 import { Ident } from "@/components/ident"
@@ -92,7 +94,6 @@ import {
   type ImportedEnvironment,
   type UpdateMode,
 } from "@/lib/api/client"
-import { listNames } from "@/lib/secrets"
 import { describeAgent, useOnDevice } from "@/lib/remote"
 import { ago } from "@/lib/time"
 import { formatAge, formatBytes } from "@/lib/utils"
@@ -127,6 +128,7 @@ export function EnvironmentSettings({ env }: { env: string }) {
         <EnvironmentFilesSection env={env} />
         <EnvironmentRepositorySection env={env} />
         <RepositoryCopySection env={env} />
+        <SetUpFromCopySection env={env} />
         <EnvironmentDeleteSection key={`delete-${env}`} env={env} />
       </SettingsGroup>
     </SettingsPage>
@@ -444,96 +446,6 @@ function EnvironmentFilesSection({ env }: { env: string }) {
         />
       )}
     </SettingRow>
-  )
-}
-
-/** What an import created, and what the file could not carry: keys, secret values and templates. */
-function ImportReport({
-  result,
-  onOpenChange,
-  onOpen,
-}: {
-  result: ImportedEnvironment
-  onOpenChange: (open: boolean) => void
-  onOpen: () => void
-}) {
-  const env = result.environment.id
-  const toAdd = result.toAdd ?? []
-  const templates = result.templates ?? []
-  const suggests = result.suggests ?? []
-  const keys = toAdd.filter((item) => item.kind === "providerKey")
-  const secrets = toAdd.filter((item) => item.kind === "secret")
-  return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{result.environment.name} is ready</DialogTitle>
-          <DialogDescription>
-            The file's providers, teammates, rules, secret names and template
-            specs are in place. Add what the file leaves out:
-          </DialogDescription>
-        </DialogHeader>
-        <ul className="grid gap-2 text-xs">
-          {keys.map((item) => (
-            <li key={`key-${item.providerId}`}>
-              <SettingsLink
-                section="providers"
-                className="underline underline-offset-4"
-              >
-                Add the API key of {item.name}
-              </SettingsLink>
-            </li>
-          ))}
-          {secrets.map((item) => (
-            <li key={`secret-${item.name}-${(item.teammates ?? []).join(",")}`}>
-              <Link
-                to="/e/$env/secrets"
-                params={{ env }}
-                className="underline underline-offset-4"
-              >
-                Add the value of {item.name}
-              </Link>
-              <span className="text-muted-foreground">
-                {" "}
-                for {item.hosts?.join(", ")}
-                {item.teammates?.length
-                  ? `, the computers of ${listNames(item.teammates)}`
-                  : ""}
-              </span>
-            </li>
-          ))}
-          {templates.length > 0 && (
-            <li>
-              <SettingsLink
-                section="templates"
-                className="underline underline-offset-4"
-              >
-                Build {templates.length} template
-                {templates.length === 1 ? "" : "s"}
-              </SettingsLink>
-              <span className="text-muted-foreground">
-                {" "}
-                from the specs in the file
-              </span>
-            </li>
-          )}
-          {toAdd.length === 0 && templates.length === 0 && (
-            <li className="text-muted-foreground">Nothing else is needed.</li>
-          )}
-        </ul>
-        {suggests.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {listNames(suggests)} acted on{" "}
-            {suggests.length === 1 ? "its" : "their"} own in the file. Here{" "}
-            {suggests.length === 1 ? "it suggests" : "they suggest"} the next
-            step, until you turn Acts on in the teammate&apos;s settings.
-          </p>
-        )}
-        <DialogFooter>
-          <Button onClick={onOpen}>Open {result.environment.name}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 

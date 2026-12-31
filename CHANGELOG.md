@@ -7,6 +7,14 @@
   into git.
 - **`studio restore-data` goes back to a backup.** It lists the copies, puts the database and the repositories back
   together, and keeps what was there.
+- **Set an environment up from its private copy**, on a new computer or in a second Studio: **Settings → Name and file
+  → Set up from a copy**. The teammates come with their memory, tasks and work, the environment with its settings, and
+  Studio lists the keys, secrets and sign-ins to add. Schedules can start paused.
+- **The private copy holds what is needed for that**, on a new branch `setup`: the teammates' names and agents, the
+  providers, and the names of the secrets.
+- **Fixed: adding one of several missing secrets took the others off the list** of an environment whose settings live in
+  its repository. The same went for forges. What waited for a secret now applies as soon as the last one is there.
+- **Fixed: the links in an import's list** of what to add went to the settings of the environment you were in.
 
 ## v0.60.0 — 2026-12-31
 

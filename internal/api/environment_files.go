@@ -149,7 +149,7 @@ type ImportedEnvironment struct {
 
 // ToAdd is one thing an import leaves for the user to supply.
 type ToAdd struct {
-	Kind       string   `json:"kind" enum:"providerKey,secret"`
+	Kind       string   `json:"kind" enum:"providerKey,secret,forge,mcp" doc:"forge and mcp only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing"`
 	Name       string   `json:"name"`
 	ProviderID string   `json:"providerId,omitempty" doc:"For providerKey: the provider to add the key to"`
 	Hosts      []string `json:"hosts,omitempty" doc:"For secret: the hosts the value may be sent to"`
@@ -367,19 +367,27 @@ func (s *Server) createEnvironmentFrom(ctx context.Context, f EnvironmentFile) (
 	if err != nil {
 		return ImportedEnvironment{}, err
 	}
-	existing, err := s.Store.Environments(ctx)
+	name, err := s.freeEnvironmentName(ctx, plan.name)
 	if err != nil {
 		return ImportedEnvironment{}, err
 	}
-	name := uniqueName(plan.name, func(n string) bool {
-		return slices.ContainsFunc(existing, func(e store.Environment) bool { return e.Name == n })
-	})
 	env, err := s.Store.ImportEnvironment(ctx, store.Environment{ID: store.NewID(), Name: name}, plan.providers, plan.teammates, plan.rules)
 	if err != nil {
 		return ImportedEnvironment{}, apiError(err)
 	}
 	s.GitDefault.Kick()
 	return ImportedEnvironment{Environment: env, ToAdd: plan.toAdd, Suggests: plan.suggests, Templates: plan.templates}, nil
+}
+
+// freeEnvironmentName is name, or name with a number when an environment has it.
+func (s *Server) freeEnvironmentName(ctx context.Context, name string) (string, error) {
+	existing, err := s.Store.Environments(ctx)
+	if err != nil {
+		return "", err
+	}
+	return uniqueName(name, func(n string) bool {
+		return slices.ContainsFunc(existing, func(e store.Environment) bool { return e.Name == n })
+	}), nil
 }
 
 // checkEnvironmentFile validates every part of f and assigns the IDs of the records it makes.

@@ -578,6 +578,14 @@ func (s *Service) catchUp(ctx context.Context, teammateID, envID string, repo *g
 	return s.land(ctx, tm, repo, studiorepo.Landing{By: studiorepo.ByStudio})
 }
 
+// Adopt applies all of main of tm's repository, which came from elsewhere with its history
+// (gitreview.CopyFetch).
+func (s *Service) Adopt(ctx context.Context, tm store.Teammate) error {
+	return s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, _ studiorepo.CommitFunc) error {
+		return s.catchUp(ctx, tm.ID, tm.EnvironmentID, repo)
+	})
+}
+
 // CatchUp applies, for every teammate whose settings live in its repository, what main has
 // that Studio hasn't applied yet: after a crash between a push and its landing, or files that
 // couldn't apply before. Studio runs it at start.

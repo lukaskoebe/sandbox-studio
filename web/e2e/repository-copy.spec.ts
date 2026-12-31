@@ -28,6 +28,11 @@ test("a copy of the Studio repositories goes to a repository of the user's", asy
   await api.json("PUT", `/api/environments/${env}/teammates/${tm}/repository`, {
     on: true,
   })
+  await api.json("POST", `/api/environments/${env}/secrets`, {
+    name: "API_TOKEN",
+    value: "not-a-real-one",
+    hosts: ["api.example.com"],
+  })
   await api.json("PUT", `/api/environments/${env}/settings/storage`, {
     storage: "repository",
   })
@@ -60,7 +65,7 @@ test("a copy of the Studio repositories goes to a repository of the user's", asy
   const copied = page.getByRole("list", { name: "Copied repositories" })
   await expect(copied).toContainText("teammate/iris")
   await page.getByRole("button", { name: "Copy now" }).click()
-  await expect(copied.getByRole("listitem")).toHaveCount(2)
+  await expect(copied.getByRole("listitem")).toHaveCount(3)
   await expect(copied).not.toContainText("not copied yet")
   await expect(copied).toContainText("environment")
   await shoot(
@@ -70,7 +75,7 @@ test("a copy of the Studio repositories goes to a repository of the user's", asy
     dir
   )
   expect(git("branch", "--format=%(refname:short)").split("\n").sort()).toEqual(
-    ["environment", "teammate/iris"]
+    ["environment", "setup", "teammate/iris"]
   )
   expect(git("show", "teammate/iris:README.md")).toContain(
     "Iris's Studio repository"
@@ -78,6 +83,52 @@ test("a copy of the Studio repositories goes to a repository of the user's", asy
   // What git says about it: every object arrived.
   git("fsck", "--full", "--strict")
 
+  // Another Studio sets the environment up from it; here the same one does.
+  const other = (await api.json<{ id: string }>("POST", "/api/environments", {
+    name: `Other ${suffix}`,
+  }))!.id
+  await api.json("POST", `/api/environments/${other}/forges`, {
+    name: "here",
+    kind: "local",
+    baseUrl: folder,
+  })
+  await page.goto(`/e/${other}/settings/environment`)
+  await page.getByRole("button", { name: "Choose a copy…" }).click()
+  const setUp = page.getByRole("dialog", { name: "Set up from a copy" })
+  await setUp.getByLabel("Repository").fill("missing")
+  await setUp.getByRole("button", { name: "Look at it" }).click()
+  await expect(setUp.getByRole("alert")).toContainText("no repository missing")
+  await setUp.getByLabel("Repository").fill("backup")
+  await setUp.getByRole("button", { name: "Look at it" }).click()
+  await expect(setUp).toContainText(`Copy ${suffix}`)
+  await expect(setUp.getByRole("list", { name: "In the copy" })).toContainText(
+    "Iris: tasks and work, no memory"
+  )
+  await shoot(
+    page,
+    "repository-set-up-look",
+    () => expect(setUp).toBeVisible(),
+    dir
+  )
+  await setUp.getByRole("button", { name: "Set up", exact: true }).click()
+  const ready = page.getByRole("dialog", { name: `Copy ${suffix} 2 is ready` })
+  await expect(ready).toContainText("API_TOKEN")
+  await shoot(
+    page,
+    "repository-set-up-done",
+    () => expect(ready).toBeVisible(),
+    dir
+  )
+  await ready.getByRole("button", { name: /^Open / }).click()
+  await expect(page).not.toHaveURL(new RegExp(other))
+  const made = page.url().match(/\/e\/([^/?]+)/)![1]
+  const team = (await api.json<{ name: string; studioRepo: boolean }[]>(
+    "GET",
+    `/api/environments/${made}/teammates`
+  ))!
+  expect(team.map((x) => [x.name, x.studioRepo])).toEqual([["Iris", true]])
+
+  await page.goto(`/e/${env}/settings/environment`)
   // The forge stays while the copy goes there.
   const forges = (await api.json<{ id: string }[]>(
     "GET",

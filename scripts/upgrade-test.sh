@@ -382,6 +382,9 @@ after() {
 	api GET "/api/environments/$env/teammates" | jq -e --arg n "$(cat "$work/teammate")" 'any(.[]; .name == $n)' >/dev/null ||
 		fail "The teammate $(cat "$work/teammate") is gone after the upgrade."
 	say "The teammate is still there."
+	st restore-data || fail "Studio can't list the copies of its data."
+	if st restore-data no-such-copy.db 2>"$work/restore"; then fail "Studio put a copy back while it ran."; fi
+	grep -q "Studio is running" "$work/restore" || fail "restore-data says \"$(cat "$work/restore")\", not that Studio is running."
 	in_git
 	[ "$boot" = true ] || return 0
 

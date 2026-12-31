@@ -1153,6 +1153,32 @@ copy elsewhere**, `PUT …/settings/repository/copy`, only on this computer), an
 - **What it says when it fails:** the settings page per repository, and the doctor after an hour. The
   forge can't be removed while the copy goes there.
 
+### Start from the copy
+
+A new computer, or a second Studio, sets an environment up from the copy (**Settings → Name and file →
+Set up from a copy**, `POST …/settings/repository/setup`, only on this computer).
+
+- **The branch `setup`.** The repositories don't say everything: a teammate's name, avatar and agent, the
+  providers, rules without a file and the names of the secrets are rows. So the copy has a fourth kind of
+  branch with one file, `studio.json`: the environment file of an export, plus which branch is whose and what
+  lives in it (`Server.CopySetup`). Studio commits it to `<repos>/<env>/setup.git` when it changes and
+  pushes it last, since it names the others' branches. It is scanned for credentials like a push; one in a
+  proxy rule fails this branch alone, and the settings say so.
+- **Reading it** (`gitreview/studio_setup.go`): every branch is fetched whole into a folder beside the
+  repositories. A layout newer than this Studio's is refused. Looking stops there.
+- **Making it** (`api/repocopy_setup.go`): each branch becomes a bare repository with its history, then the
+  rows come in one transaction as an import's do, then the storage switches flip and `Adopt` of
+  `configrepo`, `memrepo` and `envrepo` applies main. Before the rows, a failure removes what was made;
+  after them, what doesn't apply is told and waits like any landed file. Memory is read commit by
+  commit, up to 200, so a fact keeps the trust of who committed it.
+- **Two Studios.** Schedules start paused unless the user says otherwise (a commit of Studio's on top). The
+  new environment has no copy set up. Pointed at the same repository it goes on, as it has every commit
+  there; the other Studio's next push is then refused, as ever.
+- **What waits stays listed.** A settings page writes a whole file from rows, and a secret without a value has
+  no row. `EnvFiles.Keep` puts such secrets and forges back into what an edit commits.
+- **A copy without `setup`,** from before it existed, gives the names in the READMEs; agent and provider are
+  chosen again.
+
 ### Not built yet
 
 - Phase 5: MCP companions and extras, forge tokens and SSH host keys from a file; moving the
@@ -1164,14 +1190,14 @@ copy elsewhere**, `PUT …/settings/repository/copy`, only on this computer), an
 
 ## What comes next (proposal, 2026-12-22)
 
-Every phase is built, and all of it is still optional. So the next steps are using it and settling on
+Every phase is built, and since v0.60.0 everything moves there by default. So the next steps are using it and settling on
 it, not more file formats. In this order:
 
 1. **Say only what works.** Done, layout 8: the README listed `reminders/`, `watches/`, `secrets.md`,
    `chats/` and `tools/shell/` as if Studio acted on them. Reminders and watches belong to one chat
    and pass quickly, so they get no files.
 2. **A copy off this computer.** Done: [below](#a-copy-off-this-computer).
-3. **Start from that copy.** A new computer, or a second Studio, sets an environment up from it:
+3. **Start from that copy.** Done: [above](#start-from-the-copy). A new computer, or a second Studio, sets an environment up from it:
    settings, teammates, tasks and memory, with a list of the secrets and sign-ins still to enter.
    With this, Studio as code is real. **M**
 4. **Measure, then make it the default.** The default is built, for new and existing ones

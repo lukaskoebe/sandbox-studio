@@ -294,6 +294,56 @@ func (f EnvFiles) ApplyFile(ctx context.Context, env, p string, old, new []byte)
 	return nil
 }
 
+// Keep adds to after the secrets and forges that main lists and no row had before the edit:
+// they wait for a value or a token, and an edit of another one doesn't take them off the list.
+func (f EnvFiles) Keep(p string, before, after, main []byte) []byte {
+	if after == nil || main == nil {
+		return after
+	}
+	switch p {
+	case studiorepo.EnvSecretsFile:
+		b, _ := studiorepo.ParseEnvSecrets(before)
+		a, _ := studiorepo.ParseEnvSecrets(after)
+		m, _ := studiorepo.ParseEnvSecrets(main)
+		name := func(x studiorepo.EnvSecret) string { return x.Name }
+		waits := waiting(b.Secrets, a.Secrets, m.Secrets, name)
+		if len(waits) == 0 {
+			return after
+		}
+		a.Secrets = append(a.Secrets, waits...)
+		slices.SortStableFunc(a.Secrets, func(x, y studiorepo.EnvSecret) int { return strings.Compare(x.Name, y.Name) })
+		for _, g := range m.Grants {
+			if slices.ContainsFunc(waits, func(x studiorepo.EnvSecret) bool { return x.Name == g.Secret }) && !slices.Contains(a.Grants, g) {
+				a.Grants = append(a.Grants, g)
+			}
+		}
+		return studiorepo.FormatEnv(p, a)
+	case studiorepo.EnvForgesFile:
+		b, _ := studiorepo.ParseEnvForges(before)
+		a, _ := studiorepo.ParseEnvForges(after)
+		m, _ := studiorepo.ParseEnvForges(main)
+		waits := waiting(b.Forges, a.Forges, m.Forges, func(x studiorepo.EnvForge) string { return x.Name })
+		if len(waits) == 0 {
+			return after
+		}
+		a.Forges = append(a.Forges, waits...)
+		return studiorepo.FormatEnv(p, a)
+	}
+	return after
+}
+
+// waiting are the entries of main whose names neither before nor after has.
+func waiting[T any](before, after, main []T, name func(T) string) []T {
+	var out []T
+	for _, x := range main {
+		same := func(y T) bool { return name(y) == name(x) }
+		if !slices.ContainsFunc(before, same) && !slices.ContainsFunc(after, same) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 func (f EnvFiles) applyNetwork(ctx context.Context, env string, oldB, newB []byte) error {
 	if newB == nil {
 		return nil // a removed file changes nothing: the environment keeps a level

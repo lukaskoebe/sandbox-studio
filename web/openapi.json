@@ -4194,6 +4194,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "setup": {
+            "description": "What sets the environment up again: the teammates' names and agents, the providers, the names of the secrets",
+            "type": "boolean"
+          },
           "teammateId": {
             "description": "Empty for the environment's own repository",
             "type": "string"
@@ -4202,6 +4206,77 @@
         "required": [
           "name",
           "pending"
+        ],
+        "type": "object"
+      },
+      "CopyLook": {
+        "additionalProperties": false,
+        "properties": {
+          "changedAt": {
+            "description": "When the newest commit in the copy was made",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The environment's name; a number follows when one here has it",
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "schedules": {
+            "description": "Schedules and check-ins that would run",
+            "format": "int64",
+            "type": "integer"
+          },
+          "settings": {
+            "description": "The environment's settings are in the copy",
+            "type": "boolean"
+          },
+          "teammates": {
+            "items": {
+              "$ref": "#/components/schemas/CopyLookTeammate"
+            },
+            "type": "array"
+          },
+          "whole": {
+            "description": "The copy says which agent and provider each teammate uses. One an older Studio made doesn't: they are to be chosen again",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "teammates",
+          "settings",
+          "whole",
+          "schedules",
+          "changedAt",
+          "repository"
+        ],
+        "type": "object"
+      },
+      "CopyLookTeammate": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar": {
+            "type": "string"
+          },
+          "memory": {
+            "description": "Its memory is in it",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "repository": {
+            "description": "Its repository is in the copy",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "repository",
+          "memory"
         ],
         "type": "object"
       },
@@ -12140,6 +12215,26 @@
           "sites",
           "state",
           "expires"
+        ],
+        "type": "object"
+      },
+      "LookInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "forgeId": {
+            "description": "One of the environment's forges",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The copy's path there, such as owner/repo",
+            "maxLength": 800,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "forgeId",
+          "repository"
         ],
         "type": "object"
       },
@@ -21572,6 +21667,83 @@
         ],
         "type": "object"
       },
+      "SetUpEnvironment": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "problems": {
+            "description": "What of the copy didn't apply, and why",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "suggests": {
+            "description": "The names of the teammates that acted on their own in the file and only suggest here, until the user turns acts on",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "templates": {
+            "description": "Template specifications of the file, in YAML, to build",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "toAdd": {
+            "description": "Provider keys and secret values to add",
+            "items": {
+              "$ref": "#/components/schemas/ToAdd"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "problems",
+          "environment",
+          "toAdd",
+          "suggests",
+          "templates"
+        ],
+        "type": "object"
+      },
+      "SetUpInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "forgeId": {
+            "description": "One of the environment's forges",
+            "type": "string"
+          },
+          "pauseSchedules": {
+            "description": "Pause every schedule and turn check-ins off, while the Studio that made the copy still runs them",
+            "type": "boolean"
+          },
+          "repository": {
+            "description": "The copy's path there, such as owner/repo",
+            "maxLength": 800,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "forgeId",
+          "repository"
+        ],
+        "type": "object"
+      },
       "SettingChange": {
         "additionalProperties": false,
         "properties": {
@@ -24366,9 +24538,12 @@
             ]
           },
           "kind": {
+            "description": "forge and mcp only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing",
             "enum": [
               "providerKey",
-              "secret"
+              "secret",
+              "forge",
+              "mcp"
             ],
             "type": "string"
           },
@@ -42636,6 +42811,116 @@
           }
         },
         "summary": "Change the clone's password",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/settings/repository/setup": {
+      "post": {
+        "description": "Makes a new environment with the copy's teammates, settings, tasks and memory, and the repositories with their history. The answer lists what a copy never holds: keys, secret values and sign-ins. Nothing on the forge changes, and the new environment has no copy of its own yet. Only on this computer.",
+        "operationId": "setUpFromRepositoryCopy",
+        "parameters": [
+          {
+            "description": "The environment whose forge the copy is on",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "The environment whose forge the copy is on",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUpInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetUpEnvironment"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set an environment up from a copy of its Studio repositories",
+        "tags": [
+          "environments"
+        ],
+        "x-studio-tier": "local"
+      }
+    },
+    "/api/environments/{env}/settings/repository/setup/look": {
+      "post": {
+        "description": "Reads the copy and changes nothing. Only on this computer.",
+        "operationId": "lookAtRepositoryCopy",
+        "parameters": [
+          {
+            "description": "The environment whose forge the copy is on",
+            "in": "path",
+            "name": "env",
+            "required": true,
+            "schema": {
+              "description": "The environment whose forge the copy is on",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyLook"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What a copy of Studio repositories on a forge would set up",
         "tags": [
           "environments"
         ],

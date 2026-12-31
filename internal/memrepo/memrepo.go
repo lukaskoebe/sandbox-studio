@@ -382,6 +382,30 @@ func mainTip(repo *git.Repository) (*object.Commit, error) {
 	return repo.CommitObject(ref.Hash())
 }
 
+// Adopt indexes the memory in tm's repository, which came from elsewhere with its history
+// (gitreview.CopyFetch). It reads commit by commit where it can, so each fact keeps the trust
+// of whoever committed it, not the last commit's.
+func (s *Service) Adopt(ctx context.Context, tm store.Teammate) error {
+	return s.Repos.WriteStudioRepo(tm, func(repo *git.Repository, _ studiorepo.CommitFunc) error {
+		c, err := mainTip(repo)
+		if err != nil {
+			return err
+		}
+		n := 1
+		for ; len(c.ParentHashes) > 0 && n <= maxCatchUp; n++ {
+			if c, err = repo.CommitObject(c.ParentHashes[0]); err != nil {
+				return err
+			}
+		}
+		if n <= maxCatchUp {
+			if err := s.rebuildAt(ctx, tm, c, nil); err != nil {
+				return err
+			}
+		}
+		return s.catchUp(ctx, tm, repo)
+	})
+}
+
 // catchUp brings the index to main: the memory files each new commit changed are read, with
 // that commit's author, oldest first.
 func (s *Service) catchUp(ctx context.Context, tm store.Teammate, repo *git.Repository) error {

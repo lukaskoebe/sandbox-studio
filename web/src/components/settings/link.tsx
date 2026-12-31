@@ -178,10 +178,19 @@ export function oldSettingsSection(v: unknown): SettingsSection | undefined {
 /** Opens a section of the Settings page, or an environment page, of the environment on show. */
 export function SettingsLink({
   section,
+  env: other,
   ...props
-}: { section: SettingsSection } & Omit<ComponentProps<"a">, "href">) {
+}: {
+  section: SettingsSection
+  /** Another environment than the one on show. */
+  env?: string
+} & Omit<ComponentProps<"a">, "href">) {
   const { env } = useParams({ strict: false })
   return (
-    <Link to={settingsPaths[section]} params={{ env: env ?? "" }} {...props} />
+    <Link
+      to={settingsPaths[section]}
+      params={{ env: other ?? env ?? "" }}
+      {...props}
+    />
   )
 }

@@ -146,7 +146,7 @@ The keychain entry stays where it is. That covers a restore on the same machine 
 
 To restore, quit Studio, put the data directory back in place of the one there, and, if you copied it, microsandbox's home too, with no computer running. Then start Studio and run `studio doctor`. With only the data directory restored, the computers made since the backup stay in microsandbox, which **Leftover VMs** lists, and the ones deleted since have no disks any more, which **Computer VMs** lists: delete those in Studio.
 
-To move to another machine, export and import instead: the keychain entry doesn't move with the files. Export each environment and each computer on the old machine, and import them on the new one. See [Export and import an environment](../environments/#export-and-import-an-environment) and [Export a workspace](../sandboxes/#export-a-workspace).
+To move to another machine, the keychain entry doesn't move with the files. With a [copy of the repositories elsewhere](../environments/#a-copy-of-the-repositories-elsewhere), [set each environment up from it](../environments/#set-up-from-a-copy): memory, tasks and work come along. Without one, export and import instead. Export each environment and each computer on the old machine, and import them on the new one. See [Export and import an environment](../environments/#export-and-import-an-environment) and [Export a workspace](../sandboxes/#export-a-workspace).
 
 ## Go back to an older version of Studio
 

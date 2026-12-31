@@ -299,7 +299,8 @@ there, and moves each environment's settings into the environment's repository: 
 after they are made, for those from before two minutes after a start, one after another. Each step is
 remembered in the settings table (`git-default/<environment>[/<teammate>]`) and never done again, so
 what the user turns off or moves back stays so; settings moved back before this version are told by
-their row in `settings_repo_applied`. Memory moves only when memrepo's check holds; the reason it
+their row in `settings_repo_applied`. Before the very first move it copies the database and the
+repositories (`BackUpBeforeGit`, docs/updates.md), and moves nothing when it can't. Memory moves only when memrepo's check holds; the reason it
 stayed is `stayed` in `GET …/memory/storage`. A step that fails is tried again after 6 hours, five
 times at most. The e2e build has it off (`gitByDefault`).
 

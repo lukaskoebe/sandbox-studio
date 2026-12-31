@@ -851,7 +851,6 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	// Studio repositories: live/approvals in the computers' checkouts, and the activity log
 	// committed once a day, and what waits of it as Studio stops.
 	go gitRemote.RunStudioLive(ctx)
-	go gitRemote.RunRepositoryCopies(ctx) // the copies off this computer, where the user has one
 	activityDone := make(chan struct{})
 	go func() { defer close(activityDone); gitRemote.RunStudioActivity(ctx) }()
 	defer func() {
@@ -1022,6 +1021,8 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	notifier.Call, notifier.Describe, notifier.Who = apiServer.NotifyCaller(), apiServer.NotifyApproval, apiServer.NotifyWho
 	// An environment's settings can live in a repository of its own, which the user clones on
 	// this computer: the files on main are the truth, applied as they land (internal/envrepo).
+	gitRemote.CopySetup = apiServer.CopySetup
+	go gitRemote.RunRepositoryCopies(ctx) // the copies off this computer, where the user has one
 	envRepo := &envrepo.Service{Store: st, Repos: gitRemote, Files: api.EnvFiles{S: apiServer}, Log: log.With("component", "envrepo"),
 		User: func(ctx context.Context) object.Signature {
 			return memRepo.Signature(ctx, store.Teammate{}, memrepo.ByUser)

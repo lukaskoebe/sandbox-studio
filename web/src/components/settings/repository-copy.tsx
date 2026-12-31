@@ -115,7 +115,7 @@ export function RepositoryCopySection({ env }: { env: string }) {
           )}
           <ul aria-label="Copied repositories" className="grid min-w-0 gap-1.5">
             {repositories.map((r) => (
-              <CopyLine key={r.teammateId ?? ""} r={r} />
+              <CopyLine key={r.branch ?? r.teammateId ?? ""} r={r} />
             ))}
           </ul>
           <Button
@@ -148,7 +148,11 @@ function CopyLine({ r }: { r: Branch }) {
     <li className="grid min-w-0 gap-0.5">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span className="min-w-0 truncate font-medium">
-          {r.teammateId ? r.name : `${r.name} (settings)`}
+          {r.setup
+            ? "What sets it up again"
+            : r.teammateId
+              ? r.name
+              : `${r.name} (settings)`}
         </span>
         {r.branch && (
           <span className="min-w-0 truncate font-mono text-caption text-muted-foreground">
@@ -173,24 +177,13 @@ function CopyLine({ r }: { r: Branch }) {
   )
 }
 
-/** Where the copy goes, after what it holds was said. */
-function CopyDialog({
-  env,
-  repositories,
-  onClose,
-  onSaved,
-}: {
-  env: string
-  repositories: Branch[]
-  onClose: () => void
-  onSaved: () => void
-}) {
+/** The forge and the repository a copy is in, as the user picks them. */
+export function useCopyPlace(env: string) {
   const forges = $api.useQuery("get", "/api/environments/{env}/forges", {
     params: { path: { env } },
   })
   const [picked, setPicked] = useState("")
   const [repository, setRepository] = useState("")
-  const [mine, setMine] = useState(false)
   const list = forges.data ?? []
   const forge: Forge | undefined =
     list.find((f) => f.id === picked) ??
@@ -205,6 +198,93 @@ function CopyDialog({
       retry: false,
     }
   )
+  const choices = (known.data ?? []).filter(
+    (r) => r.private || forge?.kind === "local"
+  )
+  return { forges, list, forge, setPicked, repository, setRepository, choices }
+}
+
+/** The two fields of useCopyPlace. */
+export function CopyPlaceFields({
+  place,
+  onChange,
+  onForge,
+}: {
+  place: ReturnType<typeof useCopyPlace>
+  onChange: () => void
+  onForge?: () => void
+}) {
+  const { list, forge, setPicked, repository, setRepository, choices } = place
+  const items = Object.fromEntries(list.map((f) => [f.id, f.name]))
+  return (
+    <>
+      <label className="grid min-w-0 gap-1">
+        <span className="text-xs text-muted-foreground">Forge</span>
+        <Select
+          value={forge?.id ?? ""}
+          items={items}
+          onValueChange={(v) => {
+            if (typeof v !== "string") return
+            setPicked(v)
+            onForge?.()
+            onChange()
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="Forge"
+            className="w-full min-w-0"
+          >
+            <SelectValue placeholder="Pick a forge" />
+          </SelectTrigger>
+          <SelectContent>
+            {list.map((f) => (
+              <SelectItem key={f.id} value={f.id}>
+                {f.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </label>
+      <label className="grid min-w-0 gap-1">
+        <span className="text-xs text-muted-foreground">Repository</span>
+        <Input
+          list="copy-repositories"
+          autoComplete="off"
+          spellCheck={false}
+          className="font-mono"
+          placeholder="owner/studio-copy"
+          value={repository}
+          onChange={(e) => {
+            setRepository(e.target.value)
+            onChange()
+          }}
+        />
+        <datalist id="copy-repositories">
+          {choices.map((r) => (
+            <option key={r.path} value={r.path} />
+          ))}
+        </datalist>
+      </label>
+    </>
+  )
+}
+
+/** Where the copy goes, after what it holds was said. */
+function CopyDialog({
+  env,
+  repositories,
+  onClose,
+  onSaved,
+}: {
+  env: string
+  repositories: Branch[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const place = useCopyPlace(env)
+  const { forge, repository, list, forges } = place
+  const [mine, setMine] = useState(false)
   // Studio asks a forge with an API who may read the repository; the others take the user's word.
   const asks = !!forge && !forgeHasAPI(forge) && forge.kind !== "local"
   const save = $api.useMutation("put", copyPath, {
@@ -214,10 +294,6 @@ function CopyDialog({
       onClose()
     },
   })
-  const items = Object.fromEntries(list.map((f) => [f.id, f.name]))
-  const choices = (known.data ?? []).filter(
-    (r) => r.private || forge?.kind === "local"
-  )
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -252,10 +328,11 @@ function CopyDialog({
                     .join(", ")
                 : "the environment and each teammate that keeps a repository"}
               , later ones too: memory, notes, projects and reports, tasks,
-              settings, network rules with their hosts, and the activity log. No
-              secret&apos;s value: Studio&apos;s checks keep those out of the
-              repositories. Your teammates&apos; computers can&apos;t reach the
-              copy through Studio.
+              settings, network rules with their hosts, and the activity log,
+              and what sets it all up again, such as the names of your providers
+              and secrets. No secret&apos;s value: Studio&apos;s checks keep
+              those out of the repositories. Your teammates&apos; computers
+              can&apos;t reach the copy through Studio.
             </p>
           </div>
           {forges.data && list.length === 0 && (
@@ -273,56 +350,11 @@ function CopyDialog({
           )}
           {list.length > 0 && (
             <>
-              <label className="grid min-w-0 gap-1">
-                <span className="text-xs text-muted-foreground">Forge</span>
-                <Select
-                  value={forge?.id ?? ""}
-                  items={items}
-                  onValueChange={(v) => {
-                    if (typeof v !== "string") return
-                    setPicked(v)
-                    setMine(false)
-                    save.reset()
-                  }}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    aria-label="Forge"
-                    className="w-full min-w-0"
-                  >
-                    <SelectValue placeholder="Pick a forge" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {list.map((f) => (
-                      <SelectItem key={f.id} value={f.id}>
-                        {f.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
-              <label className="grid min-w-0 gap-1">
-                <span className="text-xs text-muted-foreground">
-                  Repository
-                </span>
-                <Input
-                  list="copy-repositories"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono"
-                  placeholder="owner/studio-copy"
-                  value={repository}
-                  onChange={(e) => {
-                    setRepository(e.target.value)
-                    save.reset()
-                  }}
-                />
-                <datalist id="copy-repositories">
-                  {choices.map((r) => (
-                    <option key={r.path} value={r.path} />
-                  ))}
-                </datalist>
-              </label>
+              <CopyPlaceFields
+                place={place}
+                onChange={() => save.reset()}
+                onForge={() => setMine(false)}
+              />
               {asks && (
                 <label className="flex items-start gap-2 text-xs">
                   <Checkbox

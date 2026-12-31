@@ -53,6 +53,9 @@ type Files interface {
 	// ApplyFile applies the change of file p from old to new (nil where absent) to the rows: what
 	// the change adds, changes or removes, nothing else.
 	ApplyFile(ctx context.Context, envID, p string, old, new []byte) error
+	// Keep is what an edit commits for file p, whose rows were before and are after: after, with
+	// what main lists that the rows never had, such as a secret whose value isn't in Studio yet.
+	Keep(p string, before, after, main []byte) []byte
 }
 
 // Service keeps environments' settings in their repositories.
@@ -288,6 +291,7 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 		}
 		files := map[string][]byte{}
 		var changed []string
+		wrote := false // a row changed, though maybe to what main says already
 		all := map[string]bool{}
 		for p := range after {
 			all[p] = true
@@ -296,13 +300,21 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 			all[p] = true // a file write removed, such as a deleted server's
 		}
 		for _, p := range sortedKeys(all) {
-			if same(after[p], before[p]) || same(after[p], read(tree, p)) {
+			if same(after[p], before[p]) {
 				continue
 			}
-			files[p] = after[p]
+			wrote = true
+			content := s.Files.Keep(p, before[p], after[p], read(tree, p))
+			if same(content, read(tree, p)) {
+				continue
+			}
+			files[p] = content
 			changed = append(changed, p)
 		}
 		if len(changed) == 0 {
+			if wrote {
+				s.landWaiting(ctx, env, repo)
+			}
 			return nil
 		}
 		req := studiorepo.CommitRequest{Files: files, Author: s.user(ctx), Message: touchMessage(changed), Gated: true}
@@ -330,16 +342,20 @@ func (s *Service) Edit(ctx context.Context, envID string, answer *studiorepo.Ans
 		if err := s.markApplied(ctx, env, repo, hash); err != nil {
 			s.log().Warn("environment settings: recording the edit as applied", "environment", env.ID, "err", err)
 		}
-		// What didn't apply before may now: a secret's value added in Studio.
-		if _, err := s.land(ctx, env, repo, studiorepo.Landing{By: studiorepo.ByStudio}); err != nil {
-			s.log().Info("environment settings: files still waiting", "environment", env.ID, "err", err)
-		}
+		s.landWaiting(ctx, env, repo)
 		s.copies(ctx, env, repo)
 		if s.Changed != nil {
 			s.Changed(env.ID)
 		}
 		return nil
 	})
+}
+
+// landWaiting tries what didn't apply before, which may now: a secret's value added in Studio.
+func (s *Service) landWaiting(ctx context.Context, env store.Environment, repo *git.Repository) {
+	if _, err := s.land(ctx, env, repo, studiorepo.Landing{By: studiorepo.ByStudio}); err != nil {
+		s.log().Info("environment settings: files still waiting", "environment", env.ID, "err", err)
+	}
 }
 
 // EditFile is the user's edit of one file in Studio's Files view: content committed on main as
@@ -566,6 +582,17 @@ func (s *Service) CatchUp(ctx context.Context) {
 			s.log().Warn("environment settings: catching up", "environment", env.ID, "err", err)
 		}
 	}
+}
+
+// Adopt applies all of main of env's repository, which came from elsewhere with its history
+// (gitreview.CopyFetch), and returns what waits.
+func (s *Service) Adopt(ctx context.Context, env store.Environment) (store.SettingsApplied, error) {
+	var a store.SettingsApplied
+	err := s.withRepo(ctx, env, func(ctx context.Context, repo *git.Repository, _ studiorepo.CommitFunc) error {
+		a, _ = s.landed(ctx, env, repo, studiorepo.Landing{By: studiorepo.ByUser}) // why something waits is in a
+		return nil
+	})
+	return a, err
 }
 
 // Applied is what Studio last applied of env's files, and what it couldn't.

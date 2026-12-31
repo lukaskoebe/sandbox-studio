@@ -48,7 +48,7 @@ func Upgrade(repo *git.Repository, teammate string, now time.Time) (plumbing.Has
 	sort.Strings(paths)
 	sig := Studio
 	sig.When = now
-	h, err := CommitFiles(repo.Storer, tip.Hash, changes, sig, upgradeMessage(layoutOf(tree), paths))
+	h, err := CommitFiles(repo.Storer, tip.Hash, changes, sig, upgradeMessage(LayoutOf(tree), paths))
 	if err != nil {
 		return plumbing.ZeroHash, err
 	}
@@ -58,10 +58,10 @@ func Upgrade(repo *git.Repository, teammate string, now time.Time) (plumbing.Has
 	return h, nil
 }
 
-var layoutLine = regexp.MustCompile(`(?m)^layout:\s*(\d+)\s*$`)
+var layoutLine = regexp.MustCompile(`(?m)^(?:environment-)?layout:\s*(\d+)\s*$`)
 
-// layoutOf is the layout version a tree's .studio/schema.yaml names; 0 without one.
-func layoutOf(t *object.Tree) int {
+// LayoutOf is the layout version a tree's .studio/schema.yaml names, an environment's or a teammate's; 0 without one.
+func LayoutOf(t *object.Tree) int {
 	f, err := t.File(".studio/schema.yaml")
 	if err != nil {
 		return 0

@@ -56,16 +56,34 @@ Teammates with a Studio repository get no copy of the templates or the prices; t
 
 ## A copy of the repositories elsewhere
 
-The Studio repositories, the environment's and each [teammate's](../teammates-providers/#the-studio-repository), are on this computer's disk only. To keep a copy elsewhere, make an empty private repository on your forge, add the forge under **Settings → Git forges** if it isn't there, and choose **Settings → Name and file → A copy elsewhere → Set up…**, on the computer Studio runs on.
+The Studio repositories, the environment's and each [teammate's](../teammates-providers/#the-studio-repository), are on this computer's disk only, also the [copies Studio makes](../troubleshooting/#go-back-to-an-older-version-of-studio) before updates. To keep a copy elsewhere, make an empty private repository on your forge, add the forge under **Settings → Git forges** if it isn't there, and choose **Settings → Name and file → A copy elsewhere → Set up…**, on the computer Studio runs on.
 
-From then on Studio pushes the main branch of each repository to a branch there, within a minute or two of a change: `environment` for the environment's settings, `teammate/<name>` for each teammate. The row shows when each was last copied, or why it wasn't, and **Copy now** tries at once.
+From then on Studio pushes the main branch of each repository to a branch there, within a minute or two of a change: `environment` for the environment's settings, `teammate/<name>` for each teammate, and `setup` for what sets it all up again: the teammates' names and agents, providers, rules without a file, and the names of secrets. The row shows when each was last copied, or why it wasn't, and **Copy now** tries at once.
 
 - **What goes there:** memory, notes, projects and reports, tasks, settings, network rules with their hosts, and the activity log. Never a secret's value.
 - **It must be private.** Studio asks the forge before every push, and stops if others may read the repository. A plain HTTPS or SSH forge can't be asked, so you confirm it yourself.
-- **It is one way.** Studio reads nothing back, and never overwrites a commit it didn't push. If you edited a branch there, move or delete it and Studio copies again.
+- **It is one way.** Studio reads nothing back into this environment, and never overwrites a commit it didn't push. If you edited a branch there, move or delete it and Studio copies again.
 - **Your teammates' computers can't reach it** through Studio, as it holds what they don't see of each other. Don't give one a token of your own that can read it.
 
 **Stop copying** leaves what was copied where it is.
+
+
+## Set up from a copy
+
+On a new computer, or in a second Studio, an environment comes back from that copy with its settings and its teammates, their memory, tasks, notes and work, and the history of it all:
+
+1. In the new Studio, add the forge the copy is on under **Settings → Git forges**, in any environment.
+2. Choose **Settings → Name and file → Set up from a copy → Choose a copy…**, on the computer Studio runs on, and name the repository. **Look at it** shows what the copy holds and changes nothing.
+3. **Set up** makes a new environment from it. The one you are in stays as it is.
+4. Studio lists what a copy never holds. Add each provider's key and each secret's value, sign in to the forges and MCP servers, and build the templates. What waits for one of them applies once you add it, and until then is under **Not applied**.
+
+Computers, chats, approvals and browser sign-ins aren't in a copy. Give each teammate a new computer. To move a computer's home too, [export the workspace](../sandboxes/#export-a-workspace) on the old machine.
+
+**Pause the schedules** is on at first: while the other Studio still runs them, both would. It pauses every schedule and turns check-ins off, so turn them on again when this Studio takes over. A teammate that acted on its own only suggests, until you allow it again.
+
+If this Studio replaces the other one, set the copy up again under **A copy elsewhere** with the same repository: it goes on where the old one stopped. Don't let two Studios copy to one repository. The one that comes second stops and says so.
+
+Only set up from a repository that nobody else can write to: its network rules and settings apply here. A copy made by Studio 0.60 or older has no `setup` branch, so choose each teammate's agent and provider again.
 
 ## Copy a teammate to another environment
 

@@ -70,6 +70,8 @@ func (s *Server) registerRepositoryCopy(api huma.API) {
 		return nil, copyAPIError(s.Git.StopRepositoryCopy(ctx, in.Env))
 	})
 
+	s.registerCopySetup(api)
+
 	huma.Register(api, huma.Operation{
 		OperationID: "pushRepositoryCopy", Method: http.MethodPost, Path: path + "/push", Tags: tags,
 		Summary: "Copy what changed now, also what failed a moment ago; why something still fails is in the answer",

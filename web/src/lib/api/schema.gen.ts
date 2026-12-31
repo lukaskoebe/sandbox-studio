@@ -4100,6 +4100,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/settings/repository/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set an environment up from a copy of its Studio repositories
+         * @description Makes a new environment with the copy's teammates, settings, tasks and memory, and the repositories with their history. The answer lists what a copy never holds: keys, secret values and sign-ins. Nothing on the forge changes, and the new environment has no copy of its own yet. Only on this computer.
+         */
+        post: operations["setUpFromRepositoryCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/settings/repository/setup/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a copy of Studio repositories on a forge would set up
+         * @description Reads the copy and changes nothing. Only on this computer.
+         */
+        post: operations["lookAtRepositoryCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/settings/repository/tree": {
         parameters: {
             query?: never;
@@ -8061,8 +8101,38 @@ export interface components {
             pending: boolean;
             /** Format: date-time */
             pushedAt?: string;
+            /** @description What sets the environment up again: the teammates' names and agents, the providers, the names of the secrets */
+            setup?: boolean;
             /** @description Empty for the environment's own repository */
             teammateId?: string;
+        };
+        CopyLook: {
+            /**
+             * Format: date-time
+             * @description When the newest commit in the copy was made
+             */
+            changedAt: string;
+            /** @description The environment's name; a number follows when one here has it */
+            name: string;
+            repository: string;
+            /**
+             * Format: int64
+             * @description Schedules and check-ins that would run
+             */
+            schedules: number;
+            /** @description The environment's settings are in the copy */
+            settings: boolean;
+            teammates: components["schemas"]["CopyLookTeammate"][];
+            /** @description The copy says which agent and provider each teammate uses. One an older Studio made doesn't: they are to be chosen again */
+            whole: boolean;
+        };
+        CopyLookTeammate: {
+            avatar?: string;
+            /** @description Its memory is in it */
+            memory: boolean;
+            name: string;
+            /** @description Its repository is in the copy */
+            repository: boolean;
         };
         CopyProgress: {
             /**
@@ -10985,6 +11055,12 @@ export interface components {
             state: "starting" | "open" | "ended";
             /** @description The server's name */
             title: string;
+        };
+        LookInBody: {
+            /** @description One of the environment's forges */
+            forgeId: string;
+            /** @description The copy's path there, such as owner/repo */
+            repository: string;
         };
         MCPCall: {
             approvalId?: string;
@@ -14433,6 +14509,25 @@ export interface components {
              */
             unknown: "ask" | "deny";
         };
+        SetUpEnvironment: {
+            environment: components["schemas"]["Environment"];
+            /** @description What of the copy didn't apply, and why */
+            problems: string[];
+            /** @description The names of the teammates that acted on their own in the file and only suggest here, until the user turns acts on */
+            suggests: string[] | null;
+            /** @description Template specifications of the file, in YAML, to build */
+            templates: string[] | null;
+            /** @description Provider keys and secret values to add */
+            toAdd: components["schemas"]["ToAdd"][] | null;
+        };
+        SetUpInBody: {
+            /** @description One of the environment's forges */
+            forgeId: string;
+            /** @description Pause every schedule and turn check-ins off, while the Studio that made the copy still runs them */
+            pauseSchedules?: boolean;
+            /** @description The copy's path there, such as owner/repo */
+            repository: string;
+        };
         SettingChange: {
             after: string;
             before: string;
@@ -15447,8 +15542,11 @@ export interface components {
         ToAdd: {
             /** @description For secret: the hosts the value may be sent to */
             hosts?: string[] | null;
-            /** @enum {string} */
-            kind: "providerKey" | "secret";
+            /**
+             * @description forge and mcp only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing
+             * @enum {string}
+             */
+            kind: "providerKey" | "secret" | "forge" | "mcp";
             name: string;
             /** @description For providerKey: the provider to add the key to */
             providerId?: string;
@@ -26141,6 +26239,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvRepoRemote"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setUpFromRepositoryCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The environment whose forge the copy is on */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUpInBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetUpEnvironment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    lookAtRepositoryCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The environment whose forge the copy is on */
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyLook"];
                 };
             };
             /** @description Error */
