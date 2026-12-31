@@ -145,6 +145,9 @@ func lockMSB() (release func() error, dir string, err error) {
 	return release, dir, err
 }
 
+// gitByDefault moves teammates and environments into git (internal/gitdefault).
+const gitByDefault = true
+
 // disksEvery is how often Studio asks the guests how full their disks are: 0 is the
 // sandbox manager's minute.
 const disksEvery = 0

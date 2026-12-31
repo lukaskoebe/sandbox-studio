@@ -378,6 +378,7 @@ func (s *Server) createEnvironmentFrom(ctx context.Context, f EnvironmentFile) (
 	if err != nil {
 		return ImportedEnvironment{}, apiError(err)
 	}
+	s.GitDefault.Kick()
 	return ImportedEnvironment{Environment: env, ToAdd: plan.toAdd, Suggests: plan.suggests, Templates: plan.templates}, nil
 }
 

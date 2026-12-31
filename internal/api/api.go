@@ -33,6 +33,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/fallback"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitdefault"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/harnessupdates"
 	"github.com/lukaskoebe/sandbox-studio/internal/hostdisk"
@@ -90,10 +91,13 @@ type Server struct {
 	// EnvRepo keeps environments' settings in their own repositories (internal/envrepo); nil:
 	// they live in the database.
 	EnvRepo *envrepo.Service
-	Lead    *lead.Service // writes the environments' days; its endpoints answer 503 without it
-	Log     *slog.Logger
-	Addr    string       // the address Studio listens on, used to build preview URLs
-	Guest   SessionGuest // agent sessions' guest channel; Sandboxes.Hub when nil
+	// GitDefault moves teammates and environments into git by default; nil: they stay where they
+	// are made.
+	GitDefault *gitdefault.Service
+	Lead       *lead.Service // writes the environments' days; its endpoints answer 503 without it
+	Log        *slog.Logger
+	Addr       string       // the address Studio listens on, used to build preview URLs
+	Guest      SessionGuest // agent sessions' guest channel; Sandboxes.Hub when nil
 	// Integrations settle the approvals they raise; Git is the git review remote among them.
 	Integrations integrations.Set
 	Git          *gitreview.Service
@@ -325,6 +329,7 @@ func (s *Server) registerEnvironments(api huma.API) {
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *createEnv) (*struct{ Body store.Environment }, error) {
 		env, err := s.Store.CreateEnvironment(ctx, in.Body.Name)
+		s.GitDefault.Kick()
 		return &struct{ Body store.Environment }{env}, apiError(err)
 	})
 

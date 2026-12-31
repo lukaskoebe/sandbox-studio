@@ -23,6 +23,7 @@ type MemoryStorage struct {
 	Storage    string               `json:"storage" enum:"database,repository" doc:"Where the memory lives"`
 	StudioRepo bool                 `json:"studioRepo" doc:"The teammate's Studio repository is on, which a move needs"`
 	LastCheck  *memrepo.CheckResult `json:"lastCheck,omitempty" doc:"The latest check of a move, if any"`
+	Stayed     string               `json:"stayed,omitempty" doc:"Why the memory stayed in the database when Studio moved everything into git"`
 }
 
 type memoryStorageIn struct {
@@ -51,6 +52,9 @@ func (s *Server) memoryStorage(ctx context.Context, tm store.Teammate) (MemorySt
 	out := MemoryStorage{Storage: tm.MemoryStorage, StudioRepo: tm.StudioRepo}
 	if s.MemRepo == nil {
 		return out, nil
+	}
+	if tm.MemoryStorage == store.MemoryInDatabase {
+		out.Stayed = s.GitDefault.Stayed(ctx, tm.EnvironmentID, tm.ID)
 	}
 	last, err := s.MemRepo.LastCheck(ctx, tm)
 	out.LastCheck = last

@@ -11514,6 +11514,8 @@ export interface components {
         MemoryStorage: {
             /** @description The latest check of a move, if any */
             lastCheck?: components["schemas"]["CheckResult"];
+            /** @description Why the memory stayed in the database when Studio moved everything into git */
+            stayed?: string;
             /**
              * @description Where the memory lives
              * @enum {string}

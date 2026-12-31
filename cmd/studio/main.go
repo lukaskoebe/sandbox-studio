@@ -64,6 +64,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/fallback"
 	"github.com/lukaskoebe/sandbox-studio/internal/gateway"
+	"github.com/lukaskoebe/sandbox-studio/internal/gitdefault"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
 	"github.com/lukaskoebe/sandbox-studio/internal/harnessupdates"
 	"github.com/lukaskoebe/sandbox-studio/internal/heartbeat"
@@ -1033,6 +1034,12 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	gitRemote.EnvLanded, gitRemote.EnvProposal = envRepo.Landed, envRepo.Proposal
 	go envRepo.CatchUp(ctx)
+	if gitByDefault {
+		apiServer.GitDefault = gitdefault.New(gitdefault.Service{Store: st, TurnOn: gitRemote.StudioTurnedOn, Settings: settingsRepo.Move,
+			Memory: memRepo.Move, LastCheck: memRepo.LastCheck, Environment: envRepo.Move, Log: log.With("component", "gitdefault"),
+			Changed: func(envID string) { bus.Publish(events.Event{Topic: events.TopicTeammates, EnvironmentID: envID}) }})
+		go apiServer.GitDefault.Run(ctx)
+	}
 	notifier.Origin = func() string {
 		if u := remoteAccess.URL(); u != "" {
 			return u

@@ -396,6 +396,12 @@ function MemoryStorage({
             with git and you edit here. Studio checks first that search finds as
             much in the files as in the database.
           </p>
+          {storage.data?.stayed && (
+            <p className="text-caption">
+              Studio keeps memory in the repository by default, but left this
+              one here: {storage.data.stayed}.
+            </p>
+          )}
           {last && <CheckView result={last} />}
           <div className="flex flex-wrap gap-2">
             <Button
@@ -803,7 +809,7 @@ export function TeammateRules({ env, id }: { env: string; id: string }) {
 }
 
 /**
- * The Studio repository row: an experiment, off by default. On, Studio keeps a git repository
+ * The Studio repository row, on by default (internal/gitdefault). On, Studio keeps a git repository
  * for the teammate that its computers clone at ~/studio, and checks every push to it.
  */
 export function TeammateRepository({
@@ -846,10 +852,9 @@ export function TeammateRepository({
         <span>
           Keep a Studio repository
           <span className="block text-caption text-muted-foreground">
-            An experiment: a git repository its computers clone at ~/studio for
-            notes, reports and projects. Studio checks every push and says what
-            to fix. Its memory can move there too, from the Memory row, and its
-            settings, below.
+            A git repository its computers clone at ~/studio for notes, reports
+            and projects. Studio checks every push and says what to fix. Its
+            memory and its settings live there too, unless you move them back.
           </span>
         </span>
       </label>

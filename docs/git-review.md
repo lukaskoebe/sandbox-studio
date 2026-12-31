@@ -261,7 +261,7 @@ here, reviewed like any other push.
 
 ## The Studio repository
 
-An experiment behind a per-teammate switch, off by default (**the teammate's settings →
+A per-teammate switch, on by default (`internal/gitdefault`, [below](#git-by-default)) (**the teammate's settings →
 Knowledge → Studio repository**, `PUT …/teammates/{id}/repository`, migration 104): a bare
 repository per teammate in `<data>/studio-repos/<environment>/<teammate>.git`, served as
 `https://git.studio.internal/studio/teammate.git` to that teammate's computers only, and cloned
@@ -291,6 +291,17 @@ commands and hooks in `internal/agentcall/lint.go` and `studiohook.go`, the view
 A private repository on one of the environment's forges can hold a copy of these repositories
 ([a copy off this computer](design/studio-repository.md#a-copy-off-this-computer)). Studio pushes
 to it with the forge's credential, and the virtual remote refuses it to every computer.
+
+### Git by default
+
+`internal/gitdefault` turns each teammate's repository on, moves its settings and then its memory
+there, and moves each environment's settings into the environment's repository: for new ones right
+after they are made, for those from before two minutes after a start, one after another. Each step is
+remembered in the settings table (`git-default/<environment>[/<teammate>]`) and never done again, so
+what the user turns off or moves back stays so; settings moved back before this version are told by
+their row in `settings_repo_applied`. Memory moves only when memrepo's check holds; the reason it
+stayed is `stayed` in `GET …/memory/storage`. A step that fails is tried again after 6 hours, five
+times at most. The e2e build has it off (`gitByDefault`).
 
 ## Cloning into a sandbox
 

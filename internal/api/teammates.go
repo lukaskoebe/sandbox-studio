@@ -866,6 +866,7 @@ func (s *Server) checkTeammate(ctx context.Context, env, teammateID string) erro
 
 // publishTeammates tells open tabs that the environment's teammates or providers changed.
 func (s *Server) publishTeammates(envID string) {
+	s.GitDefault.Kick() // a new one goes into git
 	s.Bus.Publish(events.Event{Topic: events.TopicTeammates, EnvironmentID: envID})
 }
 

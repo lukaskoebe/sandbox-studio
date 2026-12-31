@@ -1,7 +1,7 @@
 # The Studio repository (design)
 
 Status: decided 2026-12-12; phases 0 to 4 built behind per-teammate switches, phase 5 behind a
-per-environment switch, all off by default (section "As built"). Builds on the [git remote](../git-review.md) and finishes stage 5 of
+per-environment switch, on by default (docs/git-review.md, "Git by default"; section "As built"). Builds on the [git remote](../git-review.md) and finishes stage 5 of
 [gates and grants](gates-and-grants.md).
 
 A teammate's durable state becomes a git repository it works in with the tools it already knows:
@@ -1174,8 +1174,9 @@ it, not more file formats. In this order:
 3. **Start from that copy.** A new computer, or a second Studio, sets an environment up from it:
    settings, teammates, tasks and memory, with a list of the secrets and sign-ins still to enter.
    With this, Studio as code is real. **M**
-4. **Measure, then make it the default** for new teammates and environments: the retrieval check on
-   real memories, and the token comparison of the memory tools against files, which is still open. **S**
+4. **Measure, then make it the default.** The default is built, for new and existing ones
+   (`internal/gitdefault`), and each memory is checked before it moves. Still open: the
+   token comparison of the memory tools against files. **S**
 5. **One storage.** Settings and memory each have two homes now, the database and the files, so every
    feature that touches them is built and tested twice. Once the default has held for a release, move
    the rest and remove the database as a home (the rows stay as an index), then the memory tools'

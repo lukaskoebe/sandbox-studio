@@ -57,7 +57,7 @@ The agent at the top stays the default. The terminal, check-ins, scheduled tasks
 
 ### The Studio repository
 
-An experiment, off until you tick **Keep a Studio repository** under **Knowledge → Studio repository**: a git repository the teammate's computers clone at `~/studio`, for its notes, projects and one-off reports. Studio checks every push and answers with what to fix, such as a file in the wrong folder, a broken link or a commit not made as the teammate. Two computers that push different files are merged by Studio. What a turn leaves unpushed is saved to a branch of its own, `wip/<chat>`, never to main.
+Each teammate has one, unless you untick **Keep a Studio repository** under **Knowledge → Studio repository**: a git repository the teammate's computers clone at `~/studio`, for its notes, projects and one-off reports. Studio checks every push and answers with what to fix, such as a file in the wrong folder, a broken link or a commit not made as the teammate. Two computers that push different files are merged by Studio. What a turn leaves unpushed is saved to a branch of its own, `wip/<chat>`, never to main.
 
 **Open the files** shows the repository: its folders, a report rendered with its links and pictures working, a file's **Source** and **History**, and who made each commit (the teammate, Studio or you) with the chat it came from. The branch menu at the top opens a `wip/` branch.
 

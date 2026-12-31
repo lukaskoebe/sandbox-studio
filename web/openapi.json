@@ -13551,6 +13551,10 @@
             "$ref": "#/components/schemas/CheckResult",
             "description": "The latest check of a move, if any"
           },
+          "stayed": {
+            "description": "Why the memory stayed in the database when Studio moved everything into git",
+            "type": "string"
+          },
           "storage": {
             "description": "Where the memory lives",
             "enum": [

@@ -36,7 +36,7 @@ const logPath = "/api/environments/{env}/settings/repository/log" as const
 const planPath = "/api/environments/{env}/settings/repository/plan" as const
 
 /**
- * The environment's settings in a repository of their own (an experiment): network/, mcp/,
+ * The environment's settings in a repository of their own: network/, mcp/,
  * forges.yaml, secrets.yaml, notify.yaml, templates/ and pricing.yaml, which Studio applies as
  * they change on main (a template's change marks it as needing a build). A
  * change on a settings page is then the user's commit, and the user's clone on this computer
@@ -72,8 +72,8 @@ export function EnvironmentRepositorySection({ env }: { env: string }) {
       title="Settings in a repository"
       description={
         inRepo
-          ? "An experiment. The network settings and rules, MCP servers, forges, secret names, notifications, saved templates and model prices are files of the environment's own repository: Studio runs what main says, a change here is a commit by you, and no computer reaches it."
-          : "An experiment: keep the network settings and rules, MCP servers, forges, secret names, notifications, saved templates and model prices as files of the environment's own repository, which you clone and push on this computer. No computer reaches it."
+          ? "The network settings and rules, MCP servers, forges, secret names, notifications, saved templates and model prices are files of the environment's own repository: Studio runs what main says, a change here is a commit by you, and no computer reaches it."
+          : "Keep the network settings and rules, MCP servers, forges, secret names, notifications, saved templates and model prices as files of the environment's own repository, which you clone and push on this computer. No computer reaches it."
       }
       control={
         inRepo ? (

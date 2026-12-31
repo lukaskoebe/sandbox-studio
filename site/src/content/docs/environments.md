@@ -38,7 +38,7 @@ To set up the same environment on another Studio, or share it, choose **Export e
 
 ## Settings in a repository
 
-An experiment, off until you choose **Move into a repository** under **Settings → Name and file → Settings in a repository**, on the computer Studio runs on. Studio then writes the environment's settings as files of a git repository of its own, and from then on the files decide:
+Studio keeps an environment's settings as files of a git repository of its own, and the files decide. Environments made with an older Studio move there once, after the update. **Settings → Name and file → Settings in a repository**, on the computer Studio runs on, moves them back to the database or into the repository again. The files are:
 
 - `network/settings.yaml`: the security level, what becomes of a request nothing answers, trackers and the curated entries turned off;
 - `network/rules.yaml`: the environment's lasting allow and deny rules (rules for a time, for one computer or one teammate, and proxy and Caddy rules stay on the Rules page);

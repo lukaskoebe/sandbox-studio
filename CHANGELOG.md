@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Teammates and environments live in git by default.** A new teammate has a Studio repository with its settings and
+  memory, and an environment keeps its settings in one of its own. Existing ones move once, in the background after the
+  update. Memory moves only when search finds as much in the files as before; otherwise it stays, and
+  Knowledge → Memory says why. What you move back stays back.
 - **What a turn leaves in `~/studio` is saved again after Studio or you changed its repository.** The save was refused
   for commits that were already on `main`, which the agent could do nothing about.
 
