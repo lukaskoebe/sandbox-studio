@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test"
-import { addTeammate, expect, test } from "./fixtures"
+import { addTeammate, expect, shoot as pictures, test } from "./fixtures"
 
 // Memory in the Studio repository (docs/memory.md, "Memory in the repository"): the move
 // checks recall in the database and in the files, shows both, and switches only then; the
@@ -105,6 +105,51 @@ test("a teammate's memory moves into its repository once the check holds, and ba
   await expect(where.getByLabel("The check")).toContainText("Recall holds", {
     timeout: 30000,
   })
+})
+
+test("memory Studio left in the database says why", async ({
+  page,
+  api,
+  env,
+}) => {
+  const tm = await addTeammate(
+    api,
+    env,
+    `Stayer ${Math.random().toString(36).slice(2, 8)}`
+  )
+  await api.json("PUT", `/api/environments/${env}/teammates/${tm}/repository`, {
+    on: true,
+  })
+  // The test build doesn't move by itself: the answer is what a move that stayed leaves.
+  await page.route(`**/teammates/${tm}/memory/storage`, (route) =>
+    route.fulfill({
+      json: {
+        storage: "database",
+        studioRepo: true,
+        stayed: "search finds less in the files than in the database",
+      },
+    })
+  )
+  await page.goto(`/e/${env}/teammates/${tm}?profile=settings&open=memory`)
+  const where = page.getByRole("region", { name: "Where its memory lives" })
+  await expect(where).toContainText(
+    "left this one here: search finds less in the files than in the database."
+  )
+  const dir = test.info().outputDir
+  await pictures(
+    page,
+    "memory-stayed",
+    () => where.scrollIntoViewIfNeeded(),
+    dir
+  )
+  await page.goto(`/e/${env}/teammates/${tm}?profile=settings&open=repository`)
+  const keep = page.getByText("Keep a Studio repository")
+  await expect(keep).toBeVisible()
+  await pictures(page, "repository", () => keep.scrollIntoViewIfNeeded(), dir)
+  await page.goto(`/e/${env}/settings/environment`)
+  const row = page.getByRole("group", { name: "Settings in a repository" })
+  await expect(row).toBeVisible()
+  await pictures(page, "environment", () => row.scrollIntoViewIfNeeded(), dir)
 })
 
 test("the memory reader reads a repository teammate's files, and its page's file is edited as a commit by you", async ({

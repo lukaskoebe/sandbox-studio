@@ -3,8 +3,9 @@
 # running Studio, with the same data directory:
 #
 #   before  under the previous release: adds a provider and the default teammate, as setup does,
-#           and, where VMs boot, creates a sandbox and writes a file into its workspace
-#   after   under the new build: the teammate is still there; the sandbox still runs and its
+#           with two facts in its memory, and, where VMs boot, creates a sandbox and writes a file into its workspace
+#   after   under the new build: the teammate is still there, and it and the environment moved
+#           into git with all they had, and stay out once moved back; the sandbox still runs and its
 #           agent, reconnected, reads the file; it stops and starts again with the file; a
 #           fork of it has the file too; both are deleted
 #
@@ -322,6 +323,33 @@ full_after() {
 	say "The new build took a checkpoint of the previous release's VM and removed its old one."
 }
 
+# where_stored says where the first teammate's and the environment's things are.
+where_stored() {
+	api GET "/api/environments/$env/teammates" | jq -r '.[0] | "\(.studioRepo) \(.settingsStorage) \(.memoryStorage)"'
+	api GET /api/environments | jq -r '.[0].settingsStorage'
+}
+
+# shellcheck disable=SC2317 # run through retry
+all_in_git() { [ "$(where_stored | tr '\n' ' ')" = "true repository repository repository " ]; }
+
+# in_git: Studio moves what the previous release kept in its database into git by itself, two
+# minutes after its start, and what is moved back stays back.
+in_git() {
+	local tm facts
+	tm=$(api GET "/api/environments/$env/teammates" | jq -r '.[0].id')
+	retry "see everything in git ($(where_stored | tr '\n' ' '))" all_in_git
+	facts=$(api GET "/api/environments/$env/memory/facts?scope=teammate:$tm&status=active" | jq -r '.[].text')
+	for text in "The staging port is eighty eighty" "Deploys run with make ship"; do
+		grep -qF "$text" <<<"$facts" || fail "The teammate's memory lost \"$text\" on the way into git: $facts"
+	done
+	api GET "/api/environments/$env/teammates/$tm/repository" >/dev/null || fail "The teammate's repository can't be read."
+	say "The teammate, its memory and the environment are in git."
+	api PUT "/api/environments/$env/teammates/$tm/memory/storage" -H 'Content-Type: application/json' -d '{"storage":"database"}' >/dev/null
+	sleep 15 # the change has Studio look again at once
+	[ "$(where_stored | head -1)" = "true repository database" ] || fail "The memory moved back didn't stay back: $(where_stored)"
+	say "Memory moved back stays back."
+}
+
 before() {
 	login
 	api POST "/api/environments/$env/providers" -H 'Content-Type: application/json' \
@@ -331,6 +359,12 @@ before() {
 	api GET "/api/environments/$env/teammates" | jq -r '.[0].name // empty' >"$work/teammate"
 	[ -s "$work/teammate" ] || fail "Studio lists no teammate after adding the default one."
 	say "Teammate: $(cat "$work/teammate")"
+	local tm text
+	tm=$(api GET "/api/environments/$env/teammates" | jq -r '.[0].id')
+	for text in "The staging port is eighty eighty" "Deploys run with make ship"; do
+		api POST "/api/environments/$env/memory/facts" -H 'Content-Type: application/json' \
+			-d "{\"scope\":\"teammate:$tm\",\"kind\":\"fact\",\"text\":\"$text\"}" >/dev/null
+	done
 	[ "$boot" = true ] || return 0
 
 	st create upgrade --cpus 2 --memory 2
@@ -348,6 +382,7 @@ after() {
 	api GET "/api/environments/$env/teammates" | jq -e --arg n "$(cat "$work/teammate")" 'any(.[]; .name == $n)' >/dev/null ||
 		fail "The teammate $(cat "$work/teammate") is gone after the upgrade."
 	say "The teammate is still there."
+	in_git
 	[ "$boot" = true ] || return 0
 
 	local id fork
