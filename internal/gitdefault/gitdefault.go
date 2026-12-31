@@ -31,9 +31,15 @@ const (
 // a teammate's after a slash.
 const prefix = "git-default/"
 
+// backedUp is the settings key that says BackUp ran.
+const backedUp = "git-default-backup"
+
 // Service moves what isn't in git yet.
 type Service struct {
 	Store *store.Store
+	// BackUp copies the database and the repositories, once, before the first move; nil copies
+	// nothing.
+	BackUp func(context.Context) error
 	// TurnOn creates the teammate's repository and clones it into its running computers
 	// (gitreview's StudioTurnedOn).
 	TurnOn func(context.Context, store.Teammate) error
@@ -120,13 +126,22 @@ func (s *Service) Pass(ctx context.Context) {
 		s.Log.Warn("git by default: environments", "err", err)
 		return
 	}
+	teammates := map[string][]store.Teammate{}
+	for _, env := range envs {
+		if teammates[env.ID], err = s.Store.Teammates(ctx, env.ID); err != nil {
+			s.Log.Warn("git by default: teammates", "environment", env.ID, "err", err)
+			return
+		}
+	}
+	if err := s.backUp(ctx, envs, teammates); err != nil {
+		if ctx.Err() == nil {
+			s.Log.Warn("git by default: nothing moves without a backup; trying again later", "err", err)
+		}
+		return
+	}
 	for _, env := range envs {
 		s.environment(ctx, env)
-		tms, err := s.Store.Teammates(ctx, env.ID)
-		if err != nil {
-			s.Log.Warn("git by default: teammates", "environment", env.ID, "err", err)
-			continue
-		}
+		tms := teammates[env.ID]
 		for _, tm := range tms {
 			if ctx.Err() != nil {
 				return
@@ -134,6 +149,32 @@ func (s *Service) Pass(ctx context.Context) {
 			s.teammate(ctx, tm)
 		}
 	}
+}
+
+// backUp runs BackUp before the first move there is to make.
+func (s *Service) backUp(ctx context.Context, envs []store.Environment, teammates map[string][]store.Teammate) error {
+	if s.BackUp == nil {
+		return nil
+	}
+	if _, err := s.Store.Setting(ctx, backedUp); err == nil {
+		return nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	due := false
+	for _, env := range envs {
+		due = due || env.SettingsStorage != store.SettingsInRepository
+		for _, tm := range teammates[env.ID] {
+			due = due || !tm.StudioRepo || tm.SettingsStorage != store.SettingsInRepository || tm.MemoryStorage != store.MemoryInRepository
+		}
+	}
+	if !due {
+		return nil
+	}
+	if err := s.BackUp(ctx); err != nil {
+		return err
+	}
+	return s.Store.SetSetting(ctx, backedUp, []byte(s.Now().UTC().Format(time.RFC3339)))
 }
 
 func (s *Service) environment(ctx context.Context, env store.Environment) {

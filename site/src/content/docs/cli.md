@@ -70,6 +70,7 @@ Unlike the commands above, these work without a running Studio, except `login-ur
 | `studio autostart enable`, `disable`, `status` | Starts Studio when you log in, or stops doing so. It takes effect at the next login. |
 | `studio ssh enable`, `disable`, `status` | Lets any SSH client reach the computers as `<name>.studio`, or stops doing so. See [Connect over SSH](../sandboxes/#connect-over-ssh). Studio's SSH config runs `studio ssh-proxy`, which needs Studio running; you don't run it yourself. |
 | `studio restore-msb-db [-replace] [file]` | Rebuilds microsandbox's database from a copy: one of Studio's own, kept every few minutes while it changes, or one a repair moved aside. Without a file it lists what each copy knows and picks the one that knows the most of your computers. Quit Studio and stop any computer's VM still running first; if the database in place knows computers, it needs `-replace`. See [Troubleshooting](../troubleshooting/#a-computer-says-microsandbox-lost-its-vm). |
+| `studio restore-data [copy]` | Puts Studio's database and git repositories back as one of its own copies has them: Studio makes one before an update that changes the database, before an update in the app, and before it first moves teammates into git. Without a copy it lists them. Quit Studio first. What was there is kept aside; computers aren't touched. See [Troubleshooting](../troubleshooting/#go-back-to-an-older-version-of-studio). |
 | `studio version` | Prints Studio's version and its base image. |
 
 ## Asking a teammate

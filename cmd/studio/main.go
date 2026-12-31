@@ -136,6 +136,8 @@ var serverCommands = []cli.ServerCommand{
 		Detail: "It is the ProxyCommand of Studio's SSH config, which `studio ssh enable` includes; you don't\nrun it yourself. It asks the running Studio for the computer, by name or ID, and starts or\nresumes it if it doesn't run."},
 	{Name: "restore-msb-db", Args: "[-replace] [file]", Summary: "Rebuild microsandbox's database from one a repair moved aside.",
 		Detail: "When Studio finds microsandbox's database damaged, it moves it aside to\nmsb.db.broken-<time> and rebuilds it from the rows it can read. If it could read none,\nmicrosandbox starts empty and Studio's computers can't start. This rebuilds the database from\nfile, by default the newest one moved aside, and keeps the one in place aside in turn.\nQuit Studio first. It refuses while the database in place knows computers, unless -replace."},
+	{Name: "restore-data", Args: "[copy]", Summary: "Put Studio's data back as one of its own copies has it.",
+		Detail: "Studio copies its database and its git repositories before an update changes the database,\nbefore an update in the app, and before it first moves teammates into git. Without a copy it lists\nthem, newest first. With one, by its name in the list or its path, it puts both back and keeps\nwhat was there aside, in a folder it names. Quit Studio first. Computers and their disks aren't touched."},
 	{Name: "app", Summary: "Open Studio in its app window, or in the browser without the app.",
 		Detail: "It starts studio-app from next to studio, which starts Studio if it isn't running. Without\nthe app, or when it can't start, such as without WebKitGTK on Linux, Studio opens in the\nbrowser instead. The app's log is logs/studio-app.log in the data directory."},
 	{Name: "login-url", Summary: "Print a one-time login link for the running Studio."},
@@ -219,6 +221,8 @@ func main() {
 		os.Exit(runSSHProxy(context.Background(), *addr, flag.Args()[1:]))
 	case "restore-msb-db":
 		os.Exit(runRestoreMSBDB(os.Stdout, *addr, flag.Args()[1:]))
+	case "restore-data":
+		os.Exit(runRestoreData(context.Background(), os.Stdout, os.Stderr, *addr, flag.Args()[1:]))
 	case "msb-sandbox-id": // for Repair, which can't read msb's database in Studio's process
 		os.Exit(runMSBSandboxID(flag.Args()[1:]))
 	case "msb-backup": // for the backups of msb's database, which Studio's process can't read either
@@ -470,7 +474,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	// A database an older Studio made is copied before its migrations run, so that the older
 	// Studio can run again on the copy.
-	st, err := store.OpenBackedUp(ctx, p.DB(), store.Backups{Dir: p.Backups(), Reuse: resume.Backup(), Log: log})
+	st, err := store.OpenBackedUp(ctx, p.DB(), store.Backups{Dir: p.Backups(), Reuse: resume.Backup(), Repos: p.Repos(), Log: log})
 	if err != nil {
 		return err
 	}
@@ -571,7 +575,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	authority := &ca.Authority{Store: st, Sealer: vault}
 	caddy := &caddyrule.Engine{Dir: filepath.Join(p.Data, "caddy"), Dial: gateway.DialGuest}
 	gitRemote := &gitreview.Service{Store: st, Secrets: vault, Bus: bus, Dir: filepath.Join(p.Data, "git-staging"), Log: log,
-		RepoDir: filepath.Join(p.Data, "studio-repos"), DataDir: p.Data, Client: forgeClient(p.Data), PictureDir: filepath.Join(p.Data, "pr-pictures"),
+		RepoDir: p.Repos(), DataDir: p.Data, Client: forgeClient(p.Data), PictureDir: filepath.Join(p.Data, "pr-pictures"),
 		HostEmail: func(ctx context.Context) string { return api.HostGitIdentity(ctx).Email }}
 	integs := integrations.Set{gitRemote}
 	brw := newBrowser(st, vault, bus, p.Data, image, log) // settles browser.action, browser.credential and browser.control approvals
@@ -1036,6 +1040,13 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	go envRepo.CatchUp(ctx)
 	if gitByDefault {
 		apiServer.GitDefault = gitdefault.New(gitdefault.Service{Store: st, TurnOn: gitRemote.StudioTurnedOn, Settings: settingsRepo.Move,
+			BackUp: func(ctx context.Context) error {
+				name, err := st.BackUpBeforeGit(ctx, store.Backups{Dir: p.Backups(), Repos: p.Repos()})
+				if err == nil {
+					log.Info("backed up the database and the repositories before moving into git", "copy", name)
+				}
+				return err
+			},
 			Memory: memRepo.Move, LastCheck: memRepo.LastCheck, Environment: envRepo.Move, Log: log.With("component", "gitdefault"),
 			Changed: func(envID string) { bus.Publish(events.Event{Topic: events.TopicTeammates, EnvironmentID: envID}) }})
 		go apiServer.GitDefault.Run(ctx)

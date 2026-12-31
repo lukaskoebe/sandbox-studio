@@ -47,6 +47,9 @@ func (p Paths) DB() string { return filepath.Join(p.Data, "studio.db") }
 // Backups holds the copies of the catalog made before migrations (store.Backups).
 func (p Paths) Backups() string { return filepath.Join(p.Data, "backups") }
 
+// Repos holds the Studio repositories of teammates and environments (internal/gitreview).
+func (p Paths) Repos() string { return filepath.Join(p.Data, "studio-repos") }
+
 // Guest is the directory mounted read-only at /opt/studio in every sandbox.
 func (p Paths) Guest() string { return filepath.Join(p.Data, "guest") }
 

@@ -150,22 +150,27 @@ To move to another machine, export and import instead: the keychain entry doesn'
 
 ## Go back to an older version of Studio
 
-Before a new version of Studio upgrades its database, it keeps a copy of the database as it was, in the `backups` folder of the [data directory](../getting-started/#where-studio-stores-data), named like `studio-before-schema-98-to-112-20261213T101500Z.db`. The first number is the schema of the database in the copy, which is the schema of the version you upgraded from. Studio keeps the newest copy from each of the last three schemas it upgraded from, and the copy from the oldest schema. If Studio can't make the copy because the disk is too full, it doesn't start and says how much space it needs: free some space and start it again.
+Before a new version of Studio upgrades its database, it keeps a copy of the database as it was, in the `backups` folder of the [data directory](../getting-started/#where-studio-stores-data), named like `studio-before-schema-98-to-112-20261213T101500Z.db`. The first number is the schema of the database in the copy, which is the schema of the version you upgraded from. The copy of the git repositories of your teammates and environments lies beside it, in a folder of the same name that ends in `.repos`. It shares its files with the originals, so it takes next to no space. Studio keeps the newest copy from each of the last three schemas it upgraded from, and the copy from the oldest schema. If Studio can't make the copy because the disk is too full, it doesn't start and says how much space it needs: free some space and start it again.
 
 An older Studio refuses a database that a newer one upgraded. To go back:
 
-1. Stop Studio, for example with `studio quit`.
-2. Install the older version. With the install script, name the version:
+1. Stop Studio with `studio quit`.
+2. Run `studio restore-data`. It lists the copies, newest first, with the schema of each. Then run it with the one you want, such as `studio restore-data studio-before-schema-98-to-112-20261213T101500Z.db`. It puts back the database and the repositories, and keeps what was there in a folder it names. A copy that an older Studio made may have no repositories: they stay as they are then.
+3. Install the older version. With the install script, name the version:
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/lukaskoebe/sandbox-studio/main/install.sh | SANDBOX_STUDIO_VERSION=v0.42.0 SANDBOX_STUDIO_ALLOW_DOWNGRADE=1 sh
    ```
 
-3. Start it. It stops with "the database is from a newer version of Studio (schema 112; this one knows 98)". The number after "this one knows" is its schema: use the newest copy in `backups` whose name starts with `studio-before-schema-98-`. Versions after 0.43 name that file in the message. Without a copy from that schema, the newest from a lower schema works too, and holds fewer of your changes.
-4. Stop Studio if it keeps trying to start, copy that file over `studio.db` in the data directory, and delete `studio.db-wal` and `studio.db-shm` there if they exist.
-5. Start the older Studio again.
+4. Start it. If it stops with "the database is from a newer version of Studio (schema 112; this one knows 98)", the number after "this one knows" is its schema: the copy to use is the newest whose name starts with `studio-before-schema-98-`, or one from a lower schema.
 
-Changes made in Studio since the copy, such as new chats and settings, are lost. An update from **Settings → Updates** that doesn't start goes back by itself.
+If you installed a version without `studio restore-data` already, copy the file over `studio.db` in the data directory yourself, with Studio stopped, and delete `studio.db-wal` and `studio.db-shm` there if they exist.
+
+Changes made in Studio since the copy, such as new chats and settings, aren't in it. An update from **Settings → Updates** that doesn't start goes back by itself.
+
+## Undo the move into git
+
+Before Studio first moves teammates and environments [into git](../teammates-providers/#the-studio-repository), it keeps a copy named like `studio-before-git-20261231T101500Z.db`, with the repositories beside it. To move one teammate's memory or settings back, use its settings. To go back to everything as it was, quit Studio and run `studio restore-data` with that copy. Studio moves everything again two minutes after it starts, so move back or turn off what you don't want there.
 
 ## Move the data directory
 

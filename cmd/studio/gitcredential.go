@@ -28,7 +28,7 @@ func runGitCredential(args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		dir = filepath.Join(p.Data, "studio-repos")
+		dir = p.Repos()
 	}
 	if err := gitreview.GitCredential(filepath.FromSlash(dir), op, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)

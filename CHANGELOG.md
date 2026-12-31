@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Studio's backups hold your git repositories too.** Each copy of the database that Studio makes before an update now
+  has the teammates' and environments' repositories beside it. Studio also makes one before it first moves anything
+  into git.
+- **`studio restore-data` goes back to a backup.** It lists the copies, puts the database and the repositories back
+  together, and keeps what was there.
+
 ## v0.60.0 — 2026-12-31
 
 - **Teammates and environments live in git by default.** A new teammate has a Studio repository with its settings and

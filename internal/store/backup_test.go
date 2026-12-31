@@ -258,7 +258,7 @@ func TestNewerSchemaNamesTheBackup(t *testing.T) {
 	want := "studio-before-schema-4-to-8-20260101T000000Z.db"
 	touch(t, dir, want, "studio-before-schema-8-to-9-20260201T000000Z.db", "studio-before-schema-3-to-4-20250101T000000Z.db")
 	setUserVersion(t, path, 9)
-	hint := "kept as " + filepath.Join(dir, want) + ". To go back to the older Studio: stop Studio, copy that file over " + path
+	hint := "kept as " + filepath.Join(dir, want) + ". To go back to the older Studio: stop Studio, run `studio restore-data " + want + "`"
 	if err := openBackedUp(t, path, dir); !errors.Is(err, ErrNewerSchema) || !strings.Contains(err.Error(), hint) {
 		t.Fatalf("open: %v", err)
 	}
@@ -321,5 +321,64 @@ func TestOpenBackedUpReusesTheUpdatersCopy(t *testing.T) {
 	b, _ = os.Stat(filepath.Join(dir, names[len(names)-1]))
 	if len(names) != 2 || os.SameFile(a, b) || schemaOf(ctx, filepath.Join(dir, names[1])) != 3 {
 		t.Fatalf("copies: %v", names)
+	}
+}
+
+// A copy made before a migration has the repositories beside it, goes with them, and puts both
+// back, keeping what was there.
+func TestRestoreData(t *testing.T) {
+	fakeMigrations(t, 5, 0)
+	ctx := context.Background()
+	data := t.TempDir()
+	path, dir, repos := filepath.Join(data, "studio.db"), filepath.Join(data, "backups"), filepath.Join(data, "studio-repos")
+	oldDatabase(t, path, 2)
+	head := filepath.Join(repos, "env", "iris.git", "HEAD")
+	write := func(s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(head), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(head, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(p string) string {
+		b, _ := os.ReadFile(p)
+		return string(b)
+	}
+	write("before")
+	st, err := OpenBackedUp(ctx, path, Backups{Dir: dir, Repos: repos})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	write("after")
+	copies := DataCopies(ctx, dir)
+	if len(copies) != 1 || copies[0].Schema != 2 || copies[0].Repos == "" {
+		t.Fatalf("copies: %+v", copies)
+	}
+	_, aside, err := RestoreData(ctx, copies[0].Path, path, repos, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := schemaOf(ctx, path); v != 2 {
+		t.Errorf("the database is at schema %d", v)
+	}
+	if got := read(head); got != "before" {
+		t.Errorf("the repository says %q", got)
+	}
+	if v := schemaOf(ctx, filepath.Join(aside, "studio.db")); v != 5 {
+		t.Errorf("the database kept aside is at schema %d", v)
+	}
+	if got := read(filepath.Join(aside, "studio-repos", "env", "iris.git", "HEAD")); got != "after" {
+		t.Errorf("the repository kept aside says %q", got)
+	}
+	// Something else changes nothing.
+	other := filepath.Join(data, "notes.db")
+	if err := os.WriteFile(other, []byte("no database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := RestoreData(ctx, other, path, repos, dir); err == nil || read(head) != "before" {
+		t.Errorf("restored from something else: %v", err)
 	}
 }

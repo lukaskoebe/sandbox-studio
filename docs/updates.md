@@ -50,7 +50,8 @@ for shows until the mode changes (`asked` in the saved row). A development build
    restore or import may be running; Studio checks again every two minutes and the UI says what
    it waits for, until the user restarts now. An agent working in a terminal doesn't hold an
    update: its VM is detached, so it keeps running and only its connections drop for a moment.
-4. **Back up** the database with `VACUUM INTO` to `<data>/updates/<tag>/studio-<old>.db`. If
+4. **Back up** the database with `VACUUM INTO` to `<data>/updates/<tag>/studio-<old>.db`, and
+   the Studio repositories beside it as `studio-<old>.repos` (`internal/repobackup`). If
    something started during the backup, Studio goes back to waiting and backs up again later.
 5. **Swap.** The running binary moves to `studio.old` (`studio.old.exe`) and the new one takes
    its name. Renaming first works on Windows too, where a running executable can't be
@@ -100,6 +101,9 @@ is rolled back as soon as it exits, so the wait only bounds one that hangs.
 
 `store.Open` refuses a database with a newer schema than the binary knows, which is why a
 rollback restores the backup instead of running the old binary on the migrated database.
+It leaves the Studio repositories as they are: git only adds, a push that came in meanwhile would
+be lost with them, and the older Studio writes its own generated files again and applies what main
+has that its rows don't.
 The outcome, installed or rolled back with the reason, shows under Updates.
 
 ## Backups before migrations
@@ -120,6 +124,16 @@ and the e2e Studio, which open fresh databases, pay one `PRAGMA` read.
   goes once they all ran. A start that finds it, on a database above that copy's schema and
   below its target, keeps that copy instead of copying the partly upgraded database, which
   no released Studio could open.
+- **The repositories.** Each copy `x.db` has the Studio repositories beside it as `x.repos`
+  (`internal/repobackup`): objects and packs, which git never changes, are hard links, refs, HEAD
+  and config copies. Refs are read before objects, so the updater's copy of a running Studio is
+  whole too. The copy goes when its database's does.
+- **Before the move into git.** `internal/gitdefault` makes `studio-before-git-<time>.db` the same
+  way before its first move (`store.BackUpBeforeGit`), and moves nothing without it. It is never
+  pruned.
+- **`studio restore-data [copy]`** lists the copies, those in `<data>/updates` too, or puts one back
+  (`store.RestoreData`): with Studio's lock held, it writes both beside their places, moves what is
+  there to `<data>/backups/replaced-<time>`, and renames them in, all or nothing.
 - **Pruning.** Of each schema the copies were made from only the newest stays; of those the
   three newest (`store.BackupsKept`), and the one from the oldest schema, so that a few
   upgrades in quick succession still leave the copy the Studio from before them opens.
@@ -136,7 +150,6 @@ and the e2e Studio, which open fresh databases, pay one `PRAGMA` read.
 - **Errors.** A migration that fails names the copy from before the upgrade. An older binary
   refusing a newer schema (`ErrNewerSchema`, from `store.OpenBackedUp` and from
   `store.SchemaFits`, which `studio restart` asks first) names the newest copy made from its
-  own schema, else from the highest below it. The way back is to stop Studio, copy that file
-  over `studio.db`, delete `studio.db-wal` and `studio.db-shm`, and start the older Studio;
-  changes made since the copy are lost. Releases up to v0.43.0 name no copy: their message
+  own schema, else from the highest below it. The way back is to stop Studio, run
+  `studio restore-data <copy>` and start the older Studio. Releases up to v0.43.0 name no copy: their message
   says "this one knows N", and the copy is the newest `studio-before-schema-N-…`.

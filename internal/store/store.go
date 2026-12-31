@@ -100,7 +100,7 @@ func SchemaFits(ctx context.Context, path, backups string) error {
 		return err
 	}
 	if current > len(names) {
-		return newerSchema(current, len(names), backups, path)
+		return newerSchema(current, len(names), backups)
 	}
 	return nil
 }
@@ -132,7 +132,7 @@ func (s *Store) migrate(ctx context.Context, path string, b *Backups) error {
 		return err
 	}
 	if current > known {
-		return newerSchema(current, known, b.Dir, path)
+		return newerSchema(current, known, b.Dir)
 	}
 	// A new database has nothing to keep. One that an earlier start left partly migrated, as
 	// each migration commits on its own, keeps the copy from before that start (upgradeMarker):
@@ -154,7 +154,7 @@ func (s *Store) migrate(ctx context.Context, path string, b *Backups) error {
 	}
 	markUpgrading(b.Dir, backup)
 	if err := s.migrateTo(ctx, 0); err != nil {
-		return fmt.Errorf("%w. %s", err, restoreHint(backup, path))
+		return fmt.Errorf("%w. %s", err, restoreHint(backup))
 	}
 	markUpgrading(b.Dir, "")
 	return nil
@@ -162,10 +162,10 @@ func (s *Store) migrate(ctx context.Context, path string, b *Backups) error {
 
 // newerSchema is the error for a database at schema current, which a binary knowing schema
 // known can't open; it names the copy in dir to go back to, if there is one.
-func newerSchema(current, known int, dir, path string) error {
+func newerSchema(current, known int, dir string) error {
 	err := fmt.Errorf("%w (schema %d; this one knows %d): run that version, or restore a backup of the database from before it", ErrNewerSchema, current, known)
 	if backup := backupFor(dir, known); backup != "" {
-		err = fmt.Errorf("%w. %s", err, restoreHint(backup, path))
+		err = fmt.Errorf("%w. %s", err, restoreHint(backup))
 	}
 	return err
 }
@@ -190,7 +190,7 @@ func (s *Store) migrateTo(ctx context.Context, last int) error {
 	}
 	sort.Strings(names)
 	if current > len(names) {
-		return newerSchema(current, len(names), "", "")
+		return newerSchema(current, len(names), "")
 	}
 	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 		return err

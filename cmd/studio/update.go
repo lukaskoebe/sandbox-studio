@@ -15,6 +15,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/login"
 	"github.com/lukaskoebe/sandbox-studio/internal/paths"
+	"github.com/lukaskoebe/sandbox-studio/internal/repobackup"
 	"github.com/lukaskoebe/sandbox-studio/internal/sandboxes"
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/updates"
@@ -71,7 +72,19 @@ func newInstaller(ctx context.Context, p paths.Paths, st *store.Store, logins *l
 		return nil, "Studio can't make its updates folder: " + err.Error()
 	}
 	return &updates.Installer{
-		Dir: updatesDir(p), Exe: exe, Current: version.Version, Context: ctx, DB: p.DB(), Backup: st.Backup, Restart: restart, Log: log,
+		Dir: updatesDir(p), Exe: exe, Current: version.Version, Context: ctx, DB: p.DB(),
+		Backup: func(ctx context.Context, path string) error {
+			// The repositories go beside it; a rollback leaves them as they are (docs/updates.md).
+			if err := st.Backup(ctx, path); err != nil {
+				return err
+			}
+			repos := repobackup.For(path)
+			if err := os.RemoveAll(repos); err != nil {
+				return err
+			}
+			return repobackup.Copy(p.Repos(), repos)
+		},
+		Restart: restart, Log: log,
 		Idle: func(ctx context.Context) (bool, string, error) { return idleForUpdate(ctx, st, logins, mgr) },
 	}, ""
 }

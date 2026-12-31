@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/diskspace"
+	"github.com/lukaskoebe/sandbox-studio/internal/repobackup"
 )
 
 // Backups has Open copy a database before it migrates it, so that an older Studio can run
@@ -26,6 +28,9 @@ type Backups struct {
 	// Reuse is a copy of the database made moments ago, the in-app updater's: when it has the
 	// database's schema it is linked into Dir instead of copied again.
 	Reuse string
+	// Repos is the folder of the Studio repositories, which each copy gets a copy of beside it
+	// (internal/repobackup); empty: there are none.
+	Repos string
 	Log   *slog.Logger
 }
 
@@ -55,45 +60,82 @@ func OpenBackedUp(ctx context.Context, path string, b Backups) (*Store, error) {
 // schema to, prunes the older copies and returns the new one. It refuses when the disk hasn't
 // room for the copy, rather than migrating without one.
 func (s *Store) backUp(ctx context.Context, b *Backups, from, to int) (string, error) {
-	if err := os.MkdirAll(b.Dir, 0o700); err != nil {
+	name, err := newBackup(b.Dir, fmt.Sprintf("studio-before-schema-%d-to-%d", from, to))
+	if err != nil {
 		return "", err
-	}
-	stamp := time.Now().UTC().Format("20060102T150405Z")
-	name := filepath.Join(b.Dir, fmt.Sprintf("studio-before-schema-%d-to-%d-%s.db", from, to, stamp))
-	for i := 2; fileExists(name); i++ {
-		name = filepath.Join(b.Dir, fmt.Sprintf("studio-before-schema-%d-to-%d-%s-%d.db", from, to, stamp, i))
 	}
 	if b.Reuse != "" && schemaOf(ctx, b.Reuse) == from && os.Link(b.Reuse, name) == nil {
 		if err := os.Chmod(name, 0o600); err != nil {
 			return "", err
 		}
-		syncDir(b.Dir)
-		pruneBackups(b.Dir)
-		return name, nil
-	}
-	var pages, free, size int64
-	if err := s.db.QueryRowContext(ctx, "SELECT * FROM pragma_page_count, pragma_freelist_count, pragma_page_size").Scan(&pages, &free, &size); err != nil {
+	} else if err := s.copyTo(ctx, b.Dir, name); err != nil {
 		return "", err
 	}
+	if err := repobackup.Copy(b.Repos, repobackup.For(name)); err != nil {
+		os.Remove(name)
+		return "", fmt.Errorf("copy the Studio repositories: %w", err)
+	}
+	syncDir(b.Dir)
+	pruneBackups(b.Dir)
+	return name, nil
+}
+
+// BackUpBeforeGit copies the database, and the repositories beside it, before Studio moves
+// teammates and environments into git (internal/gitdefault), and returns the copy. It stays.
+func (s *Store) BackUpBeforeGit(ctx context.Context, b Backups) (string, error) {
+	name, err := newBackup(b.Dir, "studio-before-git")
+	if err != nil {
+		return "", err
+	}
+	if err := s.copyTo(ctx, b.Dir, name); err != nil {
+		return "", err
+	}
+	if err := repobackup.Copy(b.Repos, repobackup.For(name)); err != nil {
+		os.Remove(name)
+		return "", fmt.Errorf("copy the Studio repositories: %w", err)
+	}
+	syncDir(b.Dir)
+	return name, nil
+}
+
+// newBackup is a free name for a copy in dir, which it makes: label, the time, and a number when
+// one of that second is there.
+func newBackup(dir, label string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	base := filepath.Join(dir, label+"-"+time.Now().UTC().Format("20060102T150405Z"))
+	name := base + ".db"
+	for i := 2; fileExists(name) || fileExists(repobackup.For(name)); i++ {
+		name = fmt.Sprintf("%s-%d.db", base, i)
+	}
+	return name, nil
+}
+
+// copyTo writes the database to name in dir, complete or not at all. It refuses when the disk
+// hasn't room for it.
+func (s *Store) copyTo(ctx context.Context, dir, name string) error {
+	var pages, free, size int64
+	if err := s.db.QueryRowContext(ctx, "SELECT * FROM pragma_page_count, pragma_freelist_count, pragma_page_size").Scan(&pages, &free, &size); err != nil {
+		return err
+	}
 	need := uint64((pages-free)*size) + backupSlack
-	if avail, err := freeSpace(b.Dir); err == nil && avail < need {
-		return "", fmt.Errorf("%s has %s free and the copy needs about %s. Free some space and start Studio again; the database is left as it was",
-			b.Dir, megabytes(avail), megabytes(need))
+	if avail, err := freeSpace(dir); err == nil && avail < need {
+		return fmt.Errorf("%s has %s free and the copy needs about %s. Free some space and start Studio again; the database is left as it was",
+			dir, megabytes(avail), megabytes(need))
 	}
 	// A crash leaves at most a .tmp, which isn't taken for a copy and goes with the next prune.
 	tmp := name + ".tmp"
 	os.Remove(tmp)
 	if err := s.writeCopy(ctx, tmp); err != nil {
 		os.Remove(tmp)
-		return "", err
+		return err
 	}
 	if err := os.Rename(tmp, name); err != nil {
 		os.Remove(tmp)
-		return "", err
+		return err
 	}
-	syncDir(b.Dir)
-	pruneBackups(b.Dir)
-	return name, nil
+	return nil
 }
 
 // writeCopy writes the database to path with VACUUM INTO, owner-only, and flushes it to disk.
@@ -134,6 +176,11 @@ func pruneBackups(dir string) {
 			os.Remove(t)
 		}
 	}
+	if tmps, err := filepath.Glob(filepath.Join(dir, "studio-before-schema-*"+repobackup.Suffix+".tmp")); err == nil {
+		for _, t := range tmps {
+			os.RemoveAll(t)
+		}
+	}
 	copies := listBackups(dir)
 	newest := map[int]string{}
 	for _, c := range copies {
@@ -156,6 +203,7 @@ func pruneBackups(dir string) {
 	for _, c := range copies {
 		if !keep[c.name] {
 			os.Remove(filepath.Join(dir, c.name))
+			os.RemoveAll(repobackup.For(filepath.Join(dir, c.name)))
 		}
 	}
 }
@@ -234,10 +282,10 @@ func markUpgrading(dir, backup string) {
 	_ = os.WriteFile(path, []byte(filepath.Base(backup)+"\n"), 0o600)
 }
 
-// restoreHint tells how to go back to the copy backup of the database at path.
-func restoreHint(backup, path string) string {
-	return fmt.Sprintf("The database from before the upgrade is kept as %s. To go back to the older Studio: stop Studio, copy that file over %s, delete %s-wal and %s-shm if they are there, and start the older Studio; changes made since the copy are lost",
-		backup, path, path, path)
+// restoreHint tells how to go back to the copy backup of the database.
+func restoreHint(backup string) string {
+	return fmt.Sprintf("The database from before the upgrade is kept as %s. To go back to the older Studio: stop Studio, run `studio restore-data %s`, and start the older Studio; changes made since the copy are kept aside",
+		backup, filepath.Base(backup))
 }
 
 // schemaOf is the schema version of the database at path, read only; -1 if it can't be read.
@@ -266,4 +314,111 @@ func fileExists(path string) bool {
 
 func megabytes(n uint64) string {
 	return strconv.FormatUint((n+(1<<20)-1)>>20, 10) + " MB"
+}
+
+// DataCopy is a copy of the database, and of the repositories beside it, to go back to.
+type DataCopy struct {
+	Path   string
+	At     time.Time
+	Schema int
+	// Repos is the repositories' copy; empty when the copy has none, as one made before they
+	// were copied too.
+	Repos string
+}
+
+// DataCopies lists the copies in dirs, newest first.
+func DataCopies(ctx context.Context, dirs ...string) []DataCopy {
+	var out []DataCopy
+	for _, dir := range dirs {
+		names, _ := filepath.Glob(filepath.Join(dir, "studio-*.db"))
+		for _, p := range names {
+			if c, err := dataCopy(ctx, p); err == nil {
+				out = append(out, c)
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b DataCopy) int { return b.At.Compare(a.At) })
+	return out
+}
+
+func dataCopy(ctx context.Context, path string) (DataCopy, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return DataCopy{}, err
+	}
+	c := DataCopy{Path: path, At: fi.ModTime(), Schema: schemaOf(ctx, path)}
+	if c.Schema <= 0 {
+		return c, fmt.Errorf("%s isn't a copy of Studio's database", path)
+	}
+	if _, err := os.Stat(repobackup.For(path)); err == nil {
+		c.Repos = repobackup.For(path)
+	}
+	return c, nil
+}
+
+// RestoreData puts the copy at from in place of the database db and, if it has them, of the
+// repositories in repos, with Studio stopped. What was there moves to a new folder in backups,
+// which it returns; the copy stays. Everything is written beside its place first, so a full disk
+// changes nothing.
+func RestoreData(ctx context.Context, from, db, repos, backups string) (DataCopy, string, error) {
+	c, err := dataCopy(ctx, from)
+	if err != nil {
+		return c, "", err
+	}
+	newDB, newRepos := db+".restore", repos+".restore"
+	clean := func() error { return errors.Join(os.RemoveAll(newDB), os.RemoveAll(newRepos)) }
+	if err := clean(); err != nil {
+		return c, "", err
+	}
+	defer func() { _ = clean() }()
+	if err := copyFile(from, newDB); err != nil {
+		return c, "", err
+	}
+	if c.Repos != "" {
+		if err := repobackup.Copy(c.Repos, newRepos); err != nil {
+			return c, "", err
+		}
+	}
+	aside := filepath.Join(backups, "replaced-"+time.Now().UTC().Format("20060102T150405Z"))
+	for base, i := aside, 2; fileExists(aside); i++ {
+		aside = fmt.Sprintf("%s-%d", base, i)
+	}
+	if err := os.MkdirAll(aside, 0o700); err != nil {
+		return c, "", err
+	}
+	type move struct{ from, to string }
+	moves := []move{{db, filepath.Join(aside, "studio.db")}, {db + "-wal", filepath.Join(aside, "studio.db-wal")}, {db + "-shm", filepath.Join(aside, "studio.db-shm")}}
+	if c.Repos != "" {
+		moves = append(moves, move{repos, filepath.Join(aside, "studio-repos")}, move{newRepos, repos})
+	}
+	moves = append(moves, move{newDB, db})
+	for i, m := range moves {
+		err := os.Rename(m.from, m.to)
+		if err == nil || errors.Is(err, fs.ErrNotExist) && m.from != newDB && m.from != newRepos {
+			continue
+		}
+		// All of it or none: what moved goes back.
+		for _, m := range slices.Backward(moves[:i]) {
+			if fileExists(m.to) {
+				err = errors.Join(err, os.Rename(m.to, m.from))
+			}
+		}
+		return c, aside, err
+	}
+	syncDir(filepath.Dir(db))
+	return c, aside, nil
+}
+
+func copyFile(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Sync(), out.Close())
 }

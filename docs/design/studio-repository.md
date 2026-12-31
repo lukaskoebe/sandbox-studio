@@ -1127,7 +1127,7 @@ the move, a template's edit in Files with its plan, the prices saved as a commit
 
 ### A copy off this computer
 
-The repositories lie on one disk, and neither the database's backups nor an export holds them. So the
+The repositories lie on one disk, the copies beside the database's backups (docs/updates.md) are on it too, and an export doesn't hold them. So the
 user can name a private repository on one of the environment's forges (**Settings → Name and file → A
 copy elsewhere**, `PUT …/settings/repository/copy`, only on this computer), and Studio pushes to it
 (`gitreview/studio_copy.go`, migration 135):

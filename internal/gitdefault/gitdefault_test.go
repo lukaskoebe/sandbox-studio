@@ -143,6 +143,24 @@ func TestFailedStepIsTriedAgainLater(t *testing.T) {
 	}
 }
 
+// Nothing moves before a backup was made, and it is made once.
+func TestBackUpComesFirst(t *testing.T) {
+	f := newFixture(t)
+	n := 0
+	fail := errors.New("disk full")
+	f.BackUp = func(context.Context) error { n++; f.did = append(f.did, "backup"); return fail }
+	f.pass("backup", false, inDB, inDB)
+	fail = nil
+	f.pass("backup environment repository settings memory", true, inRepo, inRepo)
+	if _, err := f.st.CreateTeammate(f.ctx, store.Teammate{EnvironmentID: f.env.ID, Name: "Otto", Harness: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	f.pass("repository settings memory", true, inRepo, inRepo)
+	if n != 2 {
+		t.Errorf("%d backups", n)
+	}
+}
+
 // What was moved back before this version stays back.
 func TestMovedBackBefore(t *testing.T) {
 	f := newFixture(t)
