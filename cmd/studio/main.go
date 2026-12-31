@@ -986,7 +986,6 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	}
 	logins.Running = chats.Providers
 	chatting.Store(chats)
-	go logins.Run(ctx)
 	// Automatic updates restart Studio: run ends, and main starts the new binary.
 	var restarting atomic.Bool
 	if checker.Installer, checker.CannotInstall = newInstaller(ctx, p, st, logins, mgr, func() { restarting.Store(true); stop() }, log); checker.Installer != nil {
@@ -1037,6 +1036,9 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	mcpServers.EditSettings = func(ctx context.Context, envID string, write func(context.Context) error) error {
 		return envRepo.Edit(ctx, envID, nil, write)
 	}
+	// A provider signed in to has its secret in the environment's files too.
+	logins.EditSettings = mcpServers.EditSettings
+	go logins.Run(ctx)
 	gitRemote.EnvLanded, gitRemote.EnvProposal = envRepo.Landed, envRepo.Proposal
 	go envRepo.CatchUp(ctx)
 	if gitByDefault {

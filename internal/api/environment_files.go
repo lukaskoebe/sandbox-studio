@@ -149,9 +149,9 @@ type ImportedEnvironment struct {
 
 // ToAdd is one thing an import leaves for the user to supply.
 type ToAdd struct {
-	Kind       string   `json:"kind" enum:"providerKey,secret,forge,mcp" doc:"forge and mcp only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing"`
+	Kind       string   `json:"kind" enum:"providerKey,secret,forge,mcp,providerLogin" doc:"forge, mcp and providerLogin only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing, a provider to sign in to"`
 	Name       string   `json:"name"`
-	ProviderID string   `json:"providerId,omitempty" doc:"For providerKey: the provider to add the key to"`
+	ProviderID string   `json:"providerId,omitempty" doc:"For providerKey and providerLogin: the provider"`
 	Hosts      []string `json:"hosts,omitempty" doc:"For secret: the hosts the value may be sent to"`
 	Teammates  []string `json:"teammates,omitempty" doc:"For secret: the names of the teammates it is scoped to"`
 }

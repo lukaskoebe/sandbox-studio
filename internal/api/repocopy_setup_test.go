@@ -21,6 +21,7 @@ import (
 	"github.com/lukaskoebe/sandbox-studio/internal/store"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/tasks"
+	"github.com/lukaskoebe/sandbox-studio/internal/teammates"
 )
 
 // copyStudio is a Studio that keeps repositories, with a folder of the test's as its forge.
@@ -74,6 +75,16 @@ func TestSetUpFromCopy(t *testing.T) {
 	want(do(h, "POST", base+"/rules", `{"host":"iris.example.com","ports":[443],"action":"allow","teammateId":"`+iris.ID+`"}`), "rule", http.StatusCreated)
 	want(do(h, "POST", base+"/secrets", `{"name":"FIRST_TOKEN","value":"hunter2","hosts":["api.example.com"]}`), "secret", http.StatusCreated)
 	want(do(h, "POST", base+"/secrets", `{"name":"SECOND_TOKEN","value":"hunter3","hosts":["api.example.com"]}`), "secret", http.StatusCreated)
+	// A provider with a key, and one signed in to: each is listed once, as itself.
+	want(do(h, "POST", base+"/providers", `{"name":"Work","kind":"anthropic_api","apiKey":"sk-ant-test"}`), "provider", http.StatusCreated)
+	id := store.NewID()
+	login, err := s.Vault.Prepare(env.ID, teammates.SecretName("Plan", id), "a-login", []string{"chatgpt.com"}, "Login of provider Plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.CreateProvider(ctx, store.Provider{ID: id, EnvironmentID: env.ID, Name: "Plan", Kind: teammates.KindChatGPTSubscription}, &login); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.Memory.CreateFact(ctx, env.ID, memory.FactInput{Scope: memory.TeammateScope(iris.ID), Kind: "fact", Text: "The staging database listens on port 6432"},
 		memory.Origin{Tier: memory.TierInferred}); err != nil {
 		t.Fatal(err)
@@ -166,10 +177,10 @@ func TestSetUpFromCopy(t *testing.T) {
 		add = append(add, a.Kind+" "+a.Name)
 	}
 	slices.Sort(add)
-	if !slices.Equal(add, []string{"secret FIRST_TOKEN", "secret SECOND_TOKEN"}) {
+	if !slices.Equal(add, []string{"providerKey Work", "providerLogin Plan", "secret FIRST_TOKEN", "secret SECOND_TOKEN"}) {
 		t.Errorf("to add: %q", add)
 	}
-	id := got.Environment.ID
+	id = got.Environment.ID
 	tms, err := s2.Store.Teammates(ctx, id)
 	if err != nil || len(tms) != 2 {
 		t.Fatalf("teammates: %+v, %v", tms, err)
@@ -217,8 +228,13 @@ func TestSetUpFromCopy(t *testing.T) {
 		t.Errorf("waiting: %+v, %v", a, err)
 	}
 	want(do(h2, "POST", testOrigin+"/api/environments/"+id+"/secrets", `{"name":"SECOND_TOKEN","value":"hunter3","hosts":["api.example.com"]}`), "secret", http.StatusCreated)
-	if a, err := s2.EnvRepo.Applied(ctx, id); err != nil || len(a.Pending) != 0 {
-		t.Errorf("still waiting with every secret there: %+v, %v", a, err)
+	for _, x := range got.ToAdd {
+		if x.Kind == "providerKey" {
+			want(do(h2, "PUT", testOrigin+"/api/environments/"+id+"/providers/"+x.ProviderID, `{"apiKey":"sk-ant-test"}`), "provider key", http.StatusOK)
+		}
+	}
+	if a, err := s2.EnvRepo.Applied(ctx, id); err != nil || strings.Contains(a.Problem, "_TOKEN") || strings.Contains(a.Problem, "PROVIDER_WORK_KEY") || !strings.Contains(a.Problem, "PROVIDER_PLAN_KEY") {
+		t.Errorf("only the provider's login should still wait: %+v, %v", a, err)
 	}
 
 	// The new Studio can go on with the copy: its history is the copy's.

@@ -14,6 +14,8 @@
   providers, and the names of the secrets.
 - **Fixed: adding one of several missing secrets took the others off the list** of an environment whose settings live in
   its repository. The same went for forges. What waited for a secret now applies as soon as the last one is there.
+- **Fixed: a provider's key added in Studio** didn't get into the list of secrets in the environment's repository until
+  a later change.
 - **Fixed: the links in an import's list** of what to add went to the settings of the environment you were in.
 
 ## v0.60.0 — 2026-12-31

@@ -116,6 +116,9 @@ type Service struct {
 	// Running lists the providers of a sandbox's running chat agents, the last used first
 	// (chat.Service.Providers): whose auth file its Codex needs when its teammate has several.
 	Running func(sandboxID string) []string
+	// EditSettings runs write, which gives a provider its first login, as an edit of the
+	// environment's settings files, which list its secret (envrepo.Edit); nil: write alone.
+	EditSettings func(ctx context.Context, envID string, write func(context.Context) error) error
 
 	mu       sync.Mutex
 	callMu   sync.Mutex      // one CLI call at a time: calls start and stop the utility VMs
@@ -707,7 +710,16 @@ func (s *Service) storeKey(ctx context.Context, p store.Provider, value string, 
 	if err != nil {
 		return err
 	}
-	if _, err := s.Store.AttachProviderSecret(ctx, p.EnvironmentID, p.ID, sec); err != nil {
+	attach := func(ctx context.Context) error {
+		_, err := s.Store.AttachProviderSecret(ctx, p.EnvironmentID, p.ID, sec)
+		return err
+	}
+	if s.EditSettings != nil {
+		err = s.EditSettings(ctx, p.EnvironmentID, attach)
+	} else {
+		err = attach(ctx)
+	}
+	if err != nil {
 		return err
 	}
 	s.Vault.Changed(p.EnvironmentID)

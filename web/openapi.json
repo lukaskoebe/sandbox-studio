@@ -24538,12 +24538,13 @@
             ]
           },
           "kind": {
-            "description": "forge and mcp only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing",
+            "description": "forge, mcp and providerLogin only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing, a provider to sign in to",
             "enum": [
               "providerKey",
               "secret",
               "forge",
-              "mcp"
+              "mcp",
+              "providerLogin"
             ],
             "type": "string"
           },
@@ -24551,7 +24552,7 @@
             "type": "string"
           },
           "providerId": {
-            "description": "For providerKey: the provider to add the key to",
+            "description": "For providerKey and providerLogin: the provider",
             "type": "string"
           },
           "teammates": {

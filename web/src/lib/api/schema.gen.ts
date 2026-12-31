@@ -15543,12 +15543,12 @@ export interface components {
             /** @description For secret: the hosts the value may be sent to */
             hosts?: string[] | null;
             /**
-             * @description forge and mcp only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing
+             * @description forge, mcp and providerLogin only from a copy of the Studio repositories: a git forge to sign in to, an MCP server whose sign-in is missing, a provider to sign in to
              * @enum {string}
              */
-            kind: "providerKey" | "secret" | "forge" | "mcp";
+            kind: "providerKey" | "secret" | "forge" | "mcp" | "providerLogin";
             name: string;
-            /** @description For providerKey: the provider to add the key to */
+            /** @description For providerKey and providerLogin: the provider */
             providerId?: string;
             /** @description For secret: the names of the teammates it is scoped to */
             teammates?: string[] | null;

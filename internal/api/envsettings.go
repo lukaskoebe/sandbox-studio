@@ -41,6 +41,8 @@ var envEditOps = map[string]bool{
 	"createMCPServer": true, "updateMCPServer": true, "deleteMCPServer": true, "setMCPAssignments": true, "setMCPToolPolicy": true, "setMCPToolNote": true,
 	"createForge": true, "deleteForge": true, "setForgeAuth": true, "setForgeAPI": true, "removeForgeAPI": true,
 	"createSecret": true, "updateSecret": true, "deleteSecret": true,
+	// a provider's key is a secret of the environment's
+	"createProvider": true, "updateProvider": true, "deleteProvider": true, "switchProviderToTerminal": true,
 	"setNotifyElsewhere": true, "revokeGrant": true,
 	"setTemplateSource": true, "deleteTemplateSource": true, "setModelPrices": true,
 }

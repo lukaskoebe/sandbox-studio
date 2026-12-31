@@ -34,6 +34,7 @@ export function ImportReport({
   const suggests = result.suggests ?? []
   const keys = toAdd.filter((item) => item.kind === "providerKey")
   const secrets = toAdd.filter((item) => item.kind === "secret")
+  const logins = toAdd.filter((item) => item.kind === "providerLogin")
   const forges = toAdd.filter((item) => item.kind === "forge")
   const servers = toAdd.filter((item) => item.kind === "mcp")
   return (
@@ -56,6 +57,17 @@ export function ImportReport({
                 className="underline underline-offset-4"
               >
                 Add the API key of {item.name}
+              </SettingsLink>
+            </li>
+          ))}
+          {logins.map((item) => (
+            <li key={`login-${item.providerId}`}>
+              <SettingsLink
+                env={env}
+                section="providers"
+                className="underline underline-offset-4"
+              >
+                Sign in to {item.name}
               </SettingsLink>
             </li>
           ))}

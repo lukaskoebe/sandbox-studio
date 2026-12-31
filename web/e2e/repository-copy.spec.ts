@@ -113,6 +113,7 @@ test("a copy of the Studio repositories goes to a repository of the user's", asy
   await setUp.getByRole("button", { name: "Set up", exact: true }).click()
   const ready = page.getByRole("dialog", { name: `Copy ${suffix} 2 is ready` })
   await expect(ready).toContainText("API_TOKEN")
+  await expect(ready).not.toContainText("PROVIDER_")
   await shoot(
     page,
     "repository-set-up-done",

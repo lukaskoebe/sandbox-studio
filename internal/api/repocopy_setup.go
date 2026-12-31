@@ -395,7 +395,7 @@ func (s *Server) setUpFromCopy(ctx context.Context, fromEnv, forge, repository s
 			applied, err := s.EnvRepo.Adopt(ctx, env)
 			problem("The environment's settings", err)
 			out.Environment = env
-			s.addWaiting(f, applied, &out)
+			s.addWaiting(f, applied, plan.providers, &out)
 		}
 	}
 	if now, err := s.Store.Environment(ctx, env.ID); err == nil {
@@ -433,7 +433,7 @@ func (s *Server) adoptTeammate(ctx context.Context, env, id string, c copySetupT
 
 // addWaiting adds to out what of the environment's files waits: forges and MCP servers to sign
 // in to, and the rest as problems. The secrets are listed already.
-func (s *Server) addWaiting(f *gitreview.CopyFetch, a store.SettingsApplied, out *SetUpEnvironment) {
+func (s *Server) addWaiting(f *gitreview.CopyFetch, a store.SettingsApplied, providers []store.Provider, out *SetUpEnvironment) {
 	for _, p := range a.Pending {
 		switch slug := studiorepo.MCPSlugOf(p); {
 		case slug != "":
@@ -456,6 +456,13 @@ func (s *Server) addWaiting(f *gitreview.CopyFetch, a store.SettingsApplied, out
 			}
 			ss, _ := studiorepo.ParseEnvSecrets(b)
 			for _, x := range ss.Secrets {
+				// A provider's key or login comes back with the provider, not as a secret.
+				if i := slices.IndexFunc(providers, func(p store.Provider) bool { return x.Name == teammates.SecretName(p.Name, p.ID) }); i >= 0 {
+					if k, ok := teammates.LookupKind(providers[i].Kind); ok && !k.APIKey {
+						out.ToAdd = append(out.ToAdd, ToAdd{Kind: "providerLogin", Name: providers[i].Name, ProviderID: providers[i].ID})
+					}
+					continue
+				}
 				if !slices.ContainsFunc(out.ToAdd, func(t ToAdd) bool { return t.Kind == "secret" && t.Name == x.Name }) {
 					out.ToAdd = append(out.ToAdd, ToAdd{Kind: "secret", Name: x.Name, Hosts: x.Hosts, Teammates: x.Teammates})
 				}
