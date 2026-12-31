@@ -394,6 +394,49 @@ func TestStudioWipBranch(t *testing.T) {
 	}
 }
 
+// A later rescue whose HEAD took in what Studio and the user put on main since is checked for what
+// the turn left, not for theirs.
+func TestStudioWipAfterMain(t *testing.T) {
+	h := newHarness(t)
+	c := newStudioClone(t, h, "")
+	rescue := func() (string, error) {
+		c.must(c.git("add", "-A"))
+		wt := strings.TrimSpace(c.must(c.git("write-tree")))
+		c.must(c.git("reset", "-q"))
+		args := []string{"commit-tree", wt, "-p", "HEAD", "-m", "Work in progress"}
+		if _, err := c.git("rev-parse", "-q", "--verify", "refs/remotes/origin/wip/c1"); err == nil {
+			args = append(args, "-p", "refs/remotes/origin/wip/c1")
+		}
+		return c.git("push", "origin", strings.TrimSpace(c.must(c.git(args...)))+":refs/heads/wip/c1")
+	}
+	c.write(map[string]string{"one-time/2026-12-12/draft.md": "first\n"})
+	c.must(rescue())
+	// Studio writes a generated file and one more, which the agent pulls.
+	studioCommit(t, c.bare, map[string]string{"one-time/README.md": "Studio's own words\n", "memory/note.md": "a note\n"})
+	c.must(c.git("pull", "-q"))
+	c.write(map[string]string{"one-time/2026-12-12/draft.md": "second\n"})
+	wants(t, c.must(rescue()), "remote: Sandbox Studio: wip/c1 updated")
+	if got := c.must(c.run(c.bare, "show", "wip/c1:memory/note.md")); got != "a note\n" {
+		t.Errorf("wip/c1 has %q", got)
+	}
+	// The turn's own change of a generated file is still refused.
+	c.write(map[string]string{"one-time/README.md": "the agent's words\n"})
+	out, err := rescue()
+	if err == nil {
+		t.Fatalf("a changed generated file went through: %s", out)
+	}
+	wants(t, out, "error[generated]")
+	// And main takes nothing on the word of another branch: Studio's address stays Studio's.
+	c.must(c.git("checkout", "-q", "--", "one-time/README.md"))
+	c.write(map[string]string{"memory/forged.md": "x\n"})
+	c.must(c.git("add", "memory/forged.md"))
+	c.must(c.git("commit", "-q", "-m", "Forged", "--author", "Studio <"+studiorepo.Studio.Email+">"))
+	if out, err = c.git("push", "origin", "HEAD:main"); err == nil {
+		t.Fatalf("a commit as Studio went through: %s", out)
+	}
+	wants(t, out, "error[author]")
+}
+
 func TestStudioUpgradeAndRemove(t *testing.T) {
 	h := newHarness(t)
 	c := newStudioClone(t, h, "")

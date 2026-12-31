@@ -495,6 +495,11 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 	branch := cmd.Name.Short()
 	var in studiorepo.Input
 	var merge *studiorepo.Merge
+	// Another branch may have taken in what main has got since: checked there already.
+	var main []plumbing.Hash
+	if h := refs[plumbing.NewBranchReferenceName(studiorepo.Branch)]; !h.IsZero() && !strings.EqualFold(branch, studiorepo.Branch) {
+		main = []plumbing.Hash{h}
+	}
 	switch {
 	case current.IsZero():
 		var known []plumbing.Hash
@@ -512,7 +517,7 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 			return fail("internal error: the branch's commit is missing")
 		}
 		if ok, _ := cur.IsAncestor(pushed); ok {
-			in, err = studiorepo.PushInput(work, branch, current, cmd.New, nil)
+			in, err = studiorepo.PushInput(work, branch, current, cmd.New, main)
 			break
 		}
 		if ok, _ := pushed.IsAncestor(cur); ok {
@@ -533,7 +538,7 @@ func (s *Service) studioCommand(t target, work *git.Repository, refs map[plumbin
 			return res
 		}
 		merge = &m
-		in, err = studiorepo.MergeInput(work, branch, current, cmd.New, m.Tree)
+		in, err = studiorepo.MergeInput(work, branch, current, cmd.New, m.Tree, main)
 	}
 	if errors.Is(err, studiorepo.ErrTooManyCommits) || errors.Is(err, studiorepo.ErrTooMuchToRead) {
 		return fail(err.Error() + "; push them in parts")

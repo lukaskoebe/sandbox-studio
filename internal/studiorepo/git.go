@@ -39,14 +39,15 @@ type budget struct{ left int64 }
 
 // PushInput reads what a push to branch brings, from old (zero for a new branch) to new, out of
 // repo, which has the pushed objects: every new commit's changes against its first parent, the
-// net change, which the class rules check too, and the tree it leaves. A commit is new when old can't reach it, or, for a new
-// branch, none of known (the tips of the other branches) can: whatever enters a branch is
-// checked by that branch's rules.
+// net change, which the class rules check too, and the tree it leaves. A commit is new when neither old
+// nor any of known can reach it: for a new branch the tips of the other branches, for one that is
+// there main's, whose commits it may take in at any time, by Studio and the user among them, and
+// none for main itself, as whatever enters main is checked by its rules.
 func PushInput(repo *git.Repository, branch string, old, new plumbing.Hash, known []plumbing.Hash) (Input, error) {
 	in := Input{Branch: branch}
 	boundary := known
 	if !old.IsZero() {
-		boundary = []plumbing.Hash{old}
+		boundary = append([]plumbing.Hash{old}, known...)
 	}
 	commits, err := newCommits(repo, new, boundary)
 	if err != nil {
@@ -84,8 +85,47 @@ func PushInput(repo *git.Repository, branch string, old, new plumbing.Hash, know
 			return in, err
 		}
 	}
-	in.Final, err = treeChanges(base, tipTree, b)
-	return in, err
+	if in.Final, err = treeChanges(base, tipTree, b); err != nil || old.IsZero() {
+		return in, err
+	}
+	for _, h := range known {
+		if err := in.leaveOutKnown(repo, tip, tipTree, h); err != nil {
+			return in, err
+		}
+	}
+	return in, nil
+}
+
+// leaveOutKnown takes out of the net change what tree, the push's result, has just as the known
+// commit h did where the push last took it in: those changes were checked on their way there.
+func (in *Input) leaveOutKnown(repo *git.Repository, pushed *object.Commit, tree *object.Tree, h plumbing.Hash) error {
+	c, err := repo.CommitObject(h)
+	if err != nil {
+		return err
+	}
+	bases, err := pushed.MergeBase(c)
+	if err != nil {
+		return err
+	}
+	for _, base := range bases {
+		there, err := base.Tree()
+		if err != nil {
+			return err
+		}
+		in.Final = slices.DeleteFunc(in.Final, func(ch Change) bool {
+			a, aerr := tree.FindEntry(ch.Path)
+			b, berr := there.FindEntry(ch.Path)
+			if aerr != nil || berr != nil {
+				return ch.Deleted && missing(aerr) && missing(berr)
+			}
+			return a.Hash == b.Hash && a.Mode == b.Mode
+		})
+	}
+	return nil
+}
+
+func missing(err error) bool {
+	return errors.Is(err, object.ErrEntryNotFound) || errors.Is(err, object.ErrDirectoryNotFound)
 }
 
 // addCommits reads each commit's changes against its first parent into in.

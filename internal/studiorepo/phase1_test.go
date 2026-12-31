@@ -240,7 +240,7 @@ func TestMerge(t *testing.T) {
 			t.Errorf("%s = %q", p, s)
 		}
 	}
-	in, err := MergeInput(tr.r, Branch, theirs, ours, m.Tree)
+	in, err := MergeInput(tr.r, Branch, theirs, ours, m.Tree, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

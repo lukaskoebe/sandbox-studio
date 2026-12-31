@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **What a turn leaves in `~/studio` is saved again after Studio or you changed its repository.** The save was refused
+  for commits that were already on `main`, which the agent could do nothing about.
+
 ## v0.59.2 — 2026-12-31
 
 - **A Codex session you resume by hand can use `studio` and `git push`.** One that began under Codex's own sandbox kept

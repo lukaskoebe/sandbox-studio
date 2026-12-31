@@ -545,7 +545,7 @@ func (s *Service) mergeProposal(ctx context.Context, a store.Approval, p *Propos
 			ErrProposalStale, strings.Join(extra, ", "), tm.Name)
 	}
 	// The checks once more, on what main would be: main moved since the push was checked.
-	in, err := studiorepo.MergeInput(repo, studiorepo.Branch, current, head, tree)
+	in, err := studiorepo.MergeInput(repo, studiorepo.Branch, current, head, tree, nil)
 	if err != nil {
 		return err
 	}

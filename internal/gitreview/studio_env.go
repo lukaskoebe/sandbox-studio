@@ -309,7 +309,7 @@ func (s *Service) envCommand(work *git.Repository, refs map[plumbing.ReferenceNa
 				studiorepo.Plural(len(m.Since), "newer commit", "newer commits"), studiorepo.Who(m.Since), strings.Join(m.Overlap, ", ")),
 				"git pull --rebase, then push again."}, refusal("fetch first")
 		}
-		if in, err = studiorepo.MergeInput(work, studiorepo.Branch, current, new, m.Tree); err != nil {
+		if in, err = studiorepo.MergeInput(work, studiorepo.Branch, current, new, m.Tree, nil); err != nil {
 			break
 		}
 		if tip, err = studiorepo.MergeCommit(work, current, new, m.Tree, studioSig(),

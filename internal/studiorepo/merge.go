@@ -138,10 +138,10 @@ func MergeCommit(repo *git.Repository, current, pushed, tree plumbing.Hash, sig 
 
 // MergeInput is the Input of a push that Studio merges: its commits are those the branch,
 // at current, doesn't have, and its net change is from current's tree to the merged tree,
-// where links are checked.
-func MergeInput(repo *git.Repository, branch string, current, pushed, tree plumbing.Hash) (Input, error) {
+// where links are checked. What known has, as in PushInput, is left out of both.
+func MergeInput(repo *git.Repository, branch string, current, pushed, tree plumbing.Hash, known []plumbing.Hash) (Input, error) {
 	in := Input{Branch: branch}
-	commits, err := newCommits(repo, pushed, []plumbing.Hash{current})
+	commits, err := newCommits(repo, pushed, append([]plumbing.Hash{current}, known...))
 	if err != nil {
 		return in, err
 	}
@@ -162,8 +162,19 @@ func MergeInput(repo *git.Repository, branch string, current, pushed, tree plumb
 		return in, err
 	}
 	in.Tip = TreeOf(mergedTree)
-	in.Final, err = treeChanges(curTree, mergedTree, b)
-	return in, err
+	if in.Final, err = treeChanges(curTree, mergedTree, b); err != nil || len(known) == 0 {
+		return in, err
+	}
+	head, err := repo.CommitObject(pushed)
+	if err != nil {
+		return in, err
+	}
+	for _, h := range known {
+		if err := in.leaveOutKnown(repo, head, mergedTree, h); err != nil {
+			return in, err
+		}
+	}
+	return in, nil
 }
 
 // Who names the authors of commits, for an answer: "Studio and Iris".
