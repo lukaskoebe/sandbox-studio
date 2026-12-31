@@ -502,8 +502,12 @@ func (s *Server) registerBrowser(api huma.API) {
 		if err := need(); err != nil {
 			return nil, err
 		}
-		p, err := s.Browser.AddPattern(ctx, store.BrowserPattern{EnvironmentID: in.Env, TeammateID: in.Teammate, Action: in.Body.Action,
-			Origin: in.Body.Origin, Role: in.Body.Role, Label: in.Body.Label, Verdict: in.Body.Verdict})
+		var p store.BrowserPattern
+		err := s.settingsEdit(ctx, in.Env, []string{in.Teammate}, func(ctx context.Context) (err error) {
+			p, err = s.Browser.AddPattern(ctx, store.BrowserPattern{EnvironmentID: in.Env, TeammateID: in.Teammate, Action: in.Body.Action,
+				Origin: in.Body.Origin, Role: in.Body.Role, Label: in.Body.Label, Verdict: in.Body.Verdict})
+			return err
+		})
 		return &struct{ Body store.BrowserPattern }{p}, s.browserError(err)
 	})
 
@@ -519,7 +523,9 @@ func (s *Server) registerBrowser(api huma.API) {
 		if err := need(); err != nil {
 			return nil, err
 		}
-		return nil, apiError(s.Store.DeleteBrowserPattern(ctx, in.Env, in.Teammate, in.ID))
+		return nil, apiError(s.settingsEdit(ctx, in.Env, []string{in.Teammate}, func(ctx context.Context) error {
+			return s.Store.DeleteBrowserPattern(ctx, in.Env, in.Teammate, in.ID)
+		}))
 	})
 
 	huma.Register(api, huma.Operation{

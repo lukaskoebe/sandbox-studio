@@ -422,3 +422,31 @@ func TestProposal(t *testing.T) {
 		t.Error("a refused proposal reached main")
 	}
 }
+
+// A server's file older than the keys for extra settings and companion programs gets them from
+// the rows at start, once, with the file's own comments kept.
+func TestCatchUpFillsMCPFiles(t *testing.T) {
+	f := newFixture(t)
+	const p = "mcp/index.yaml"
+	old := "# my note\ntitle: Index\ncomputers: all\n"
+	f.files.rows[p] = []byte(old)
+	f.move()
+	f.files.rows[p] = studiorepo.FormatEnv(p, studiorepo.EnvMCP{Title: "Index", Computers: studiorepo.Computers{All: true},
+		Extras: []studiorepo.EnvExtra{{Env: "LOG_LEVEL"}}, Companions: []studiorepo.EnvCompanion{{Name: "store", Program: "example-store"}}})
+	f.svc.CatchUp(f.ctx)
+	got, tip := f.main(p)
+	if !strings.HasPrefix(got, old) || !strings.Contains(got, "- env: LOG_LEVEL") || !strings.Contains(got, "program: example-store") ||
+		tip.Author.Email != studiorepo.Studio.Email {
+		t.Fatalf("after catching up, by %s:\n%s", tip.Author.Email, got)
+	}
+	if a, _ := f.svc.Applied(f.ctx, f.env.ID); a.Commit != tip.Hash.String() || len(a.Pending) != 0 {
+		t.Errorf("applied %+v, main %s", a, tip.Hash)
+	}
+	f.svc.CatchUp(f.ctx)
+	if _, again := f.main(p); again.Hash != tip.Hash {
+		t.Fatalf("filled in twice: %q", again.Message)
+	}
+	if len(f.files.applied) != 0 {
+		t.Errorf("the commit applied to the rows it came from: %q", f.files.applied)
+	}
+}

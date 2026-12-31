@@ -22,7 +22,7 @@ import (
 // Studio keeps them sealed.
 
 // EnvSchemaVersion is the version of the environment repository's layout and formats.
-const EnvSchemaVersion = 1
+const EnvSchemaVersion = 2
 
 // Paths of the environment repository's files.
 const (
@@ -275,7 +275,11 @@ const envMCPReadme = "## Example\n\n" +
 	"        - name: Authorization\n          isSecret: true\nsecrets:\n  Authorization: TICKETS_TOKEN\ncomputers: all\n" +
 	"tools:\n  create_ticket:\n    policy: review\n    note: always create tickets in English\n```\n\n" +
 	"A secret field names a secret of secrets.yaml, never its value. A tool not listed keeps the policy it\n" +
-	"was pinned with: allowed when the server marks it read-only, at review otherwise.\n"
+	"was pinned with: allowed when the server marks it read-only, at review otherwise.\n\n" +
+	"A setting the server.json doesn't declare is listed under `extras` (`- env: LOG_LEVEL`, or\n" +
+	"`- header: X-Org`, with `secret: true` for a secret), and its value stands under `fields` or `secrets`\n" +
+	"as `env:LOG_LEVEL` or `header:X-Org`. A program that runs beside a package's is under `companions`:\n\n" +
+	"```yaml\ncompanions:\n  - name: index\n    program: example-indexer\n    args: [--port, \"9200\"]\n    ready-port: 9200\n```\n"
 
 // InitEnvironment creates the environment's bare repository at dir with Studio's first commit,
 // unless it has one.

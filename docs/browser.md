@@ -280,6 +280,9 @@ Unknown actions are denied.
   - Deny beats allow.
   - Text typed into a sensitive field is logged only as a character count.
   - Kinds: `allow`, `deny`, `sensitive`. A sensitive pattern marks fields for redaction.
+  - Where the teammate's settings live in its Studio repository, the patterns that hold for good are its
+    `browser/rules.yaml`, and each change here is the user's commit
+    ([design](design/studio-repository.md#browser-rules-companions-and-extras)).
 - **Approvals.** A `browser.action` approval shows the teammate, sandbox, action, origin,
   element and text. "Always for <action> on this origin" stores an allow pattern, and "Allow for 1 hour" under
   More decisions one that expires (`expires_at`; `source` says a card made it). The

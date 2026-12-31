@@ -574,14 +574,52 @@ func (s *Service) CatchUp(ctx context.Context) {
 		if !InRepository(env) {
 			continue
 		}
-		err := s.withRepo(ctx, env, func(ctx context.Context, repo *git.Repository, _ studiorepo.CommitFunc) error {
-			_, err := s.landed(ctx, env, repo, studiorepo.Landing{By: studiorepo.ByStudio})
-			return err
+		err := s.withRepo(ctx, env, func(ctx context.Context, repo *git.Repository, commit studiorepo.CommitFunc) error {
+			a, err := s.landed(ctx, env, repo, studiorepo.Landing{By: studiorepo.ByStudio})
+			if err != nil || len(a.Pending) > 0 {
+				return err
+			}
+			return s.fill(ctx, env, repo, commit)
 		})
 		if err != nil {
 			s.log().Warn("environment settings: catching up", "environment", env.ID, "err", err)
 		}
 	}
+}
+
+// fill writes into the MCP servers' files on main what the rows have and a file older than those
+// keys doesn't say: extra settings and companion programs. Everything main says has applied.
+func (s *Service) fill(ctx context.Context, env store.Environment, repo *git.Repository, commit studiorepo.CommitFunc) error {
+	rows, err := s.Files.Export(ctx, env.ID)
+	if err != nil {
+		return err
+	}
+	tree, err := mainTree(repo)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{}
+	for p, b := range rows {
+		if studiorepo.MCPSlugOf(p) == "" || b == nil {
+			continue
+		}
+		if main := read(tree, p); main != nil {
+			if full := studiorepo.FillEnvMCP(p, main, b); full != nil {
+				files[p] = full
+			}
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	sig := studiorepo.Studio
+	sig.When = s.now()
+	hash, err := commit(studiorepo.CommitRequest{Files: files, Author: sig, Gated: true,
+		Message: "Extra settings and companion programs moved into the files\n\n" + strings.Join(sortedKeys(files), ", ")})
+	if err != nil {
+		return err
+	}
+	return s.markApplied(ctx, env, repo, hash)
 }
 
 // Adopt applies all of main of env's repository, which came from elsewhere with its history

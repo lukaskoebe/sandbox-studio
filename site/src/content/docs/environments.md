@@ -43,7 +43,7 @@ Studio keeps an environment's settings as files of a git repository of its own, 
 - `network/settings.yaml`: the security level, what becomes of a request nothing answers, trackers and the curated entries turned off;
 - `network/rules.yaml`: the environment's lasting allow and deny rules (rules for a time, for one computer or one teammate, and proxy and Caddy rules stay on the Rules page);
 - `network/private-hosts.yaml`: the local network list and the ports of this machine open to computers;
-- `mcp/<server>.yaml`: each MCP server, the computers that have it, and its tools' policies and notes;
+- `mcp/<server>.yaml`: each MCP server, the computers that have it, its tools' policies and notes, its extra settings and its companion programs;
 - `forges.yaml`, `secrets.yaml` (names, hosts and whom each is for, never a value) and `notify.yaml`;
 - `templates/<name>/template.yaml`: each [saved template](../templates/#saved-templates), with its setup script in `setup.sh` beside it if you like. A change marks the template as needing a build, which you start on **Settings → Templates**: nothing builds by itself;
 - `pricing.yaml`: the model prices, in US dollars per million tokens.

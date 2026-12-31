@@ -20,7 +20,10 @@ func (s *Service) GrantSources() []approvals.Source {
 // answers no request, so it isn't one.
 type patternGrants struct{ s *Service }
 
-func (patternGrants) GrantSource() string { return "browser-pattern" }
+// PatternGrantSource is the source of the patterns' grants.
+const PatternGrantSource = "browser-pattern"
+
+func (patternGrants) GrantSource() string { return PatternGrantSource }
 
 // patternWhat says what a pattern covers, as "click on https://shop.example (button Buy*)".
 func patternWhat(p store.BrowserPattern) string {

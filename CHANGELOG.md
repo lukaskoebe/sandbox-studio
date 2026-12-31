@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **A browser's lasting answers live in the teammate's repository**, in `browser/rules.yaml`: what it may do on a site
+  without asking or never, and which fields are sensitive. An answer for good and a rule from the browser's settings
+  are commits by you. The answers you gave before move into the file once.
+- **An MCP server's file has its extra settings and companion programs**, so a set-up from the private copy, or a
+  change of the file, brings them along.
+- **Fixed: an MCP server set up from its file stayed under Not applied** with "its server or target changed" when a tool
+  in the file wasn't listed yet.
+
 ## v0.61.0 — 2026-12-31
 
 - **Studio's backups hold your git repositories too.** Each copy of the database that Studio makes before an update now

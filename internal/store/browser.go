@@ -134,23 +134,52 @@ func (s *Store) AddBrowserPattern(ctx context.Context, p BrowserPattern) (Browse
 	default:
 		return p, fmt.Errorf("unknown verdict %q", p.Verdict)
 	}
-	p.ID, p.CreatedAt = NewID(), time.Unix(now(), 0)
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM browser_patterns WHERE expires_at IS NOT NULL AND expires_at <= ?", now()); err != nil {
+	if err := addBrowserPattern(ctx, s.db, &p); err != nil {
 		return p, err
 	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO browser_patterns ("+browserPatternCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	return scanBrowserPattern(s.db.QueryRowContext(ctx, "SELECT "+browserPatternCols+" FROM browser_patterns WHERE teammate_id = ? AND action = ? AND origin = ? AND role = ? AND label = ? AND verdict = ?",
+		p.TeammateID, p.Action, p.Origin, p.Role, p.Label, p.Verdict))
+}
+
+// ChangeBrowserPatterns adds and removes patterns of a teammate together, or not at all.
+func (s *Store) ChangeBrowserPatterns(ctx context.Context, envID, teammateID string, add []BrowserPattern, remove []string) error {
+	if len(add) == 0 && len(remove) == 0 {
+		return nil
+	}
+	return s.Commit(ctx, func(ctx context.Context, tx Tx) error {
+		for _, id := range remove {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM browser_patterns WHERE environment_id = ? AND teammate_id = ? AND id = ?", envID, teammateID, id); err != nil {
+				return err
+			}
+		}
+		for _, p := range add {
+			p.EnvironmentID, p.TeammateID = envID, teammateID
+			if err := addBrowserPattern(ctx, tx, &p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// addBrowserPattern writes p with a new ID; see AddBrowserPattern.
+func addBrowserPattern(ctx context.Context, q execer, p *BrowserPattern) error {
+	p.ID, p.CreatedAt = NewID(), time.Unix(now(), 0)
+	if _, err := q.ExecContext(ctx, "DELETE FROM browser_patterns WHERE expires_at IS NOT NULL AND expires_at <= ?", now()); err != nil {
+		return err
+	}
+	_, err := q.ExecContext(ctx, "INSERT INTO browser_patterns ("+browserPatternCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (teammate_id, action, origin, role, label, verdict) DO UPDATE SET
 			source = CASE WHEN browser_patterns.expires_at IS NULL AND excluded.expires_at IS NOT NULL THEN browser_patterns.source ELSE excluded.source END,
 			expires_at = CASE WHEN browser_patterns.expires_at IS NULL OR excluded.expires_at IS NULL THEN NULL ELSE MAX(browser_patterns.expires_at, excluded.expires_at) END`,
 		p.ID, p.EnvironmentID, p.TeammateID, p.Action, p.Origin, p.Role, p.Label, p.Verdict, p.CreatedAt.Unix(), p.Source, unixOrNil(p.ExpiresAt))
 	if err != nil {
 		if strings.Contains(err.Error(), "FOREIGN KEY") {
-			return p, fmt.Errorf("teammate %s: %w", p.TeammateID, ErrNotFound)
+			return fmt.Errorf("teammate %s: %w", p.TeammateID, ErrNotFound)
 		}
-		return p, err
+		return err
 	}
-	return scanBrowserPattern(s.db.QueryRowContext(ctx, "SELECT "+browserPatternCols+" FROM browser_patterns WHERE teammate_id = ? AND action = ? AND origin = ? AND role = ? AND label = ? AND verdict = ?",
-		p.TeammateID, p.Action, p.Origin, p.Role, p.Label, p.Verdict))
+	return nil
 }
 
 // BrowserPatterns lists a teammate's patterns that still hold, oldest first.

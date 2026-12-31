@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -108,6 +109,85 @@ type EnvMCP struct {
 	Limits       EnvLimits           `yaml:"limits,omitempty"`
 	StopIdle     int                 `yaml:"stop-idle-minutes,omitempty"`
 	Tools        map[string]EnvTool  `yaml:"tools,omitempty"`
+	// Extras are settings its server.json doesn't declare; their values are in Fields or Secrets
+	// under env:<NAME> or header:<Name>. Companions run next to a package server's processes.
+	Extras     []EnvExtra     `yaml:"extras,omitempty"`
+	Companions []EnvCompanion `yaml:"companions,omitempty"`
+}
+
+// EnvExtra is an environment variable of a package server, or a header of a remote one, which
+// its server.json doesn't declare.
+type EnvExtra struct {
+	Env    string `yaml:"env,omitempty"`
+	Header string `yaml:"header,omitempty"`
+	Secret bool   `yaml:"secret,omitempty"`
+}
+
+// Field is the name of the field that holds the setting's value.
+func (e EnvExtra) Field() string {
+	if e.Header != "" {
+		return store.MCPExtra{Kind: store.MCPExtraHeader, Name: e.Header}.Field()
+	}
+	return store.MCPExtra{Kind: store.MCPExtraEnv, Name: e.Env}.Field()
+}
+
+// EnvCompanion is a program that runs next to a package server's processes: another program of
+// its package, or a download.
+type EnvCompanion struct {
+	Name        string   `yaml:"name"`
+	Program     string   `yaml:"program,omitempty"`
+	URL         string   `yaml:"url,omitempty"`
+	SHA256      string   `yaml:"sha256,omitempty"`
+	ChecksumURL string   `yaml:"checksum-url,omitempty"`
+	Path        string   `yaml:"path,omitempty"`
+	Args        []string `yaml:"args,omitempty"`
+	// Env are its variables' values; Secrets the secret a variable takes its value from, by
+	// name.
+	Env     map[string]string `yaml:"env,omitempty"`
+	Secrets map[string]string `yaml:"secrets,omitempty"`
+	// Ready is the port it listens on once it is ready, ReadyTimeout the seconds to wait for it.
+	Ready        int `yaml:"ready-port,omitempty"`
+	ReadyTimeout int `yaml:"ready-timeout,omitempty"`
+	// KeepRunning keeps the server's VM running for it.
+	KeepRunning bool `yaml:"keep-running,omitempty"`
+}
+
+// what says where the companion's program comes from.
+func (c EnvCompanion) what() string {
+	if c.URL != "" {
+		return "downloaded from " + c.URL
+	}
+	return "the package's program " + c.Program
+}
+
+// SetInStudio stands for a secret Studio keeps for one field or variable itself: it has no name
+// a file could give.
+const SetInStudio = "(set in Studio)"
+
+// FillEnvMCP is an MCP server's file as main has it with the extras and companions of export
+// added at its end, for a file older than those keys; nil when there is nothing to add.
+func FillEnvMCP(p string, main, export []byte) []byte {
+	m, ds := ParseEnvMCP(p, main)
+	x, dx := ParseEnvMCP(p, export)
+	if Errors(ds) > 0 || Errors(dx) > 0 || len(m.Extras) > 0 || len(m.Companions) > 0 || len(x.Extras) == 0 && len(x.Companions) == 0 {
+		return nil
+	}
+	var b bytes.Buffer
+	b.Write(bytes.TrimRight(main, "\n"))
+	b.WriteString("\n")
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if enc.Encode(struct {
+		Extras     []EnvExtra     `yaml:"extras,omitempty"`
+		Companions []EnvCompanion `yaml:"companions,omitempty"`
+	}{x.Extras, x.Companions}) != nil {
+		return nil
+	}
+	_ = enc.Close()
+	if _, ds := ParseEnvMCP(p, b.Bytes()); Errors(ds) > 0 {
+		return nil
+	}
+	return b.Bytes()
 }
 
 // ServerJSON is the server.json the file sets the server up from, as JSON; nil without one.
@@ -400,6 +480,36 @@ func ParseEnvMCP(p string, b []byte) (EnvMCP, []Diagnostic) {
 		} else {
 			for _, f := range SecretFields(m.ServerJSON()) {
 				secretFields[f] = true
+			}
+		}
+	}
+	extras := map[string]bool{}
+	for _, e := range m.Extras {
+		switch f := e.Field(); {
+		case (e.Env == "") == (e.Header == ""):
+			bad("extras", "extras: each is env: <NAME>, a variable of a package server, or header: <Name>, a header of a remote one")
+		case extras[f]:
+			bad("extras", fmt.Sprintf("extras: %s is there twice", f))
+		default:
+			extras[f], secretFields[f] = true, e.Secret
+		}
+	}
+	companions := map[string]bool{}
+	for _, c := range m.Companions {
+		if !mcpSlug(c.Name) || companions[c.Name] {
+			bad("companions", fmt.Sprintf("companions: %q: each has a name of its own, lower-case letters, digits and dashes, at most 32", c.Name))
+			continue
+		}
+		companions[c.Name] = true
+		if (c.Program == "") == (c.URL == "") {
+			bad("companions", fmt.Sprintf("companion %s: give program, another program of the server's package, or url, a download", c.Name))
+		}
+		if c.SHA256 != "" && c.ChecksumURL != "" {
+			bad("companions", fmt.Sprintf("companion %s: give sha256 or checksum-url, not both", c.Name))
+		}
+		for v, name := range c.Secrets {
+			if _, both := c.Env[v]; both || strings.TrimSpace(name) == "" || len(name) > 64 {
+				bad("companions", fmt.Sprintf("companion %s: %s names a secret of secrets.yaml under secrets, or has its value under env, not both", c.Name, v))
 			}
 		}
 	}
@@ -959,6 +1069,31 @@ func planMCP(p, slug string, old, new []byte) []PlanItem {
 		}
 		if o.StopIdle != n.StopIdle {
 			add(false, "%s: stops when idle after %d minutes", slug, n.StopIdle)
+		}
+	}
+	for _, e := range n.Extras {
+		if !slices.Contains(o.Extras, e) {
+			add(true, "%s: extra setting %s%s", slug, e.Field(), map[bool]string{true: ", a secret"}[e.Secret])
+		}
+	}
+	for _, e := range o.Extras {
+		if !slices.ContainsFunc(n.Extras, func(x EnvExtra) bool { return x.Field() == e.Field() }) {
+			add(false, "%s: without the extra setting %s", slug, e.Field())
+		}
+	}
+	// A companion is a program that runs: whatever changes of it, the user should see.
+	for _, c := range n.Companions {
+		i := slices.IndexFunc(o.Companions, func(x EnvCompanion) bool { return x.Name == c.Name })
+		switch {
+		case i < 0:
+			add(true, "%s: runs the companion program %s, %s", slug, c.Name, c.what())
+		case !reflect.DeepEqual(o.Companions[i], c):
+			add(true, "%s: changes the companion program %s, %s", slug, c.Name, c.what())
+		}
+	}
+	for _, c := range o.Companions {
+		if !slices.ContainsFunc(n.Companions, func(x EnvCompanion) bool { return x.Name == c.Name }) {
+			add(false, "%s: without the companion program %s", slug, c.Name)
 		}
 	}
 	if old == nil || o.Computers.All != n.Computers.All || !slices.Equal(o.Computers.Names, n.Computers.Names) {

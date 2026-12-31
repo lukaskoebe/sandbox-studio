@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
 	"github.com/lukaskoebe/sandbox-studio/internal/apps"
+	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/configrepo"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/gitreview"
@@ -52,9 +54,18 @@ func (s *Server) decideIntegration(ctx context.Context, env, id string, d integr
 			whose = []string{sb.TeammateID}
 		}
 	}
+	title := ""
+	if a.Kind == browser.KindAction && d.Always() && d.Action != integrations.Dismiss {
+		// A rule for good is browser/rules.yaml's (docs/browser.md).
+		var p browser.ActionPayload
+		if err := json.Unmarshal(a.Payload, &p); err == nil && p.TeammateID != "" {
+			verb := map[string]string{integrations.Allow: "Allow", integrations.Deny: "Deny"}[d.Action]
+			whose, title = []string{p.TeammateID}, oneLine(verb+" "+p.Action+" on "+p.Origin, 120)
+		}
+	}
 	decided, waited := false, s.Decisions.Waited(id)
 	// What the answer commits in the teammate's repository names the card (phase 4).
-	ans := &studiorepo.Answer{Approval: a.ID}
+	ans := &studiorepo.Answer{Approval: a.ID, Title: title}
 	err = s.settingsEdit(studiorepo.WithAnswer(ctx, ans), env, whose, func(ctx context.Context) error {
 		err := k.Decide(ctx, a, d)
 		decided = err == nil

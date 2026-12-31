@@ -175,7 +175,10 @@ func lasting(kind string, r LiveRequest, settings bool) string {
 		}
 		return s
 	case "browser":
-		return "the user's answer on the card, which can hold for the browser's session or for good"
+		if settings {
+			return "the user's answer on the card, which can hold for a time, or for good as a rule in [" + BrowserRulesFile + "](../../../" + BrowserRulesFile + ")"
+		}
+		return "the user's answer on the card, which can hold for a time or for good"
 	case "git":
 		return "the user's answer on the card; nothing is kept for later pushes"
 	}

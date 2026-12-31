@@ -147,6 +147,11 @@ var Modules = []Module{
 			Propose: "`studio suggest rule-add` asks the user", What: "Network rules",
 			Check: checkRulesFile, Render: renderRules, Operation: "createRule"},
 	}},
+	{Name: "browser-rules", Active: settingsActive, Lands: true, Types: []FileType{
+		{Match: BrowserRulesFile, Class: Gated, About: "what your browser may do on a site without asking, or never",
+			Propose: "the user sets them in your browser's settings", What: "Browser rules",
+			Check: checkBrowserRules, Operation: "createBrowserPattern"},
+	}},
 	{Name: "browser", Types: []FileType{
 		{Match: "browser/sites/*.md", Class: Free, About: "what you know about a site, one file per domain"},
 	}},

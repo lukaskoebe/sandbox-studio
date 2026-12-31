@@ -102,6 +102,11 @@ func (s *Service) Export(ctx context.Context, tm store.Teammate, repo *git.Repos
 		}
 	}
 	files[studiorepo.RulesFile] = studiorepo.FormatRules(kept)
+	patterns, err := s.keptPatterns(ctx, tm)
+	if err != nil {
+		return nil, err
+	}
+	files[studiorepo.BrowserRulesFile] = studiorepo.FormatBrowserRules(browserRules(patterns))
 	list, err := s.Store.TeammateTasks(ctx, tm.EnvironmentID, tm.ID)
 	if err != nil {
 		return nil, err
@@ -263,6 +268,9 @@ func (s *Service) EditMany(ctx context.Context, envID string, teammateIDs []stri
 			if err := s.adoptKept(ctx, h.tm, h.repo, h.commit); err != nil {
 				s.log().Warn("settings: moving lasting answers into network/rules.yaml", "teammate", h.tm.ID, "err", err)
 			}
+			if err := s.adoptBrowser(ctx, h.tm, h.repo, h.commit); err != nil {
+				s.log().Warn("settings: moving browser rules into browser/rules.yaml", "teammate", h.tm.ID, "err", err)
+			}
 			if err := s.catchUp(ctx, h.tm.ID, envID, h.repo); err != nil {
 				s.log().Warn("settings: applying main before an edit", "teammate", h.tm.ID, "err", err)
 			}
@@ -280,6 +288,13 @@ func (s *Service) EditMany(ctx context.Context, envID string, teammateIDs []stri
 			held[i].rules = map[string]bool{}
 			for _, r := range rules {
 				held[i].rules[r.ID] = true
+			}
+			patterns, err := s.keptPatterns(ctx, tm)
+			if err != nil {
+				return err
+			}
+			for _, p := range patterns {
+				held[i].rules[p.ID] = true
 			}
 		}
 		if err := write(ctx); err != nil {
@@ -388,7 +403,7 @@ type heldRepo struct {
 	tm     store.Teammate
 	repo   *git.Repository
 	commit studiorepo.CommitFunc
-	// rules are the IDs of the rules before the edit.
+	// rules are the IDs of the network and browser rules before the edit.
 	rules map[string]bool
 }
 
@@ -501,7 +516,7 @@ func (s *Service) Move(ctx context.Context, tm store.Teammate) (store.Teammate, 
 		sig := studiorepo.Studio
 		sig.When = s.now()
 		msg := "Move " + tm.Name + "'s settings into the repository\n\n" +
-			"Studio runs what these files say from now on: soul.md, teammate.yaml, tasks/, network/rules.yaml and apps/."
+			"Studio runs what these files say from now on: soul.md, teammate.yaml, tasks/, network/rules.yaml, browser/rules.yaml and apps/."
 		hash, err := commit(studiorepo.CommitRequest{Files: files, Author: sig, Message: msg, Settings: true, Gated: true})
 		if err != nil {
 			return err
@@ -610,6 +625,9 @@ func (s *Service) CatchUp(ctx context.Context) {
 				if err := s.adoptKept(ctx, tm, repo, commit); err != nil {
 					s.log().Warn("settings: moving lasting answers into network/rules.yaml", "teammate", tm.ID, "err", err)
 				}
+				if err := s.adoptBrowser(ctx, tm, repo, commit); err != nil {
+					s.log().Warn("settings: moving browser rules into browser/rules.yaml", "teammate", tm.ID, "err", err)
+				}
 				return s.catchUp(ctx, tm.ID, tm.EnvironmentID, repo)
 			})
 			if err != nil {
@@ -698,7 +716,7 @@ func (s *Service) land(ctx context.Context, tm store.Teammate, repo *git.Reposit
 		}
 		return hist.owned(r)
 	}
-	failed, err := s.apply(ctx, tm, tree, changed, l, owned)
+	failed, err := s.apply(ctx, tm, tree, changed, l, owned, patternWasListed(repo, prev, tm))
 	a := store.SettingsApplied{Commit: tip.String(), Pending: failed}
 	if err != nil {
 		a.Problem = err.Error()
@@ -734,7 +752,8 @@ func (s *Service) restore(ctx context.Context, tm store.Teammate, repo *git.Repo
 		}
 		return hist.owned(r)
 	}
-	_, err = s.apply(ctx, tm, tree, func(p string) bool { return slices.Contains(paths, p) }, studiorepo.Landing{By: studiorepo.ByStudio}, owned)
+	_, err = s.apply(ctx, tm, tree, func(p string) bool { return slices.Contains(paths, p) }, studiorepo.Landing{By: studiorepo.ByStudio}, owned,
+		func(p store.BrowserPattern) bool { return !had[p.ID] })
 	return err
 }
 
@@ -742,8 +761,8 @@ func (s *Service) restore(ctx context.Context, tm store.Teammate, repo *git.Repo
 // didn't apply, with why.
 //
 // owned says whether a kept rule the file doesn't list is one the file has had, so it goes; one
-// it never had stays (rulesHistory.owned).
-func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tree, changed func(string) bool, l studiorepo.Landing, owned func(store.Rule) bool) ([]string, error) {
+// it never had stays (rulesHistory.owned). ownedPattern says the same of a browser rule.
+func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tree, changed func(string) bool, l studiorepo.Landing, owned func(store.Rule) bool, ownedPattern func(store.BrowserPattern) bool) ([]string, error) {
 	ctx = studiorepo.WithLanding(ctx, l)
 	read := func(p string) ([]byte, bool) {
 		f, err := tree.File(p)
@@ -766,6 +785,12 @@ func (s *Service) apply(ctx context.Context, tm store.Teammate, tree *object.Tre
 		if err := s.landRules(ctx, tm, read, owned); err != nil {
 			errs = append(errs, fmt.Errorf("rules: %w", err))
 			failed = append(failed, studiorepo.RulesFile)
+		}
+	}
+	if changed(studiorepo.BrowserRulesFile) {
+		if err := s.landBrowser(ctx, tm, read, ownedPattern); err != nil {
+			errs = append(errs, fmt.Errorf("browser rules: %w", err))
+			failed = append(failed, studiorepo.BrowserRulesFile)
 		}
 	}
 	failedTasks, err := s.landTasks(ctx, tm, tree, read, changed, l)

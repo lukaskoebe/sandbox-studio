@@ -14,7 +14,7 @@ import (
 
 // SchemaVersion is the version of the layout and the file formats, kept in .studio/schema.yaml.
 // A release that changes a format raises it and commits the migration as Studio (Upgrade).
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 // schemaNotes say what each layout version changed, as the message of the commit that brings
 // a repository to it.
@@ -44,6 +44,8 @@ var schemaNotes = map[int]string{
 		"are yours to change. apps/README.md has the format.",
 	8: "reminders/, watches/, secrets.md, chats/ and tools/shell/ are gone from the layout: Studio never read or\n" +
 		"wrote them. `studio remind` sets a reminder; a watch is started with the MCP tool it watches.",
+	9: "browser/rules.yaml is what your browser may do on a site without asking, or never. Once your settings live\n" +
+		"here, the user's lasting answer to a browser request is their commit to it.",
 }
 
 // Class says who may change a file and how.

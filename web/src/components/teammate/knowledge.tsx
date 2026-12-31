@@ -935,9 +935,10 @@ function SettingsStorage({
           <p className="text-caption text-muted-foreground">
             Files of its repository: <span className="font-mono">soul.md</span>,{" "}
             <span className="font-mono">teammate.yaml</span>, its tasks and
-            schedules in <span className="font-mono">tasks/</span> and its rules
-            in <span className="font-mono">network/rules.yaml</span>. Studio
-            runs what main says; a change here is a commit by you, and{" "}
+            schedules in <span className="font-mono">tasks/</span>, and its
+            rules in <span className="font-mono">network/rules.yaml</span> and{" "}
+            <span className="font-mono">browser/rules.yaml</span>. Studio runs
+            what main says; a change here is a commit by you, and{" "}
             {teammate.name} proposes one as a branch you merge.
           </p>
           {pending.length > 0 && (

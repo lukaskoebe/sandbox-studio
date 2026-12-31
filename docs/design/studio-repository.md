@@ -957,7 +957,7 @@ with the layout's hint. Strict YAML, each file with a header Studio writes:
 | `network/settings.yaml` | level, unknown (`ask`/`deny`), block-trackers, curated-off | |
 | `network/rules.yaml` | the environment's lasting allow and deny rules (`studiorepo.Kept(r, "")`) | timed rules, a computer's or a teammate's, proxy and Caddy rules, the reviewer's |
 | `network/private-hosts.yaml` | the local network list and the host ports | |
-| `mcp/<slug>.yaml` | title, source, target, `server` (the server.json), non-secret fields, the secret each secret field takes by name (only the environment's secrets for everyone: not Studio's own, a computer's, a browser login or one only some teammates see), placeholders, computers (`all` or names), off, scripting, limits, stop-idle, tools: policy, note, treat-as-read | companions and extras, sign-ins, a tool allowed for a time (exported as its lasting policy) |
+| `mcp/<slug>.yaml` | title, source, target, `server` (the server.json), non-secret fields, the secret each secret field takes by name (only the environment's secrets for everyone: not Studio's own, a computer's, a browser login or one only some teammates see), placeholders, computers (`all` or names), off, scripting, limits, stop-idle, tools: policy, note, treat-as-read; `extras` and `companions` | sign-ins, a tool allowed for a time (exported as its lasting policy) |
 | `forges.yaml` | name, kind, URL, user, auth, API kind and URL | tokens, keys, host keys |
 | `secrets.yaml` | names, hosts, teammates, kind, note; lasting teammate grants of credentials | values; Studio's own secrets, a computer's, browser logins; timed or per-computer grants |
 | `notify.yaml` | server slug, tool, arguments, what | |
@@ -1179,12 +1179,24 @@ Set up from a copy**, `POST …/settings/repository/setup`, only on this compute
 - **A copy without `setup`,** from before it existed, gives the names in the READMEs; agent and provider are
   chosen again.
 
+### Browser rules, companions and extras
+
+- **`browser/rules.yaml`** (layout 9, gated) holds the teammate's browser patterns without an end: `site`,
+  `action` (left out: every one), `role`, `label` and `answer`. Without a rule there is no file. The answer
+  on a card, the browser's settings and a revoke are `configrepo` edits, so each is the user's commit. Rows
+  the file never listed go into it at start and before an edit (`adoptBrowser`); a row the last applied
+  commit listed and main doesn't was removed through the file, and goes.
+- **`mcp/<slug>.yaml`** (environment layout 2) has `extras` and `companions`. A variable whose secret only
+  Studio has reads `(set in Studio)`: it keeps the secret the server has, and waits where there is none.
+  Older files get both keys from the rows at start, added at their end so that comments stay
+  (`FillEnvMCP`).
+- **No `thread:` in task.md.** The schedule's `thread=same|new` says it; which chat the runs continue is an
+  ID of this Studio, which means nothing in another.
+
 ### Not built yet
 
-- Phase 5: MCP companions and extras, forge tokens and SSH host keys from a file; moving the
-  environment's settings back retired after a release.
-- A browser site's lasting answer that isn't an environment rule stays in the database.
-- `thread:` in task.md's front matter (L3).
+- Phase 5: forge tokens and SSH host keys from a file; moving the environment's settings back
+  retired after a release.
 - Retiring the memory tools after their wrapper release, and the database rows of moved
   teammates after the release that keeps them.
 

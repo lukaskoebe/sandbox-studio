@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -216,10 +217,37 @@ func (f EnvFiles) exportMCP(ctx context.Context, m store.MCPServer, names envNam
 			// field is set up in Studio, and the file says only that it is.
 			name := names.mcpSecret[id]
 			if name == "" {
-				name = "(set in Studio)"
+				name = studiorepo.SetInStudio
 			}
 			v.Secrets[field] = name
 		}
+	}
+	for _, e := range m.Extras {
+		x := studiorepo.EnvExtra{Secret: e.Secret}
+		if e.Kind == store.MCPExtraHeader {
+			x.Header = e.Name
+		} else {
+			x.Env = e.Name
+		}
+		v.Extras = append(v.Extras, x)
+	}
+	for _, c := range m.Companions {
+		x := studiorepo.EnvCompanion{Name: c.Name, Program: c.Program, URL: c.URL, SHA256: c.SHA256, ChecksumURL: c.ChecksumURL, Path: c.Path,
+			Ready: c.ReadyPort, ReadyTimeout: c.ReadyTimeout, KeepRunning: c.Mode == store.CompanionKeep}
+		// Empty is left out, as a file that is read has it.
+		if len(c.Args) > 0 {
+			x.Args = c.Args
+		}
+		if len(c.Env) > 0 {
+			x.Env = c.Env
+		}
+		for name, id := range c.Secrets {
+			if x.Secrets == nil {
+				x.Secrets = map[string]string{}
+			}
+			x.Secrets[name] = orDefault(names.mcpSecret[id], studiorepo.SetInStudio)
+		}
+		v.Companions = append(v.Companions, x)
 	}
 	if len(v.Fields) == 0 {
 		v.Fields = nil
@@ -814,9 +842,15 @@ func (f EnvFiles) applyMCP(ctx context.Context, env, p string, oldB, newB []byte
 	if err != nil {
 		return err
 	}
+	if exists && oldB == nil {
+		// Made from this file already, which waited for something else: what is left applies.
+		if o, err = f.exportMCP(ctx, m, names); err != nil {
+			return err
+		}
+	}
 	secretIDs := map[string]string{}
 	for field, name := range n.Secrets {
-		if name == "(set in Studio)" {
+		if name == studiorepo.SetInStudio {
 			continue
 		}
 		id := names.mcpSecretID[name]
@@ -836,6 +870,15 @@ func (f EnvFiles) applyMCP(ctx context.Context, env, p string, oldB, newB []byte
 		}
 		sandboxIDs = append(sandboxIDs, id)
 	}
+	var extras []store.MCPExtra
+	for _, e := range n.Extras {
+		kind, name, _ := strings.Cut(e.Field(), ":")
+		extras = append(extras, store.MCPExtra{Kind: kind, Name: name, Secret: e.Secret})
+	}
+	companions, without, err := mcpCompanions(m, n.Companions, names)
+	if err != nil {
+		return err
+	}
 	if !exists {
 		// A new server, set up from the file's server.json, as one pasted in Studio is.
 		if n.ServerJSON() == nil {
@@ -846,7 +889,8 @@ func (f EnvFiles) applyMCP(ctx context.Context, env, p string, oldB, newB []byte
 			return err
 		}
 		setup := mcp.Setup{EnvironmentID: env, Parsed: parsed, Slug: slug, Title: n.Title, Values: n.Fields, SecretIDs: secretIDs,
-			Placeholders: n.Placeholders, AssignAll: n.Computers.All, SandboxIDs: sandboxIDs, Source: source}
+			Placeholders: n.Placeholders, AssignAll: n.Computers.All, SandboxIDs: sandboxIDs, Source: source,
+			Extras: extras, Companions: companions}
 		kind, idx, _ := strings.Cut(n.Target, ":")
 		i, _ := strconv.Atoi(idx)
 		if kind == "package" {
@@ -876,9 +920,20 @@ func (f EnvFiles) applyMCP(ctx context.Context, env, p string, oldB, newB []byte
 			}
 		}
 		for k := range o.Fields {
-			if _, ok := n.Fields[k]; !ok {
+			gone := slices.ContainsFunc(o.Extras, func(e studiorepo.EnvExtra) bool { return e.Field() == k }) &&
+				!slices.ContainsFunc(n.Extras, func(e studiorepo.EnvExtra) bool { return e.Field() == k })
+			if _, ok := n.Fields[k]; !ok && !gone { // an extra setting that goes takes its value along
 				values[k] = ""
 			}
+		}
+		if !slices.Equal(o.Extras, n.Extras) {
+			if extras == nil {
+				extras = []store.MCPExtra{}
+			}
+			change.Extras = &extras
+		}
+		if len(o.Companions)+len(n.Companions) > 0 && !reflect.DeepEqual(o.Companions, n.Companions) {
+			change.Companions = &companions
 		}
 		if len(values) > 0 {
 			change.Values = values
@@ -903,7 +958,8 @@ func (f EnvFiles) applyMCP(ctx context.Context, env, p string, oldB, newB []byte
 				}
 			}
 		}
-		if change.Title != nil || change.Off != nil || change.Values != nil || change.SecretIDs != nil || change.Placeholders != nil {
+		if change.Title != nil || change.Off != nil || change.Values != nil || change.SecretIDs != nil || change.Placeholders != nil ||
+			change.Extras != nil || change.Companions != nil {
 			if m, err = svc.Update(ctx, s.Vault, m, change); err != nil {
 				return mcpError(err)
 			}
@@ -925,7 +981,46 @@ func (f EnvFiles) applyMCP(ctx context.Context, env, p string, oldB, newB []byte
 			return mcpError(err)
 		}
 	}
-	return f.applyTools(ctx, env, m, o.Tools, n.Tools)
+	if err := f.applyTools(ctx, env, m, o.Tools, n.Tools); err != nil {
+		return err
+	}
+	if len(without) > 0 {
+		return fmt.Errorf("no value for %s: set it in Studio, in the server's companion programs", strings.Join(without, ", "))
+	}
+	return nil
+}
+
+// mcpCompanions are the companion programs an MCP server's file lists. A variable whose secret
+// only Studio has keeps the one the server m has for it; without lists those m has none for,
+// which the companion then runs without.
+func mcpCompanions(m store.MCPServer, list []studiorepo.EnvCompanion, names envNames) (out []store.MCPCompanion, without []string, err error) {
+	out = []store.MCPCompanion{}
+	for _, x := range list {
+		c := store.MCPCompanion{Name: x.Name, Program: x.Program, URL: x.URL, SHA256: x.SHA256, ChecksumURL: x.ChecksumURL, Path: x.Path,
+			Args: x.Args, Env: x.Env, Secrets: map[string]string{}, ReadyPort: x.Ready, ReadyTimeout: x.ReadyTimeout, Mode: store.CompanionWithServer}
+		if x.KeepRunning {
+			c.Mode = store.CompanionKeep
+		}
+		had := map[string]string{}
+		if i := slices.IndexFunc(m.Companions, func(o store.MCPCompanion) bool { return o.Name == x.Name }); i >= 0 {
+			had = m.Companions[i].Secrets
+		}
+		for _, v := range sortedMapKeys(x.Secrets) {
+			name := x.Secrets[v]
+			switch id := names.mcpSecretID[name]; {
+			case name == studiorepo.SetInStudio && had[v] != "":
+				c.Secrets[v] = had[v]
+			case name == studiorepo.SetInStudio:
+				without = append(without, x.Name+"'s "+v)
+			case id == "":
+				return nil, nil, fmt.Errorf("the environment has no secret %s every computer may use, for the companion program %s's %s: add it in Studio first", name, x.Name, v)
+			default:
+				c.Secrets[v] = id
+			}
+		}
+		out = append(out, c)
+	}
+	return out, without, nil
 }
 
 // applyTools sets the tools' policies, notes and reads as the file changed them. A tool the

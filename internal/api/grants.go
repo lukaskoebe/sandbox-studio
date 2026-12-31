@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lukaskoebe/sandbox-studio/internal/approvals"
+	"github.com/lukaskoebe/sandbox-studio/internal/browser"
 	"github.com/lukaskoebe/sandbox-studio/internal/events"
 	"github.com/lukaskoebe/sandbox-studio/internal/studiorepo"
 )
@@ -91,6 +92,9 @@ func (s *Server) registerGrants(api huma.API) {
 // it is a teammate's network/rules.yaml's, the file loses it in the user's commit of its own,
 // under the repository's lock, so no landing brings it back.
 func (s *Server) revokeGrant(ctx context.Context, env, id string) error {
+	if patternID, ok := strings.CutPrefix(id, browser.PatternGrantSource+":"); ok {
+		return s.revokeBrowserPattern(ctx, env, id, patternID)
+	}
 	if s.Policy == nil {
 		return apiError(s.grantSources().Revoke(ctx, env, id))
 	}
@@ -105,4 +109,24 @@ func (s *Server) revokeGrant(ctx context.Context, env, id string) error {
 	ans := &studiorepo.Answer{Title: oneLine("Revoke "+r.Action+" "+r.Host, 120)}
 	_, err = s.changeRule(studiorepo.WithAnswer(ctx, ans), env, ruleChange{ID: ruleID, Delete: true}, nil)
 	return err
+}
+
+// revokeBrowserPattern removes a browser's kept answer: one for good leaves the teammate's
+// browser/rules.yaml in the user's commit of its own.
+func (s *Server) revokeBrowserPattern(ctx context.Context, env, id, patternID string) error {
+	list, err := s.Store.EnvironmentBrowserPatterns(ctx, env)
+	if err != nil {
+		return apiError(err)
+	}
+	var whose []string
+	ans := &studiorepo.Answer{}
+	for _, p := range list {
+		if p.ID == patternID && studiorepo.KeptPattern(p) {
+			whose = []string{p.TeammateID}
+			ans.Title = oneLine("Revoke "+p.Verdict+" "+p.Action+" on "+p.Origin, 120)
+		}
+	}
+	return apiError(s.settingsEdit(studiorepo.WithAnswer(ctx, ans), env, whose, func(ctx context.Context) error {
+		return s.grantSources().Revoke(ctx, env, id)
+	}))
 }
