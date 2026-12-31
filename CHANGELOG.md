@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.60.0 — 2026-12-31
 
 - **Teammates and environments live in git by default.** A new teammate has a Studio repository with its settings and
   memory, and an environment keeps its settings in one of its own. Existing ones move once, in the background after the
