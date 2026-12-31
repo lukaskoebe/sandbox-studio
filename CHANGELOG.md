@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.59.2 — 2026-12-31
+
+- **A Codex session you resume by hand can use `studio` and `git push`.** One that began under Codex's own sandbox kept
+  it whenever it was resumed, although new sessions had full access since v0.57.1. Open a new terminal for it.
+
 ## v0.59.1 — 2026-12-30
 
 - **Links in a terminal open again when you tap them on a phone,** as in Codex. An address that a program breaks over

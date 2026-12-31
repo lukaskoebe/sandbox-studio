@@ -39,6 +39,24 @@ const (
 // asking, and installs Python's prebuilt builds instead of compiling them.
 var toolEnv = []string{"MISE_TRUSTED_CONFIG_PATHS=/workspace", "MISE_PYTHON_COMPILE=0", "DENO_TLS_CA_STORE=system"}
 
+// codexByHand has a codex the user types run without its own sandbox, in which commands reach neither
+// the network nor Studio's sockets. The config files do that for new sessions only: one resumed
+// keeps the sandbox it began with, unless the command line says otherwise (0.162.1 and 0.180.0).
+// What the user says about it themselves stays, and so do Studio's own commands.
+const codexByHand = `
+codex() {
+    for _studio_arg in "$@"; do
+        case "$_studio_arg" in
+        -s | -s?* | --sandbox* | -a | -a?* | --ask-for-approval* | --full-auto | --yolo | --dangerously* | -p | -p?* | --profile* | *sandbox_mode* | *approval_policy*)
+            command codex "$@"
+            return
+            ;;
+        esac
+    done
+    command codex --dangerously-bypass-approvals-and-sandbox "$@"
+}
+`
+
 // The hook exports toolEnv and the current secrets into every new login shell, which
 // includes new tmux windows; shells that are already running keep what they had.
 var profileScript = `# Written by the Sandbox Studio guest agent: mise's settings, and the environment's secrets as placeholders.
@@ -48,7 +66,7 @@ if [ -r ` + envFile + ` ]; then
         [ -n "$name" ] && export "$name=$value"
     done < ` + envFile + `
 fi
-`
+` + codexByHand
 
 var (
 	envName  = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
