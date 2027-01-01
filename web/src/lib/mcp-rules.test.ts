@@ -46,6 +46,12 @@ test("the rule suggested from a call", () => {
     ]
   )
   assert.deepEqual(suggestConditions({}), [])
+  assert.deepEqual(
+    suggestConditions({ amount: 1, other: 2, to: ["a"] }, schema).map(
+      (c) => c.arg
+    ),
+    ["to", "amount", "other"]
+  )
 })
 
 test("rows and back", () => {

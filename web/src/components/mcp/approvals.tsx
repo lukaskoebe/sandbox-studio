@@ -360,7 +360,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
     </>
   )
   const whole = !view || editing || all
-  const suggested = suggestConditions(asked)
+  const suggested = suggestConditions(asked, schema)
   // A rule that asks wins over what these would set.
   const keeps = !editing && !draft && !p.askedByRule
   return (

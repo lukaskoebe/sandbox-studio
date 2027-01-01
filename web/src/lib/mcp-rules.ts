@@ -192,9 +192,16 @@ const secretName = /key|token|secret|password/i
  * any. The user sees and
  * changes them before they save the rule.
  */
-export function suggestConditions(args: unknown): McpCondition[] {
+export function suggestConditions(
+  args: unknown,
+  schema?: JsonSchema
+): McpCondition[] {
   if (!isRecord(args)) return []
-  return Object.entries(args).map(([arg, v]): McpCondition => {
+  const names = Object.keys(args)
+  // In the schema's order, as the card's form has them, then any it doesn't declare.
+  const declared = ruleArgs(schema).filter((n) => names.includes(n))
+  return [...new Set([...declared, ...names])].map((arg): McpCondition => {
+    const v = args[arg]
     const size = JSON.stringify(v).length
     if (v === null || v === "" || (typeof v === "object" && size === 2))
       return { arg, op: "empty" }
