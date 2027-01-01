@@ -53,6 +53,8 @@ type CallPayload struct {
 	Computer    string          `json:"computer" doc:"The computer whose agent made the call"`
 	Teammate    string          `json:"teammate,omitempty" doc:"The teammate the computer belongs to"`
 	Draft       bool            `json:"draft,omitempty" doc:"The agent drafted the call for the user to fill in or change, then send (studio mcp --draft); it waits for them even for a tool at Allow"`
+	AskedByRule bool            `json:"askedByRule,omitempty" doc:"One of the user's rules for the tool asks about calls like this one: allowing the tool, or a rule that allows, wouldn't change that"`
+	RuleMade    string          `json:"ruleMade,omitempty" doc:"The ID of the rule the user made with their answer: calls like this one go through from now on"`
 	State       string          `json:"state,omitempty" enum:"running,done,failed,denied,dismissed" doc:"Empty while it waits"`
 	Result      json.RawMessage `json:"result,omitempty" doc:"The server's answer, once it ran: an MCP CallToolResult"`
 	Error       string          `json:"error,omitempty" doc:"Why the allowed call failed"`
@@ -84,8 +86,9 @@ func argsHash(args json.RawMessage) (string, json.RawMessage, error) {
 // the agent gets what became of it, with the user's edit if they made one; otherwise waits names
 // the card, which the agent waits on for the result, and says why nobody was asked if nobody was.
 // A draft's card asks the user to fill
-// the call in and send it, whatever the tool's policy.
-func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage, draft bool) (_ *sdk.CallToolResult, _ *CallEdit, waits *gated, _ error) {
+// the call in and send it, whatever the tool's policy. byRule says that a rule of the user's asks
+// about the call, not the tool's policy.
+func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServer, t store.MCPTool, args json.RawMessage, draft, byRule bool) (_ *sdk.CallToolResult, _ *CallEdit, waits *gated, _ error) {
 	hash, canon, err := argsHash(args)
 	if err != nil {
 		return nil, nil, nil, invalidParams("the arguments aren't JSON: %v", err)
@@ -100,7 +103,7 @@ func (s *Service) review(ctx context.Context, sb store.Sandbox, m store.MCPServe
 	}
 	_ = json.Unmarshal(t.Def, &def)
 	p := CallPayload{MCPID: m.ID, Slug: m.Slug, Title: m.Title, Tool: t.Name, ToolHash: t.Hash, Description: def.Description,
-		ReadOnly: readOnly(t.Def), Schema: def.InputSchema, Arguments: canon, SandboxID: sb.ID, ChatID: s.callerChat(ctx, sb), Computer: sb.Name, Draft: draft}
+		ReadOnly: readOnly(t.Def), Schema: def.InputSchema, Arguments: canon, SandboxID: sb.ID, ChatID: s.callerChat(ctx, sb), Computer: sb.Name, Draft: draft, AskedByRule: byRule}
 	p.Files = s.callFiles(ctx, m, sb, canon)
 	if h := def.Annotations; h != nil {
 		p.Destructive = h.DestructiveHint != nil && *h.DestructiveHint
@@ -284,11 +287,13 @@ type CallOptions struct {
 	// ArgsPatch is the user's edit of the call's arguments: what changed, as JSON Patch. Empty
 	// runs the call as the agent made it.
 	ArgsPatch []PatchOp `json:"argsPatch,omitempty" maxItems:"200" doc:"What the user changed, as JSON Patch operations on the arguments the card shows. An edited call runs once: it takes no lifetime but once"`
+	// Rule, with an allow, also allows the calls like this one from now on (rules.go).
+	Rule []store.MCPCondition `json:"rule,omitempty" maxItems:"64" doc:"With allow: Always allow calls like this one. Makes a rule that allows the tool's calls whose arguments fit these conditions; the card's own call must fit them. Not with an edit, a draft or another lifetime than once"`
 	// KeepNote, with a deny and a note, keeps the note as the tool's note too (notes.go).
 	KeepNote bool `json:"keepNote,omitempty" doc:"With deny and a note: Keep as a note for this tool. The note becomes the tool's note too, which Studio adds to the tool's description wherever an agent lists the server's tools, from now on. Plain text, at most 300 characters"`
 }
 
-func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) error {
+func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) (reterr error) {
 	var p CallPayload
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return fmt.Errorf("mcp.call card: %w", err)
@@ -302,6 +307,24 @@ func (s *Service) decideCall(ctx context.Context, a store.Approval, d Decision) 
 	until := d.Lifetime.Expiry(time.Now())
 	if o.KeepNote && d.Action != Deny {
 		return fmt.Errorf("%w: only a denial's note is kept as the tool's note", ErrAction)
+	}
+	if len(o.Rule) > 0 {
+		if d.Action != Allow || remember || p.Draft || len(o.ArgsPatch) > 0 {
+			return fmt.Errorf("%w: a rule for calls like this goes with allowing the call once, as the agent made it", ErrAction)
+		}
+		made, err := s.ruleForCall(ctx, p, o.Rule)
+		if err != nil {
+			return err
+		}
+		p.RuleMade = made.ID
+		// The rule and the answer go together: without the answer, the rule goes too.
+		defer func() {
+			if reterr != nil {
+				_ = s.Store.DeleteMCPRule(context.WithoutCancel(ctx), p.MCPID, made.ID)
+			} else {
+				s.rulesChanged(a.EnvironmentID, p.MCPID)
+			}
+		}()
 	}
 	var status, keep string
 	switch d.Action {

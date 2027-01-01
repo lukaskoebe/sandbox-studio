@@ -199,6 +199,7 @@ func (s *Server) registerMCP(api huma.API) {
 	s.registerMCPEdit(api, tags)
 	s.registerMCPViews(api, tags)
 	s.registerMCPNotes(api, tags)
+	s.registerMCPRules(api, tags)
 	s.registerMCPTry(api, tags)
 	huma.Register(api, huma.Operation{
 		OperationID: "listMCPServers", Method: http.MethodGet, Path: "/api/environments/{env}/mcp", Tags: tags,

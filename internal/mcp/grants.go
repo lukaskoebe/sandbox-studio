@@ -9,8 +9,10 @@ import (
 )
 
 // GrantSources are the MCP servers' kept answers (docs/approvals.md#standing-answers): the tools
-// someone allowed without review.
-func (s *Service) GrantSources() []approvals.Source { return []approvals.Source{toolGrants{s}} }
+// someone allowed without review, and the rules for some of a tool's calls (rules.go).
+func (s *Service) GrantSources() []approvals.Source {
+	return []approvals.Source{toolGrants{s}, ruleGrants{s}}
+}
 
 // toolGrants are the tools that go through without a card because someone said so: on the
 // server's page, with a suggestion, or with "allow this tool" on a call's card. A tool the

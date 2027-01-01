@@ -1755,6 +1755,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments/{env}/mcp/{id}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The rules for a server's tools by their calls' arguments, by tool, oldest first. */
+        get: operations["listMCPRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/rules/{rule}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Changes a rule. Saving one, also as it was, confirms it for the tool's definition as it is now, so an allow that rested holds again. */
+        put: operations["updateMCPRule"];
+        post?: never;
+        /** @description Removes a rule: the tool's other rules and its policy decide the calls it covered. */
+        delete: operations["deleteMCPRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/environments/{env}/mcp/{id}/stop": {
         parameters: {
             query?: never;
@@ -1834,6 +1869,23 @@ export interface paths {
         /** @description Sets the user's note on a tool, such as always create tickets in English, or clears it with an empty one. Studio adds the note to the tool's description wherever an agent lists the server's tools: tools/list through Studio and studio mcp. Answers the tool as listMCPTools has it; 422 for a note longer than 300 characters. */
         put: operations["setMCPToolNote"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{env}/mcp/{id}/tools/{name}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds a rule for a tool's calls by their arguments. It decides in place of the tool's policy for the calls it covers; a tool that is off stays off. 422 for conditions the tool's arguments can't have. */
+        post: operations["createMCPRule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7479,6 +7531,8 @@ export interface components {
             arguments: unknown;
             /** @description The arguments as the agent gave them, when the user edited them */
             asked?: unknown;
+            /** @description One of the user's rules for the tool asks about calls like this one: allowing the tool, or a rule that allows, wouldn't change that */
+            askedByRule?: boolean;
             /** @description What the user changed, in order */
             changes?: components["schemas"]["ArgChange"][] | null;
             /** @description The chat whose agent made the call, when Studio knows it: where a note on denying it goes once nothing waits for the answer */
@@ -7517,6 +7571,8 @@ export interface components {
             rememberedUntil?: string;
             /** @description The server's answer, once it ran: an MCP CallToolResult */
             result?: unknown;
+            /** @description The ID of the rule the user made with their answer: calls like this one go through from now on */
+            ruleMade?: string;
             sandboxId: string;
             /** @description The tool's input schema, as pinned when the call was made: what the card's form is made from and an edit is checked against */
             schema?: unknown;
@@ -8406,7 +8462,7 @@ export interface components {
             method?: string;
             /** @description For git approvals, mcp.call and mcp.connect: a note passed on to the sandbox, such as why a push was rejected, with the reviewer's line comments. For network requests allowed or denied with a rule: why, kept on the rule (at most 500 characters); empty gets a note of what was asked, by which sandbox and when */
             note?: string;
-            /** @description The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. git.merge: method, head. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch. Each is described at the field of its name below, which is its older spelling */
+            /** @description The kind's own options, which Studio checks against what the kind takes; one it doesn't take is refused. Network requests: host, ports, method, pathPrefix, browserOnly, range. git.push: pullRequest, force, updateCheckedOut. git.pr: pullRequest. git.review: review. git.comment: comment. git.merge: method, head. teammate.soul: soul. mcp.connect: mcpId. mcp.call: argsPatch, keepNote, rule. Each is described at the field of its name below, which is its older spelling */
             options?: {
                 [key: string]: unknown;
             };
@@ -9791,7 +9847,7 @@ export interface components {
             sandboxId?: string;
             /** @enum {string} */
             scope: "sandbox" | "teammate" | "environment";
-            /** @description Where it is kept: rule, browser-pattern, browser-session, mcp-tool, credential, credential-run, teammate-ask or git-rule */
+            /** @description Where it is kept: rule, browser-pattern, browser-session, mcp-tool, mcp-rule, credential, credential-run, teammate-ask or git-rule */
             source: string;
             /** @description The name of the teammate it covers */
             teammate?: string;
@@ -11154,6 +11210,19 @@ export interface components {
             sha256?: string;
             /** @description A download, https; {arch} stands for amd64 or arm64 and {os} for linux */
             url?: string;
+        };
+        MCPCondition: {
+            /** @description The argument, by its name in the tool's input schema */
+            arg: string;
+            /**
+             * @description is: one of values, for a list each of its items (in an ask or a deny, any item). matches: as is, with patterns: in an allow, * stands for letters, digits and . _ + - and ** for anything; in an ask or a deny * stands for anything. empty: not given, or an empty text, list or object. set: given and not empty. any: anything, or not given; only in an allow, which covers no argument it doesn't name. atMost and moreThan: a number, compared with the one in values
+             * @enum {string}
+             */
+            op: "is" | "matches" | "empty" | "set" | "any" | "atMost" | "moreThan";
+            /** @description In an allow, with is, matches, atMost or moreThan: a call that leaves the argument out is covered too */
+            optional?: boolean;
+            /** @description For is, JSON values; for matches, patterns; for atMost and moreThan, one number */
+            values?: unknown[] | null;
         };
         MCPExtra: {
             /**
@@ -13796,6 +13865,15 @@ export interface components {
             /** @description Read-only: why no sandbox can make the connections the rule allows, such as an address of this computer; empty when it can or Studio can't tell */
             unreachable?: string;
         };
+        RuleBody: {
+            /** @description What the call's arguments have to fit, all of them. An allow covers only calls that give no argument it doesn't name */
+            conditions: components["schemas"]["MCPCondition"][] | null;
+            /**
+             * @description allow: the calls go through without a card; ask: each raises one, also while the tool is at allow; deny: they are refused. A deny wins over an ask, and an ask over an allow
+             * @enum {string}
+             */
+            effect: "allow" | "ask" | "deny";
+        };
         RuleChange: {
             /** @enum {string} */
             action: "allow" | "deny";
@@ -15639,6 +15717,31 @@ export interface components {
             policy?: "allow" | "review" | "off";
             /** @description Treat the tool as a read though the server doesn't mark it read-only: agents may watch it, and its calls count against the reads' limit. Omit it to keep it */
             treatAsRead?: boolean;
+        };
+        ToolRule: {
+            conditions: components["schemas"]["MCPCondition"][] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            effect: "allow" | "ask" | "deny";
+            /**
+             * Format: int64
+             * @description Calls it decided
+             */
+            hits: number;
+            id: string;
+            /** Format: date-time */
+            lastHitAt?: string;
+            /**
+             * @description manual on the server's page, approval from a call's card
+             * @enum {string}
+             */
+            origin: "manual" | "approval";
+            /** @description The tool's definition changed since the user made the rule or confirmed it. An allow rests until they save it again; an ask or a deny still holds */
+            stale: boolean;
+            tool: string;
+            /** @description Its conditions, in words */
+            words: string;
         };
         ToolsPayload: {
             /** @description Tools the server lists that it didn't before; they are listed at review */
@@ -20487,6 +20590,114 @@ export interface operations {
             };
         };
     };
+    listMCPRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRule"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateMCPRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description Rule ID */
+                rule: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteMCPRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description Rule ID */
+                rule: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     stopMCPBroker: {
         parameters: {
             query?: never;
@@ -20654,6 +20865,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MCPTool"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createMCPRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Environment ID */
+                env: string;
+                /** @description MCP server ID */
+                id: string;
+                /** @description Tool name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolRule"];
                 };
             };
             /** @description Error */

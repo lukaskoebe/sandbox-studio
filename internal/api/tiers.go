@@ -45,7 +45,7 @@ var tierLists = map[remote.Tier][]string{
 		"getMemoryUsage", "lintMemory", "listMemoryRemovals",
 		// providers, secrets (names only), MCP servers and forges
 		"listProviders", "listProviderKinds", "listModelPrices", "listSecrets", "listSecretKinds", "listMCPServers", "getMCPServer", "getMCPServerLog", "listMCPTools",
-		"listMCPCalls", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "getChatTaskOutput", "listJobs", "getJobLog", "listApps", "getApp", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
+		"listMCPCalls", "listMCPRules", "listMCPToolViews", "listMCPWatches", "listReminders", "getChatBackground", "getChatTaskOutput", "listJobs", "getJobLog", "listApps", "getApp", "listMCPTemplates", "searchMCPRegistry", "lookupMCPLink", "searchMCPPackages",
 		"listForges", "listForgeRepositories", "getGitRules",
 		// the browser
 		"getBrowser", "getBrowserCursor", "getBrowserCursors", "getBrowserElement", "listBrowserActions", "listBrowserDownloads", "listBrowserPatterns",
@@ -126,7 +126,7 @@ var tierLists = map[remote.Tier][]string{
 		"createMCPServer", "updateMCPServer", "deleteMCPServer", "parseMCPServer", "testMCPServer", "reinstallMCPServer", "checkMCPVersion", "updateMCPVersion", "setMCPToolPolicy", "resetMCPToolView",
 		"tryMCPTool", "setMCPAssignments", "setMCPLoginClient", "startMCPLogin", "pasteMCPLogin", "replayMCPLogin", "signOutMCPServer",
 		"openMCPLoginWindow", "getMCPLoginWindow", "closeMCPLoginWindow", "restartMCPCompanion", "getMCPCompanionLog",
-		"setMCPToolNote", "restartMCPServer",
+		"setMCPToolNote", "restartMCPServer", "createMCPRule", "updateMCPRule", "deleteMCPRule",
 		// notifications elsewhere: Studio's own calls of an MCP server's tool
 		"setNotifyElsewhere", "testNotifyElsewhere",
 		// forges

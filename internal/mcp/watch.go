@@ -368,7 +368,14 @@ func (s *Service) scriptWatch(ctx context.Context, sb store.Sandbox, params json
 		}
 	}
 	now := s.now()
-	review := t.Policy == store.MCPReview
+	d, err := s.decide(ctx, t, in.Arguments)
+	if err != nil {
+		return nil, toolErr(err)
+	}
+	if d.denied {
+		return nil, integrations.ToolError("%s", deniedByRule(t.Name, *d.rule))
+	}
+	review := d.policy == store.MCPReview
 	if review {
 		if last, err := s.Store.LastEndedMCPWatch(ctx, sb.ID, m.ID, t.Name, store.CauseRefused); err == nil && now.Sub(last.EndedAt) < notNowFor {
 			msg := fmt.Sprintf("The user said not now to watching %s of %s at %s: don't ask again before %s.", t.Name, m.Slug,
@@ -1072,14 +1079,20 @@ func (s *Service) watchBlocked(ctx context.Context, sb store.Sandbox, m store.MC
 	if err != nil {
 		return t, nil, err
 	}
+	d, err := s.decide(ctx, t, w.Arguments)
+	if err != nil {
+		return t, nil, err
+	}
 	switch {
+	case d.denied:
+		return t, end(store.CauseToolOff, "a rule of the user's refuses this call of %s", t.Name), nil
 	case t.Policy == store.MCPOff:
 		return t, end(store.CauseToolOff, "the user turned %s off", t.Name), nil
 	case t.State == store.MCPToolChanged:
 		return t, end(store.CauseToolChanged, "%s's definition changed", t.Name), nil
 	case !countsAsRead(t):
 		return t, end(store.CauseNotRead, "%s no longer counts as a read: its server doesn't mark it read-only, and the user doesn't treat it as one", t.Name), nil
-	case t.Policy == store.MCPReview && w.ApprovalID == "":
+	case d.policy == store.MCPReview && w.ApprovalID == "":
 		return t, end(store.CauseToolReview, "the user put %s at Review: start the watch again to ask them", t.Name), nil
 	}
 	return t, nil, nil

@@ -185,8 +185,9 @@ func checkArgs(args json.RawMessage) error {
 // whatever its path, and makes it: the harness's MCP client (callForAgent), `studio mcp`
 // (script.go), or a watch. It returns the server's answer, or Studio's refusal as an error
 // result, with the user's edit of the call if they made one; or the call stopped: by a limit,
-// or waiting for the user (gated; a call queued for review has no message). An off tool is
-// refused before the limits, as it costs nothing; a limited call never raises a card. A draft
+// or waiting for the user (gated; a call queued for review has no message). The user's rules
+// decide by the call's arguments, then the tool's policy (rules.go). An off tool and a call a
+// rule denies are refused before the limits, as they cost nothing; a limited call never raises a card. A draft
 // (`studio mcp --draft`) goes through the limits as a call does, then waits for the user to
 // send it, whatever the tool's policy.
 func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPServer, name string, args json.RawMessage, draft bool) (*sdk.CallToolResult, *CallEdit, *gated, error) {
@@ -207,6 +208,15 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 		if !countsAsRead(t) && dashes.HasEm(args) && s.PlainDashes != nil && s.PlainDashes(ctx) {
 			args = dashes.Args(args, t.Def)
 		}
+		d, err := s.decide(ctx, t, args)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if d.denied {
+			s.hit(d)
+			s.logCall(m, sb, t.Name, args, d.by(), "denied", 0)
+			return errorResult(deniedByRule(t.Name, *d.rule)), nil, nil, nil
+		}
 		if try == 0 {
 			g, err := s.checkLimits(ctx, sb, m, t)
 			if err != nil {
@@ -217,8 +227,9 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 				return nil, nil, g, nil
 			}
 		}
-		if t.Policy == store.MCPReview || draft {
-			res, edit, g, err := s.review(ctx, sb, m, t, args, draft)
+		s.hit(d)
+		if d.policy == store.MCPReview || draft {
+			res, edit, g, err := s.review(ctx, sb, m, t, args, draft, d.rule != nil)
 			if g != nil {
 				if g.message == "" && draft {
 					g.message = fmt.Sprintf("Your draft of %s waits on Studio's Home (approval %s) for the user to fill in and send. "+
@@ -228,20 +239,26 @@ func (s *Service) gateCall(ctx context.Context, sb store.Sandbox, m store.MCPSer
 			}
 			return res, edit, nil, err
 		}
+		if d.rule != nil {
+			// What the rule read is what the server gets: a name given twice reaches it once.
+			if _, args, err = argsHash(args); err != nil {
+				return nil, nil, nil, invalidParams("the arguments aren't JSON: %v", err)
+			}
+		}
 		start := time.Now()
 		res, err := s.callUpstream(ctx, m, sb.ID, t.Name, t.Hash, args)
 		if errors.Is(err, errToolChanged) && try == 0 {
 			continue
 		}
 		if err != nil {
-			s.logCall(m, sb, t.Name, args, "policy", "error", time.Since(start))
+			s.logCall(m, sb, t.Name, args, d.by(), "error", time.Since(start))
 			return nil, nil, nil, s.upstreamError(m, err)
 		}
 		status := "ok"
 		if res.IsError {
 			status = "error"
 		}
-		s.logCall(m, sb, t.Name, args, "policy", status, time.Since(start))
+		s.logCall(m, sb, t.Name, args, d.by(), status, time.Since(start))
 		return res, nil, nil, nil
 	}
 }
