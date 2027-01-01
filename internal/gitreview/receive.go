@@ -152,6 +152,10 @@ func (l *limitedBody) Read(p []byte) (int, error) {
 // parser sees malformed or truncated input. Preflight uses the same parser before that
 // writer is opened, so untrusted input errors cannot leave its descriptors behind.
 func (s *Service) ingestPack(into storage.Storer, src io.Reader) (retErr error) {
+	// A new Studio that reads a copy of its repositories has staged nothing yet.
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
 	tmp, err := os.CreateTemp(s.Dir, "studio-receive-pack-*")
 	if err != nil {
 		return err

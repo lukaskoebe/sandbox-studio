@@ -6,6 +6,7 @@
   sending mail to one address with nothing attached, and a tool at Allow can ask about others or refuse them. Make a
   rule from a call's card with **Always allow calls like this…**, or on the server's page under a tool's **Details**.
   A call that gives an argument the rule doesn't name still asks.
+- **Fixed: Set up from a copy failed in a new Studio** that had taken no push yet, with "no such file or directory".
 
 ## v0.61.0 — 2026-12-31
 
