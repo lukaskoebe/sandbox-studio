@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { CaretRightIcon, PlayIcon } from "@phosphor-icons/react"
 import { ToolViewLine } from "@/components/mcp/call-view"
+import { ToolRules } from "@/components/mcp/rules"
 import {
   ReadOnlyBadge,
   refreshMcp,
@@ -27,6 +28,7 @@ import {
   type McpServer,
   type McpTool,
 } from "@/lib/mcp"
+import type { McpRule } from "@/lib/mcp-rules"
 import { dated } from "@/lib/time"
 import { cn, formatAge } from "@/lib/utils"
 
@@ -68,6 +70,9 @@ export function ServerTools({
 }) {
   const { tools, list } = useServerTools(env, m.id)
   const views = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/views", {
+    params: { path: { env, id: m.id } },
+  })
+  const rules = $api.useQuery("get", "/api/environments/{env}/mcp/{id}/rules", {
     params: { path: { env, id: m.id } },
   })
   const setPolicy = useSetToolPolicy()
@@ -116,6 +121,7 @@ export function ServerTools({
                 }
                 pending={pending}
                 last={last.get(t.name)}
+                rules={(rules.data ?? []).filter((r) => r.tool === t.name)}
                 view={views.data?.find(
                   (v) => v.tool === t.name && v.hash === t.hash
                 )}
@@ -256,6 +262,7 @@ function ToolRow({
   treated,
   pending,
   last,
+  rules,
   view,
   tryDisabled,
   onPolicy,
@@ -268,6 +275,7 @@ function ToolRow({
   treated: boolean
   pending: boolean
   last?: McpCall
+  rules: McpRule[]
   view: Parameters<typeof ToolViewLine>[0]["tv"]
   tryDisabled?: string
   onPolicy: (body: {
@@ -318,6 +326,21 @@ function ToolRow({
               title="Allowed for a time from a call's card; after it, calls are reviewed again"
             >
               Until {dated(t.policyUntil)}
+            </Badge>
+          )}
+          {rules.length > 0 && !removed && (
+            <Badge
+              variant="outline"
+              className={cn(
+                rules.some((r) => r.stale) && "border-(--st-waiting)"
+              )}
+              title={
+                rules.some((r) => r.stale)
+                  ? "The tool's definition changed since you made them: check them in Details"
+                  : "They decide some of its calls by their arguments: see Details"
+              }
+            >
+              {rules.length === 1 ? "1 rule" : `${rules.length} rules`}
             </Badge>
           )}
         </div>
@@ -381,6 +404,9 @@ function ToolRow({
         <div id={detailsId} className="grid min-w-0 gap-3 pt-1">
           {!removed && (
             <NoteField key={t.note ?? ""} env={env} mcpId={m.id} tool={t} />
+          )}
+          {!removed && (
+            <ToolRules env={env} mcpId={m.id} tool={t} rules={rules} />
           )}
           {!removed && !readOnly && (
             <TreatAsReadSwitch

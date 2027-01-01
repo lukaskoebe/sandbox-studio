@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { EmptyState } from "@/components/empty-state"
 import { SettingRow, SettingsGroup } from "@/components/setting-row"
 import { SettingsPage } from "@/components/settings/page"
+import { refreshMcp } from "@/components/mcp/tools"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -144,6 +145,7 @@ export function AnswersSettings({ env }: { env: string }) {
     void queryClient.invalidateQueries({
       queryKey: ["get", "/api/environments/{env}/git-rules"],
     })
+    refreshMcp(queryClient)
   }
 
   return (

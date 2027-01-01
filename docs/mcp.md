@@ -945,6 +945,69 @@ user decides the card or sets the tool's policy. A tool the server no longer lis
 it is left out of the list, and its card says so. Allow on the card takes note of the changes;
 Deny turns the new and changed tools off.
 
+### Rules by argument
+
+A tool's policy is one answer for all its calls. A **rule** answers those whose arguments fit
+its conditions, in the policy's place (`internal/mcp/rules.go`, `mcp_tool_rules`, migration 142).
+So `send_email` can be at Review, and run without asking when `recipients` is one address and
+nothing is attached. Only the user makes rules: on the server's page, in the tool's Details
+(`GET .../mcp/{id}/rules`, `POST .../tools/{name}/rules`, `PUT` and `DELETE .../rules/{rule}`), or
+with **Always allow calls like this…** on a call's card. Agents reach none of these routes.
+
+A rule has an effect, and **deny wins over ask, and ask over allow**. Calls that no rule covers
+follow the policy. A tool that is off stays off.
+
+- `allow`: the call runs without a card.
+- `ask`: it raises a card, also while the tool is at `allow`. The card says so (`askedByRule`)
+  and doesn't offer to allow the tool or calls like it, as the rule would still ask.
+- `deny`: it is refused before the limits count it, and the agent reads which rule refused it.
+
+A condition names an argument at the top level of the tool's input schema, once per rule:
+
+| `op` | The argument |
+|---|---|
+| `is` | is one of `values`; a list: each of its items is |
+| `matches` | as `is`, with patterns |
+| `empty` | isn't given, or is an empty text, list or object |
+| `set` | is given and not empty |
+| `any` | can be anything, or not given (`allow` only) |
+| `atMost`, `moreThan` | is a number, compared with the one in `values` |
+
+**An allow is read strictly, an ask or a deny broadly**, so that a call nobody thought of asks:
+
+- An allow covers only calls that give no argument it doesn't name. A call with a `bcc` the rule
+  says nothing about asks.
+- In an allow, an argument that isn't given doesn't fit `is`, `matches`, `atMost` or `moreThan`,
+  unless the condition is `optional`. Texts compare exactly, and a number isn't its text.
+- In an allow's pattern, `*` stands for letters, digits and `.`, `_`, `+`, `-`, and `**` for
+  anything. So `*@example.com` is one address, not a list that ends in one, and
+  `https://*.example.com/**` can't be another host. A value with `..` in it fits only a pattern
+  that has it.
+- An ask or a deny looks at every value in the argument, at any depth, whatever the case, with
+  `*` for anything. A value it can't compare as a number fits.
+- What an allow read is what the server gets: Studio sends the canonical arguments, so a name
+  given twice reaches the server once.
+
+A rule is made for the tool's definition as it is. When that changes, **an allow rests** (`stale`)
+until the user confirms it or saves it again; an ask or a deny holds on. An argument the
+schema doesn't declare is refused (422), as a deny for a misspelt one would never hold.
+
+**From a card**, Studio suggests a condition for each argument the call gives: its value, `empty`
+for an empty one, `any` for a long text or one with line breaks, and `set` for one that looks like
+a credential, whose value stays out of the rule. The user changes them, then Studio makes the rule
+and runs the call (the decision's `options.rule`). A rule that doesn't cover the card's own call is
+refused. An edited call and a draft make none. From a paired device it needs a passkey check, as
+the rule is a setting.
+
+A watch is checked with its own arguments: a deny refuses it or ends it, and an allow spares its
+card. The call log says `rule` for a call a rule decided, and a rule counts its calls. Allows
+that hold and denies are among the [standing answers](approvals.md#standing-answers), as
+`mcp-rule`. The user's own calls (Try, notifications elsewhere) pass no rules.
+
+What a rule can't see: what an argument only refers to (sending a draft by its ID doesn't say to
+whom), and whether a text is harmless. Rules aren't in the environment's repository or an export
+yet, and agents can't suggest one.
+
 ## Notes on tools
 
 A tool can carry the user's **note**, such as "always create tickets in English" (`note`,

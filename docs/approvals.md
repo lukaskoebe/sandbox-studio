@@ -136,6 +136,7 @@ it always did, and all of them are listed and taken back in one place (`approval
 | `browser-pattern` | `browser.action` | a teammate's patterns that allow or deny an action on an origin | removes the pattern |
 | `browser-session` | `network.request` | the sites and hosts allowed in a teammate's browser until it stops | forgets it for the session |
 | `mcp-tool` | `mcp.call` | the tools someone allowed without review; a read-only tool pinned at allow is nobody's answer and isn't listed | puts the tool back at review |
+| `mcp-rule` | `mcp.call` | the [rules](mcp.md#rules-by-argument) that allow or deny some of a tool's calls by their arguments; one that asks, or an allow that rests, isn't listed | removes the rule |
 | `credential` | `credential.issue` | the grants for good or for a time, of a teammate or a sandbox | removes the grant |
 | `credential-run` | `credential.issue` | the answers that hold until a sandbox stops | forgets it, so the next call asks |
 | `teammate-ask` | `teammate.ask` | which teammate may ask which | the next question asks |

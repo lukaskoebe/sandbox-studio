@@ -19,8 +19,10 @@ import {
   OtherDetails,
   useCallView,
 } from "@/components/mcp/call-view"
+import { RuleDialog } from "@/components/mcp/rules"
 import {
   ReadOnlyBadge,
+  refreshMcp,
   ToolDescription,
   ToolPolicySwitch,
   useSetToolPolicy,
@@ -58,6 +60,7 @@ import {
   resultText,
   toolDescription,
 } from "@/lib/mcp"
+import { suggestConditions, type McpCondition } from "@/lib/mcp-rules"
 import { formatBytes } from "@/lib/utils"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -119,7 +122,7 @@ function useDecideCall(approval: Approval) {
     more: {
       lifetime?: "always" | "1h"
       note?: string
-      options?: { keepNote: true }
+      options?: { keepNote: true } | { rule: McpCondition[] }
     } = {}
   ) =>
     // mutateAsync rather than mutate's onSuccess: the card leaves the list, and unmounts, as
@@ -132,6 +135,10 @@ function useDecideCall(approval: Approval) {
       .then(
         () => {
           if (action === "allow") follow()
+          if (more.options && "rule" in more.options) {
+            toast.success(`Calls of ${p?.tool} like this one run from now on`)
+            refreshMcp(queryClient)
+          }
         },
         // useDecideApproval says what went wrong.
         () => undefined
@@ -324,6 +331,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
   const [editNote, setEditNote] = useState("")
   const [raw, setRaw] = useState(false)
   const [all, setAll] = useState(false)
+  const [ruling, setRuling] = useState(false)
   const env = approval.environmentId
   const tv = useCallView(env, p)
   if (!p) return null
@@ -352,6 +360,9 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
     </>
   )
   const whole = !view || editing || all
+  const suggested = suggestConditions(asked)
+  // A rule that asks wins over what these would set.
+  const keeps = !editing && !draft && !p.askedByRule
   return (
     <div className="grid min-w-0 gap-2 text-xs">
       {draft && (
@@ -367,6 +378,19 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
         </div>
       )}
       <CallFacts p={p} />
+      {p.askedByRule && (
+        <p className="text-muted-foreground">
+          One of your rules asks about calls like this one. It&rsquo;s under{" "}
+          <Link
+            to="/e/$env/settings/mcp/$id"
+            params={{ env, id: p.mcpId }}
+            className="underline underline-offset-2"
+          >
+            {p.title}&rsquo;s tools
+          </Link>
+          .
+        </p>
+      )}
       {description && (
         <details className="group/description">
           <summary className="cursor-pointer text-muted-foreground select-none">
@@ -488,7 +512,7 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
             <DotsThreeIcon weight="bold" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-64">
-            {!editing && !draft && (
+            {keeps && (
               <DropdownMenuItem
                 disabled={pending}
                 onClick={() => send("allow", { lifetime: "1h" })}
@@ -603,7 +627,18 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
             Edit
           </Button>
         )}
-        {!editing && (
+        {keeps && suggested.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            title="Run this call, and let those with arguments like its own through from now on"
+            disabled={pending}
+            onClick={() => setRuling(true)}
+          >
+            Always allow calls like this…
+          </Button>
+        )}
+        {!editing && !p.askedByRule && (
           <Button
             variant="outline"
             size="sm"
@@ -643,6 +678,22 @@ export function McpCallDecision({ approval }: { approval: Approval }) {
           </Button>
         )}
       </div>
+      {ruling && (
+        <RuleDialog
+          tool={p.tool}
+          schema={schema}
+          start={{ effect: "allow", conditions: suggested }}
+          fixedEffect
+          title={`Always allow calls of ${p.tool} like this`}
+          description="Runs this call now, and every later one that fits, without asking you. Check what each argument may be."
+          save="Allow and save the rule"
+          pending={pending}
+          onSave={(_, conditions) =>
+            void send("allow", { options: { rule: conditions } })
+          }
+          onClose={() => setRuling(false)}
+        />
+      )}
     </div>
   )
 }

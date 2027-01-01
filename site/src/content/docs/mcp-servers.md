@@ -196,11 +196,28 @@ A call to a tool at **Review** shows an **MCP call** card on Home. It names the 
 
 - **Allow once** makes that call.
 - **Always allow this tool** makes it and sets the tool to **Allow**.
+- **Always allow calls like this…** makes it and saves a [rule](#rules-for-some-of-a-tools-calls), so calls with arguments like these run without asking.
 - **Allow this tool for 1 hour**, under the **…** button, makes it and lets agents call the tool without asking for an hour. The tool's row on the server's page shows until when; after that its calls are reviewed again.
 - **Edit** lets you change the arguments first; **Allow with changes** then makes the call once, as you left it, with an optional note. Studio checks your changes against the tool's own rules before the call runs, and the agent hears what you changed.
 - **Deny…** refuses it, with a note the agent reads.
 
 A field that looks like a password, key or token can't be changed on the card: a server's credentials go in its settings and in **Secrets**, not into a call the agent reads. Studio also refuses a change that types in one of your secrets.
+
+### Rules for some of a tool's calls
+
+A rule decides a tool's calls by their arguments, before its Allow, Review or Off switch does. So a mail tool can stay at **Review** and still send on its own when the only recipient is you and nothing is attached.
+
+**Always allow calls like this…** on a card suggests one from the call: each argument with the value it has, and long text as **can be anything**. Check every line before you save it. On the server's page, a tool's **Details** lists its rules, where you add, change and remove them. A rule there can:
+
+- **Allow** the calls it fits, without a card.
+- **Ask me** about them, also while the tool is at **Allow**.
+- **Deny** them. Deny wins over Ask me, and Ask me over Allow.
+
+Each condition names one argument: it is one of some values, matches a pattern, is empty, is set, or is a number up to or over a limit. In a rule that allows, every item of a list has to fit, `*` in a pattern stands for part of a name (`*@example.com`) and `**` for anything.
+
+A rule that allows is careful: a call that gives an argument the rule doesn't name, such as a `bcc`, still asks you. When the server changes the tool, such a rule rests until you press **Confirm**. Rules that ask or deny stay on.
+
+Rules see only what is in the call. If a tool sends a draft by its number, a rule can't tell who gets it.
 
 ### A sentence for each call
 

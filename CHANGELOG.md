@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Rules for MCP calls by their arguments.** A tool at Review can run without asking for some of its calls, such as
+  sending mail to one address with nothing attached, and a tool at Allow can ask about others or refuse them. Make a
+  rule from a call's card with **Always allow calls like this…**, or on the server's page under a tool's **Details**.
+  A call that gives an argument the rule doesn't name still asks.
+
 ## v0.61.0 — 2026-12-31
 
 - **Studio's backups hold your git repositories too.** Each copy of the database that Studio makes before an update now
