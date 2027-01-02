@@ -280,8 +280,22 @@ test("a real sandbox runs a container, asks for a host and previews a server", a
 
     // The app on 5174 redirects to localhost:5173: the preview follows it to port 5173's
     // preview, logged in there too.
+    // The panel's frame follows the redirect as well, so its port may be 5173 again before a
+    // look at it: the frame's request to 5174's preview shows that it was picked.
     await page.bringToFront()
-    await pickPort(page, port, 5174)
+    await expect(async () => {
+      const asked = page.waitForRequest(
+        (r) => new URL(r.url()).hostname.startsWith("5174-"),
+        { timeout: 10_000 }
+      )
+      asked.catch(() => {})
+      if ((await port.getAttribute("aria-expanded")) !== "true")
+        await port.click()
+      await page
+        .getByRole("option", { name: "Port 5174", exact: true })
+        .click({ timeout: 5_000 })
+      await asked
+    }).toPass({ timeout: 60_000 })
     const [redirected] = await Promise.all([
       page.context().waitForEvent("page"),
       screen.getByRole("button", { name: "Open in new tab" }).click(),
