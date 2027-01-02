@@ -7,7 +7,8 @@
 //   - KindHello (guest → host): the guest writes a Hello line, then closes.
 //   - KindPTY (host → guest): framed in both directions (see WriteFrame).
 //   - KindTCP (host → guest): raw bytes to a guest loopback port.
-//   - KindSessions, KindPorts, KindKill, KindDisk, KindTools (host → guest): one JSON reply line.
+//   - KindSessions, KindPorts, KindKill, KindDisk, KindFreeMemory, KindTools (host → guest): one
+//     JSON reply line.
 //   - KindStopPort (host → guest): stops what listens on Header.Port; one StoppedPort line or
 //     an Error.
 //   - KindHarnessUpdate (host → guest): the host writes a HarnessUpdate line; the guest replies

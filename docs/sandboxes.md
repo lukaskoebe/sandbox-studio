@@ -381,6 +381,29 @@ check says the same of what runs now: in Studio from the manager, in `studio doc
 processes msb runs (`msbdb.RunningVMs`). The e2e build's host has 1 TiB unless a test sets it
 (`PUT /api/e2e/host-memory`).
 
+A VM's process on the host keeps every page the guest ever touched until the guest's kernel
+reports it free, and the kernel keeps the files it read cached while it has room. So a computer
+that runs for days holds several times what its programs use: 3.0 GB for 0.55 GB, in one case.
+When less than 20% of the host's memory is available, `Manager.WatchMemory` asks every running VM,
+browsers and MCP brokers too, to give that cache back (`KindFreeMemory`). It looks every 15
+seconds and asks each VM at most every 5 minutes. No program in the VM ends; files it reads again
+come from the disk. The guest (`internal/guest/freememory.go`) writes 3 to
+`/proc/sys/vm/drop_caches` and sets the kernel's `page_reporting_order` to 0 for a minute:
+normally it reports free blocks of 2 MiB and up only, and a dropped cache leaves mostly smaller
+ones. Measured on 2027-01-02 with a 1.5 GiB computer after it had read 900 MB of files, the
+VM's anonymous memory on the host before and 6 s after:
+
+| Blocks reported | Before | After |
+|---|---|---|
+| 2 MiB and up | 1575 MB | 1383 MB |
+| 128 KiB and up | 1262 MB | 732 MB |
+| every page | 1232 MB | 566 MB |
+
+It goes on for about 20 s: with the guest's own code, 1269 MB were 278 MB after 18 s.
+
+Only a Linux host does this: on others Studio doesn't read how much memory is available. A
+computer started by an older Studio can't do it before its next start.
+
 ## Host disk
 
 `internal/hostdisk` watches the fuller of the disks of the data directory and microsandbox's

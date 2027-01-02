@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Computers give memory back when this machine runs short.** A computer that ran for days kept every file it had read
+  in memory, so it could take several times what its programs use. When less than a fifth of the machine's memory is
+  free, Studio now asks the running computers to drop that cache. Nothing in them stops. This works on Linux, and for a
+  computer from its next start on.
+
 ## v0.62.0 — 2027-01-02
 
 - **Rules for MCP calls by their arguments.** A tool at Review can run without asking for some of its calls, such as

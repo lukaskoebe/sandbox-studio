@@ -96,6 +96,9 @@ type Manager struct {
 	// HostMemory, if set, is the host's memory in bytes: starting a computer that takes the
 	// running VMs past resources.MemoryShare of it answers with a MemoryWarning.
 	HostMemory func() (uint64, error)
+	// FreeHostMemory, if set, is how much of the host's memory programs can still get, and all of
+	// it, in bytes: WatchMemory asks the VMs for their file cache when it runs short.
+	FreeHostMemory func() (available, total uint64, err error)
 	// RoomForNew, if set, refuses a new computer (a create, a fork, an import) when the host's
 	// disk is nearly full (hostdisk.Watch.RoomForNew); running computers keep going.
 	RoomForNew func() error

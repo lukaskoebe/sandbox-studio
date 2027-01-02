@@ -82,6 +82,8 @@ type Agent struct {
 
 	fwdOnce sync.Once
 	fwd     *forwarder // a browser VM's forwarded loopback ports
+
+	memory memoryFreer // gives cached memory back to the host
 }
 
 // New prepares an agent; it fails if the terminal user does not exist.
@@ -221,6 +223,8 @@ func (a *Agent) handle(st net.Conn) {
 		err = stopPort(st, h.Port)
 	case agentproto.KindDisk:
 		err = a.replyDisks(st)
+	case agentproto.KindFreeMemory:
+		err = a.freeMemory(st)
 	case agentproto.KindTools:
 		err = a.replyTools(st)
 	case agentproto.KindHarnessUpdate:

@@ -90,6 +90,19 @@ func imageCache(string) (imagecache.Images, string) {
 // hostMemoryTotal is the host's memory, which starting a computer warns about filling.
 func hostMemoryTotal() (uint64, error) { return doctor.HostMemory() }
 
+// hostMemoryFree reads the host's available and total memory, for the computers to give their
+// file cache back when it runs short; nil where the doctor can't read it (only Linux can).
+func hostMemoryFree() func() (available, total uint64, err error) {
+	read := doctor.HostProbes().MemInfo
+	if read == nil {
+		return nil
+	}
+	return func() (uint64, uint64, error) {
+		m, err := read()
+		return m.Available, m.Total, err
+	}
+}
+
 // hostDiskFree is the free space under a directory, for the host disk watch.
 func hostDiskFree(dir string) (uint64, error) { return diskspace.Free(dir) }
 

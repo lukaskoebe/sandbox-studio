@@ -783,6 +783,13 @@ func (h *Hub) Disks(ctx context.Context, id string) ([]agentproto.Disk, error) {
 	return out, err
 }
 
+// FreeMemory has the guest give the host the memory it only caches files with.
+func (h *Hub) FreeMemory(ctx context.Context, id string) (agentproto.FreedMemory, error) {
+	var out agentproto.FreedMemory
+	err := h.request(ctx, id, agentproto.Header{Kind: agentproto.KindFreeMemory}, nil, &out)
+	return out, err
+}
+
 // Tools lists the guest's harness versions and what mise has (agentproto.KindTools).
 func (h *Hub) Tools(ctx context.Context, id string) (agentproto.Tools, error) {
 	var out agentproto.Tools

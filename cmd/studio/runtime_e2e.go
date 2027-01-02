@@ -124,6 +124,9 @@ func hostMemoryTotal() (uint64, error) {
 	return 1 << 40, nil
 }
 
+// hostMemoryFree is nil: the e2e Studio's computers hold no memory to give back.
+func hostMemoryFree() func() (available, total uint64, err error) { return nil }
+
 func hostProbes() doctor.Probes {
 	p := doctor.HostProbes()
 	p.DiskFree = hostDiskFree

@@ -741,6 +741,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	hostDisk := &hostdisk.Watch{Dirs: hostDiskDirs(p.Data), Free: hostDiskFree, Log: log, WarnOnly: hostdisk.Purgeable()}
 	mgr.RoomForNew, mgr.LowDisk = hostDisk.RoomForNew, hostDisk.Warn
 	mgr.HostMemory = hostMemoryTotal
+	mgr.FreeHostMemory = hostMemoryFree()
 	mgr.KilledForMemory = oomkill.Killed
 	liveComputersMemory = func(ctx context.Context) (uint64, int, uint64, error) {
 		used, n, err := mgr.RunningMemory(ctx, "")
@@ -875,6 +876,7 @@ func run(addr, image string, open, remoteOff bool, logPath string, log *slog.Log
 	mgr.DisksEvery = disksEvery
 	mgr.StorageEvery = storageEvery
 	go mgr.WatchDisks(ctx)
+	go mgr.WatchMemory(ctx)
 	if err := mgr.Reconcile(ctx); err != nil {
 		return err
 	}
