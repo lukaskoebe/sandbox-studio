@@ -119,4 +119,7 @@ test("a rule from a call's card, and a deny on the server's page", async ({
   expect(
     await longRow.evaluate((el) => el.scrollWidth - el.clientWidth)
   ).toBeLessThanOrEqual(1)
+
+  // The worker's other tests share this Studio, and some count on it having no server.
+  await api.json("DELETE", `/api/environments/${env}/mcp/${mcpId}`)
 })
