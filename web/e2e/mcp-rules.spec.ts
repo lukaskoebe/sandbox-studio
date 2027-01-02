@@ -96,4 +96,27 @@ test("a rule from a call's card, and a deny on the server's page", async ({
     .getByRole("button", { name: "Remove the rule: title matches *report*" })
     .click()
   await expect(rules.getByRole("listitem")).toHaveCount(1)
+
+  // A long value without spaces wraps in its row on a phone.
+  await rules
+    .getByRole("button", {
+      name: "Edit the rule: title is Daily report; body is anything; labels is empty",
+    })
+    .click()
+  const change = page.getByRole("dialog", {
+    name: "Change the rule for create_issue",
+  })
+  await change
+    .getByRole("textbox", { name: "Values for title" })
+    .fill(`Daily report\n${"long".repeat(75)}`)
+  await change.getByRole("button", { name: "Save rule" }).click()
+  await expect(change).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.reload()
+  await tool.getByRole("button", { name: "Details" }).click()
+  const longRow = rules.getByRole("listitem").filter({ hasText: "longlong" })
+  await expect(longRow).toBeVisible()
+  expect(
+    await longRow.evaluate((el) => el.scrollWidth - el.clientWidth)
+  ).toBeLessThanOrEqual(1)
 })

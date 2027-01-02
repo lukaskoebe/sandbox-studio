@@ -170,7 +170,7 @@ function ArgText({ text }: { text: string }) {
     <div className="grid min-w-0 justify-items-start gap-0.5">
       <span
         className={cn(
-          "max-w-full wrap-break-word whitespace-pre-wrap",
+          "max-w-full min-w-0 wrap-anywhere whitespace-pre-wrap",
           long && !all && "line-clamp-4"
         )}
       >

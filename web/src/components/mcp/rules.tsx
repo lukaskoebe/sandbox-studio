@@ -381,7 +381,7 @@ export function ToolRules({
                 {effectLabels[r.effect]}
               </Badge>
               <div className="grid min-w-0 flex-1 basis-48">
-                <span className="break-words">{r.words}</span>
+                <span className="min-w-0 wrap-anywhere">{r.words}</span>
                 <span className="text-caption text-muted-foreground">
                   {r.stale &&
                     (r.effect === "allow"
