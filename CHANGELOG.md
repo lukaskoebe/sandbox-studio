@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.63.0 — 2027-01-02
 
 - **Computers give memory back when this machine runs short.** A computer that ran for days kept every file it had read
   in memory, so it could take several times what its programs use. When less than a fifth of the machine's memory is
