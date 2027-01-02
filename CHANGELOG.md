@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.62.0 — 2027-01-02
 
 - **Rules for MCP calls by their arguments.** A tool at Review can run without asking for some of its calls, such as
   sending mail to one address with nothing attached, and a tool at Allow can ask about others or refuse them. Make a
